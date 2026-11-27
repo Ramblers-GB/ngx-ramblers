@@ -182,6 +182,12 @@
   "devDependencies": {
     "@types/node-cron": "3.0.11",
     "@types/web-push": "3.6.4",
-    "madge": "8.0.0"
+    "madge": "8.0.0",
+    "mongodb-memory-server": "10.4.3"
+  },
+  "config": {
+    "mongodbMemoryServer": {
+      "version": "8.0.38"
+    }
   }
 }

@@ -69,3 +69,24 @@ export interface MailClientUidWriteContext {
   filters: Record<string, unknown>[];
   operations: AnyBulkWriteOperation<Document>[];
 }
+
+export interface MailClientUidLocatedMessage {
+  mailbox: MailClientUidMailbox;
+  mailboxKey: string;
+  threadId: string;
+  messageId: string;
+}
+
+export interface MailClientUidThreadPlan {
+  leftMailboxIds: string[];
+  previous: MailClientUidMembership[];
+  desired: MailClientUidLocatedMessage[];
+}
+
+export interface MailClientUidMailboxChange {
+  mailboxKey: string;
+  mailbox: MailClientUidMailbox | null;
+  removedIds: string[];
+  additions: MailClientUidLocatedMessage[];
+  touched: boolean;
+}

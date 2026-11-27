@@ -1,12 +1,13 @@
 import expect from "expect";
-import { afterEach, beforeEach, describe, it } from "mocha";
+import { after, afterEach, before, beforeEach, describe, it } from "mocha";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
 import mongoose, { Connection, Model } from "mongoose";
 import { Db, MongoClient, ObjectId } from "mongodb";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
 import { InboxMessage, InboxMessageDirection, InboxThread, InboxThreadFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { inboxMessage } from "../mongo/models/inbox-message";
 import { inboxThread } from "../mongo/models/inbox-thread";
-import { bootstrapImapUids, imapMailboxKey, imapMessageMailboxes, imapUidMemberships, imapUidState, IMAP_UID_MEMBERSHIPS_COLLECTION, imapUidWriteConflict, synchroniseImapThreadUids, userFolderMailboxKeyIsStale } from "./mail-client-imap-uid-store";
+import { bootstrapImapUids, imapMailboxKey, imapMessageMailboxes, imapUidMailboxChanges, imapUidMemberships, imapUidState, IMAP_UID_MEMBERSHIPS_COLLECTION, imapUidWriteConflict, synchroniseImapThreadUids, userFolderMailboxKeyIsStale } from "./mail-client-imap-uid-store";
 import { IMAP_SHARED_FOLDER_ROLE, MailClientUidMailbox } from "./mail-client-imap-uid.model";
 import { withImapUidBulkWrites } from "./mail-client-imap-uid-hooks";
 
@@ -43,6 +44,28 @@ describe("IMAP UID write conflict detection", () => {
   });
 });
 
+describe("IMAP UID mailbox changes for a batch of conversations", () => {
+  const inboxKey = imapMailboxKey(inbox);
+  const secretary = {...inbox, roleType: "secretary"};
+  const secretaryKey = imapMailboxKey(secretary);
+  const membership = (id: string, thread: string, mailboxKey: string) => ({_id: id, mailboxKey, threadId: thread, messageId: `message-${thread}`, uid: 1, active: true});
+  const located = (thread: string) => ({mailbox: secretary, mailboxKey: secretaryKey, threadId: thread, messageId: `message-${thread}`});
+
+  it("groups every conversation moving to the same mailbox into one change, in thread order", () => {
+    const plans = ["thread-a", "thread-b"].map(thread => ({leftMailboxIds: [], previous: [membership(`old-${thread}`, thread, inboxKey)], desired: [located(thread)]}));
+    const changes = imapUidMailboxChanges(plans, new Map([[inboxKey, {_id: inboxKey, ...inbox, uidValidity: 2, uidNext: 3, revision: 1}]]), {bumpUnchangedMailboxes: false});
+    expect(changes.map(change => change.mailboxKey)).toEqual([inboxKey, secretaryKey].sort());
+    expect(changes.find(change => change.mailboxKey === inboxKey).removedIds).toEqual(["old-thread-a", "old-thread-b"]);
+    expect(changes.find(change => change.mailboxKey === secretaryKey).additions.map(item => item.threadId)).toEqual(["thread-a", "thread-b"]);
+  });
+
+  it("leaves unchanged mailboxes alone unless asked to bump them", () => {
+    const plans = [{leftMailboxIds: [], previous: [{...membership("same", "thread-a", secretaryKey), messageId: "message-thread-a"}], desired: [located("thread-a")]}];
+    expect(imapUidMailboxChanges(plans, new Map(), {bumpUnchangedMailboxes: false})).toEqual([]);
+    expect(imapUidMailboxChanges(plans, new Map(), {bumpUnchangedMailboxes: true}).map(change => change.mailboxKey)).toEqual([secretaryKey]);
+  });
+});
+
 describe("IMAP mailbox membership", () => {
   it("places outbound replies in Sent as well as their conversation folder", () => {
     expect(imapMessageMailboxes(thread, {...message, direction: InboxMessageDirection.OUTBOUND})).toEqual([inbox, {...inbox, folder: InboxThreadFolder.SENT}]);
@@ -71,14 +94,25 @@ describe("IMAP mailbox membership", () => {
   });
 });
 
-const databaseTests = process.env.MAIL_CLIENT_UID_TEST_MONGODB_URI ? describe : describe.skip;
+describe("persistent IMAP UIDs with MongoDB transactions", function() {
+  this.timeout(120000);
+  const state = {replicaSet: null as MongoMemoryReplSet | null, uri: "", connection: null as Connection | null, db: null as Db | null, client: null as MongoClient | null, threads: null as Model<InboxThread> | null, messages: null as Model<InboxMessage> | null};
 
-databaseTests("persistent IMAP UIDs with MongoDB transactions", function() {
-  this.timeout(30000);
-  const state = {connection: null as Connection | null, db: null as Db | null, client: null as MongoClient | null, threads: null as Model<InboxThread> | null, messages: null as Model<InboxMessage> | null};
+  before(async () => {
+    if (process.env.MAIL_CLIENT_UID_TEST_MONGODB_URI) {
+      state.uri = process.env.MAIL_CLIENT_UID_TEST_MONGODB_URI;
+    } else {
+      state.replicaSet = await MongoMemoryReplSet.create({replSet: {count: 1, storageEngine: "wiredTiger"}});
+      state.uri = state.replicaSet.getUri();
+    }
+  });
+
+  after(async () => {
+    await state.replicaSet?.stop();
+  });
 
   beforeEach(async () => {
-    state.connection = await mongoose.createConnection(process.env.MAIL_CLIENT_UID_TEST_MONGODB_URI, {dbName: `imap_uid_test_${new ObjectId().toHexString()}`, autoIndex: false}).asPromise();
+    state.connection = await mongoose.createConnection(state.uri, {dbName: `imap_uid_test_${new ObjectId().toHexString()}`, autoIndex: false}).asPromise();
     state.db = state.connection.db;
     state.client = state.connection.getClient();
     state.threads = withImapUidBulkWrites(state.connection.model<InboxThread>("uid-test-thread", inboxThread.schema.clone()));
@@ -208,6 +242,16 @@ databaseTests("persistent IMAP UIDs with MongoDB transactions", function() {
     const revision = await inboxRevision();
     await state.threads.updateOne({_id: threadId}, {$set: {unread: false}, $addToSet: {readByMemberIds: "member-1"}});
     expect(await inboxRevision()).toBe(revision + 1);
+  });
+
+  it("remaps a large batch of conversations to another mailbox with UIDs in order", async () => {
+    const extraIds = Array.from({length: 150}, () => new ObjectId());
+    await state.db.collection("inboxThreads").insertMany(extraIds.map(id => ({_id: id, ...thread})));
+    await state.db.collection("inboxMessages").insertMany(extraIds.map((id, index) => ({...message, _id: new ObjectId(), threadId: String(id), messageId: `<batch-${index}@example.com>`})));
+    await bootstrapImapUids(state.db, state.client);
+    await state.threads.updateMany({_id: {$in: [threadId, ...extraIds]}}, {$set: {roleType: "secretary"}});
+    expect(await imapUidMemberships(state.db, inbox)).toEqual([]);
+    expect((await imapUidMemberships(state.db, {...inbox, roleType: "secretary"})).map(entry => entry.uid)).toEqual(Array.from({length: 151}, (_, index) => index + 1));
   });
 
   it("does not allocate UIDs while reading a mailbox", async () => {

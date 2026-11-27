@@ -2,7 +2,7 @@ import { Component, EventEmitter, inject, OnInit, Output } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { keys } from "es-toolkit/compat";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { faInbox, faRightLeft, faSpinner, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { NgxLoggerLevel } from "ngx-logger";
 import { aliasMailboxHeading } from "../../../functions/inbox-thread";
 import { InboxOrphanedThreadGroup, InboxRemapCandidate, isInboxGeneralRoleType, OrphanedInboxThread } from "../../../models/inbox.model";
@@ -13,7 +13,7 @@ import { InboxService } from "../../../services/inbox/inbox.service";
   selector: "app-inbox-orphaned-threads",
   imports: [FormsModule, FontAwesomeModule],
   template: `
-    @if (totalCount > 0 || folderlessThreadIds.length > 0) {
+    @if (totalCount > 0 || folderlessThreadIds.length > 0 || statusMessage) {
       <div class="alert alert-warning inbox-alert orphaned-threads">
         @if (totalCount > 0) {
           <div class="d-flex align-items-start orphaned-title">
@@ -37,6 +37,7 @@ import { InboxService } from "../../../services/inbox/inbox.service";
               </select>
               <button type="button" class="btn btn-sm btn-primary orphaned-action"
                       [disabled]="busy || !group.targetRoleType" (click)="remapGroup(group)">
+                <fa-icon [icon]="busy ? faSpinner : faRightLeft" [animation]="busy ? 'spin' : undefined" class="me-1"/>
                 Remap {{ group.count }}
               </button>
             </div>
@@ -49,12 +50,18 @@ import { InboxService } from "../../../services/inbox/inbox.service";
               <span class="orphaned-target"></span>
               <button type="button" class="btn btn-sm btn-primary orphaned-action"
                       [disabled]="busy" (click)="restoreToInbox()">
+                <fa-icon [icon]="busy ? faSpinner : faInbox" [animation]="busy ? 'spin' : undefined" class="me-1"/>
                 Restore to inbox
               </button>
             </div>
           }
           @if (statusMessage) {
-            <div class="orphaned-status">{{ statusMessage }}</div>
+            <div class="orphaned-status">
+              @if (busy) {
+                <fa-icon [icon]="faSpinner" animation="spin" class="me-1"/>
+              }
+              {{ statusMessage }}
+            </div>
           }
         </div>
       </div>
@@ -91,6 +98,9 @@ export class InboxOrphanedThreadsComponent implements OnInit {
   @Output() remapped = new EventEmitter<void>();
 
   protected readonly faTriangleExclamation = faTriangleExclamation;
+  protected readonly faSpinner = faSpinner;
+  protected readonly faRightLeft = faRightLeft;
+  protected readonly faInbox = faInbox;
   protected groups: InboxOrphanedThreadGroup[] = [];
   protected remapCandidates: InboxRemapCandidate[] = [];
   protected folderlessThreadIds: string[] = [];
@@ -123,10 +133,10 @@ export class InboxOrphanedThreadsComponent implements OnInit {
   async restoreToInbox(): Promise<void> {
     if (this.folderlessThreadIds.length > 0) {
       this.busy = true;
-      this.statusMessage = null;
+      this.statusMessage = `Restoring ${this.conversations(this.folderlessThreadIds.length)} to the inbox...`;
       try {
         const result = await this.inboxService.restoreThreadsToInbox(this.folderlessThreadIds);
-        this.statusMessage = `Restored ${result.modified} conversation${result.modified === 1 ? "" : "s"} to the inbox.`;
+        this.statusMessage = `Restored ${this.conversations(result.modified)} to the inbox.`;
         await this.load();
         this.remapped.emit();
       } catch (error) {
@@ -168,6 +178,10 @@ export class InboxOrphanedThreadsComponent implements OnInit {
     return keys(counts).sort((left, right) => counts[right] - counts[left])[0] ?? null;
   }
 
+  private conversations(count: number): string {
+    return `${count} conversation${count === 1 ? "" : "s"}`;
+  }
+
   candidateLabel(candidate: InboxRemapCandidate): string {
     return aliasMailboxHeading(candidate);
   }
@@ -179,16 +193,18 @@ export class InboxOrphanedThreadsComponent implements OnInit {
   }
 
   async remapGroup(group: InboxOrphanedThreadGroup): Promise<void> {
-    await this.applyRemap(group.threadIds, group.targetRoleType);
+    const target = this.remapCandidates.find(candidate => candidate.roleType === group.targetRoleType);
+    const targetLabel = target ? this.candidateLabel(target) : group.targetRoleType;
+    await this.applyRemap(group.threadIds, group.targetRoleType, targetLabel);
   }
 
-  private async applyRemap(threadIds: string[], targetRoleType: string | null): Promise<void> {
+  private async applyRemap(threadIds: string[], targetRoleType: string | null, targetLabel: string): Promise<void> {
     if (targetRoleType && threadIds.length > 0) {
       this.busy = true;
-      this.statusMessage = null;
+      this.statusMessage = `Remapping ${this.conversations(threadIds.length)} to ${targetLabel}. Large mailboxes can take a couple of minutes, so please leave this page open.`;
       try {
         const result = await this.inboxService.remapThreads({threadIds, targetRoleType});
-        this.statusMessage = `Remapped ${result.modified} conversation${result.modified === 1 ? "" : "s"}.`;
+        this.statusMessage = `Remapped ${this.conversations(result.modified)} to ${targetLabel}. They now show in that mailbox.`;
         await this.load();
         this.remapped.emit();
       } catch (error) {

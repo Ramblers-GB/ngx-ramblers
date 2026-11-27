@@ -1,13 +1,14 @@
 import { ClientSession, Db, MongoClient, ObjectId } from "mongodb";
-import { isArray } from "es-toolkit/compat";
+import { chunk, isArray } from "es-toolkit/compat";
 import debug from "debug";
 import { envConfig } from "../env-config/env-config";
 import { defaultTenantSlug } from "../inbox/inbox-aliases";
+import { pluraliseWithCount } from "../shared/string-utils";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
 import { CommitteeConfig } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import { foldersExcludedFromInboxList, foldersExcludedFromLiveMatch, InboxMessage, InboxMessageDirection, InboxThread, InboxThreadFolder, InboxUserFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { CONFIG_COLLECTION, INBOX_FOLDERS_COLLECTION, INBOX_MESSAGES_COLLECTION, INBOX_THREADS_COLLECTION } from "../mongo/migrations/shared/collection-names";
-import { IMAP_SHARED_FOLDER_ROLE, ImapUidSyncOptions, MailClientUidCounter, MailClientUidMailbox, MailClientUidMailboxRecord, MailClientUidMembership, MailClientUidState } from "./mail-client-imap-uid.model";
+import { IMAP_SHARED_FOLDER_ROLE, ImapUidSyncOptions, MailClientUidCounter, MailClientUidLocatedMessage, MailClientUidMailbox, MailClientUidMailboxChange, MailClientUidMailboxRecord, MailClientUidMembership, MailClientUidState, MailClientUidThreadPlan } from "./mail-client-imap-uid.model";
 
 const debugLog = debug(envConfig.logNamespace("mail-client:imap-uid"));
 
@@ -16,6 +17,7 @@ export const IMAP_UID_MEMBERSHIPS_COLLECTION = "mailClientImapMemberships";
 export const IMAP_UID_COUNTERS_COLLECTION = "mailClientImapCounters";
 const MAX_IMAP_UID = 4294967295;
 const IMAP_UID_WRITE_CONFLICT_ATTEMPTS = 3;
+const IMAP_UID_SYNC_BATCH_SIZE = 100;
 const IMAP_UID_THREAD_PROJECTION = {tenantSlug: 1, roleType: 1, folder: 1, userFolderId: 1};
 const IMAP_UID_MESSAGE_PROJECTION = {direction: 1, autoReply: 1, threadId: 1};
 const BUMP_UNCHANGED_MAILBOXES: ImapUidSyncOptions = {bumpUnchangedMailboxes: true};
@@ -91,56 +93,98 @@ async function lockMailbox(db: Db, session: ClientSession, mailbox: MailClientUi
   }
 }
 
-async function synchroniseThread(db: Db, session: ClientSession, threadId: string, options: ImapUidSyncOptions): Promise<void> {
-  await db.collection<MailClientUidCounter>(IMAP_UID_COUNTERS_COLLECTION).updateOne(
-    {_id: `thread:${threadId}`}, {$inc: {value: 1}}, {session, upsert: true}
-  );
-  const identities = threadIdValues(threadId);
-  const thread = await db.collection(INBOX_THREADS_COLLECTION).findOne({_id: {$in: identities}} as never, {session, projection: IMAP_UID_THREAD_PROJECTION}) as unknown as InboxThread | null;
-  const messages = thread
-    ? await db.collection(INBOX_MESSAGES_COLLECTION).find({threadId: {$in: identities}}, {session, projection: IMAP_UID_MESSAGE_PROJECTION}).sort({receivedAt: 1, sentAt: 1, _id: 1}).toArray() as unknown as InboxMessage[]
+function threadUidPlan(thread: InboxThread | undefined, threadId: string, messages: InboxMessage[], threadMemberships: MailClientUidMembership[]): MailClientUidThreadPlan {
+  const located: MailClientUidLocatedMessage[] = thread
+    ? messages.flatMap(message => imapMessageMailboxes(thread, message).map(mailbox => ({mailbox, mailboxKey: imapMailboxKey(mailbox), threadId, messageId: String(message["_id"])})))
     : [];
-  const memberships = db.collection<MailClientUidMembership>(IMAP_UID_MEMBERSHIPS_COLLECTION);
-  const threadMemberships = await memberships.find({threadId: {$in: [threadId, ...identities.map(String)]}}, {session}).toArray();
-  const previous = threadMemberships.filter(entry => entry.active);
-  const located = messages.flatMap(message => imapMessageMailboxes(thread, message).map(mailbox => ({mailbox, mailboxKey: imapMailboxKey(mailbox), messageId: String(message["_id"])})));
   const locatedMailboxKeys = new Set(located.map(entry => entry.mailboxKey));
   const expungedEntries = threadMemberships.filter(entry => !entry.active && entry.expunged);
-  const leftMailbox = expungedEntries.filter(entry => !locatedMailboxKeys.has(entry.mailboxKey));
-  if (leftMailbox.length) {
-    await memberships.updateMany({_id: {$in: leftMailbox.map(entry => entry._id)}}, {$unset: {expunged: 1}}, {session});
-  }
   const expunged = new Set(expungedEntries.filter(entry => locatedMailboxKeys.has(entry.mailboxKey)).map(entry => `${entry.mailboxKey}:${entry.messageId}`));
-  const desired = located.filter(entry => !expunged.has(`${entry.mailboxKey}:${entry.messageId}`));
-  const mailboxKeys = [...new Set([...previous.map(entry => entry.mailboxKey), ...desired.map(entry => entry.mailboxKey)])].sort();
-  for (const mailboxKey of mailboxKeys) {
-    const wanted = desired.filter(entry => entry.mailboxKey === mailboxKey);
-    const existingState = await db.collection<MailClientUidMailboxRecord>(IMAP_UID_MAILBOXES_COLLECTION).findOne({_id: mailboxKey}, {session});
-    const mailbox = wanted[0]?.mailbox ?? existingState;
-    const active = previous.filter(entry => entry.mailboxKey === mailboxKey);
-    const removed = active.filter(entry => !wanted.some(item => item.messageId === entry.messageId));
-    const additions = wanted.filter(item => !active.some(entry => entry.messageId === item.messageId));
-    if (mailbox && (options.bumpUnchangedMailboxes || removed.length || additions.length)) {
-      const state = await lockMailbox(db, session, mailbox);
-      if (removed.length) {
-        await memberships.updateMany({_id: {$in: removed.map(entry => entry._id)}}, {$set: {active: false}}, {session});
-      }
-      if (state.uidNext + additions.length > MAX_IMAP_UID) {
-        throw new Error("IMAP mailbox UID space exhausted");
-      } else if (additions.length) {
-        await memberships.insertMany(additions.map((item, index) => ({
-          _id: JSON.stringify([mailboxKey, state.uidNext + index]),
-          mailboxKey,
-          threadId,
-          messageId: item.messageId,
-          uid: state.uidNext + index,
-          active: true
-        })), {session});
-        await db.collection<MailClientUidMailboxRecord>(IMAP_UID_MAILBOXES_COLLECTION).updateOne(
-          {_id: mailboxKey}, {$inc: {uidNext: additions.length}}, {session}
-        );
-      }
-    }
+  return {
+    leftMailboxIds: expungedEntries.filter(entry => !locatedMailboxKeys.has(entry.mailboxKey)).map(entry => entry._id),
+    previous: threadMemberships.filter(entry => entry.active),
+    desired: located.filter(entry => !expunged.has(`${entry.mailboxKey}:${entry.messageId}`))
+  };
+}
+
+export function imapUidMailboxChanges(plans: MailClientUidThreadPlan[], existingStates: Map<string, MailClientUidMailboxRecord>, options: ImapUidSyncOptions): MailClientUidMailboxChange[] {
+  const changes = new Map<string, MailClientUidMailboxChange>();
+  plans.forEach(plan => {
+    const mailboxKeys = [...new Set([...plan.previous.map(entry => entry.mailboxKey), ...plan.desired.map(entry => entry.mailboxKey)])].sort();
+    mailboxKeys.forEach(mailboxKey => {
+      const wanted = plan.desired.filter(entry => entry.mailboxKey === mailboxKey);
+      const active = plan.previous.filter(entry => entry.mailboxKey === mailboxKey);
+      const removed = active.filter(entry => !wanted.some(item => item.messageId === entry.messageId));
+      const additions = wanted.filter(item => !active.some(entry => entry.messageId === item.messageId));
+      const change = changes.get(mailboxKey) ?? {mailboxKey, mailbox: null, removedIds: [], additions: [], touched: false};
+      changes.set(mailboxKey, {
+        mailboxKey,
+        mailbox: change.mailbox ?? wanted[0]?.mailbox ?? null,
+        removedIds: change.removedIds.concat(removed.map(entry => entry._id)),
+        additions: change.additions.concat(additions),
+        touched: change.touched || options.bumpUnchangedMailboxes || removed.length > 0 || additions.length > 0
+      });
+    });
+  });
+  return [...changes.values()]
+    .map(change => ({...change, mailbox: change.mailbox ?? existingStates.get(change.mailboxKey) ?? null}))
+    .filter(change => change.mailbox && change.touched)
+    .sort((left, right) => left.mailboxKey.localeCompare(right.mailboxKey));
+}
+
+async function applyMailboxChange(db: Db, session: ClientSession, change: MailClientUidMailboxChange): Promise<void> {
+  const memberships = db.collection<MailClientUidMembership>(IMAP_UID_MEMBERSHIPS_COLLECTION);
+  const state = await lockMailbox(db, session, change.mailbox);
+  if (change.removedIds.length) {
+    await memberships.updateMany({_id: {$in: change.removedIds}}, {$set: {active: false}}, {session});
+  }
+  if (state.uidNext + change.additions.length > MAX_IMAP_UID) {
+    throw new Error("IMAP mailbox UID space exhausted");
+  } else if (change.additions.length) {
+    await memberships.insertMany(change.additions.map((item, index) => ({
+      _id: JSON.stringify([change.mailboxKey, state.uidNext + index]),
+      mailboxKey: change.mailboxKey,
+      threadId: item.threadId,
+      messageId: item.messageId,
+      uid: state.uidNext + index,
+      active: true
+    })), {session});
+    await db.collection<MailClientUidMailboxRecord>(IMAP_UID_MAILBOXES_COLLECTION).updateOne(
+      {_id: change.mailboxKey}, {$inc: {uidNext: change.additions.length}}, {session}
+    );
+  }
+}
+
+async function synchroniseThreads(db: Db, session: ClientSession, threadIds: string[], options: ImapUidSyncOptions): Promise<void> {
+  await db.collection<MailClientUidCounter>(IMAP_UID_COUNTERS_COLLECTION).bulkWrite(
+    threadIds.map(threadId => ({updateOne: {filter: {_id: `thread:${threadId}`}, update: {$inc: {value: 1}}, upsert: true}})), {session}
+  );
+  const identities = threadIds.flatMap(threadIdValues);
+  const threads = await db.collection(INBOX_THREADS_COLLECTION).find({_id: {$in: identities}} as never, {session, projection: IMAP_UID_THREAD_PROJECTION}).toArray() as unknown as InboxThread[];
+  const threadsById = new Map(threads.map(thread => [String(thread["_id"]), thread]));
+  const presentIdentities = threads.flatMap(thread => threadIdValues(String(thread["_id"])));
+  const messages = presentIdentities.length
+    ? await db.collection(INBOX_MESSAGES_COLLECTION).find({threadId: {$in: presentIdentities}}, {session, projection: IMAP_UID_MESSAGE_PROJECTION}).sort({receivedAt: 1, sentAt: 1, _id: 1}).toArray() as unknown as InboxMessage[]
+    : [];
+  const memberships = db.collection<MailClientUidMembership>(IMAP_UID_MEMBERSHIPS_COLLECTION);
+  const allMemberships = await memberships.find({threadId: {$in: [...new Set(identities.map(String))]}}, {session}).toArray();
+  const plans = threadIds.map(threadId => threadUidPlan(
+    threadsById.get(threadId),
+    threadId,
+    messages.filter(message => String(message.threadId) === threadId),
+    allMemberships.filter(entry => String(entry.threadId) === threadId)
+  ));
+  const leftMailboxIds = plans.flatMap(plan => plan.leftMailboxIds);
+  if (leftMailboxIds.length) {
+    await memberships.updateMany({_id: {$in: leftMailboxIds}}, {$unset: {expunged: 1}}, {session});
+  }
+  const mailboxKeys = [...new Set(plans.flatMap(plan => [...plan.previous, ...plan.desired].map(entry => entry.mailboxKey)))];
+  const existingStates = mailboxKeys.length
+    ? await db.collection<MailClientUidMailboxRecord>(IMAP_UID_MAILBOXES_COLLECTION).find({_id: {$in: mailboxKeys}}, {session}).toArray()
+    : [];
+  const changes = imapUidMailboxChanges(plans, new Map(existingStates.map(state => [state._id, state])), options);
+  for (const change of changes) {
+    await applyMailboxChange(db, session, change);
   }
 }
 
@@ -150,8 +194,8 @@ export function imapUidWriteConflict(error: unknown): boolean {
   return codeName === "WriteConflict" || message.includes("Write conflict");
 }
 
-async function synchroniseThreadWithRetry(db: Db, client: MongoClient, threadId: string, options: ImapUidSyncOptions): Promise<void> {
-  const progress = {attempt: 0, completed: false};
+async function synchroniseThreadsWithRetry(db: Db, client: MongoClient, threadIds: string[], options: ImapUidSyncOptions): Promise<boolean> {
+  const progress = {attempt: 0, completed: false, synchronised: false};
   const attempts = Array.from({length: IMAP_UID_WRITE_CONFLICT_ATTEMPTS}, (_, index) => index);
   await attempts.reduce(async (previous, index) => {
     await previous;
@@ -161,12 +205,13 @@ async function synchroniseThreadWithRetry(db: Db, client: MongoClient, threadId:
       progress.attempt = index + 1;
       const session = client.startSession();
       try {
-        await session.withTransaction(async () => synchroniseThread(db, session, threadId, options));
+        await session.withTransaction(async () => synchroniseThreads(db, session, threadIds, options));
         progress.completed = true;
+        progress.synchronised = true;
       } catch (error) {
         const lastAttempt = progress.attempt === IMAP_UID_WRITE_CONFLICT_ATTEMPTS;
         if (lastAttempt || !imapUidWriteConflict(error)) {
-          debugLog("failed to synchronise IMAP UIDs for thread", threadId, (error as Error).message);
+          debugLog("failed to synchronise IMAP UIDs for", pluraliseWithCount(threadIds.length, "thread"), "starting", threadIds[0], (error as Error).message);
           progress.completed = true;
         }
       } finally {
@@ -174,11 +219,19 @@ async function synchroniseThreadWithRetry(db: Db, client: MongoClient, threadId:
       }
     }
   }, Promise.resolve());
+  return progress.synchronised;
 }
 
 export async function synchroniseImapThreadUids(db: Db, client: MongoClient, threadIds: string[], options: ImapUidSyncOptions = BUMP_UNCHANGED_MAILBOXES): Promise<void> {
-  for (const threadId of [...new Set(threadIds)].filter(Boolean).sort()) {
-    await synchroniseThreadWithRetry(db, client, threadId, options);
+  const uniqueThreadIds = [...new Set(threadIds)].filter(Boolean).sort();
+  const batches = chunk(uniqueThreadIds, IMAP_UID_SYNC_BATCH_SIZE);
+  for (const batch of batches) {
+    const synchronised = await synchroniseThreadsWithRetry(db, client, batch, options);
+    if (!synchronised && batch.length > 1) {
+      for (const threadId of batch) {
+        await synchroniseThreadsWithRetry(db, client, [threadId], options);
+      }
+    }
   }
 }
 
