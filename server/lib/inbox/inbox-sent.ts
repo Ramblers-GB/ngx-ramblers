@@ -15,7 +15,7 @@ export function sentFolderFilter(): Record<string, unknown> {
   return {$nin: foldersExcludedFromLiveMatch()};
 }
 
-export function sentThreadObjectIds(threadIds: string[]): Types.ObjectId[] {
+export function threadObjectIds(threadIds: string[]): Types.ObjectId[] {
   return threadIds
     .filter(threadId => Types.ObjectId.isValid(threadId) && String(new Types.ObjectId(threadId)) === threadId)
     .map(threadId => new Types.ObjectId(threadId));

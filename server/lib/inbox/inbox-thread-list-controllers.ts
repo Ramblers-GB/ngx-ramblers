@@ -7,11 +7,13 @@ import { envConfig } from "../env-config/env-config";
 import { errorResponse } from "../shared/error-response";
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
-import { InboxMessage, InboxThread, foldersExcludedFromInboxList, InboxThreadFolder, InboxThreadListResponse, InboxUnreadCountsResponse, InboxUserFolderQuery, InboxViewScope } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { InboxMessage, InboxThread, foldersExcludedFromInboxList, foldersExcludedFromLiveMatch, InboxThreadFolder, InboxThreadListResponse, InboxUnreadCountsResponse, InboxUserFolderQuery, InboxViewScope } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { MemberCookie } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { assignedInboxRoleTypesForMember, permittedInboxRoleTypes, permittedToReadJunk, requestMember, requestingMemberId } from "./inbox-access";
 import { defaultTenantSlug } from "./inbox-aliases";
-import { sentFolderFilter, sentMessageFilter, sentMessageRows, sentThreadObjectIds } from "./inbox-sent";
+import { sentFolderFilter, sentMessageFilter, sentMessageRows, threadObjectIds } from "./inbox-sent";
+import { inboxAddressSearch } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
+import { addressSearchConditions } from "./inbox-address-search";
 import { conversationCount, conversationCountsByRole, threadUnreadForMember, unreadConditionForMember, unreadConversationFilter } from "./inbox-unread-counts";
 const messageType = "inbox";
 const debugLog = debug(envConfig.logNamespace(messageType));
@@ -52,7 +54,8 @@ export async function listInboxThreads(req: Request, res: Response): Promise<voi
       }
       else {
         const junkMemberId = requestingMemberId(req);
-        const junkFilter = await threadSearchFilter({ tenantSlug: defaultTenantSlug(), folder: InboxThreadFolder.JUNK }, req.query.search);
+        const junkSweepCondition = isString(req.query.junkSweepId) && req.query.junkSweepId ? { "junkSweep.id": req.query.junkSweepId } : {};
+        const junkFilter = await threadSearchFilter({ tenantSlug: defaultTenantSlug(), folder: InboxThreadFolder.JUNK, ...junkSweepCondition }, req.query.search);
         const junkListFilter = req.query.unreadOnly === "true"
           ? { ...junkFilter, ...unreadConditionForMember(junkMemberId) }
           : junkFilter;
@@ -82,7 +85,10 @@ export async function listInboxThreads(req: Request, res: Response): Promise<voi
         const memberId = requestingMemberId(req);
         if (req.query.folder === InboxThreadFolder.SENT) {
           const sentSearchTermRaw = isString(req.query.search) ? req.query.search.trim() : "";
-          const outboundFilter: Record<string, unknown> = sentSearchTermRaw
+          const sentAddressSearch = inboxAddressSearch(sentSearchTermRaw);
+          const outboundFilter: Record<string, unknown> = sentAddressSearch
+            ? { ...sentMessageFilter(), $or: (await addressSearchConditions(sentAddressSearch)).messages }
+            : sentSearchTermRaw
             ? { ...sentMessageFilter(), $or: messageSearchOr({ $regex: escapeSearchRegex(sentSearchTermRaw), $options: "i" }) }
             : sentMessageFilter();
           const outboundMessages = await inboxMessageModel.find(outboundFilter)
@@ -90,7 +96,7 @@ export async function listInboxThreads(req: Request, res: Response): Promise<voi
           const sentThreadIds = Array.from(new Set(outboundMessages.map(message => String(message.threadId))));
           const sentFilter: Record<string, unknown> = {
             tenantSlug: defaultTenantSlug(),
-            _id: { $in: sentThreadObjectIds(sentThreadIds) },
+            _id: { $in: threadObjectIds(sentThreadIds) },
             roleType: isString(roleType) ? roleType : { $in: scopeRoleTypes },
             folder: sentFolderFilter()
           };
@@ -111,17 +117,8 @@ export async function listInboxThreads(req: Request, res: Response): Promise<voi
           const roleScopeFilter: Record<string, unknown> = {
             tenantSlug: defaultTenantSlug(),
             roleType: isString(roleType) ? roleType : { $in: scopeRoleTypes },
-            folder: req.query.folder === InboxThreadFolder.DELETED
-              ? InboxThreadFolder.DELETED
-              : { $nin: foldersExcludedFromInboxList() }
+            ...threadListLocation(req.query.folder === InboxThreadFolder.DELETED, userFolderId, isString(req.query.search) && inboxAddressSearch(req.query.search) !== null)
           };
-          if (req.query.folder !== InboxThreadFolder.DELETED) {
-            if (userFolderId === InboxUserFolderQuery.ALL) {
-              roleScopeFilter.userFolderId = {$ne: null};
-            } else {
-              roleScopeFilter.userFolderId = userFolderId || null;
-            }
-          }
           const scopeFilter = await threadSearchFilter(roleScopeFilter, req.query.search);
           const filter = req.query.unreadOnly === "true"
             ? { ...scopeFilter, ...unreadConditionForMember(memberId) }
@@ -143,6 +140,20 @@ export async function listInboxThreads(req: Request, res: Response): Promise<voi
     res.status(500).json({ request: { messageType }, error: errorResponse(error) });
   }
 }
+export function threadListLocation(deletedView: boolean, userFolderId: string | null, addressSearch: boolean): Record<string, unknown> {
+  if (deletedView) {
+    return { folder: InboxThreadFolder.DELETED };
+  }
+  else if (addressSearch && !userFolderId) {
+    return { folder: { $nin: foldersExcludedFromLiveMatch() } };
+  }
+  else if (userFolderId === InboxUserFolderQuery.ALL) {
+    return { folder: { $nin: foldersExcludedFromInboxList() }, userFolderId: { $ne: null } };
+  }
+  else {
+    return { folder: { $nin: foldersExcludedFromInboxList() }, userFolderId: userFolderId || null };
+  }
+}
 function escapeSearchRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -162,7 +173,19 @@ function messageSearchOr(rx: {
 }
 async function threadSearchFilter(baseFilter: Record<string, unknown>, search: unknown): Promise<Record<string, unknown>> {
   const term = isString(search) ? escapeSearchRegex(search.trim()) : "";
-  if (!term) {
+  const addressSearch = isString(search) ? inboxAddressSearch(search) : null;
+  if (addressSearch) {
+    const conditions = await addressSearchConditions(addressSearch);
+    const matchingThreadIds = await inboxMessageModel.distinct("threadId", { $or: conditions.messages });
+    return {
+      ...baseFilter,
+      $or: [
+        ...conditions.external,
+        { _id: { $in: threadObjectIds(matchingThreadIds.map(threadId => String(threadId))) } }
+      ]
+    };
+  }
+  else if (!term) {
     return baseFilter;
   }
   else {
@@ -177,7 +200,7 @@ async function threadSearchFilter(baseFilter: Record<string, unknown>, search: u
         { subject: rx },
         { "externalAddress.name": rx },
         { "externalAddress.email": rx },
-        { _id: { $in: matchingThreadIds } }
+        { _id: { $in: threadObjectIds(matchingThreadIds.map(threadId => String(threadId))) } }
       ]
     };
   }

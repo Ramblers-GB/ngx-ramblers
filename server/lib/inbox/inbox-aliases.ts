@@ -349,6 +349,11 @@ export async function siteInternalEmails(): Promise<Set<string>> {
   return new Set([...aliasEmails, ...identityEmails].map(normaliseEmail).filter(Boolean));
 }
 
+export async function siteInternalDomains(): Promise<Set<string>> {
+  const aliases = await derivedAliases();
+  return new Set(aliases.map(alias => emailDomain(alias.roleEmail)).filter(Boolean));
+}
+
 export async function internalEmailsForConnection(connection: InboxMailboxConnection): Promise<Set<string>> {
   const mailboxEmails = connection.gmailAccountEmail ? [normaliseEmail(connection.gmailAccountEmail)] : [];
   const aliases = await derivedAliasesForConnection(connection);

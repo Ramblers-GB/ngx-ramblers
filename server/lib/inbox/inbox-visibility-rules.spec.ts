@@ -1,6 +1,7 @@
 import expect from "expect";
 import { describe, it } from "mocha";
-import { specialVisibilityGrants } from "./inbox-visibility-rules";
+import { junkHasReaders, specialVisibilityGrants } from "./inbox-visibility-rules";
+import { InboxPrivacyMode } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 
 describe("specialVisibilityGrants (junk/other special-inbox visibility)", () => {
 
@@ -26,5 +27,22 @@ describe("specialVisibilityGrants (junk/other special-inbox visibility)", () => 
 
   it("denies when only roles the member does not hold are shared", () => {
     expect(specialVisibilityGrants({inboxVisibleToAllRoles: false, inboxVisibleToRoleTypes: ["social"]}, ["treasurer"])).toBe(false);
+  });
+});
+
+describe("junkHasReaders", () => {
+  it("is true when Junk is granted to everyone or to at least one role", () => {
+    expect(junkHasReaders({specialVisibility: {junk: {inboxVisibleToAllRoles: true}}})).toBe(true);
+    expect(junkHasReaders({specialVisibility: {junk: {inboxVisibleToAllRoles: false, inboxVisibleToRoleTypes: ["webmaster"]}}})).toBe(true);
+  });
+
+  it("is false when nobody has been granted Junk, so filtered mail would be unreachable", () => {
+    expect(junkHasReaders(undefined)).toBe(false);
+    expect(junkHasReaders({})).toBe(false);
+    expect(junkHasReaders({specialVisibility: {junk: {inboxVisibleToAllRoles: false, inboxVisibleToRoleTypes: []}}})).toBe(false);
+  });
+
+  it("is false in Private mode, whatever is granted", () => {
+    expect(junkHasReaders({privacyMode: InboxPrivacyMode.PRIVATE, specialVisibility: {junk: {inboxVisibleToAllRoles: true}}})).toBe(false);
   });
 });

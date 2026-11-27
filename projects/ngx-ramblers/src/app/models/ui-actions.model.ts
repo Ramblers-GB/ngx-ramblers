@@ -206,6 +206,7 @@ export enum StoredValue {
   INBOX_FILTER = "inbox-filter",
   INCLUDE_SECRETS = "include-secrets",
   INVITE_SECTION = "invite-section",
+  JUNK_SWEEP = "junk-sweep",
   LAT = "lat",
   LAYER = "layer",
   LEADERS = "leaders",

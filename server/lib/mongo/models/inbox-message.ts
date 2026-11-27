@@ -40,8 +40,12 @@ const inboxMessageSchema = new mongoose.Schema({
   attachments: [{type: inboxAttachment}],
   notifiedAt: {type: Number, default: null},
   conversationKey: {type: String, default: null, index: true},
-  calendarRsvp: {type: String, default: null}
+  calendarRsvp: {type: String, default: null},
+  junkReasons: [{type: String}]
 }, {collection: "inboxMessages"});
+
+inboxMessageSchema.index({"to.email": 1});
+inboxMessageSchema.index({"cc.email": 1});
 
 inboxMessageSchema.plugin(uniqueValidator);
 inboxMessageSchema.plugin(maintainImapUids);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { foldersExcludedFromInboxList, foldersExcludedFromLiveMatch, hiddenInboxFolders, InboxMessage, InboxMessageDirection, InboxReplyComposeResponse, InboxThread, InboxThreadFolder } from "../models/inbox.model";
+import { foldersExcludedFromInboxList, foldersExcludedFromLiveMatch, hiddenInboxFolders, InboxAddressSearchField, InboxAddressSearchScope, InboxMessage, InboxMessageDirection, InboxReplyComposeResponse, InboxSenderRuleScope, InboxThread, InboxThreadFolder } from "../models/inbox.model";
 import {
   collapseInboxSends,
+  inboxJunkSweepSenderSummary,
   inboxDisplayedAddressLine,
   inboxMessageRecipientLine,
   inboxSendWasSeparateCopies,
@@ -32,6 +33,12 @@ import {
   newestInboxMessage,
   INBOX_OPEN_INLINE_HTML_MAX,
   threadMessagesForOpen,
+  inboxAddressSearch,
+  inboxEmailSearch,
+  inboxFindablePeople,
+  inboxPersonName,
+  inboxPersonSearch,
+  inboxAddressSearchTerm,
   replyAllRecipients,
   uniqueInboxFolderSlug,
   validatedInboxColumnShare
@@ -601,5 +608,73 @@ describe("inboxThreadRowFrom and inboxThreadRowTo", () => {
     const bare = {lastDirection: InboxMessageDirection.OUTBOUND, externalAddress: {name: "", email: "jane@example.com"}} as InboxThread;
     expect(inboxThreadRowFrom(bare)).toBe("jane@example.com");
     expect(inboxThreadRowTo(bare, {name: null, email: "treasurer@group.org.uk"})).toBe("treasurer@group.org.uk");
+  });
+});
+
+describe("inboxJunkSweepSenderSummary", () => {
+  it("lists how many conversations each sender or domain accounts for", () => {
+    expect(inboxJunkSweepSenderSummary([
+      {scope: InboxSenderRuleScope.DOMAIN, value: "spammy.example.net", count: 9},
+      {scope: InboxSenderRuleScope.ADDRESS, value: "offers@example.com", count: 5}
+    ])).toBe("9 from spammy.example.net, 5 from offers@example.com");
+  });
+});
+
+describe("inboxAddressSearch", () => {
+  it("reads a person, an address or a domain from a from:, to: or any: search", () => {
+    expect(inboxAddressSearch("any:\"Andrew  Hickling\"")).toEqual({field: InboxAddressSearchField.ANY, scope: InboxAddressSearchScope.NAME, value: "Andrew Hickling"});
+    expect(inboxAddressSearch("from:Alice@Example.com")).toEqual({field: InboxAddressSearchField.FROM, scope: InboxAddressSearchScope.ADDRESS, value: "alice@example.com"});
+    expect(inboxAddressSearch("  TO: @example.com ")).toEqual({field: InboxAddressSearchField.TO, scope: InboxAddressSearchScope.DOMAIN, value: "example.com"});
+  });
+
+  it("treats anything else as an ordinary search", () => {
+    expect(inboxAddressSearch("alice@example.com")).toBeNull();
+    expect(inboxAddressSearch("from:alice")).toBeNull();
+    expect(inboxAddressSearch("any:\"\"")).toBeNull();
+    expect(inboxAddressSearch("any:\"alice@example.com\"")).toBeNull();
+    expect(inboxAddressSearch("cc:alice@example.com")).toBeNull();
+    expect(inboxAddressSearch("from:alice@example.com minutes")).toBeNull();
+    expect(inboxAddressSearch(null)).toBeNull();
+  });
+});
+
+describe("inboxAddressSearchTerm", () => {
+  it("writes each kind of search so that it reads back the same", () => {
+    const searches = [
+      inboxPersonSearch({name: "Andrew Hickling", email: "secretary@example.org.uk"}, InboxAddressSearchField.ANY),
+      inboxEmailSearch("Alice@Example.com", InboxAddressSearchScope.ADDRESS, InboxAddressSearchField.TO),
+      inboxEmailSearch("alice@example.com", InboxAddressSearchScope.DOMAIN, InboxAddressSearchField.FROM)
+    ];
+    expect(searches.map(search => inboxAddressSearchTerm(search))).toEqual(["any:\"Andrew Hickling\"", "to:alice@example.com", "from:@example.com"]);
+    expect(searches.map(search => inboxAddressSearch(inboxAddressSearchTerm(search)))).toEqual(searches);
+    expect(inboxAddressSearchTerm(null)).toBeNull();
+  });
+});
+
+describe("inboxPersonSearch", () => {
+  it("searches by name when there is one, and by address otherwise", () => {
+    expect(inboxPersonSearch({name: " \"Andrew Hickling\" ", email: "a@example.com"}, InboxAddressSearchField.FROM)).toEqual({field: InboxAddressSearchField.FROM, scope: InboxAddressSearchScope.NAME, value: "Andrew Hickling"});
+    expect(inboxPersonSearch({name: "a@example.com", email: "a@example.com"}, InboxAddressSearchField.ANY)).toEqual({field: InboxAddressSearchField.ANY, scope: InboxAddressSearchScope.ADDRESS, value: "a@example.com"});
+    expect(inboxPersonSearch({name: null, email: "not-an-address"}, InboxAddressSearchField.ANY)).toBeNull();
+  });
+
+  it("keeps apostrophes in names", () => {
+    expect(inboxPersonName("Seán O'Brien")).toBe("Seán O'Brien");
+  });
+});
+
+describe("inboxFindablePeople", () => {
+  it("lists each other person once, leaving out the group's own addresses", () => {
+    expect(inboxFindablePeople([
+      {name: "Andrew Hickling", email: "secretary@craven.example.org.uk"},
+      {name: "andrew hickling", email: "andrew_hickling@example.com"},
+      {name: null, email: "secretary@group.example.org.uk"},
+      {name: null, email: "walker@example.com"},
+      null,
+      {name: "No address", email: ""}
+    ], ["Secretary@group.example.org.uk"])).toEqual([
+      {name: "Andrew Hickling", email: "secretary@craven.example.org.uk"},
+      {name: null, email: "walker@example.com"}
+    ]);
   });
 });

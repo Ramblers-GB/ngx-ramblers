@@ -9,6 +9,15 @@ const inboxAddress = new Schema({
   email: {type: String, required: true}
 }, {_id: false});
 
+const inboxJunkSweep = new Schema({
+  id: {type: String, required: true},
+  sweptAt: {type: Number, required: true},
+  sweptByMemberId: {type: String, default: null},
+  previousFolder: {type: String, required: true},
+  previousUserFolderId: {type: String, default: null},
+  previousUnread: {type: Boolean, default: false}
+}, {_id: false});
+
 const inboxThreadSchema = new mongoose.Schema({
   tenantSlug: {type: String, required: true, index: true},
   roleType: {type: String, required: true, index: true},
@@ -27,10 +36,12 @@ const inboxThreadSchema = new mongoose.Schema({
   deliveredTo: {type: inboxAddress, default: null},
   unread: {type: Boolean, default: true, index: true},
   readByMemberIds: {type: [String], default: [], index: true},
-  conversationKey: {type: String, default: null, index: true}
+  conversationKey: {type: String, default: null, index: true},
+  junkSweep: {type: inboxJunkSweep, default: null}
 }, {collection: "inboxThreads"});
 
 inboxThreadSchema.index({tenantSlug: 1, slug: 1, lastSeenAt: -1});
+inboxThreadSchema.index({"junkSweep.id": 1}, {sparse: true});
 inboxThreadSchema.plugin(uniqueValidator);
 inboxThreadSchema.plugin(maintainImapUids);
 

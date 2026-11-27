@@ -1,7 +1,7 @@
 import expect from "expect";
 import { describe, it } from "mocha";
 import { InboxMessage, InboxMessageDirection, InboxThread } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
-import { isRecentSentCopy, sentMessageRows, sentThreadObjectIds } from "./inbox-sent";
+import { isRecentSentCopy, sentMessageRows, threadObjectIds } from "./inbox-sent";
 
 describe("inbox-sent", () => {
 
@@ -168,10 +168,10 @@ describe("inbox-sent", () => {
     });
   });
 
-  describe("sentThreadObjectIds", () => {
+  describe("threadObjectIds", () => {
 
     it("keeps 24-character hex ids and drops anything else", () => {
-      const ids = sentThreadObjectIds(["6abb05d2d7a000b428ab045b", "not-an-id", "6abb05d2d7a000b428ab045b"]);
+      const ids = threadObjectIds(["6abb05d2d7a000b428ab045b", "not-an-id", "6abb05d2d7a000b428ab045b"]);
       expect(ids.map(id => String(id))).toEqual(["6abb05d2d7a000b428ab045b", "6abb05d2d7a000b428ab045b"]);
     });
   });

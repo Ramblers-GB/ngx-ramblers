@@ -1,4 +1,5 @@
-import { ButtonDropdownPlacement } from "../../../models/button-dropdown.model";
+import { ButtonDropdownItem, ButtonDropdownItemType, ButtonDropdownPlacement } from "../../../models/button-dropdown.model";
+import { ButtonDropdownComponent } from "../../../modules/common/button-dropdown/button-dropdown";
 import {EmailCompositionListComponent} from "../../../modules/common/email-compositions/email-composition-list.component";
 import {InboxMessageComponent} from "./inbox-message.component";
 import {InboxLayoutService} from "../../../services/inbox/inbox-layout.service";
@@ -10,7 +11,7 @@ import { Subscription } from "rxjs";
 import { CommonModule, DatePipe } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faArrowDownWideShort, faArrowLeft, faArrowUpWideShort, faBan, faBars, faBell, faBellSlash, faChevronDown, faChevronLeft, faChevronRight, faCircleCheck, faCompress, faEnvelope, faEnvelopeOpen, faExpand, faFilter, faFolder, faGripLines, faIdBadge, faInbox, faLayerGroup, faListCheck, faPaperPlane, faPenToSquare, faFileLines, faPlus, faReply, faReplyAll, faRotateRight, faSearch, faShare, faSliders, faSpinner, faTableColumns, faTableList, faTrash, faTriangleExclamation, faUndo, faUser, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faArrowDownWideShort, faArrowLeft, faArrowUpWideShort, faBan, faBars, faBell, faBellSlash, faChevronDown, faChevronLeft, faChevronRight, faCircleCheck, faCircleExclamation, faCompress, faEnvelope, faEnvelopeOpen, faExpand, faFilter, faFolder, faGripLines, faIdBadge, faInbox, faLayerGroup, faListCheck, faPaperPlane, faPenToSquare, faFileLines, faPlus, faReply, faReplyAll, faRotateRight, faSearch, faShare, faSliders, faSpinner, faTableColumns, faTableList, faTrash, faTriangleExclamation, faUndo, faUser, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { AdminSettingsPath, AdminPath } from "../../../models/admin-route-paths.model";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { isArray, isString, isUndefined, kebabCase, uniqBy, values } from "es-toolkit/compat";
@@ -19,7 +20,7 @@ import { SectionToggleTab } from "../../../models/section-toggle.model";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
 import { InboxService } from "../../../services/inbox/inbox.service";
 import { InboxReplyHandoffService } from "../../../services/inbox/inbox-reply-handoff.service";
-import { addressLabel, aliasMailboxAddresses, aliasMailboxExtraCaption, aliasMailboxHeading, aliasMailboxLabel, collapseInboxSends, formatInboxAddress, inboxDisplayedAddressLine, inboxFolderMovedToTrash, inboxMessageIdsEqual, inboxMessageMatchingId, inboxMessageRecipientLine, inboxSendWasSeparateCopies, inboxThreadHeaderFrom, inboxThreadHeaderTo, inboxThreadId, inboxThreadLocationLabel, inboxThreadRoleLine, inboxThreadRowFrom, inboxThreadRowPreview, inboxThreadRowTo, inboxThreadUrlSlug, inboxUserFolderIdFromView, inboxUserFolderView, isInboxUserFolderView, newestInboxMessage, replyAllRecipients, validatedInboxColumnShare } from "../../../functions/inbox-thread";
+import { addressLabel, aliasMailboxAddresses, aliasMailboxExtraCaption, aliasMailboxHeading, aliasMailboxLabel, collapseInboxSends, formatInboxAddress, inboxDisplayedAddressLine, inboxFolderMovedToTrash, inboxJunkReasonLabels, inboxJunkSweepSenderSummary, inboxMessageIdsEqual, inboxMessageMatchingId, inboxMessageRecipientLine, inboxAddressSearchTerm, inboxEmailSearch, inboxFindablePeople, inboxPersonName, inboxPersonSearch, inboxMessageToAddresses, inboxSendWasSeparateCopies, inboxThreadHeaderFrom, inboxThreadHeaderTo, inboxThreadId, inboxThreadLocationLabel, inboxThreadRoleLine, inboxThreadRowFrom, inboxThreadRowPreview, inboxThreadRowTo, inboxThreadUrlSlug, inboxUserFolderIdFromView, inboxUserFolderView, isInboxUserFolderView, newestInboxMessage, replyAllRecipients, validatedInboxColumnShare } from "../../../functions/inbox-thread";
 import { InboxPushSubscriptionService } from "../../../services/inbox/inbox-push-subscription.service";
 import { InboxNotificationService } from "../../../services/inbox/inbox-notification.service";
 import { WebSocketClientService } from "../../../services/websockets/websocket-client.service";
@@ -35,6 +36,15 @@ import {
   InboxReplyComposeResponse,
   InboxThread,
   InboxThreadMessagesResponse,
+  InboxSelectionAction,
+  InboxJunkSweepPreview,
+  InboxJunkSweepResult,
+  InboxSenderRuleTarget,
+  INBOX_SELECTION_FOLDER_PREFIX,
+  InboxAddressSearchField,
+  InboxAddressSearchScope,
+  InboxSenderContextMenu,
+  InboxSenderRuleScope,
   InboxThreadFolder,
   InboxViewScope,
   InboxKeyboardRegion,
@@ -63,7 +73,6 @@ import { StringUtilsService } from "../../../services/string-utils.service";
 import { SystemConfigService } from "../../../services/system/system-config.service";
 import { PageComponent } from "../../../page/page.component";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
-import { BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective } from "ngx-bootstrap/dropdown";
 import { InboxOrphanedThreadsComponent } from "./inbox-orphaned-threads.component";
 import { CommitteeUnassignedRolesComponent } from "../system-settings/committee/committee-unassigned-roles";
 import { ResizerComponent, ResizerOrientation, ResizerVariant } from "../../../modules/common/resizer/resizer";
@@ -73,12 +82,13 @@ import { CommitteeConfigService } from "../../../services/committee/commitee-con
 import { CommitteeReferenceData } from "../../../services/committee/committee-reference-data";
 import { ThumbnailHeadingFrameComponent } from "../../../modules/common/thumbnail-heading-frame/thumbnail-heading-frame";
 import { SearchInputComponent } from "../../../modules/common/search-input/search-input";
+import { emailDomain } from "../../../functions/strings";
 import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-config";
 
 @Component({
   selector: "app-inbox",
   providers: [InboxLayoutService, InboxMessageRenderingService, InboxConversationsService, ...DELAYED_TOOLTIP_PROVIDERS],
-  imports: [EmailCompositionListComponent, InboxMessageComponent, CommonModule, FormsModule, FontAwesomeModule, PageComponent, DatePipe, TooltipDirective, BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective, ResizerComponent, RouterLink, MaximisablePanelComponent, InboxOrphanedThreadsComponent, CommitteeUnassignedRolesComponent, SectionToggle, ThumbnailHeadingFrameComponent, SearchInputComponent],
+  imports: [EmailCompositionListComponent, InboxMessageComponent, CommonModule, FormsModule, FontAwesomeModule, PageComponent, DatePipe, TooltipDirective, ButtonDropdownComponent, ResizerComponent, RouterLink, MaximisablePanelComponent, InboxOrphanedThreadsComponent, CommitteeUnassignedRolesComponent, SectionToggle, ThumbnailHeadingFrameComponent, SearchInputComponent],
   styleUrls: ["./inbox.component.sass"],
   template: `
     <app-page pageTitle="Mail" [showTitle]="false" [showBreadcrumb]="!layout.mobile">
@@ -477,6 +487,9 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
                           [attr.data-mailbox-view]="InboxThreadFolder.JUNK"
                           (click)="selectMailboxView(InboxThreadFolder.JUNK)">
                     <fa-icon [icon]="faBan" class="me-2"/><span class="inbox-nav-label">Junk</span>
+                    @if (junkCount > 0) {
+                      <span class="inbox-nav-count">{{ junkCount }}</span>
+                    }
                   </button>
                 }
                 <button class="inbox-nav-node" type="button" [class.active]="viewingDeleted"
@@ -506,41 +519,12 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
                 [queryParamKey]="StoredValue.MAIL_GROUPING"
                 (selectedTabChange)="onGroupingModeChange($event)"/>
               @if (!viewingDrafts && selectedConversationCount > 0) {
-                <div class="btn-group flex-shrink-0" dropdown container="body" placement="bottom left" [isDisabled]="busy">
-                  <button dropdownToggle type="button" class="btn btn-sm btn-primary dropdown-toggle text-nowrap" [disabled]="busy">
-                    @if (deletingSelected) {
-                      <fa-icon [icon]="faSpinner" animation="spin" class="me-2"/>Deleting {{selectedConversationCount}}…
-                    } @else {
-                      <fa-icon [icon]="faListCheck" class="me-2"/>{{selectedConversationCount}} selected
-                    }
-                  </button>
-                  <ul *dropdownMenu class="dropdown-menu" role="menu">
-                    <li role="menuitem"><button class="dropdown-item" type="button" (click)="markSelected(false)"><fa-icon [icon]="faEnvelopeOpen" class="me-2"/>Mark as read</button></li>
-                    <li role="menuitem"><button class="dropdown-item" type="button" (click)="markSelected(true)"><fa-icon [icon]="faEnvelope" class="me-2"/>Mark as unread</button></li>
-                    @if (viewingJunk) {
-                      <li role="menuitem"><button class="dropdown-item" type="button" (click)="moveSelectedJunk()"><fa-icon [icon]="faInbox" class="me-2"/>Not junk — move to inbox</button></li>
-                    }
-                    @if (viewingDeleted) {
-                      <li role="menuitem"><button class="dropdown-item" type="button" (click)="restoreSelectedDeleted()"><fa-icon [icon]="faInbox" class="me-2"/>Restore to inbox</button></li>
-                    }
-                    @if (viewingUserFolder || viewingAllFolders) {
-                      <li role="menuitem"><button class="dropdown-item" type="button" (click)="moveSelectedToUserFolder(null)"><fa-icon [icon]="faInbox" class="me-2"/>Move to inbox</button></li>
-                    }
-                    @if (canFileSelectedConversations && foldersForMoveMenu.length > 0) {
-                      <li><hr class="dropdown-divider"></li>
-                      <li class="dropdown-header">Move to folder</li>
-                      @for (folder of foldersForMoveMenu; track folder.id) {
-                        <li role="menuitem">
-                          <button class="dropdown-item" type="button" (click)="moveSelectedToUserFolder(folder.id)">
-                            <fa-icon [icon]="faFolder" class="me-2"/>{{ folder.name }}
-                          </button>
-                        </li>
-                      }
-                    }
-                    <li><hr class="dropdown-divider"></li>
-                    <li role="menuitem"><button class="dropdown-item text-danger" type="button" (click)="deleteSelected()"><fa-icon [icon]="faTrash" class="me-2"/>Delete</button></li>
-                  </ul>
-                </div>
+                <app-button-dropdown class="flex-shrink-0" compact buttonClass="btn btn-sm btn-primary text-nowrap"
+                                     container="body" [placement]="ButtonDropdownPlacement.BOTTOM_LEFT"
+                                     [label]="deletingSelected ? 'Deleting ' + selectedConversationCount + '…' : selectedConversationCount + ' selected'"
+                                     [icon]="deletingSelected ? faSpinner : faListCheck" [iconSpin]="deletingSelected"
+                                     [items]="selectionActionItems" [disabled]="busy"
+                                     (itemSelect)="runSelectionAction($event)"/>
               }
               @if (threadListTotalCount > 0 || conversationSearchTerm) {
                 <app-search-input class="flex-grow-1 min-w-0" [small]="true"
@@ -549,7 +533,29 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
                                   [disabled]="selectingAllConversations"
                                   placeholder="Search conversations..."/>
               }
+              @if (viewingJunk && canReadJunk && !junkSweepPreview && !junkSweepId) {
+                <button type="button" class="btn btn-sm btn-quiet text-nowrap flex-shrink-0 ms-auto" [disabled]="busy || junkSweepRunning" (click)="applyJunkRules()"
+                        tooltip="Apply your Junk rules to existing mail: moves conversations from senders and domains you have marked as Junk. Private mailboxes are left alone.">
+                  <fa-icon [icon]="junkSweepRunning ? faSpinner : faFilter" [animation]="junkSweepRunning ? 'spin' : undefined" class="me-1"/>Apply rules
+                </button>
+              }
             </div>
+            @if (viewingJunk && junkSweepReport && !junkSweepId) {
+              <div class="alert alert-success py-2 mt-2 mb-0 d-flex align-items-center">
+                <fa-icon [icon]="faFilter" class="me-2"/>
+                <div class="flex-grow-1">
+                  <strong>Junk rules applied</strong>
+                  <span class="ms-1">{{ junkSweepReportDetail }}</span>
+                  @if (junkSweepReport.sweepId) {
+                    <a href="" class="ms-2 fw-bold" (click)="$event.preventDefault(); showJunkSweep(junkSweepReport)">Show them</a>
+                    <a href="" class="ms-2 fw-bold" (click)="$event.preventDefault(); undoJunkSweep(junkSweepReport.sweepId)">Undo</a>
+                  }
+                </div>
+                <button class="inbox-nav-toggle flex-shrink-0 ms-2" type="button" aria-label="Dismiss" (click)="junkSweepReport = null">
+                  <fa-icon [icon]="faXmark"/>
+                </button>
+              </div>
+            }
           </div>
           @if (!viewingDrafts && threads.length > 0 && !layout.compactList) {
             <div class="d-flex align-items-center gap-2 pe-2 pb-2 inbox-list-toolbar">
@@ -592,6 +598,42 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
               } @else {
                 <div><strong class="d-block">All conversations selected</strong>{{selectedConversationCount}} conversations in this view are selected.</div>
               }
+            </div>
+          }
+          @if (junkSweepPreview) {
+            <div class="alert alert-warning d-flex align-items-start gap-2 mx-2 mb-2 px-2 py-2">
+              <fa-icon [icon]="faBan" class="mt-1"/>
+              <div class="flex-grow-1">
+                <strong class="d-block">Move earlier mail from them to Junk too?</strong>
+                {{ junkSweepPreviewDetail }}
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                  <button type="button" class="btn btn-sm btn-primary" [disabled]="busy || junkSweepRunning" (click)="runJunkSweep()">
+                    <fa-icon [icon]="junkSweepRunning ? faSpinner : faBan" [animation]="junkSweepRunning ? 'spin' : undefined" class="me-1"/>Move {{ junkSweepPreview.total }} to Junk
+                  </button>
+                  <button type="button" class="btn btn-sm btn-secondary" [disabled]="junkSweepRunning" (click)="dismissJunkSweepPreview()">
+                    <fa-icon [icon]="faXmark" class="me-1"/>Not now
+                  </button>
+                </div>
+              </div>
+            </div>
+          }
+          @if (viewingJunk && junkSweepId) {
+            <div class="alert alert-warning d-flex align-items-start gap-2 mx-2 mb-2 px-2 py-2">
+              <fa-icon [icon]="faFilter" class="mt-1"/>
+              <div class="flex-grow-1">
+                <strong class="d-block">Moved to Junk by your sweep{{ junkSweepViewSweptAt ? " on " + (junkSweepViewSweptAt | date: UIDateFormat.DAY_MONTH_YEAR_ABBREVIATED) : "" }}</strong>
+                {{ junkSweepViewDetail }}
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                  @if (threadListTotalCount > 0) {
+                    <button type="button" class="btn btn-sm btn-primary" [disabled]="busy || junkSweepRunning" (click)="undoJunkSweep()">
+                      <fa-icon [icon]="junkSweepRunning ? faSpinner : faUndo" [animation]="junkSweepRunning ? 'spin' : undefined" class="me-1"/>Move all back
+                    </button>
+                  }
+                  <button type="button" class="btn btn-sm btn-secondary" [disabled]="junkSweepRunning" (click)="showAllJunk()">
+                    <fa-icon [icon]="faBan" class="me-1"/>Show all Junk
+                  </button>
+                </div>
+              </div>
             </div>
           }
           <div class="inbox-thread-list" [class.inbox-list-compact]="layout.compactList" [class.inbox-list-has-location]="panel.maximised && !layout.mobile && !viewingDrafts" [class.inbox-list-range-selecting]="rangeSelectActive" tabindex="0" (scroll)="rememberListPosition($event)"
@@ -651,6 +693,7 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
                  (pointerdown)="onThreadRowPointerDown($event, thread)"
                  (touchstart)="startThreadSwipe($event)"
                  (touchend)="finishThreadSwipe($event, thread)"
+                 (contextmenu)="openSenderContextMenu($event, thread)"
                  (click)="selectThread(thread, $event)">
               @if (layout.compactList) {
                 <input type="checkbox" class="form-check-input m-0"
@@ -745,16 +788,43 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
               <div class="me-auto">
                 <h5 class="mb-1">{{selectedThread.subject || selectedThread.normalisedSubject || "(no subject)"}}</h5>
                 @if (threadFromLabel(); as fromLabel) {
-                  <small class="text-muted d-block">From {{ fromLabel }}</small>
+                  <small class="text-muted d-block">From {{ fromLabel }}
+                    @if (threadFromPerson(); as fromPerson) {
+                      <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" (click)="findSearch(personSearchTerm(fromPerson, InboxAddressSearchField.ANY))"
+                              tooltip="Find all messages with {{ personLabel(fromPerson) }}, from any of their addresses">
+                        <fa-icon [icon]="faSearch" class="me-1"/>Find all
+                      </button>
+                    }
+                  </small>
                 }
                 @if (threadToLabel(); as toLabel) {
-                  <small class="text-muted d-block">{{ threadToPrefix() }}{{ toLabel }}</small>
+                  <small class="text-muted d-block">{{ threadToPrefix() }}{{ toLabel }}
+                    @if (threadToPeople(); as toPeople) {
+                      @if (toPeople.length === 1) {
+                        <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" (click)="findSearch(personSearchTerm(toPeople[0], InboxAddressSearchField.ANY))"
+                                tooltip="Find all messages with {{ personLabel(toPeople[0]) }}, from any of their addresses">
+                          <fa-icon [icon]="faSearch" class="me-1"/>Find all
+                        </button>
+                      } @else if (toPeople.length > 1) {
+                        <app-button-dropdown class="d-inline-block ms-1 align-baseline" compact buttonClass="btn btn-link btn-sm p-0"
+                                             container="body" [placement]="ButtonDropdownPlacement.BOTTOM_LEFT"
+                                             label="Find all" [icon]="faSearch" [items]="threadToFindItems(toPeople)"
+                                             (itemSelect)="findSearch($event)"/>
+                      }
+                    }
+                  </small>
                 }
               </div>
               @if (!layout.mobile && !conversationPanel.maximised) {
-                <button class="btn btn-quiet btn-icon flex-shrink-0" type="button" (click)="conversationPanel.toggle()"
-                        aria-label="Maximise conversation" tooltip="Maximise this conversation to fill the screen">
-                  <fa-icon [icon]="faExpand"/>
+                <button class="btn btn-quiet text-nowrap flex-shrink-0" type="button" (click)="conversationPanel.toggle()"
+                        tooltip="Maximise this conversation to fill the screen">
+                  <fa-icon [icon]="faExpand" class="me-1"/>Maximise
+                </button>
+              }
+              @if (canMarkSelectedThreadJunk) {
+                <button class="btn btn-quiet text-nowrap flex-shrink-0" type="button" [disabled]="busy" (click)="markCurrentThreadJunk()"
+                        tooltip="Move this conversation to Junk, and send later mail from this sender straight to Junk">
+                  <fa-icon [icon]="faBan" class="me-1"/>Junk
                 </button>
               }
               @if (selectedThread.folder === InboxThreadFolder.JUNK) {
@@ -762,7 +832,7 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
                   <fa-icon [icon]="faInbox" class="me-1"></fa-icon>
                   Not junk
                 </button>
-                <button class="btn btn-sm btn-grey-danger text-nowrap flex-shrink-0" type="button" [disabled]="busy" (click)="deleteCurrentThread()">
+                <button class="btn btn-grey-danger text-nowrap flex-shrink-0" type="button" [disabled]="busy" (click)="deleteCurrentThread()">
                   <fa-icon [icon]="faTrash" class="me-1"></fa-icon>
                   Delete
                 </button>
@@ -772,12 +842,27 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
                   <fa-icon [icon]="faInbox" class="me-1"></fa-icon>
                   Restore
                 </button>
-                <button class="btn btn-sm btn-grey-danger text-nowrap flex-shrink-0" type="button" [disabled]="busy" (click)="deleteCurrentThread()">
+                <button class="btn btn-grey-danger text-nowrap flex-shrink-0" type="button" [disabled]="busy" (click)="deleteCurrentThread()">
                   <fa-icon [icon]="faTrash" class="me-1"></fa-icon>
                   Delete forever
                 </button>
               }
             </div>
+            @if (selectedThreadJunkReasons.length > 0 || selectedThreadSweptAt) {
+              <div class="alert alert-warning d-flex align-items-start mb-3">
+                <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
+                <div>
+                  <strong class="d-block">Filed as junk</strong>
+                  @if (selectedThreadSweptAt) {
+                    Moved here on {{ selectedThreadSweptAt | date: UIDateFormat.DAY_MONTH_YEAR_ABBREVIATED }} when Junk rules were applied to existing mail.
+                  }
+                  @if (selectedThreadJunkReasons.length > 0) {
+                    {{ selectedThreadJunkReasons.join(", ") }}.
+                  }
+                  If this is wrong, choose Not junk and later mail from this sender will go to the inbox.
+                </div>
+              </div>
+            }
           }
           <div class="inbox-detail" [attr.tabindex]="readingOnMobile ? 0 : null" role="region" aria-label="Conversation messages">
           @if (viewingDrafts) {
@@ -816,6 +901,35 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
               <span class="ms-1">{{notifyTarget.alertMessage}}</span>
             </div>
           </div>
+        </div>
+      }
+      @if (senderContextMenu; as menu) {
+        <div class="dropdown-menu show inbox-sender-menu" role="menu" [style.left.px]="menu.x" [style.top.px]="menu.y"
+             (click)="$event.stopPropagation()" (contextmenu)="$event.preventDefault()">
+          <h6 class="dropdown-header text-truncate">{{ personLabel(menu.address) }}
+            @if (personNamed(menu.address)) {
+              <small class="d-block fw-normal">{{ menu.address.email }}</small>
+            }
+          </h6>
+          <button type="button" class="dropdown-item" role="menuitem" (click)="findSearch(personSearchTerm(menu.address, InboxAddressSearchField.ANY))">
+            <fa-icon [icon]="faUser" class="me-2"/>All messages with them
+          </button>
+          <button type="button" class="dropdown-item" role="menuitem" (click)="findSearch(personSearchTerm(menu.address, InboxAddressSearchField.FROM))">
+            <fa-icon [icon]="faInbox" class="me-2"/>Messages from them
+          </button>
+          <button type="button" class="dropdown-item" role="menuitem" (click)="findSearch(personSearchTerm(menu.address, InboxAddressSearchField.TO))">
+            <fa-icon [icon]="faPaperPlane" class="me-2"/>Messages to them
+          </button>
+          @if (personNamed(menu.address)) {
+            <button type="button" class="dropdown-item" role="menuitem" (click)="findSearch(emailSearchTerm(menu.address.email, InboxAddressSearchScope.ADDRESS))">
+              <fa-icon [icon]="faEnvelope" class="me-2"/>Only this address
+            </button>
+          }
+          @if (menu.domain) {
+            <button type="button" class="dropdown-item" role="menuitem" (click)="findSearch(emailSearchTerm(menu.address.email, InboxAddressSearchScope.DOMAIN))">
+              <fa-icon [icon]="faSearch" class="me-2"/>Anyone at {{ menu.domain }}
+            </button>
+          }
         </div>
       }
     </app-page>
@@ -874,6 +988,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly faFilter = faFilter;
   protected readonly faListCheck = faListCheck;
   protected readonly faCircleCheck = faCircleCheck;
+  protected readonly faCircleExclamation = faCircleExclamation;
   protected readonly faSpinner = faSpinner;
   protected readonly faChevronDown = faChevronDown;
   protected readonly faChevronLeft = faChevronLeft;
@@ -904,6 +1019,10 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   ];
   protected readonly InboxReadFilter = InboxReadFilter;
   protected readonly InboxThreadFolder = InboxThreadFolder;
+  protected readonly InboxSenderRuleScope = InboxSenderRuleScope;
+  protected readonly InboxAddressSearchField = InboxAddressSearchField;
+  protected readonly InboxAddressSearchScope = InboxAddressSearchScope;
+  protected readonly ButtonDropdownPlacement = ButtonDropdownPlacement;
   protected readonly ResizerOrientation = ResizerOrientation;
   protected readonly ResizerVariant = ResizerVariant;
   protected readonly isInboxGeneralRoleType = isInboxGeneralRoleType;
@@ -1137,6 +1256,218 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
 
   get canFileSelectedConversations(): boolean {
     return this.canDragThreads && this.userFolders.length > 0;
+  }
+
+  get canMarkSelectedJunk(): boolean {
+    return this.canDragThreads && this.canReadJunk;
+  }
+
+  get selectionActionItems(): ButtonDropdownItem[] {
+    const showFolders = this.canFileSelectedConversations && this.foldersForMoveMenu.length > 0;
+    return [
+      {id: InboxSelectionAction.MARK_READ, label: "Mark as read", icon: faEnvelopeOpen},
+      {id: InboxSelectionAction.MARK_UNREAD, label: "Mark as unread", icon: faEnvelope},
+      {id: InboxSelectionAction.NOT_JUNK, label: "Not junk — move to inbox", icon: faInbox, hidden: !this.viewingJunk},
+      {id: InboxSelectionAction.JUNK_SENDER, label: "Junk", extraLabel: "and the sender's later mail", icon: faBan, hidden: !this.canMarkSelectedJunk},
+      {id: InboxSelectionAction.JUNK_DOMAIN, label: "Junk", extraLabel: "and anything from the sender's domain", icon: faBan, hidden: !this.canMarkSelectedJunk},
+      {id: InboxSelectionAction.RESTORE, label: "Restore to inbox", icon: faInbox, hidden: !this.viewingDeleted},
+      {id: InboxSelectionAction.MOVE_TO_INBOX, label: "Move to inbox", icon: faInbox, hidden: !(this.viewingUserFolder || this.viewingAllFolders)},
+      {id: InboxSelectionAction.FOLDER_DIVIDER, type: ButtonDropdownItemType.DIVIDER, hidden: !showFolders},
+      {id: InboxSelectionAction.MOVE_TO_FOLDER_HEADER, label: "Move to folder", type: ButtonDropdownItemType.HEADER, hidden: !showFolders},
+      ...(showFolders ? this.foldersForMoveMenu.map(folder => ({id: `${INBOX_SELECTION_FOLDER_PREFIX}${folder.id}`, label: folder.name, icon: faFolder})) : []),
+      {id: InboxSelectionAction.DELETE_DIVIDER, type: ButtonDropdownItemType.DIVIDER},
+      {id: InboxSelectionAction.DELETE, label: "Delete", icon: faTrash, danger: true}
+    ];
+  }
+
+  async runSelectionAction(id: string): Promise<void> {
+    if (id.startsWith(INBOX_SELECTION_FOLDER_PREFIX)) {
+      await this.moveSelectedToUserFolder(id.slice(INBOX_SELECTION_FOLDER_PREFIX.length));
+    } else if (id === InboxSelectionAction.MARK_READ) {
+      await this.markSelected(false);
+    } else if (id === InboxSelectionAction.MARK_UNREAD) {
+      await this.markSelected(true);
+    } else if (id === InboxSelectionAction.NOT_JUNK) {
+      await this.moveSelectedJunk();
+    } else if (id === InboxSelectionAction.JUNK_SENDER) {
+      await this.markSelectedJunk(InboxSenderRuleScope.ADDRESS);
+    } else if (id === InboxSelectionAction.JUNK_DOMAIN) {
+      await this.markSelectedJunk(InboxSenderRuleScope.DOMAIN);
+    } else if (id === InboxSelectionAction.RESTORE) {
+      await this.restoreSelectedDeleted();
+    } else if (id === InboxSelectionAction.MOVE_TO_INBOX) {
+      await this.moveSelectedToUserFolder(null);
+    } else if (id === InboxSelectionAction.DELETE) {
+      await this.deleteSelected();
+    }
+  }
+
+  get canMarkSelectedThreadJunk(): boolean {
+    const folder = this.selectedThread?.folder;
+    return Boolean(this.selectedThread)
+      && this.canReadJunk
+      && folder !== InboxThreadFolder.JUNK
+      && folder !== InboxThreadFolder.DELETED
+      && folder !== InboxThreadFolder.SENT
+      && folder !== InboxThreadFolder.DRAFTS
+      && this.selectedThread.lastDirection === InboxMessageDirection.INBOUND;
+  }
+
+  get selectedThreadJunkReasons(): string[] {
+    return this.selectedThread?.folder === InboxThreadFolder.JUNK ? inboxJunkReasonLabels(this.displayMessages) : [];
+  }
+
+  async markSelectedJunk(scope: InboxSenderRuleScope): Promise<void> {
+    await this.markThreadIdsJunk(this.selectedActionIds(), scope);
+  }
+
+  async markCurrentThreadJunk(): Promise<void> {
+    const ids = this.selectedThread ? [...new Set(this.conversationActionThreads(this.selectedThread).map(thread => this.threadIdOf(thread)))] : [];
+    await this.markThreadIdsJunk(ids, InboxSenderRuleScope.ADDRESS);
+  }
+
+  private async markThreadIdsJunk(ids: string[], scope: InboxSenderRuleScope): Promise<void> {
+    if (ids.length > 0) {
+      this.busy = true;
+      try {
+        const result = await this.inboxService.markThreadsJunk(ids, scope);
+        if (this.selectedThreadId && ids.includes(this.selectedThreadId)) {
+          this.selectedThread = null;
+          this.selectedThreadId = null;
+          this.clearSelectedMessages();
+          this.syncThreadToUrl(null);
+        }
+        this.clearThreadSelection();
+        await this.refresh(false);
+        const remembered = result.remembered.length > 0 ? ` Later mail from ${result.remembered.join(", ")} will go straight to Junk.` : "";
+        const refused = result.refused.length > 0 ? ` Not remembered: ${result.refused.join("; ")}.` : "";
+        const keptPrivate = result.keptPrivate > 0 ? ` Left ${this.stringUtils.pluraliseWithCount(result.keptPrivate, "conversation")} from private mailboxes alone, as Junk is shared.` : "";
+        this.notify.success({title: "Junk", message: `${this.stringUtils.pluraliseWithCount(result.moved, "conversation")} moved to Junk.${remembered}${refused}${keptPrivate}`});
+        if (result.remembered.length > 0) {
+          await this.offerJunkSweep(result.remembered.map(value => ({scope, value})));
+        }
+      } catch (error) {
+        this.notify.error({title: "Junk", message: (error as Error).message});
+        this.logger.error("Failed to mark conversations as junk:", error);
+      } finally {
+        this.busy = false;
+      }
+    }
+  }
+
+  private async offerJunkSweep(targets: InboxSenderRuleTarget[]): Promise<void> {
+    const preview = await this.inboxService.previewJunkSweep(targets);
+    if (preview.total > 0) {
+      this.junkSweepPreview = preview;
+      this.junkSweepPreviewTargets = targets;
+    }
+  }
+
+  async applyJunkRules(): Promise<void> {
+    this.junkSweepRunning = true;
+    this.junkSweepReport = null;
+    try {
+      this.junkSweepReport = await this.inboxService.runJunkSweep(null);
+      await this.refresh(false);
+    } catch (error) {
+      this.notify.error({title: "Junk", message: (error as Error).message});
+      this.logger.error("Failed to apply the junk rules:", error);
+    } finally {
+      this.junkSweepRunning = false;
+    }
+  }
+
+  get junkSweepReportDetail(): string {
+    const report = this.junkSweepReport;
+    if (!report) {
+      return "";
+    } else {
+      const moved = report.total > 0
+        ? `Moved ${this.stringUtils.pluraliseWithCount(report.total, "conversation")} to Junk (${inboxJunkSweepSenderSummary(report.senders)})`
+        : "Nothing in your mailboxes matched";
+      const keptPrivate = report.keptPrivate > 0 ? `Left ${this.stringUtils.pluraliseWithCount(report.keptPrivate, "conversation")} in private mailboxes alone` : null;
+      return keptPrivate ? `${moved}. ${keptPrivate}.` : moved;
+    }
+  }
+
+  showJunkSweep(result: InboxJunkSweepResult): void {
+    this.junkSweepResult = result;
+    this.junkSweepId = result.sweepId;
+    void this.roleMailboxChanged();
+  }
+
+  dismissJunkSweepPreview(): void {
+    this.junkSweepPreview = null;
+    this.junkSweepPreviewTargets = null;
+  }
+  get junkSweepPreviewDetail(): string {
+    const preview = this.junkSweepPreview;
+    if (!preview) {
+      return "";
+    } else {
+      const keptPrivate = preview.keptPrivate > 0 ? ` ${this.stringUtils.pluraliseWithCount(preview.keptPrivate, "conversation")} in private mailboxes will be left alone, as Junk is shared.` : "";
+      return `${this.stringUtils.pluraliseWithCount(preview.total, "conversation")} in your mailboxes ${preview.total === 1 ? "matches" : "match"}: ${inboxJunkSweepSenderSummary(preview.senders)}.${keptPrivate}`;
+    }
+  }
+
+  async runJunkSweep(): Promise<void> {
+    this.junkSweepRunning = true;
+    try {
+      const result = await this.inboxService.runJunkSweep(this.junkSweepPreviewTargets);
+      this.dismissJunkSweepPreview();
+      const keptPrivate = result.keptPrivate > 0 ? ` Left ${this.stringUtils.pluraliseWithCount(result.keptPrivate, "conversation")} from private mailboxes alone.` : "";
+      this.notify.success({title: "Junk", message: `${this.stringUtils.pluraliseWithCount(result.total, "conversation")} moved to Junk: ${inboxJunkSweepSenderSummary(result.senders)}.${keptPrivate}`});
+      if (result.sweepId) {
+        this.junkSweepResult = result;
+        this.junkSweepId = result.sweepId;
+        this.selectMailboxView(InboxThreadFolder.JUNK);
+      } else {
+        await this.refresh(false);
+      }
+    } catch (error) {
+      this.notify.error({title: "Junk", message: (error as Error).message});
+      this.logger.error("Failed to run the junk sweep:", error);
+    } finally {
+      this.junkSweepRunning = false;
+    }
+  }
+
+  get junkSweepViewSweptAt(): number | null {
+    return this.junkSweepResult?.sweepId === this.junkSweepId ? this.junkSweepResult.sweptAt : (this.threads.find(thread => thread.junkSweep?.id === this.junkSweepId)?.junkSweep?.sweptAt ?? null);
+  }
+
+  get junkSweepViewDetail(): string {
+    const senders = this.junkSweepResult?.sweepId === this.junkSweepId ? `: ${inboxJunkSweepSenderSummary(this.junkSweepResult.senders)}` : "";
+    return this.threadListTotalCount > 0
+      ? `Showing the ${this.stringUtils.pluraliseWithCount(this.threadListTotalCount, "conversation")} this sweep moved and that are still in Junk${senders}. Move all back returns each one to where it was.`
+      : "Nothing from this sweep is still in Junk.";
+  }
+
+  async undoJunkSweep(sweepId: string | null = this.junkSweepId): Promise<void> {
+    if (sweepId) {
+      this.junkSweepRunning = true;
+      try {
+        const result = await this.inboxService.undoJunkSweep(sweepId);
+        this.junkSweepReport = null;
+        this.notify.success({title: "Junk", message: `${this.stringUtils.pluraliseWithCount(result.restored, "conversation")} moved back to where ${result.restored === 1 ? "it was" : "they were"}. Your Junk rules are unchanged.`});
+        this.showAllJunk();
+      } catch (error) {
+        this.notify.error({title: "Junk", message: (error as Error).message});
+        this.logger.error("Failed to undo the junk sweep:", error);
+      } finally {
+        this.junkSweepRunning = false;
+      }
+    }
+  }
+
+  showAllJunk(): void {
+    this.junkSweepId = null;
+    this.junkSweepResult = null;
+    void this.roleMailboxChanged();
+  }
+
+  get selectedThreadSweptAt(): number | null {
+    return this.selectedThread?.folder === InboxThreadFolder.JUNK ? (this.selectedThread.junkSweep?.sweptAt ?? null) : null;
   }
 
   get foldersForMoveMenu(): InboxUserFolderView[] {
@@ -1394,6 +1725,11 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   selectMailboxView(view: string, selectFirstThread = false): void {
+    if (view !== InboxThreadFolder.JUNK) {
+      this.junkSweepId = null;
+      this.junkSweepResult = null;
+      this.junkSweepReport = null;
+    }
     if (view !== this.selectedMailboxView) {
       this.clearThreadSelection();
       this.folderPendingDeleteId = null;
@@ -1442,6 +1778,16 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
 
   public aliases: InboxAliasConfigView[] = [];
   public canReadJunk = false;
+  public junkCount = 0;
+  public junkSweepPreview: InboxJunkSweepPreview | null = null;
+  private junkSweepPreviewTargets: InboxSenderRuleTarget[] | null = null;
+  public junkSweepId: string | null = null;
+  public junkSweepResult: InboxJunkSweepResult | null = null;
+  public junkSweepReport: InboxJunkSweepResult | null = null;
+  public senderContextMenu: InboxSenderContextMenu | null = null;
+  private toFindItemsKey = "";
+  private toFindItems: ButtonDropdownItem[] = [];
+  public junkSweepRunning = false;
   private _threads: InboxThread[] = [];
   public get threads(): InboxThread[] {
     return this._threads;
@@ -1522,6 +1868,8 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
   private static readonly DELETE_UNDO_MS = 6000;
   private static readonly THREAD_PAGE_SIZE = 50;
+  private static readonly SENDER_MENU_WIDTH = 300;
+  private static readonly SENDER_MENU_HEIGHT = 260;
   private static readonly SWIPE_THRESHOLD_PX = 72;
   private readingMaximisedPanel = false;
   private listScrollTop = 0;
@@ -1564,7 +1912,10 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
 
   @HostListener("window:keydown", ["$event"])
   onWindowKeydown(event: KeyboardEvent): void {
-    if (event.key === "Escape" && this.renamingFolderId) {
+    if (event.key === "Escape" && this.senderContextMenu) {
+      event.preventDefault();
+      this.closeSenderContextMenu();
+    } else if (event.key === "Escape" && this.renamingFolderId) {
       event.preventDefault();
       this.cancelRenameFolder();
     } else if (event.key === "Escape" && this.folderPendingDeleteId) {
@@ -2038,14 +2389,21 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     this.refreshRequestId = requestId;
     this.busy = true;
     try {
-      if (reloadAccess || this.aliases.length === 0) {
-        const [aliasSummary, canReadJunk] = await Promise.all([this.inboxService.aliasSummary(), this.inboxService.junkAccessible()]);
+      const accessReload = reloadAccess || this.aliases.length === 0;
+      const junkAccessRequest = accessReload || this.canReadJunk ? this.inboxService.junkAccess() : null;
+      if (accessReload) {
+        const aliasSummary = await this.inboxService.aliasSummary();
         this.aliases = aliasSummary.aliases;
         this.configuredAliasCount = aliasSummary.configuredAliasCount;
-        this.canReadJunk = canReadJunk;
+      }
+      if (junkAccessRequest) {
+        const junkAccess = await junkAccessRequest;
+        this.canReadJunk = junkAccess.canReadJunk;
+        this.junkCount = junkAccess.junkCount;
       }
       if (!this.mailboxViewInitialised) {
         this.applyMailboxViewFromUrl();
+        this.junkSweepId = this.route.snapshot.queryParams[StoredValue.JUNK_SWEEP] || null;
         this.applyReadFilterFromUrl();
         this.applyConversationSearchFromUrl();
         this.mailboxViewInitialised = true;
@@ -2062,7 +2420,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
         this.selectedThreadId = null;
         this.loadedOnce = true;
       } else if (this.viewingJunk && this.canReadJunk) {
-        const junkResponse = await this.inboxService.listThreads(null, null, this.readFilter === InboxReadFilter.UNREAD, null, InboxThreadFolder.JUNK, null, this.conversationSearchTerm);
+        const junkResponse = await this.inboxService.listThreads(null, null, this.readFilter === InboxReadFilter.UNREAD, null, InboxThreadFolder.JUNK, null, this.conversationSearchTerm, null, this.junkSweepId);
         this.threads = junkResponse.threads;
         this.threadListUnreadCount = junkResponse.unreadCount;
         this.threadListTotalCount = junkResponse.totalCount;
@@ -2200,7 +2558,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
           : this.viewingDeleted
             ? InboxThreadFolder.DELETED
             : null;
-      const response = await this.inboxService.listThreads(roleType, scope, this.readFilter === InboxReadFilter.UNREAD, InboxComponent.THREAD_PAGE_SIZE, folder, this.threads.length, this.conversationSearchTerm, this.listMailboxUserFolderId);
+      const response = await this.inboxService.listThreads(roleType, scope, this.readFilter === InboxReadFilter.UNREAD, InboxComponent.THREAD_PAGE_SIZE, folder, this.threads.length, this.conversationSearchTerm, this.listMailboxUserFolderId, this.viewingJunk ? this.junkSweepId : null);
       this.threads = this.threads.concat(response.threads);
       this.threadListUnreadCount = response.unreadCount;
       this.threadListTotalCount = response.totalCount;
@@ -2267,6 +2625,8 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       relativeTo: this.route,
       queryParams: {
         [StoredValue.MAILBOX_VIEW]: this.mailboxViewParam(),
+        [StoredValue.JUNK_SWEEP]: this.viewingJunk ? this.junkSweepId : null,
+        [StoredValue.SEARCH]: this.conversationSearchTerm.trim() || null,
         [StoredValue.THREAD]: null,
         [StoredValue.MESSAGE]: null
       },
@@ -2529,7 +2889,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
           ? InboxThreadFolder.DELETED
           : null;
     const pageSize = 200;
-    const response = await this.inboxService.listThreads(roleType, scope, this.readFilter === InboxReadFilter.UNREAD, pageSize, folder, this.threads.length, this.conversationSearchTerm, this.listMailboxUserFolderId);
+    const response = await this.inboxService.listThreads(roleType, scope, this.readFilter === InboxReadFilter.UNREAD, pageSize, folder, this.threads.length, this.conversationSearchTerm, this.listMailboxUserFolderId, this.viewingJunk ? this.junkSweepId : null);
     this.threads = this.threads.concat(response.threads);
     this.threadListUnreadCount = response.unreadCount;
     this.threadListTotalCount = response.totalCount;
@@ -3263,6 +3623,83 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   threadFromLabel(): string | null {
     const from = inboxThreadHeaderFrom(this.displayMessages);
     return from ? this.formatAddress(from) || null : null;
+  }
+
+  private ownInboxEmails(): string[] {
+    return this.aliases.flatMap(alias => aliasMailboxAddresses(alias));
+  }
+
+  threadFromPerson(): InboxAddress | null {
+    return this.viewingDrafts ? null : (inboxFindablePeople([inboxThreadHeaderFrom(this.displayMessages)], this.ownInboxEmails())[0] ?? null);
+  }
+
+  threadToPeople(): InboxAddress[] {
+    const recipients = inboxMessageToAddresses(newestInboxMessage(this.displayMessages));
+    return this.viewingDrafts ? [] : inboxFindablePeople(recipients.length ? recipients : inboxThreadHeaderTo(this.displayMessages), this.ownInboxEmails());
+  }
+
+  personLabel(address: InboxAddress): string {
+    return inboxPersonName(address.name) ?? address.email;
+  }
+
+  personNamed(address: InboxAddress): boolean {
+    return Boolean(inboxPersonName(address.name));
+  }
+
+  personSearchTerm(address: InboxAddress, field: InboxAddressSearchField): string | null {
+    return inboxAddressSearchTerm(inboxPersonSearch(address, field));
+  }
+
+  emailSearchTerm(email: string, scope: InboxAddressSearchScope.ADDRESS | InboxAddressSearchScope.DOMAIN): string | null {
+    return inboxAddressSearchTerm(inboxEmailSearch(email, scope, InboxAddressSearchField.ANY));
+  }
+
+  threadToFindItems(people: InboxAddress[]): ButtonDropdownItem[] {
+    const items = people
+      .map(person => ({id: this.personSearchTerm(person, InboxAddressSearchField.ANY), label: this.personLabel(person), extraLabel: this.personNamed(person) ? person.email : undefined, icon: faUser}))
+      .filter(item => Boolean(item.id));
+    const key = items.map(item => item.id).join(",");
+    if (key !== this.toFindItemsKey) {
+      this.toFindItemsKey = key;
+      this.toFindItems = items;
+    }
+    return this.toFindItems;
+  }
+
+  openSenderContextMenu(event: MouseEvent, thread: InboxThread): void {
+    const address = this.viewingDrafts ? null : thread.externalAddress;
+    if (address && this.personSearchTerm(address, InboxAddressSearchField.ANY)) {
+      event.preventDefault();
+      this.senderContextMenu = {
+        x: Math.max(0, Math.min(event.clientX, window.innerWidth - InboxComponent.SENDER_MENU_WIDTH)),
+        y: Math.max(0, Math.min(event.clientY, window.innerHeight - InboxComponent.SENDER_MENU_HEIGHT)),
+        address,
+        domain: emailDomain(address.email)
+      };
+    } else {
+      this.closeSenderContextMenu();
+    }
+  }
+
+  @HostListener("window:click")
+  @HostListener("window:resize")
+  @HostListener("window:scroll")
+  closeSenderContextMenu(): void {
+    this.senderContextMenu = null;
+  }
+
+  findSearch(term: string | null): void {
+    this.closeSenderContextMenu();
+    if (term) {
+      if (this.searchDebounceTimer) {
+        clearTimeout(this.searchDebounceTimer);
+        this.searchDebounceTimer = null;
+      }
+      this.conversationSearchTerm = term;
+      this.selectedThreadIds.clear();
+      this.allAvailableSelected = false;
+      this.selectMailboxView(this.viewingJunk ? InboxThreadFolder.JUNK : InboxViewScope.ALL_ACCESSIBLE);
+    }
   }
 
   threadToLabel(): string | null {

@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { MemberCookie } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { CommitteeConfig, CommitteeMember, roleRecipientMemberIds } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
-import { specialVisibilityGrants } from "./inbox-visibility-rules";
+import { junkHasReaders, specialVisibilityGrants } from "./inbox-visibility-rules";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
 import * as config from "../mongo/controllers/config";
 import { collaborativeRoleTypes, defaultTenantSlug } from "./inbox-aliases";
@@ -67,9 +67,39 @@ export async function inboxPrivacyMode(): Promise<InboxPrivacyMode> {
   return (await systemConfig())?.inbox?.privacyMode ?? InboxPrivacyMode.CONFIGURABLE;
 }
 
+export async function junkReadableOnSite(): Promise<boolean> {
+  return junkHasReaders((await systemConfig())?.inbox);
+}
+
 export async function permittedToReadJunk(req: Request): Promise<boolean> {
   const access = await inboxAccessForMember(requestMember(req));
   return access.junkAllowed;
+}
+
+export async function requireJunkReader(req: Request, res: Response): Promise<boolean> {
+  const permitted = await permittedToReadJunk(req);
+  if (!permitted) {
+    res.status(403).json({error: "Only people who can read Junk can move mail there"});
+  }
+  return permitted;
+}
+
+export function privateRoleTypes(roles: CommitteeMember[]): string[] {
+  return roles.filter(role => role.inboxVisibleToAllRoles === false).map(role => role.type);
+}
+
+export async function privateInboxRoleTypes(): Promise<string[]> {
+  const committeeConfigDocument = await config.queryKey(ConfigKey.COMMITTEE);
+  const committeeConfig: CommitteeConfig = committeeConfigDocument?.value;
+  return privateRoleTypes(committeeConfig?.roles ?? []);
+}
+
+export async function requireJunkManagement(req: Request, res: Response): Promise<boolean> {
+  const permitted = inboxConfigurationAdministrator(req) || await permittedToReadJunk(req);
+  if (!permitted) {
+    res.status(403).json({error: "You do not have access to junk mail"});
+  }
+  return permitted;
 }
 
 export async function permittedInboxRoleTypesForMember(authenticatedMember: Partial<MemberCookie>): Promise<string[]> {
@@ -105,7 +135,7 @@ export async function inboxAccessForMember(authenticatedMember: Partial<MemberCo
     const sharedWithAssignedRoleTypes = roles
       .filter(role => (role.inboxVisibleToRoleTypes ?? []).some(roleType => assignedRoleTypes.includes(roleType)))
       .map(role => role.type);
-    const restrictedRoleTypes = new Set(roles.filter(role => role.inboxVisibleToAllRoles === false).map(role => role.type));
+    const restrictedRoleTypes = new Set(privateRoleTypes(roles));
     const collaborativeVisible = collaborative.filter(roleType => !restrictedRoleTypes.has(roleType));
     const accessibleRoleTypes = [...new Set([...assignedRoleTypes, ...visibleToEveryoneRoleTypes, ...sharedWithAssignedRoleTypes, ...collaborativeVisible])];
     const roleTypes = otherGranted ? [...new Set([...accessibleRoleTypes, ...generalRoleTypes])] : accessibleRoleTypes;

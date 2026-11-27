@@ -7,6 +7,14 @@ import {
   InboxAliasConfigView,
   InboxAliasSummary,
   InboxJunkAccess,
+  InboxJunkSweepPreview,
+  InboxJunkSweepRequest,
+  InboxJunkSweepResult,
+  InboxJunkSweepUndoResult,
+  InboxMarkJunkRequest,
+  InboxMarkJunkResult,
+  InboxSenderRuleScope,
+  InboxSenderRuleTarget,
   InboxRoleNotificationSetting,
   InboxAccessMode,
   InboxImportAllResponse,
@@ -69,9 +77,32 @@ export class InboxService {
     return response.response as InboxAliasConfigView[];
   }
 
-  async junkAccessible(): Promise<boolean> {
+  async junkAccess(): Promise<InboxJunkAccess> {
     const response = await this.commonDataService.responseFrom(this.logger, this.http.get<ApiResponse>(`${this.BASE_URL}/junk-access`));
-    return (response.response as InboxJunkAccess).canReadJunk;
+    return response.response as InboxJunkAccess;
+  }
+
+  async markThreadsJunk(threadIds: string[], scope: InboxSenderRuleScope): Promise<InboxMarkJunkResult> {
+    const body: InboxMarkJunkRequest = {threadIds, scope};
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/threads/junk`, body));
+    return response.response as InboxMarkJunkResult;
+  }
+
+  async previewJunkSweep(targets: InboxSenderRuleTarget[] | null): Promise<InboxJunkSweepPreview> {
+    const body: InboxJunkSweepRequest = targets ? {targets} : {};
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/junk-sweep/preview`, body));
+    return response.response as InboxJunkSweepPreview;
+  }
+
+  async runJunkSweep(targets: InboxSenderRuleTarget[] | null): Promise<InboxJunkSweepResult> {
+    const body: InboxJunkSweepRequest = targets ? {targets} : {};
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/junk-sweep`, body));
+    return response.response as InboxJunkSweepResult;
+  }
+
+  async undoJunkSweep(sweepId: string): Promise<InboxJunkSweepUndoResult> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/junk-sweep/${encodeURIComponent(sweepId)}/undo`, {}));
+    return response.response as InboxJunkSweepUndoResult;
   }
 
   async setAliasNotifications(roleType: string, enabled: boolean): Promise<InboxAliasConfigView> {
@@ -189,8 +220,11 @@ export class InboxService {
     return response.response as InboxThreadUpdateResult;
   }
 
-  async listThreads(roleType: string | null = null, scope: InboxViewScope | null = null, unreadOnly: boolean = false, limit: number | null = null, folder: InboxThreadFolder | null = null, offset: number | null = null, search: string | null = null, userFolderId: string | null = null): Promise<InboxThreadListResponse> {
+  async listThreads(roleType: string | null = null, scope: InboxViewScope | null = null, unreadOnly: boolean = false, limit: number | null = null, folder: InboxThreadFolder | null = null, offset: number | null = null, search: string | null = null, userFolderId: string | null = null, junkSweepId: string | null = null): Promise<InboxThreadListResponse> {
     const params: string[] = [];
+    if (junkSweepId) {
+      params.push(`junkSweepId=${encodeURIComponent(junkSweepId)}`);
+    }
     if (search?.trim()) {
       params.push(`search=${encodeURIComponent(search.trim())}`);
     }

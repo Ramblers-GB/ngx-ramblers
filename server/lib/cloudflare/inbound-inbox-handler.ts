@@ -15,14 +15,19 @@ import {
   InboxMessage,
   InboxMessageDirection,
   InboxReaderProvider,
+  InboxThreadFolder,
   isInboxGeneralRoleType
 } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { autoReplyFromHeaders, storeInboundMessage } from "../inbox/inbox-message-import";
+import { inboundJunkFolder, inboundJunkVerdict } from "../inbox/inbox-junk-filter";
+import { junkReadableOnSite, privateInboxRoleTypes } from "../inbox/inbox-access";
+import { AUTHENTICATION_RESULT_HEADERS } from "../inbox/inbox-message-authentication";
 import { storeInboxAttachmentBuffer } from "../inbox/inbox-attachment-store";
 import {
   cloudflareIngressAliasesForMessage,
   defaultTenantSlug,
   generalInboxForwardAddress,
+  internalDomainsForConnection,
   internalEmailsForConnection,
   legacyRoleForwardingRecipients,
   messageRecipientEmails
@@ -81,6 +86,12 @@ async function uploadAttachments(attachments: Attachment[]): Promise<InboxAttach
     );
     return accumulator.concat(stored);
   }, Promise.resolve([]));
+}
+
+export function authenticationHeaderValues(parsed: ParsedMail): string[] {
+  return (parsed.headerLines ?? [])
+    .filter(headerLine => AUTHENTICATION_RESULT_HEADERS.includes((headerLine.key ?? "").toLowerCase()))
+    .map(headerLine => headerLine.line.slice(headerLine.line.indexOf(":") + 1).trim());
 }
 
 function headerText(parsed: ParsedMail, name: string): string | null {
@@ -194,9 +205,16 @@ export async function handleInboundInbox(req: Request, res: Response): Promise<v
         debugLog("inbound-inbox: unmatched recipients %o and catch-all set to forward%s", messageRecipientEmails(message), forwardTo ? ` to ${forwardTo}` : " to the shared fallback");
         res.status(200).json({request: {messageType}, response: {action: "forward", to: forwardTo}});
       } else {
-        const internalEmails = await internalEmailsForConnection(connection);
-        await Promise.all(aliases.map(alias => storeInboundMessage(alias, message, undefined, internalEmails)));
-        debugLog("Stored inbound message %s under %s: %o", message.messageId, pluraliseWithCount(aliases.length, "role"), aliases.map(alias => alias.roleType));
+        const [internalEmails, internalDomains, privateRoleTypes, junkReadable] = await Promise.all([
+          internalEmailsForConnection(connection),
+          internalDomainsForConnection(connection),
+          privateInboxRoleTypes(),
+          junkReadableOnSite()
+        ]);
+        const verdict = await inboundJunkVerdict(defaultTenantSlug(), message, authenticationHeaderValues(parsed), internalEmails, internalDomains);
+        const filed = aliases.map(alias => ({alias, folder: inboundJunkFolder(verdict, alias.roleType, privateRoleTypes, junkReadable)}));
+        await Promise.all(filed.map(({alias, folder}) => storeInboundMessage(alias, folder === InboxThreadFolder.JUNK ? {...message, junkReasons: verdict.reasons} : message, folder, internalEmails)));
+        debugLog("Stored inbound message %s under %s: %o", message.messageId, pluraliseWithCount(aliases.length, "role"), filed.map(({alias, folder}) => `${alias.roleType} in ${folder}`));
         await recordInboxRouterCall(InboxRouterCallResult.STORED, 200);
         res.status(200).json({request: {messageType}, response: {action: "store", stored: aliases.length, roleTypes: aliases.map(alias => alias.roleType)}});
       }

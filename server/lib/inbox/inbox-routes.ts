@@ -12,6 +12,7 @@ import { readInboxUnreadCounts, listInboxThreads } from "./inbox-thread-list-con
 import { createInboxFolder, deleteInboxFolder, listInboxFolders, moveThreadsToUserFolder, renameInboxFolder } from "./inbox-folders-controllers";
 import { readInboxThread, readInboxThreadMessage, readInboxMessageViewInBrowserUrl, markThreadRead, markThreadUnread, deleteInboxThread, restoreInboxThread, moveThreadToInbox } from "./inbox-controllers";
 import { listOrphanedThreads, remapOrphanedThreads, restoreOrphanedThreads } from "./inbox-repair-controllers";
+import { markThreadsJunk, previewJunkSweepRequest, runJunkSweepRequest, undoJunkSweepRequest } from "./inbox-junk-controllers";
 
 const router = express.Router();
 
@@ -40,6 +41,10 @@ router.post("/folders", authConfig.authenticate(), createInboxFolder);
 router.put("/folders/:id", authConfig.authenticate(), renameInboxFolder);
 router.delete("/folders/:id", authConfig.authenticate(), deleteInboxFolder);
 router.post("/threads/move", authConfig.authenticate(), moveThreadsToUserFolder);
+router.post("/threads/junk", authConfig.authenticate(), markThreadsJunk);
+router.post("/junk-sweep/preview", authConfig.authenticate(), previewJunkSweepRequest);
+router.post("/junk-sweep", authConfig.authenticate(), runJunkSweepRequest);
+router.post("/junk-sweep/:id/undo", authConfig.authenticate(), undoJunkSweepRequest);
 router.get("/threads", authConfig.authenticate(), listInboxThreads);
 router.get("/unassigned-roles", authConfig.authenticate(), handleUnassignedCommitteeRoles);
 router.get("/orphaned-threads", authConfig.authenticate(), listOrphanedThreads);

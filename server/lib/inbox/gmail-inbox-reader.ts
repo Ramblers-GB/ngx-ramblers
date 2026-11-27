@@ -16,6 +16,7 @@ import { decryptInboxRefreshToken } from "./inbox-oauth-token-crypto";
 import { storeInboxAttachmentBuffer } from "./inbox-attachment-store";
 import { autoReplyFromHeaders } from "./inbox-message-import";
 import { systemConfig } from "../config/system-config";
+import { AUTHENTICATION_RESULT_HEADERS, authenticationFromHeaderValues } from "./inbox-message-authentication";
 import {
   GMAIL_API_ROOT,
   GMAIL_DYNAMIC_ENDPOINTS,
@@ -221,12 +222,9 @@ export async function fetchFullMessageDetailed(connection: InboxMailboxConnectio
 }
 
 export function parseAuthenticationResults(payload: GmailMessage): MessageAuthentication {
-  const combined = (payload.payload?.headers ?? [])
-    .filter(header => ["authentication-results", "arc-authentication-results"].includes((header.name ?? "").toLowerCase()))
-    .map(header => (header.value ?? "").toLowerCase())
-    .join(" ; ");
-  const passed = (method: string): boolean => new RegExp(`\\b${method}=pass\\b`).test(combined);
-  return {dmarcPass: passed("dmarc"), dkimPass: passed("dkim"), spfPass: passed("spf")};
+  return authenticationFromHeaderValues((payload.payload?.headers ?? [])
+    .filter(header => AUTHENTICATION_RESULT_HEADERS.includes((header.name ?? "").toLowerCase()))
+    .map(header => header.value ?? ""));
 }
 
 export function isGmailCalendarPart(part: GmailMessagePart | null): boolean {

@@ -6,7 +6,8 @@ import { isArray, isBoolean, isString } from "es-toolkit/compat";
 import { envConfig } from "../env-config/env-config";
 import { errorResponse } from "../shared/error-response";
 import { inboxMailboxConnection as inboxMailboxConnectionModel } from "../mongo/models/inbox-mailbox-connection";
-import { InboxAliasConfig, InboxAliasConfigView, InboxMailboxConnection, InboxRoleNotificationSetting, isInboxGeneralRoleType } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
+import { InboxAliasConfig, InboxAliasConfigView, InboxJunkAccess, InboxMailboxConnection, InboxRoleNotificationSetting, InboxThreadFolder, isInboxGeneralRoleType } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { MemberCookie } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { normaliseEmail, validEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 import { canUpdateInboxRoleNotifications, inboxConfigurationAdministrator, permittedInboxRoleTypes, permittedToReadJunk, requestMember, requireCanUpdateInboxRoleNotifications } from "./inbox-access";
@@ -59,7 +60,12 @@ export async function listInboxAliases(req: Request, res: Response): Promise<voi
 }
 export async function readJunkAccess(req: Request, res: Response): Promise<void> {
   try {
-    res.json({ request: { messageType }, response: { canReadJunk: await permittedToReadJunk(req) } });
+    const canReadJunk = await permittedToReadJunk(req);
+    const junkCount = canReadJunk
+      ? await inboxThreadModel.countDocuments({ tenantSlug: defaultTenantSlug(), folder: InboxThreadFolder.JUNK })
+      : 0;
+    const response: InboxJunkAccess = { canReadJunk, junkCount };
+    res.json({ request: { messageType }, response });
   }
   catch (error) {
     errorDebugLog("Error checking inbox junk access:", (error as Error).message);

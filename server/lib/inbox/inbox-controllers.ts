@@ -8,12 +8,13 @@ import { errorResponse } from "../shared/error-response";
 import { inboxMailboxConnection as inboxMailboxConnectionModel } from "../mongo/models/inbox-mailbox-connection";
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
-import { InboxMailboxConnection, InboxMessage, InboxMessageDirection, InboxNewMessageEvent, InboxReaderProvider, InboxThread, InboxThreadFolder, InboxThreadMessagesResponse, isInboxGeneralRoleType } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { InboxMailboxConnection, InboxMessage, InboxMessageDirection, InboxNewMessageEvent, InboxReaderProvider, InboxSenderDecision, InboxSenderRuleScope, InboxThread, InboxThreadFolder, InboxThreadMessagesResponse, isInboxGeneralRoleType } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { markMessagesRead, markMessagesUnread, removeSpamLabel, trashMessage } from "./gmail-inbox-reader";
 import { recordThreadDeletion, restoreDeletedThread } from "./inbox-deleted";
 import { broadcast } from "../websockets/websocket-broadcaster";
 import { MessageType } from "../../../projects/ngx-ramblers/src/app/models/websocket.model";
-import { inboxAccessForMember, requestMember, requireInboxConfigurationAdministrator, requestingMemberId } from "./inbox-access";
+import { inboxAccessForMember, requestMember, requireJunkManagement, requestingMemberId } from "./inbox-access";
+import { rememberSenders } from "./inbox-junk-controllers";
 import { defaultTenantSlug, connectionIdentifier as connectionId, derivedAliases, messageAddressEmails, roleIdentityEmailsByType, roleMatchesMessageAddresses } from "./inbox-aliases";
 import { threadUnreadForMember, unreadConversationCountForRole } from "./inbox-unread-counts";
 import { hasUnresolvedViewInBrowserLink } from "../../../projects/ngx-ramblers/src/app/functions/email-merge-field-urls";
@@ -183,7 +184,7 @@ export async function restoreInboxThread(req: Request, res: Response): Promise<v
 }
 export async function moveThreadToInbox(req: Request, res: Response): Promise<void> {
   try {
-    if (requireInboxConfigurationAdministrator(req, res)) {
+    if (await requireJunkManagement(req, res)) {
       const thread = await accessibleThread(req, res, req.params.id);
       if (thread) {
         if (thread.folder === InboxThreadFolder.DELETED) {
@@ -202,7 +203,8 @@ export async function moveThreadToInbox(req: Request, res: Response): Promise<vo
           else {
             await Promise.all(gmailMessageIds(storedMessages).map(externalId => removeSpamLabel(connection, externalId).catch(spamError => debugLog(`un-spam failed for ${externalId}: ${(spamError as Error).message}`))));
             const roleType = await resolveInboxRoleTypeForThread(connection, storedMessages, thread.roleType);
-            await inboxThreadModel.updateOne({ _id: req.params.id, tenantSlug: defaultTenantSlug() }, { $set: { folder: InboxThreadFolder.INBOX, roleType, unread: true, readByMemberIds: [] } });
+            await inboxThreadModel.updateOne({ _id: req.params.id, tenantSlug: defaultTenantSlug() }, { $set: { folder: InboxThreadFolder.INBOX, roleType, unread: true, readByMemberIds: [] }, $unset: { junkSweep: 1 } });
+            await rememberSenders([thread], InboxSenderRuleScope.ADDRESS, InboxSenderDecision.NOT_JUNK, requestingMemberId(req));
             res.json({ request: { messageType }, response: { moved: true, roleType } });
           }
         }

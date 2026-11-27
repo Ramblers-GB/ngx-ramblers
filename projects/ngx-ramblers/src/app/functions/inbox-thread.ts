@@ -1,7 +1,7 @@
-import { kebabCase } from "es-toolkit/compat";
-import { InboxAddress, InboxAliasConfig, InboxColumnShare, InboxMessage, InboxMessageDirection, InboxReplyComposeResponse, InboxThread, InboxTrashMailboxParent, InboxUserFolderView, INBOX_USER_FOLDER_VIEW_PREFIX, isInboxGeneralRoleType } from "../models/inbox.model";
+import { kebabCase, uniqBy } from "es-toolkit/compat";
+import { InboxAddress, InboxAliasConfig, InboxColumnShare, InboxJunkReason, InboxJunkSweepSenderCount, InboxMessage, InboxMessageDirection, InboxAddressSearch, InboxAddressSearchField, InboxAddressSearchScope, InboxReplyComposeResponse, InboxThread, InboxTrashMailboxParent, InboxUserFolderView, INBOX_USER_FOLDER_VIEW_PREFIX, isInboxGeneralRoleType } from "../models/inbox.model";
 import { enumValues } from "./enums";
-import { normaliseEmail, transliterated } from "./strings";
+import { emailDomain, normaliseEmail, transliterated } from "./strings";
 
 export const INBOX_SEND_COLLAPSE_WINDOW_MS = 5 * 60 * 1000;
 
@@ -413,4 +413,73 @@ export function collapseInboxSends(messages: InboxMessage[]): InboxMessage[] {
     }
   });
   return groups;
+}
+
+const INBOX_JUNK_REASON_LABELS: Record<InboxJunkReason, string> = {
+  [InboxJunkReason.DENIED_SENDER]: "the sender was marked as junk before",
+  [InboxJunkReason.DENIED_DOMAIN]: "the sender's domain was marked as junk before",
+  [InboxJunkReason.BLIND_COPY]: "it was sent as a blind copy, not addressed to this group",
+  [InboxJunkReason.AUTHENTICATION_FAILED]: "the sender's domain does not vouch for it",
+  [InboxJunkReason.DOMAIN_LISTED]: "the sender's domain is on a public spam list"
+};
+
+export function inboxJunkSweepSenderSummary(senders: InboxJunkSweepSenderCount[]): string {
+  return senders.map(sender => `${sender.count} from ${sender.value}`).join(", ");
+}
+
+export function inboxJunkReasonLabels(messages: InboxMessage[]): string[] {
+  const reasons = [...new Set(messages.flatMap(message => message.junkReasons ?? []))];
+  return reasons.map(reason => INBOX_JUNK_REASON_LABELS[reason]).filter(label => Boolean(label));
+}
+
+const INBOX_EMAIL_ADDRESS = /^[^@\s]+@[^@\s]+$/;
+
+export function inboxPersonName(name: string | null | undefined): string | null {
+  const cleaned = (name ?? "").replace(/"/g, "").replace(/\s+/g, " ").trim();
+  return cleaned && /\p{L}/u.test(cleaned) && !cleaned.includes("@") ? cleaned : null;
+}
+
+export function inboxEmailSearch(email: string | null | undefined, scope: InboxAddressSearchScope.ADDRESS | InboxAddressSearchScope.DOMAIN, field: InboxAddressSearchField): InboxAddressSearch | null {
+  const address = normaliseEmail(email ?? "") ?? "";
+  const value = scope === InboxAddressSearchScope.DOMAIN ? emailDomain(address) : address;
+  return value && (scope === InboxAddressSearchScope.DOMAIN || INBOX_EMAIL_ADDRESS.test(value)) ? {field, scope, value} : null;
+}
+
+export function inboxPersonSearch(address: InboxAddress | null | undefined, field: InboxAddressSearchField): InboxAddressSearch | null {
+  const name = inboxPersonName(address?.name);
+  return name ? {field, scope: InboxAddressSearchScope.NAME, value: name} : inboxEmailSearch(address?.email, InboxAddressSearchScope.ADDRESS, field);
+}
+
+export function inboxAddressSearch(term: string | null | undefined): InboxAddressSearch | null {
+  const match = /^(from|to|any):\s*(?:"([^"]*)"|(\S+))$/i.exec((term ?? "").trim());
+  const field = match ? match[1].toLowerCase() as InboxAddressSearchField : null;
+  const name = match && match[2] !== undefined ? inboxPersonName(match[2]) : null;
+  const value = match && match[3] !== undefined ? normaliseEmail(match[3]) : "";
+  if (!field) {
+    return null;
+  } else if (name) {
+    return {field, scope: InboxAddressSearchScope.NAME, value: name};
+  } else if (value.startsWith("@") && value.length > 1 && !value.slice(1).includes("@")) {
+    return {field, scope: InboxAddressSearchScope.DOMAIN, value: value.slice(1)};
+  } else if (INBOX_EMAIL_ADDRESS.test(value)) {
+    return {field, scope: InboxAddressSearchScope.ADDRESS, value};
+  } else {
+    return null;
+  }
+}
+
+export function inboxAddressSearchTerm(search: InboxAddressSearch | null): string | null {
+  if (!search) {
+    return null;
+  } else if (search.scope === InboxAddressSearchScope.NAME) {
+    return `${search.field}:"${search.value}"`;
+  } else {
+    return `${search.field}:${search.scope === InboxAddressSearchScope.DOMAIN ? "@" : ""}${search.value}`;
+  }
+}
+
+export function inboxFindablePeople(addresses: (InboxAddress | null | undefined)[], ownEmails: string[]): InboxAddress[] {
+  const own = new Set(ownEmails.map(email => normaliseEmail(email)));
+  const others = addresses.filter(address => INBOX_EMAIL_ADDRESS.test(normaliseEmail(address?.email ?? "") ?? "") && !own.has(normaliseEmail(address.email)));
+  return uniqBy(others, address => inboxPersonName(address.name)?.toLowerCase() ?? normaliseEmail(address.email));
 }

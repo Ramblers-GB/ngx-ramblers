@@ -258,6 +258,7 @@ export interface InboxAliasConfig extends Identifiable {
 
 export interface InboxJunkAccess {
   canReadJunk: boolean;
+  junkCount: number;
 }
 
 export interface InboxAliasRecipientView extends InboxRoleRecipient {
@@ -470,6 +471,16 @@ export interface InboxThread extends Identifiable {
   deliveredTo?: InboxAddress | null;
   lastOutboundAt?: number;
   sentMessageId?: string;
+  junkSweep?: InboxJunkSweepRecord | null;
+}
+
+export interface InboxJunkSweepRecord {
+  id: string;
+  sweptAt: number;
+  sweptByMemberId: string | null;
+  previousFolder: InboxThreadFolder;
+  previousUserFolderId: string | null;
+  previousUnread: boolean;
 }
 
 export interface InboxDeletedIdentity extends Identifiable {
@@ -514,6 +525,147 @@ export interface InboxMessage extends Identifiable {
   notifiedAt?: number | null;
   conversationKey?: string | null;
   calendarRsvp?: CalendarRsvpStatus | null;
+  junkReasons?: InboxJunkReason[];
+}
+
+export enum InboxJunkReason {
+  DENIED_SENDER = "denied-sender",
+  DENIED_DOMAIN = "denied-domain",
+  BLIND_COPY = "blind-copy",
+  AUTHENTICATION_FAILED = "authentication-failed",
+  DOMAIN_LISTED = "domain-listed"
+}
+
+export enum InboxSenderRuleScope {
+  ADDRESS = "address",
+  DOMAIN = "domain"
+}
+
+export enum InboxSenderDecision {
+  JUNK = "junk",
+  NOT_JUNK = "not-junk"
+}
+
+export interface InboxSenderRule extends Identifiable {
+  tenantSlug: string;
+  scope: InboxSenderRuleScope;
+  value: string;
+  decision: InboxSenderDecision;
+  updatedAt: number;
+  updatedByMemberId: string | null;
+}
+
+export interface InboxJunkSignals {
+  addressDecision: InboxSenderDecision | null;
+  domainDenied: boolean;
+  trustedSender: boolean;
+  blindCopy: boolean;
+  authenticationFailed: boolean;
+  domainListed: boolean;
+}
+
+export interface InboxJunkVerdict {
+  junk: boolean;
+  reasons: InboxJunkReason[];
+}
+
+export enum InboxSelectionAction {
+  MARK_READ = "mark-read",
+  MARK_UNREAD = "mark-unread",
+  NOT_JUNK = "not-junk",
+  JUNK_SENDER = "junk-sender",
+  JUNK_DOMAIN = "junk-domain",
+  RESTORE = "restore",
+  MOVE_TO_INBOX = "move-to-inbox",
+  MOVE_TO_FOLDER_HEADER = "move-to-folder-header",
+  DELETE_DIVIDER = "delete-divider",
+  FOLDER_DIVIDER = "folder-divider",
+  DELETE = "delete"
+}
+
+export const INBOX_SELECTION_FOLDER_PREFIX = "folder:";
+
+export interface InboxMarkJunkRequest {
+  threadIds: string[];
+  scope: InboxSenderRuleScope;
+}
+
+export interface InboxMarkJunkResult {
+  moved: number;
+  keptPrivate: number;
+  remembered: string[];
+  refused: string[];
+}
+
+export interface InboxSenderRuleTarget {
+  scope: InboxSenderRuleScope;
+  value: string;
+}
+
+export enum InboxAddressSearchField {
+  FROM = "from",
+  TO = "to",
+  ANY = "any"
+}
+
+export enum InboxAddressSearchScope {
+  ADDRESS = "address",
+  DOMAIN = "domain",
+  NAME = "name"
+}
+
+export interface InboxAddressSearch {
+  field: InboxAddressSearchField;
+  scope: InboxAddressSearchScope;
+  value: string;
+}
+
+export interface InboxAddressSearchConditions {
+  messages: Record<string, unknown>[];
+  external: Record<string, unknown>[];
+}
+
+export interface InboxSenderContextMenu {
+  x: number;
+  y: number;
+  address: InboxAddress;
+  domain: string;
+}
+
+export interface InboxJunkSweepRequest {
+  targets?: InboxSenderRuleTarget[];
+}
+
+export interface InboxJunkSweepSenderCount extends InboxSenderRuleTarget {
+  count: number;
+}
+
+export interface InboxJunkSweepPreview {
+  total: number;
+  senders: InboxJunkSweepSenderCount[];
+  keptPrivate: number;
+}
+
+export interface InboxJunkSweepResult extends InboxJunkSweepPreview {
+  sweepId: string | null;
+  sweptAt: number;
+}
+
+export interface InboxJunkSweepUndoResult {
+  restored: number;
+}
+
+export interface InboxJunkSweepCandidate {
+  threadId: string;
+  roleType: string;
+  email: string;
+  folder: InboxThreadFolder;
+  userFolderId: string | null;
+  unread: boolean;
+}
+
+export interface InboxJunkSweepMatch extends InboxJunkSweepCandidate {
+  rule: InboxSenderRuleTarget;
 }
 
 export interface InboxThreadListRequest {
