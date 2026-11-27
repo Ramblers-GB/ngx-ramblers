@@ -46,6 +46,10 @@ describe("committee file references", () => {
     expect(committeeFileByReference([agenda], "unknown-slug", sameTitleAndDate)).toBeNull();
   });
 
+  it("opens the only file with that slug when a numbered link counted a file this viewer cannot see", () => {
+    expect(committeeFileByReference([minutes], `${slug}-2`, sameTitleAndDate)).toBe(minutes);
+  });
+
   it("resolves a slug whose title happens to end in a number before reading it as a numbered reference", () => {
     const paper = {id: "cccccccccccccccccccccccc", fileType: "Paper"};
     expect(committeeFileByReference([paper, agenda], "paper-2", file => file === paper ? "paper-2" : "paper")).toBe(paper);

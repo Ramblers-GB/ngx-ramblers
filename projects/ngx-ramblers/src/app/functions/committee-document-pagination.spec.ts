@@ -17,6 +17,15 @@ function heightOf(nodes: HTMLElement[]): number {
 }
 
 describe("keep-together document pagination", () => {
+  it("keeps a resized image that sits directly in the document rather than inside a paragraph", () => {
+    const image = document.createElement("img");
+    image.setAttribute("src", "committeeFiles/converted-images/accounts.png");
+    image.setAttribute("style", "width:1004px");
+    const units = keepTogetherUnits([image]);
+    expect(units).toHaveLength(1);
+    expect(units[0].nodes).toEqual([image]);
+  });
+
   it("moves a walk that does not fit onto the next page and keeps its heading with its body", () => {
     const heading = block("H2", 40, "", "Hillside Park");
     const body = block("P", 80, "", "A riverside walk.");

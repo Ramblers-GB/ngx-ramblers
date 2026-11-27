@@ -160,6 +160,121 @@ function cellCount(line: StyledLine): number {
   }), {cells: 1, lastEnd: line.runs[0] ? line.runs[0].x + line.runs[0].width : 0}).cells;
 }
 
+interface LineCell {
+  x: number;
+  endX: number;
+  runs: StyledRun[];
+}
+
+interface CellFragment {
+  line: StyledLine;
+}
+
+interface BorderlessTable {
+  start: number;
+  end: number;
+  rows: CellFragment[][][];
+}
+
+const COLUMN_TOLERANCE = 3;
+const TABLE_ROW_GAP_RATIO = 1.8;
+const TABLE_CELL_BREAK_GAP_RATIO = 1.4;
+const TABLE_END_GAP_RATIO = 1.5;
+const SENTENCE_END = /[.!?]$/;
+const BORDERLESS_TABLE_MINIMUM_BODY_ROWS = 2;
+const CLAUSE_NUMBER = /^\(?([0-9]+(\.[0-9]+)*|[a-z]|[ivx]+)[.)]?$/i;
+
+function lineCells(line: StyledLine): LineCell[] {
+  return line.runs.reduce((cells: LineCell[], run) => {
+    const previous = cells.length > 0 ? cells[cells.length - 1] : null;
+    if (previous && run.x - previous.endX <= CELL_GAP) {
+      return [...cells.slice(0, -1), {x: previous.x, endX: Math.max(previous.endX, run.x + run.width), runs: [...previous.runs, run]}];
+    } else {
+      return [...cells, {x: run.x, endX: run.x + run.width, runs: [run]}];
+    }
+  }, []);
+}
+
+function columnIndex(cell: LineCell, columns: number[]): number {
+  return columns.findIndex(column => Math.abs(cell.x - column) <= COLUMN_TOLERANCE);
+}
+
+function fitsColumns(line: StyledLine, columns: number[]): boolean {
+  return lineCells(line).every(cell => {
+    const index = columnIndex(cell, columns);
+    const nextColumn = index >= 0 && index < columns.length - 1 ? columns[index + 1] : Number.POSITIVE_INFINITY;
+    return index >= 0 && cell.endX < nextColumn;
+  });
+}
+
+function isTableHeaderLine(line: StyledLine, bodyFontName: string): boolean {
+  return lineCells(line).length >= 2 && line.runs.every(run => run.fontName !== bodyFontName);
+}
+
+function tableRows(lines: StyledLine[], columns: number[]): CellFragment[][][] {
+  const emptyRow = (): CellFragment[][] => columns.map(() => []);
+  return lines.reduce((rows: CellFragment[][][], line, index) => {
+    const cells = lineCells(line).map(cell => ({cell, column: columnIndex(cell, columns)}));
+    const gapAbove = index > 0 ? lines[index - 1].y - line.y : 0;
+    const startsRow = index === 0 || (cells.some(entry => entry.column === 0) && gapAbove > TABLE_ROW_GAP_RATIO * line.maxSize);
+    const current = startsRow ? emptyRow() : rows[rows.length - 1];
+    const updated = current.map((fragments, column) => [
+      ...fragments,
+      ...cells.filter(entry => entry.column === column).map(entry => ({line: {y: line.y, maxSize: line.maxSize, runs: entry.cell.runs}}))
+    ]);
+    return startsRow ? [...rows, updated] : [...rows.slice(0, -1), updated];
+  }, []);
+}
+
+function numberedClauses(rows: CellFragment[][][]): boolean {
+  return rows.every(row => CLAUSE_NUMBER.test(row[0].map(fragment => fragment.line.runs.map(run => run.text).join("")).join("").replace(/\s+/g, "")));
+}
+
+function startsParagraphAfterTable(lines: StyledLine[], index: number, tableStart: number, columns: number[]): boolean {
+  const line = lines[index];
+  const cells = lineCells(line);
+  const gapAbove = lines[index - 1].y - line.y;
+  const tableGaps = lines.slice(tableStart + 1, index).map((tableLine, offset) => lines[tableStart + offset].y - tableLine.y);
+  const widestTableGap = tableGaps.length > 0 ? Math.max(...tableGaps) : null;
+  const onlyFirstColumn = cells.length === 1 && columnIndex(cells[0], columns) === 0;
+  const startsRow = gapAbove > TABLE_ROW_GAP_RATIO * line.maxSize;
+  const endsSentence = SENTENCE_END.test(cells[0]?.runs.map(run => run.text).join("").trim() ?? "");
+  const paragraphGap = widestTableGap !== null && gapAbove > TABLE_END_GAP_RATIO * widestTableGap;
+  return onlyFirstColumn && startsRow && (endsSentence || paragraphGap);
+}
+
+function borderlessTables(lines: StyledLine[], bodyFontName: string): BorderlessTable[] {
+  return lines.reduce((tables: BorderlessTable[], line, start) => {
+    const covered = tables.some(table => start >= table.start && start < table.end);
+    const columns = !covered && isTableHeaderLine(line, bodyFontName) ? lineCells(line).map(cell => cell.x) : [];
+    const firstMisfit = columns.length > 0
+      ? lines.slice(start + 1).findIndex((candidate, offset) => !fitsColumns(candidate, columns) || startsParagraphAfterTable(lines, start + 1 + offset, start, columns))
+      : -1;
+    const end = columns.length === 0 ? start : firstMisfit === -1 ? lines.length : start + 1 + firstMisfit;
+    const rows = columns.length > 0 ? tableRows(lines.slice(start, end), columns) : [];
+    return rows.length - 1 >= BORDERLESS_TABLE_MINIMUM_BODY_ROWS && !numberedClauses(rows) ? [...tables, {start, end, rows}] : tables;
+  }, []);
+}
+
+function tableCellMarkdown(fragments: CellFragment[], render: (line: StyledLine) => string): string {
+  return fragments.reduce((text: string, fragment, index) => {
+    const content = render(fragment.line);
+    const gapAbove = index > 0 ? fragments[index - 1].line.y - fragment.line.y : 0;
+    const separator = index === 0 ? "" : gapAbove > TABLE_CELL_BREAK_GAP_RATIO * fragment.line.maxSize ? "<br>" : " ";
+    return `${text}${separator}${content}`;
+  }, "").replace(/\|/g, "\\|");
+}
+
+function borderlessTableMarkdown(table: BorderlessTable, renderHeader: (line: StyledLine) => string, renderBody: (line: StyledLine) => string): string {
+  const [header, ...body] = table.rows;
+  const markdownRow = (row: CellFragment[][], render: (line: StyledLine) => string) => `| ${row.map(fragments => tableCellMarkdown(fragments, render)).join(" | ")} |`;
+  return [
+    markdownRow(header, renderHeader),
+    `| ${header.map(() => "---").join(" | ")} |`,
+    ...body.map(row => markdownRow(row, renderBody))
+  ].join("\n");
+}
+
 function isTablePage(lines: StyledLine[]): boolean {
   const tableLines = lines.filter(line => cellCount(line) >= TABLE_LINE_MINIMUM_CELLS).length;
   return tableLines >= TABLE_PAGE_MINIMUM_LINES && lines.length > 0 && tableLines / lines.length >= TABLE_PAGE_LINE_RATIO;
@@ -215,10 +330,14 @@ export async function extractStyledPdfMarkdown(buffer: Buffer, includeImages = t
         if (tablePageNumbers.includes(pageIndex + 1)) {
           return `![](pdf-image:table-page-${pageIndex + 1})`;
         }
+        const tables = borderlessTables(lines, body.fontName);
         const pageText = lines
-          .map(line => {
+          .map((line, lineIndex) => {
+            const table = tables.find(candidate => lineIndex >= candidate.start && lineIndex < candidate.end);
             const plain = lineText(line, () => false);
-            if (titleSize > 0 && line.maxSize >= titleSize * 0.92 && titleSize >= body.size * TITLE_SIZE_RATIO) {
+            if (table) {
+              return lineIndex === table.start ? borderlessTableMarkdown(table, cellLine => lineText(cellLine, () => false), cellLine => lineText(cellLine, isEmphasis, body.size)) : null;
+            } else if (titleSize > 0 && line.maxSize >= titleSize * 0.92 && titleSize >= body.size * TITLE_SIZE_RATIO) {
               return `# ${plain}`;
             } else if (body.size > 0 && line.maxSize >= body.size * HEADING_SIZE_RATIO) {
               return `## ${plain}`;
@@ -226,6 +345,7 @@ export async function extractStyledPdfMarkdown(buffer: Buffer, includeImages = t
               return asListLine(lineText(line, isEmphasis, body.size));
             }
           })
+          .filter(text => text !== null)
           .join("\n");
         const pageImages = images
           .filter(image => image.pageNumber === pageIndex + 1)

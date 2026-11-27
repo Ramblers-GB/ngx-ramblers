@@ -21,7 +21,7 @@ export function headingLevel(element: HTMLElement): number | null {
 export function blockHasContent(block: HTMLElement): boolean {
   if (block.classList?.contains("committee-document-page-break")) {
     return true;
-  } else if (block.querySelector("img, table, svg, video")) {
+  } else if (block.matches("img, table, svg, video") || block.querySelector("img, table, svg, video")) {
     return true;
   } else {
     return (block.textContent || "").trim().length > 0;

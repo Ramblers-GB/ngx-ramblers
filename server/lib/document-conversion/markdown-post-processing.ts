@@ -114,7 +114,7 @@ export function promoteSectionBoldLinesToHeadings(markdown: string): string {
     .join("\n");
 }
 
-function isTableRow(line: string): boolean {
+export function isTableRow(line: string): boolean {
   return line.startsWith("|") && line.split("|").length - 1 >= 3;
 }
 
@@ -151,7 +151,7 @@ export function stripRepeatedPageFurniture(text: string, pageCount: number): str
   const lines = text.split("\n");
   const occurrences = lines.reduce((counts, line) => {
     const trimmed = line.trim();
-    if (trimmed.length > 0 && trimmed.length <= 60 && !/[.!?]$/.test(trimmed)) {
+    if (trimmed.length > 0 && trimmed.length <= 60 && !/[.!?]$/.test(trimmed) && !isTableRow(trimmed)) {
       counts.set(trimmed, (counts.get(trimmed) || 0) + 1);
     }
     return counts;
@@ -222,7 +222,10 @@ export function joinWrappedLines(text: string): string {
       return [...accumulated, line];
     }
   }, []);
-  return paragraphs.join("\n\n");
+  return paragraphs.reduce((joined, paragraph, index) => {
+    const separator = index === 0 ? "" : isTableRow(paragraphs[index - 1]) && isTableRow(paragraph) ? "\n" : "\n\n";
+    return `${joined}${separator}${paragraph}`;
+  }, "");
 }
 
 export function promotePdfSectionHeadings(markdown: string): string {

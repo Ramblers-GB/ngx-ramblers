@@ -204,12 +204,22 @@ describe("stripRepeatedPageFurniture", () => {
     const input = "None raised.\nbody.\nNone raised.\nNone raised.";
     expect(stripRepeatedPageFurniture(input, 3)).toEqual(input);
   });
+
+  it("keeps table separator rows repeated across pages", () => {
+    const input = "| Post | Holder |\n| --- | --- |\n| Secretary | Alex Reed |\n| Role | Holder |\n| --- | --- |\n| Treasurer | Sam Lee |\n| Venue | Hall |\n| --- | --- |\n| Room | Main |";
+    expect(stripRepeatedPageFurniture(input, 3)).toEqual(input);
+  });
 });
 
 describe("joinWrappedLines", () => {
   it("rejoins a sentence wrapped across visual lines into one paragraph", () => {
     const input = "It was noted that the group has taken on the suggestion of offering to change walk\ndays if that helps walk leaders.";
     expect(joinWrappedLines(input)).toEqual("It was noted that the group has taken on the suggestion of offering to change walk days if that helps walk leaders.");
+  });
+
+  it("keeps the rows of a table together, apart from the text around it", () => {
+    const input = "Post holders\n| Post | Holder |\n| --- | --- |\n| Secretary | Alex Reed |\nAll appointees to the committee.";
+    expect(joinWrappedLines(input)).toEqual("Post holders\n\n| Post | Holder |\n| --- | --- |\n| Secretary | Alex Reed |\n\nAll appointees to the committee.");
   });
 
   it("keeps heading-like lines as separate paragraphs", () => {

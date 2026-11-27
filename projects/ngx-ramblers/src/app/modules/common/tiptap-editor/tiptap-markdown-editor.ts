@@ -992,6 +992,7 @@ export class TiptapMarkdownEditor implements OnInit, OnDestroy {
         } else {
           this.enterDetailMode();
         }
+        requestAnimationFrame(() => this.updateSelectionChrome());
       });
     });
     this.editor.on("blur", () => {
@@ -1291,8 +1292,7 @@ export class TiptapMarkdownEditor implements OnInit, OnDestroy {
       this.eventImageResizerWidth = 0;
     } else {
       const shell = this.editor?.view?.dom.closest(".tiptap-editor-shell") as HTMLElement;
-      const imageField = this.editor?.view?.dom.querySelector(`merge-field[data-token^="${ProgrammeEventToken.IMAGE}"]`) as HTMLElement;
-      const target = imageField || (this.imageSelected ? this.editor?.view?.dom.querySelector("img.ProseMirror-selectednode") as HTMLElement : null);
+      const target = this.editor?.view?.dom.querySelector(`merge-field[data-token^="${ProgrammeEventToken.IMAGE}"]`) as HTMLElement;
       if (shell && target) {
         const shellRect = shell.getBoundingClientRect();
         const imageRect = target.getBoundingClientRect();

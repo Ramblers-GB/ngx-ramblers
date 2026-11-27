@@ -223,8 +223,8 @@ export class CommitteeDocumentPage implements OnInit, OnDestroy {
     this.embedUrl = null;
     this.attachmentLoading = false;
     this.attachmentError = null;
-    this.committeeFileService.all()
-      .then(committeeFiles => {
+    Promise.all([this.committeeFileService.all(), this.committeeFileService.loadReferenceFiles()])
+      .then(([committeeFiles]) => {
         if (sequence === this.fileLoadSequence) {
           const committeeFile = this.display.committeeFileMatchingSlug(
             committeeFiles.filter(candidate => this.display.isComposedDocument(candidate) === expectComposed), slug);

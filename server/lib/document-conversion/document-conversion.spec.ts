@@ -101,6 +101,129 @@ describe("PDF conversion without an image destination", () => {
   });
 });
 
+describe("PDF conversion of borderless tables", () => {
+  function textItem(str: string, fontName: string, x: number, y: number, width: number) {
+    return {str, fontName, height: 11, width, transform: [11, 0, 0, 11, x, y]};
+  }
+
+  async function converted(items: any[]): Promise<string> {
+    const sandbox = sinon.createSandbox();
+    sandbox.stub(PDFParse.prototype, "getInfo").callsFake(async function () {
+      (this as any).doc = {numPages: 1, getPage: async () => ({getTextContent: async () => ({items})})};
+      return {} as any;
+    });
+    sandbox.stub(PDFParse.prototype, "destroy").resolves();
+    try {
+      return (await convertBufferToMarkdown(Buffer.from("example"), "post-holders.pdf")).markdown;
+    } finally {
+      sandbox.restore();
+    }
+  }
+
+  const bodyParagraph = textItem("The committee is asked to confirm the following appointments for the coming year at this meeting.", "Body", 90, 760, 420);
+
+  it("turns a two-column layout with a bold header into a markdown table", async () => {
+    const markdown = await converted([
+      bodyParagraph,
+      textItem("Post", "Bold", 96, 713, 24),
+      textItem("Current Holder", "Bold", 303, 713, 78),
+      textItem("Secretary", "Body", 96, 688, 60),
+      textItem("Alex Reed", "Body", 303, 688, 55),
+      textItem("Publicity", "Body", 96, 663, 50),
+      textItem("Vacant (although Sam Lee looks after the", "Body", 303, 663, 197),
+      textItem("banners and marquee)", "Body", 303, 650, 110),
+      textItem("Sector Co-ordinators", "Body", 96, 625, 110),
+      textItem("West:", "Bold", 303, 625, 30),
+      textItem("Jo Bloggs", "Body", 340, 625, 50),
+      textItem("East:", "Bold", 303, 607, 28),
+      textItem("Chris Green", "Body", 340, 607, 60),
+      textItem("All appointees join the committee.", "Body", 90, 580, 170)
+    ]);
+    expect(markdown).toContain([
+      "| Post | Current Holder |",
+      "| --- | --- |",
+      "| Secretary | Alex Reed |",
+      "| Publicity | Vacant (although Sam Lee looks after the banners and marquee) |",
+      "| Sector Co-ordinators | **West:** Jo Bloggs<br>**East:** Chris Green |"
+    ].join("\n"));
+    expect(markdown).toContain("| Sector Co-ordinators | **West:** Jo Bloggs<br>**East:** Chris Green |\n\nAll appointees join the committee.");
+  });
+
+  it("ends the table at a standalone paragraph that lines up with the first column", async () => {
+    const markdown = await converted([
+      bodyParagraph,
+      textItem("Post", "Bold", 96, 713, 24),
+      textItem("Current Holder", "Bold", 303, 713, 78),
+      textItem("Secretary", "Body", 96, 688, 60),
+      textItem("Alex Reed", "Body", 303, 688, 55),
+      textItem("Treasurer", "Body", 96, 663, 60),
+      textItem("Sam Lee", "Body", 303, 663, 45),
+      textItem("Conclusion.", "Body", 96, 638, 60)
+    ]);
+    expect(markdown).toContain("| Treasurer | Sam Lee |\n\nConclusion.");
+    expect(markdown).not.toContain("| Conclusion.");
+  });
+
+  it("ends the table at a wider gap even when the next line has no full stop", async () => {
+    const markdown = await converted([
+      bodyParagraph,
+      textItem("Post", "Bold", 96, 713, 24),
+      textItem("Current Holder", "Bold", 303, 713, 78),
+      textItem("Secretary", "Body", 96, 688, 60),
+      textItem("Alex Reed", "Body", 303, 688, 55),
+      textItem("Treasurer", "Body", 96, 663, 60),
+      textItem("Sam Lee", "Body", 303, 663, 45),
+      textItem("Next steps", "Body", 96, 610, 60)
+    ]);
+    expect(markdown).toContain("| Treasurer | Sam Lee |\n\nNext steps");
+    expect(markdown).not.toContain("| Next steps");
+  });
+
+  it("keeps a vacant post with nothing in the second column inside the table", async () => {
+    const markdown = await converted([
+      bodyParagraph,
+      textItem("Post", "Bold", 96, 713, 24),
+      textItem("Current Holder", "Bold", 303, 713, 78),
+      textItem("Secretary", "Body", 96, 688, 60),
+      textItem("Alex Reed", "Body", 303, 688, 55),
+      textItem("Footpaths Officer", "Body", 96, 663, 90),
+      textItem("Treasurer", "Body", 96, 638, 60),
+      textItem("Sam Lee", "Body", 303, 638, 45)
+    ]);
+    expect(markdown).toContain("| Footpaths Officer | |\n| Treasurer | Sam Lee |");
+  });
+
+  it("leaves numbered clauses as text rather than a table", async () => {
+    const markdown = await converted([
+      bodyParagraph,
+      textItem("1.", "Body", 72, 713, 8),
+      textItem("Relationship with the constitution", "Bold", 116, 713, 190),
+      textItem("1.1", "Body", 72, 688, 14),
+      textItem("These rules follow the constitution.", "Body", 116, 688, 190),
+      textItem("1.2", "Body", 72, 663, 14),
+      textItem("They bind the committee and the members.", "Body", 116, 663, 210),
+      textItem("2.", "Body", 72, 638, 8),
+      textItem("Changes to these rules", "Bold", 116, 638, 120)
+    ]);
+    expect(markdown).not.toContain("| --- |");
+    expect(markdown).toContain("These rules follow the constitution.");
+  });
+
+  it("leaves a layout without a bold header row as text", async () => {
+    const markdown = await converted([
+      bodyParagraph,
+      textItem("Secretary", "Body", 96, 688, 60),
+      textItem("Alex Reed", "Body", 303, 688, 55),
+      textItem("Treasurer", "Body", 96, 663, 60),
+      textItem("Sam Lee", "Body", 303, 663, 45),
+      textItem("Chair", "Body", 96, 638, 30),
+      textItem("Jo Bloggs", "Body", 303, 638, 50)
+    ]);
+    expect(markdown).not.toContain("| --- |");
+    expect(markdown).toContain("Secretary Alex Reed");
+  });
+});
+
 describe("clipboard HTML conversion", () => {
   it("reconstructs Word headings and pseudo lists and moves floating images after their paragraph", async () => {
     const html = `<p class="MsoTitle">Walk programme</p><p class="MsoSubtitle">Overview</p>
@@ -141,6 +264,11 @@ function minimalDocx(documentXml: string, relationshipsXml: string): Buffer {
 }
 
 describe("replacePdfImagePlaceholders", () => {
+  it("keeps a blank line either side of a table so the text around it stays outside", () => {
+    const markdown = "Post holders\n\n| Post | Holder |\n| --- | --- |\n| Secretary | Alex Reed |\n\nAll appointees.\n\nNext item.";
+    expect(replacePdfImagePlaceholders(markdown, new Map())).toEqual("Post holders\n\n| Post | Holder |\n| --- | --- |\n| Secretary | Alex Reed |\n\nAll appointees.\nNext item.");
+  });
+
   it("replaces uploaded image placeholders with markdown image references", () => {
     const markdown = "## Section\n![](pdf-image:img_p0_1)\nbody text.";
     const imagePaths = new Map([["img_p0_1", "api/aws/s3/committeeFiles/converted-images/abc.png"]]);

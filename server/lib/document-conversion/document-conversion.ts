@@ -1,7 +1,7 @@
 import debug from "debug";
 import { envConfig } from "../env-config/env-config";
 import { htmlToMarkdown } from "../migration/turndown-service-factory";
-import { pdfTextToMarkdown, postProcessConvertedMarkdown, promotePdfLeadingTitle, suggestedTitleFrom } from "./markdown-post-processing";
+import { isTableRow, pdfTextToMarkdown, postProcessConvertedMarkdown, promotePdfLeadingTitle, suggestedTitleFrom } from "./markdown-post-processing";
 import { ExtractedPdfImage, extractStyledPdfMarkdown, StyledPdfExtraction } from "./pdf-styled-extraction";
 import { DocumentConversionResponse } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 
@@ -18,7 +18,11 @@ export function replacePdfImagePlaceholders(markdown: string, imagePaths: Map<st
       return replaced.trim().length > 0 ? replaced : null;
     })
     .filter(line => line !== null)
-    .join("\n");
+    .reduce((joined: string, line, index, lines) => {
+      const tableBoundary = index > 0 && isTableRow(lines[index - 1].trim()) !== isTableRow(line.trim());
+      const separator = index === 0 ? "" : tableBoundary ? "\n\n" : "\n";
+      return `${joined}${separator}${line}`;
+    }, "");
 }
 
 const debugLog = debug(envConfig.logNamespace("document-conversion"));

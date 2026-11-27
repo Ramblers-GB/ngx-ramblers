@@ -52,7 +52,8 @@ export function committeeFileByReference(
     if (exact.length > 0) {
       return exact[0];
     } else if (numbered) {
-      return filesWithSlug(files, numbered[1], legacySlug)[Number(numbered[2]) - 1] ?? null;
+      const candidates = filesWithSlug(files, numbered[1], legacySlug);
+      return candidates[Number(numbered[2]) - 1] ?? (candidates.length === 1 ? candidates[0] : null);
     } else {
       return null;
     }
