@@ -1,7 +1,7 @@
 import {documentAppearance} from "../../../projects/ngx-ramblers/src/app/models/document-appearance.model";
 import {Request, Response} from "express";
 import {isString} from "es-toolkit/compat";
-import {BuiltInRole, CommitteeConfig, DocumentExportRequest} from "../../../projects/ngx-ramblers/src/app/models/committee.model";
+import {BuiltInRole, CommitteeConfig, DocumentExportRequest, roleHasBuiltInRole } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import {ConfigKey} from "../../../projects/ngx-ramblers/src/app/models/config.model";
 import {createErrorDebugLog} from "../shared/error-debug-log";
 import {systemConfig} from "../config/system-config";
@@ -38,7 +38,7 @@ async function exportBranding() {
   const committee = (await queryKey(ConfigKey.COMMITTEE))?.value as CommitteeConfig | null;
   const groupName = config?.group?.longName || config?.group?.shortName || "Ramblers";
   const groupHref = config?.group?.href || "";
-  const contact = (committee?.roles || []).find(role => role.builtInRoleMapping === BuiltInRole.CONTACT_US);
+  const contact = (committee?.roles || []).find(role => roleHasBuiltInRole(role, BuiltInRole.CONTACT_US));
   const logoImage = config?.logos?.images?.find(image => image.originalFileName === config?.header?.selectedLogo);
   let logo: Buffer | null = null;
   if (logoImage?.awsFileName) {

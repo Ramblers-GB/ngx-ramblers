@@ -15,8 +15,7 @@ import {
   ForwardEmailTarget,
   committeeRoleMatchingEmail,
   roleEmailAddresses,
-  roleNotificationRecipients
-} from "../../../projects/ngx-ramblers/src/app/models/committee.model";
+  roleNotificationRecipients, roleHasBuiltInRole } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import {
   EmailAddress,
   SendSmtpEmailRequest
@@ -348,7 +347,7 @@ export async function sendContactUsTransactionalMail(req: Request, res: Response
     const requestedRecipients = requestedRole
       ? await resolveRoleRecipients(requestedRole, roles, connectedEmails)
       : await resolveContactRecipients(emailRequest.to || [], roles, connectedEmails);
-    const fallbackRole = roles.find(role => role.builtInRoleMapping === BuiltInRole.CONTACT_US) || null;
+    const fallbackRole = roles.find(role => roleHasBuiltInRole(role, BuiltInRole.CONTACT_US)) || null;
     const fallbackRecipients = requestedRecipients.length === 0 && fallbackRole?.type !== requestedRole?.type
       ? await resolveRoleRecipients(fallbackRole, roles, connectedEmails)
       : [];

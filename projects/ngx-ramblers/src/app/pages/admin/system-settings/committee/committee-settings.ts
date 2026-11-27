@@ -41,8 +41,7 @@ import {
   roleMailboxExtras,
   uniqueCommitteeRoleType,
   uniqueCommitteeRoleTypes,
-  roleTypeLabel
-} from "../../../../models/committee.model";
+  roleTypeLabel, roleHasBuiltInRole } from "../../../../models/committee.model";
 import { RANGE_UNIT_OPTIONS } from "../../../../models/search.model";
 import { Member } from "../../../../models/member.model";
 import {
@@ -2192,7 +2191,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   }
 
   isContactUsSystemRole(role: CommitteeMember): boolean {
-    return role?.roleType === RoleType.SYSTEM_ROLE && role?.builtInRoleMapping === BuiltInRole.CONTACT_US;
+    return role?.roleType === RoleType.SYSTEM_ROLE && roleHasBuiltInRole(role, BuiltInRole.CONTACT_US);
   }
 
   confirmDeleteRole(role: CommitteeMember) {

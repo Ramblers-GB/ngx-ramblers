@@ -25,7 +25,7 @@ function contactUsRole(): CommitteeMember {
     nameAndDescription: `(Vacant) - ${CONTACT_US_LABEL}`,
     vacant: true,
     roleType: RoleType.SYSTEM_ROLE,
-    builtInRoleMapping: BuiltInRole.CONTACT_US
+    builtInRoleMappings: [BuiltInRole.CONTACT_US]
   };
 }
 

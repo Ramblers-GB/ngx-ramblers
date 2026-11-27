@@ -85,6 +85,13 @@
     font-size: 0.95rem
     img
       height: var(--document-image-height, 240px)
+    img[data-sized],
+    img[style*="width"]
+      height: auto
+  img[data-sized],
+  img[style*="width"]
+    height: auto
+    object-fit: contain
 
 .committee-document-backdrop
   background-color: #525659

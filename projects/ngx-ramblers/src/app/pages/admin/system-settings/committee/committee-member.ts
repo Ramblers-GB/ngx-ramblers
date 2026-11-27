@@ -18,10 +18,10 @@ import {
   RoleType,
   roleTypeLabel,
   builtInRoleLabel,
+  BuiltInRoleOption,
   roleEmailAddresses,
   roleMailboxExtras,
-  uniqueCommitteeRoleType
-} from "../../../../models/committee.model";
+  uniqueCommitteeRoleType, roleHasBuiltInRole } from "../../../../models/committee.model";
 import { Member } from "../../../../models/member.model";
 import {
   DestinationAddress,
@@ -65,6 +65,7 @@ import { InboxService } from "../../../../services/inbox/inbox.service";
 import { InboxAliasConnectionStatus } from "../../../../models/inbox.model";
 import { StoredValue } from "../../../../models/ui-actions.model";
 import { FormsModule } from "@angular/forms";
+import { NgSelectComponent } from "@ng-select/ng-select";
 import { CommitteeMemberLookupComponent } from "./committee-member-lookup";
 import { CreateOrAmendSenderComponent } from "../../send-emails/create-or-amend-sender";
 import { EmailRoutingStatusComponent } from "./email-routing-status";
@@ -311,16 +312,19 @@ import { CommitteeRoleMailboxesComponent } from "../../../../shared/components/c
               <div class="col-sm-4">
                 <div class="form-group">
                   <label for="built-in-role-{{index}}">Maps to Built-in Role</label>
-                  <select class="form-control input-sm"
-                    [(ngModel)]="committeeMember.builtInRoleMapping"
+                  <ng-select
+                    [items]="builtInRoleOptions"
+                    bindLabel="label"
+                    bindValue="value"
+                    [multiple]="true"
+                    [closeOnSelect]="false"
+                    [searchable]="false"
+                    [clearable]="true"
+                    placeholder="None"
                     [disabled]="isContactUsSystemRole()"
-                    id="built-in-role-{{index}}">
-                    @for (type of builtInRoles; track type.value) {
-                      <option
-                        [ngValue]="type.value">{{ builtInRoleLabel(type.value) }}
-                      </option>
-                    }
-                  </select>
+                    [(ngModel)]="committeeMember.builtInRoleMappings"
+                    labelForId="built-in-role-{{index}}">
+                  </ng-select>
                 </div>
               </div>
               <div class="col-sm-2 ms-auto">
@@ -540,7 +544,7 @@ import { CommitteeRoleMailboxesComponent } from "../../../../shared/components/c
     }
     `,
     styleUrls: ["./committee-member.sass"],
-  imports: [FormsModule, FontAwesomeModule, CommitteeMemberLookupComponent, CreateOrAmendSenderComponent, EmailRoutingStatusComponent, CopyIconComponent, MarkdownComponent, ContentTextEditor, SectionToggle, RecipientMultiSelect, NgTemplateOutlet, AlertComponent, RouterLink, CommitteeRoleMailboxesComponent]
+  imports: [FormsModule, NgSelectComponent, FontAwesomeModule, CommitteeMemberLookupComponent, CreateOrAmendSenderComponent, EmailRoutingStatusComponent, CopyIconComponent, MarkdownComponent, ContentTextEditor, SectionToggle, RecipientMultiSelect, NgTemplateOutlet, AlertComponent, RouterLink, CommitteeRoleMailboxesComponent]
 })
 export class CommitteeMemberEditor implements OnInit, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("CommitteeMemberEditor", NgxLoggerLevel.ERROR);
@@ -581,7 +585,7 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
 
   isContactUsSystemRole(): boolean {
     return this.committeeMember?.roleType === RoleType.SYSTEM_ROLE
-      && this.committeeMember?.builtInRoleMapping === BuiltInRole.CONTACT_US;
+      && roleHasBuiltInRole(this.committeeMember, BuiltInRole.CONTACT_US);
   }
 
   @Input("committeeMember") set committeeMemberValue(committeeMember: CommitteeMember) {
@@ -597,12 +601,11 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
   @Input() roles!: CommitteeMember[];
   @Input() index!: number;
   roleTypes: KeyValue<string>[] = enumKeyValues(RoleType);
-  builtInRoles: KeyValue<string>[] = enumKeyValues(BuiltInRole);
+  builtInRoleOptions: BuiltInRoleOption[] = enumKeyValues(BuiltInRole).map(item => ({value: item.value as BuiltInRole, label: builtInRoleLabel(item.value)}));
   protected readonly RoleType = RoleType;
   protected readonly ForwardEmailTarget = ForwardEmailTarget;
   protected readonly BuiltInRole = BuiltInRole;
   protected readonly roleTypeLabel = roleTypeLabel;
-  protected readonly builtInRoleLabel = builtInRoleLabel;
   protected readonly ALERT_WARNING = ALERT_WARNING;
   protected readonly ALERT_SUCCESS = ALERT_SUCCESS;
   protected readonly ALERT_ERROR = ALERT_ERROR;

@@ -1,6 +1,6 @@
 import { committeeFileVisible, committeeFileAccessLevel } from "../../functions/committee-file-access";
 import { AccessLevel } from "../../models/member-resource.model";
-import { BuiltInRole, CommitteeConfig, CommitteeMember, ExpensesConfig, RoleType, roleRecipientMemberIds } from "../../models/committee.model";
+import { BuiltInRole, CommitteeConfig, CommitteeMember, ExpensesConfig, RoleType, roleRecipientMemberIds, roleHasBuiltInRole } from "../../models/committee.model";
 import { committeeRoleForMemberId } from "../../functions/committee-members";
 import { MemberLoginService } from "../member/member-login.service";
 import { FileType } from "./committee-file-type.model";
@@ -68,7 +68,7 @@ export class CommitteeReferenceData {
       return exact;
     }
     if (role === "enquiries") {
-      const aliased = this.committeeMembers().find(member => member.builtInRoleMapping === BuiltInRole.CONTACT_US);
+      const aliased = this.committeeMembers().find(member => roleHasBuiltInRole(member, BuiltInRole.CONTACT_US));
       if (aliased) {
         return aliased;
       }
@@ -77,7 +77,7 @@ export class CommitteeReferenceData {
   }
 
   committeeMemberForBuiltInRole(builtInRole: BuiltInRole): CommitteeMember {
-    return this.committeeMembers().find(member => member.builtInRoleMapping === builtInRole);
+    return this.committeeMembers().find(member => roleHasBuiltInRole(member, builtInRole));
   }
 
   committeeMemberForPreferredRoles(role: string[] | string): CommitteeMember | undefined {

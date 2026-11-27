@@ -808,7 +808,7 @@ app-tiptap-markdown-editor
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
   font-size: 0.8rem
 
-.tiptap-content.merge-field-image-sized img
+.tiptap-content.merge-field-image-sized img:not([data-sized])
   width: 100%
   height: var(--event-image-height, 240px)
   object-fit: cover

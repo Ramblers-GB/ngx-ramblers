@@ -263,6 +263,15 @@ export const BUILT_IN_ROLE_LABEL: Record<BuiltInRole, string> = {
   [BuiltInRole.CONTACT_US]: "Contact Us"
 };
 
+export interface BuiltInRoleOption {
+  value: BuiltInRole;
+  label: string;
+}
+
+export function roleHasBuiltInRole(role: Pick<CommitteeMember, "builtInRoleMappings"> | null | undefined, builtInRole: BuiltInRole): boolean {
+  return (role?.builtInRoleMappings ?? []).includes(builtInRole);
+}
+
 export function builtInRoleLabel(role: BuiltInRole | string | null | undefined): string {
   if (!role) {
     return "";
@@ -303,7 +312,7 @@ export interface CommitteeMember {
   type: string;
   vacant?: boolean;
   roleType: RoleType;
-  builtInRoleMapping?: BuiltInRole;
+  builtInRoleMappings?: BuiltInRole[];
   emailDerivation?: EmailDerivation;
   additionalEmails?: string[];
   forwardEmailTarget?: ForwardEmailTarget;

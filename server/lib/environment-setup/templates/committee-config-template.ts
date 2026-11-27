@@ -26,7 +26,7 @@ function createCommitteeRole(
     nameAndDescription: `(Vacant) - ${description}`,
     vacant: true,
     roleType,
-    builtInRoleMapping
+    builtInRoleMappings: builtInRoleMapping ? [builtInRoleMapping] : []
   };
 }
 

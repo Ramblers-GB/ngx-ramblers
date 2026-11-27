@@ -6,7 +6,7 @@ import { toPairs, keys } from "es-toolkit/compat";
 import { Db, MongoClient } from "mongodb";
 import { envConfig } from "../env-config/env-config";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
-import { BuiltInRole } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
+import { BuiltInRole, roleHasBuiltInRole } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import { BUILT_IN_PROCESS_NOTIFICATION_MAPPINGS, NOTIFICATION_CONFIG_DEFAULTS, PLATFORM_PROCESS_MAPPING_KEYS } from "../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { AdminUserConfig, CopiedAssets, EnvironmentSetupRequest, InitialiseDatabaseResult, MongoDbConnectionParams, ProgressCallback, ReinitDatabaseParams, SeedDatabaseParams, SetupStepStatus, ValidationResult } from "../../../projects/ngx-ramblers/src/app/models/environment-setup.model";
@@ -413,7 +413,7 @@ export async function assignAdminToCommitteeRoles(
   let assignedCount = 0;
 
   for (const role of roles) {
-    if (builtInRolesToAssign.includes(role.builtInRoleMapping) && role.vacant) {
+    if (builtInRolesToAssign.some(builtInRole => roleHasBuiltInRole(role, builtInRole)) && role.vacant) {
       role.email = adminUser.email.toLowerCase();
       role.fullName = fullName;
       role.nameAndDescription = `${fullName} - ${role.description}`;
@@ -424,7 +424,7 @@ export async function assignAdminToCommitteeRoles(
 
   const contactUs = committeeDoc.value.contactUs || {};
   for (const role of roles) {
-    if (builtInRolesToAssign.includes(role.builtInRoleMapping) && contactUs[role.type]) {
+    if (builtInRolesToAssign.some(builtInRole => roleHasBuiltInRole(role, builtInRole)) && contactUs[role.type]) {
       contactUs[role.type] = { ...role };
     }
   }

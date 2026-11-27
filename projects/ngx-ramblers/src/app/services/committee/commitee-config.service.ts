@@ -1,7 +1,7 @@
 import { inject, Injectable } from "@angular/core";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Observable, ReplaySubject } from "rxjs";
-import { applyCommitteeRoleDefaultSender, BuiltInRole, CommitteeConfig, CommitteeMember, committeeMeetingTypesFromFileTypes, CONTACT_US_LABEL, CONTACT_US_TYPE, DEFAULT_COST_PER_MILE, reassignCommitteeRoleMember, RoleType, roleEmailAddresses, roleMailboxExtras } from "../../models/committee.model";
+import { applyCommitteeRoleDefaultSender, BuiltInRole, CommitteeConfig, CommitteeMember, committeeMeetingTypesFromFileTypes, CONTACT_US_LABEL, CONTACT_US_TYPE, DEFAULT_COST_PER_MILE, reassignCommitteeRoleMember, RoleType, roleEmailAddresses, roleMailboxExtras, roleHasBuiltInRole } from "../../models/committee.model";
 import { committeeSenderDisplayName } from "../../functions/committee-senders";
 import { emailListed, normaliseEmail } from "../../functions/strings";
 import { memberFullName } from "../../functions/member-names";
@@ -109,14 +109,14 @@ export class CommitteeConfigService {
   }
 
   private normaliseContactUsSystemRole(role: CommitteeMember): CommitteeMember {
-    const isContactUs = role.builtInRoleMapping === BuiltInRole.CONTACT_US || role.type === CONTACT_US_TYPE;
+    const isContactUs = roleHasBuiltInRole(role, BuiltInRole.CONTACT_US) || role.type === CONTACT_US_TYPE;
     if (!isContactUs) {
       return role;
     }
     return {
       ...role,
       type: CONTACT_US_TYPE,
-      builtInRoleMapping: BuiltInRole.CONTACT_US,
+      builtInRoleMappings: [BuiltInRole.CONTACT_US],
       roleType: RoleType.SYSTEM_ROLE,
       description: CONTACT_US_LABEL,
       fullName: CONTACT_US_LABEL,

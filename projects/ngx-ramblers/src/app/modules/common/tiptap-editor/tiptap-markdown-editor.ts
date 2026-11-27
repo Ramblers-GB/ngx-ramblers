@@ -52,7 +52,7 @@ import {
   faUndo
 } from "@fortawesome/free-solid-svg-icons";
 import { Subscription } from "rxjs";
-import { BuiltInRole, CommitteeMember, CONTACT_US_TYPE } from "../../../models/committee.model";
+import { BuiltInRole, CommitteeMember, CONTACT_US_TYPE, roleHasBuiltInRole } from "../../../models/committee.model";
 import { CommitteeConfigService } from "../../../services/committee/commitee-config.service";
 import { MemberNamingService } from "../../../services/member/member-naming.service";
 import {
@@ -1895,7 +1895,7 @@ export class TiptapMarkdownEditor implements OnInit, OnDestroy {
   }
 
   private contactRoleSortRank(member: CommitteeMember): number {
-    return member.type === CONTACT_US_TYPE || member.builtInRoleMapping === BuiltInRole.CONTACT_US ? 0 : 1;
+    return member.type === CONTACT_US_TYPE || roleHasBuiltInRole(member, BuiltInRole.CONTACT_US) ? 0 : 1;
   }
 
   contactHrefPreview(): string {
