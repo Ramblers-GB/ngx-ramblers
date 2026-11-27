@@ -1,17 +1,21 @@
-@for (page of pages(); track page) {
+@let visiblePages = pages();
+@let currentPath = selectedPath(visiblePages);
+@for (page of visiblePages; track page) {
+  @let onPage = linkPath(page) === currentPath;
   <li class="navigation">
-    <a (click)="unToggleMenu()" [ngClass]="{'active' : isOnPage(page)} "
-       [attr.aria-current]="isOnPage(page) ? 'page' : null"
+    <a (click)="unToggleMenu()" [ngClass]="{'active' : onPage}"
+       [attr.aria-current]="onPage ? 'page' : null"
        [routerLink]="'/' + page.href"
        [queryParams]="{}"
        title="{{page.title}}"><span class="navigation-label" [textContent]="page.title"></span></a>
   </li>
 }
 
-@if (showMobileInbox()) {
+@if (showMobileInbox(visiblePages)) {
+  @let inboxOnPage = linkPath(inboxLink) === currentPath;
   <li class="navigation d-lg-none">
-    <a (click)="unToggleMenu()" [ngClass]="{'active' : isOnPage(inboxLink)}"
-       [attr.aria-current]="isOnPage(inboxLink) ? 'page' : null"
+    <a (click)="unToggleMenu()" [ngClass]="{'active' : inboxOnPage}"
+       [attr.aria-current]="inboxOnPage ? 'page' : null"
        [routerLink]="'/' + inboxLink.href"
        [queryParams]="{}"
        title="{{inboxLink.title}}">

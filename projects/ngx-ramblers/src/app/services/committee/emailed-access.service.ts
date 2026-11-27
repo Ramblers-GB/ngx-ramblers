@@ -13,6 +13,10 @@ export class EmailedAccessService {
   private documentRef = inject(DOCUMENT);
   private dateUtils = inject(DateUtilsService);
   private lastCapturedKey: string = null;
+  private lastCheckedSearch: string = null;
+  private cachedStoredKeys: string[] = null;
+  private cachedStoredKeysAt = 0;
+  private static readonly STORED_KEYS_CACHE_MS = 1000;
 
   active(): boolean {
     return this.keys().length > 0;
@@ -23,12 +27,17 @@ export class EmailedAccessService {
   }
 
   captureKeyFromAddress(): void {
-    const key = new URLSearchParams(this.documentRef.location?.search || "").get(StoredValue.ACCESS);
-    if (key && key !== this.lastCapturedKey) {
-      this.lastCapturedKey = key;
-      const merged = mergedEmailedAccessKeys(this.storedKeys(), key, this.nowSeconds());
-      const secure = this.documentRef.location?.protocol === "https:" ? "; Secure" : "";
-      this.documentRef.cookie = `${EMAILED_ACCESS_COOKIE}=${emailedAccessCookieValue(merged)}; Path=/; SameSite=Lax${secure}`;
+    const search = this.documentRef.location?.search || "";
+    if (search !== this.lastCheckedSearch) {
+      this.lastCheckedSearch = search;
+      const key = new URLSearchParams(search).get(StoredValue.ACCESS);
+      if (key && key !== this.lastCapturedKey) {
+        this.lastCapturedKey = key;
+        const merged = mergedEmailedAccessKeys(this.storedKeys(), key, this.nowSeconds());
+        const secure = this.documentRef.location?.protocol === "https:" ? "; Secure" : "";
+        this.documentRef.cookie = `${EMAILED_ACCESS_COOKIE}=${emailedAccessCookieValue(merged)}; Path=/; SameSite=Lax${secure}`;
+        this.cachedStoredKeys = null;
+      }
     }
   }
 
@@ -38,7 +47,12 @@ export class EmailedAccessService {
   }
 
   private storedKeys(): string[] {
-    return emailedAccessKeysFromCookieHeader(this.documentRef.cookie);
+    const now = this.dateUtils.nowAsValue();
+    if (!this.cachedStoredKeys || now - this.cachedStoredKeysAt > EmailedAccessService.STORED_KEYS_CACHE_MS) {
+      this.cachedStoredKeys = emailedAccessKeysFromCookieHeader(this.documentRef.cookie);
+      this.cachedStoredKeysAt = now;
+    }
+    return this.cachedStoredKeys;
   }
 
   private nowSeconds(): number {

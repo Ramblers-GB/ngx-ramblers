@@ -73,15 +73,23 @@ export class PageNavigatorComponent implements OnInit, OnDestroy {
   }
 
   isOnPage(link: Link): boolean {
+    return this.navigationPath(link) === this.selectedPath(this.pages());
+  }
+
+  selectedPath(visiblePages: Link[]): string | null {
     const current = this.currentSegments();
     if (this.linkCoversCurrent(this.inboxLink, current) && this.hasAccess(this.inboxLink)) {
-      return this.navigationPath(link) === this.navigationPath(this.inboxLink);
+      return this.navigationPath(this.inboxLink);
     } else {
-      const matchingPages = this.pages().filter(page => this.linkCoversCurrent(page, current));
+      const matchingPages = visiblePages.filter(page => this.linkCoversCurrent(page, current));
       const selectedPage = matchingPages.reduce<Link | null>((selected, page) =>
         !selected || this.linkSegments(page).length > this.linkSegments(selected).length ? page : selected, null);
-      return !!selectedPage && this.navigationPath(selectedPage) === this.navigationPath(link);
+      return selectedPage ? this.navigationPath(selectedPage) : null;
     }
+  }
+
+  linkPath(link: Link): string {
+    return this.navigationPath(link);
   }
 
   private currentSegments(): string[] {
@@ -109,8 +117,8 @@ export class PageNavigatorComponent implements OnInit, OnDestroy {
     return (this.pageService?.group?.pages || []).filter(link => this.hasAccess(link) && this.allowedInNgxLite(link));
   }
 
-  showMobileInbox(): boolean {
-    return this.hasAccess(this.inboxLink) && !this.pages().some(link => this.navigationPath(link) === this.navigationPath(this.inboxLink));
+  showMobileInbox(visiblePages: Link[] = this.pages()): boolean {
+    return this.hasAccess(this.inboxLink) && !visiblePages.some(link => this.navigationPath(link) === this.navigationPath(this.inboxLink));
   }
 
   private hasAccess(link: Link): boolean {
