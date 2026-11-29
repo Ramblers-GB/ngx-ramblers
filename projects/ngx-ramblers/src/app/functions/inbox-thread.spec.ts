@@ -5,6 +5,8 @@ import {
   inboxJunkSweepSenderSummary,
   inboxDisplayedAddressLine,
   inboxMessageRecipientLine,
+  inboxMessageCcAddresses,
+  inboxMessageToAddresses,
   inboxSendWasSeparateCopies,
   inboxFolderMovedToTrash,
   inboxFolderSlug,
@@ -452,6 +454,21 @@ describe("collapseInboxSends", () => {
     expect(collapsed[0].deliveryRecipients.map(address => address.email)).toEqual(["one@example.com", "two@example.com"]);
     expect(inboxMessageRecipientLine(collapsed[0])).toEqual("Sent as 2 separate emails");
     expect(inboxSendWasSeparateCopies(collapsed[0])).toEqual(true);
+  });
+
+  it("treats one message sent To one person and Cc another as a single send", () => {
+    const message = outbound({
+      messageId: "<one-send@mail>",
+      sentAt: 1000,
+      bodyHtml: "<p>Hello both</p>",
+      to: [{email: "to@example.com", name: "To Person"}],
+      cc: [{email: "cc@example.com", name: "Cc Person"}],
+      deliveryRecipients: [{email: "to@example.com", name: "To Person"}, {email: "cc@example.com", name: "Cc Person"}]
+    });
+    expect(inboxSendWasSeparateCopies(message)).toEqual(false);
+    expect(inboxMessageRecipientLine(message)).toEqual("To Person <to@example.com>");
+    expect(inboxMessageToAddresses(message).map(address => address.email)).toEqual(["to@example.com"]);
+    expect(inboxMessageCcAddresses(message).map(address => address.email)).toEqual(["cc@example.com"]);
   });
 
   it("fills an empty stub from the later copy of the same send", () => {

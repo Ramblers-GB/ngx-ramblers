@@ -20,7 +20,7 @@ import { SectionToggleTab } from "../../../models/section-toggle.model";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
 import { InboxService } from "../../../services/inbox/inbox.service";
 import { InboxReplyHandoffService } from "../../../services/inbox/inbox-reply-handoff.service";
-import { addressLabel, aliasMailboxAddresses, aliasMailboxExtraCaption, aliasMailboxHeading, aliasMailboxLabel, collapseInboxSends, formatInboxAddress, inboxDisplayedAddressLine, inboxFolderMovedToTrash, inboxJunkReasonLabels, inboxJunkSweepSenderSummary, inboxMessageIdsEqual, inboxMessageMatchingId, inboxMessageRecipientLine, inboxAddressSearchTerm, inboxEmailSearch, inboxFindablePeople, inboxPersonName, inboxPersonSearch, inboxMessageToAddresses, inboxSendWasSeparateCopies, inboxThreadHeaderFrom, inboxThreadHeaderTo, inboxThreadId, inboxThreadLocationLabel, inboxThreadRoleLine, inboxThreadRowFrom, inboxThreadRowPreview, inboxThreadRowTo, inboxThreadUrlSlug, inboxUserFolderIdFromView, inboxUserFolderView, isInboxUserFolderView, newestInboxMessage, replyAllRecipients, validatedInboxColumnShare } from "../../../functions/inbox-thread";
+import { addressLabel, aliasMailboxAddresses, aliasMailboxExtraCaption, aliasMailboxHeading, aliasMailboxLabel, collapseInboxSends, formatInboxAddress, inboxDisplayedAddressLine, inboxFolderMovedToTrash, inboxJunkReasonLabels, inboxJunkSweepSenderSummary, inboxMessageIdsEqual, inboxMessageMatchingId, inboxMessageRecipientLine, inboxAddressSearchTerm, inboxEmailSearch, inboxFindablePeople, inboxPersonName, inboxPersonSearch, inboxMessageCcAddresses, inboxMessageToAddresses, inboxSendWasSeparateCopies, inboxThreadHeaderFrom, inboxThreadHeaderTo, inboxThreadId, inboxThreadLocationLabel, inboxThreadRoleLine, inboxThreadRowFrom, inboxThreadRowPreview, inboxThreadRowTo, inboxThreadUrlSlug, inboxUserFolderIdFromView, inboxUserFolderView, isInboxUserFolderView, newestInboxMessage, replyAllRecipients, validatedInboxColumnShare } from "../../../functions/inbox-thread";
 import { InboxPushSubscriptionService } from "../../../services/inbox/inbox-push-subscription.service";
 import { InboxNotificationService } from "../../../services/inbox/inbox-notification.service";
 import { WebSocketClientService } from "../../../services/websockets/websocket-client.service";
@@ -520,7 +520,7 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
                 (selectedTabChange)="onGroupingModeChange($event)"/>
               @if (!viewingDrafts && selectedConversationCount > 0) {
                 <app-button-dropdown class="flex-shrink-0" compact buttonClass="btn btn-sm btn-primary text-nowrap"
-                                     container="body" [placement]="ButtonDropdownPlacement.BOTTOM_LEFT"
+                                     container="body" [placement]="ButtonDropdownPlacement.BOTTOM_RIGHT"
                                      [label]="deletingSelected ? 'Deleting ' + selectedConversationCount + '…' : selectedConversationCount + ' selected'"
                                      [icon]="deletingSelected ? faSpinner : faListCheck" [iconSpin]="deletingSelected"
                                      [items]="selectionActionItems" [disabled]="busy"
@@ -799,6 +799,9 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
                 }
                 @if (threadToLabel(); as toLabel) {
                   <small class="text-muted d-block">{{ threadToPrefix() }}{{ toLabel }}
+                    @if (threadCcLabel(); as ccLabel) {
+                      <span class="d-block">Cc {{ ccLabel }}</span>
+                    }
                     @if (threadToPeople(); as toPeople) {
                       @if (toPeople.length === 1) {
                         <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" (click)="findSearch(personSearchTerm(toPeople[0], InboxAddressSearchField.ANY))"
@@ -806,8 +809,8 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
                           <fa-icon [icon]="faSearch" class="me-1"/>Find all
                         </button>
                       } @else if (toPeople.length > 1) {
-                        <app-button-dropdown class="d-inline-block ms-1 align-baseline" compact buttonClass="btn btn-link btn-sm p-0"
-                                             container="body" [placement]="ButtonDropdownPlacement.BOTTOM_LEFT"
+                        <app-button-dropdown class="d-inline-block ms-1 align-baseline" compact plain buttonClass="btn btn-link btn-sm p-0"
+                                             container="body" [placement]="ButtonDropdownPlacement.BOTTOM_RIGHT"
                                              label="Find all" [icon]="faSearch" [items]="threadToFindItems(toPeople)"
                                              (itemSelect)="findSearch($event)"/>
                       }
@@ -3634,7 +3637,8 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   threadToPeople(): InboxAddress[] {
-    const recipients = inboxMessageToAddresses(newestInboxMessage(this.displayMessages));
+    const newest = newestInboxMessage(this.displayMessages);
+    const recipients = [...inboxMessageToAddresses(newest), ...inboxMessageCcAddresses(newest)];
     return this.viewingDrafts ? [] : inboxFindablePeople(recipients.length ? recipients : inboxThreadHeaderTo(this.displayMessages), this.ownInboxEmails());
   }
 
@@ -3711,6 +3715,10 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       const to = inboxThreadHeaderTo(this.displayMessages);
       return to.length ? this.formatAddresses(to) : null;
     }
+  }
+
+  threadCcLabel(): string | null {
+    return inboxDisplayedAddressLine(inboxMessageCcAddresses(newestInboxMessage(this.displayMessages)));
   }
 
   threadToPrefix(): string {

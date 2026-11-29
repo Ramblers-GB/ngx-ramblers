@@ -237,10 +237,23 @@ export function inboxDisplayedAddressLine(addresses: InboxAddress[] | null | und
   return line || null;
 }
 
+function inboxHeaderRecipients(message: InboxMessage): InboxAddress[] {
+  return [...(message.to ?? []), ...(message.cc ?? [])];
+}
+
+function inboxDeliveryRecipientsBeyondHeaders(message: InboxMessage | null | undefined): InboxAddress[] {
+  if (!message) {
+    return [];
+  } else {
+    const headerEmails = new Set(inboxHeaderRecipients(message).map(address => address?.email?.toLowerCase()).filter(Boolean));
+    return (message.deliveryRecipients ?? []).filter(address => address?.email && !headerEmails.has(address.email.toLowerCase()));
+  }
+}
+
 export function inboxMessageToAddresses(message: InboxMessage | null | undefined): InboxAddress[] {
   if (!message) {
     return [];
-  } else if ((message.deliveryRecipients?.length ?? 0) > (message.to?.length ?? 0)) {
+  } else if (inboxSeparateCopyCount(message) > 1) {
     return message.deliveryRecipients;
   } else {
     return message.to ?? [];
@@ -249,8 +262,7 @@ export function inboxMessageToAddresses(message: InboxMessage | null | undefined
 
 export function inboxSeparateCopyCount(message: InboxMessage | null | undefined): number {
   const copies = message?.deliveryRecipients?.length ?? 0;
-  const visibleTo = message?.to?.length ?? 0;
-  if (copies > 1 && visibleTo <= 1) {
+  if (copies > 1 && inboxDeliveryRecipientsBeyondHeaders(message).length > 0) {
     return copies;
   } else {
     return 0;
@@ -263,6 +275,14 @@ export function inboxSendWasSeparateCopies(message: InboxMessage | null | undefi
 
 export function inboxSeparateCopiesHeading(count: number): string {
   return `Sent as ${count} separate emails`;
+}
+
+export function inboxMessageCcAddresses(message: InboxMessage | null | undefined): InboxAddress[] {
+  if (!message || inboxSeparateCopyCount(message) > 1) {
+    return [];
+  } else {
+    return message.cc ?? [];
+  }
 }
 
 export function inboxMessageRecipientLine(message: InboxMessage | null | undefined): string | null {
