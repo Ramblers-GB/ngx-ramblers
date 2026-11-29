@@ -18,6 +18,7 @@ import { integrationWorkerHeavyJobQueue } from "./integration-worker-heavy-job-q
 import { IntegrationWorkerHeavyJobType } from "../models/integration-worker-heavy-job.model";
 import { publishSocialAlbumNetworks } from "../social/social-publish-album-run";
 import { instagramImageStoreFor } from "../instagram/instagram-image";
+import { startKeepAlive } from "./integration-worker-runner";
 
 const debugLog = debug(envConfig.logNamespace("integration-worker-social-publish-controllers"));
 debugLog.enabled = true;
@@ -64,6 +65,7 @@ export async function submitSocialPublishJob(req: Request, res: Response): Promi
 
 async function runSocialPublish(request: IntegrationWorkerSocialPublishJobRequest): Promise<void> {
   const sharedSecret = envConfig.value(Environment.INTEGRATION_WORKER_SHARED_SECRET) || "";
+  const stopKeepAlive = startKeepAlive(request.jobId);
   try {
     const credentials = decryptRamblersUploadPayload<IntegrationWorkerSocialPublishCredentials>(
       request.encryptedCredentials,
@@ -119,6 +121,8 @@ async function runSocialPublish(request: IntegrationWorkerSocialPublishJobReques
       status: IntegrationWorkerResultStatus.Error,
       errorMessage
     });
+  } finally {
+    stopKeepAlive();
   }
 }
 
