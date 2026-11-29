@@ -63,3 +63,18 @@ describe("volunteer-roles", () => {
     ]);
   });
 });
+
+describe("volunteerRoleList with Ramblers role lists", () => {
+  it("reads the list Ramblers sent, keeping a name with a comma whole", () => {
+    const member = {volunteerRoles: "Old, Text", ramblersVolunteerRoles: [{roleName: "Group Chair"}, {roleName: "Parish Footpath Observer", displayName: "Observer, Chartham"}]} as Member;
+    expect(volunteerRoleList(member)).toEqual(["Group Chair", "Observer, Chartham"]);
+  });
+
+  it("treats an empty list as no roles, ignoring older text", () => {
+    expect(volunteerRoleList({volunteerRoles: "Walk Leader", ramblersVolunteerRoles: null} as Member)).toEqual([]);
+  });
+
+  it("falls back to the text when there is no list, as with a spreadsheet load", () => {
+    expect(volunteerRoleList({volunteerRoles: "Walk Leader, Group Chair"} as Member)).toEqual(["Walk Leader", "Group Chair"]);
+  });
+});

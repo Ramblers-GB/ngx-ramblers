@@ -467,6 +467,8 @@ export interface VolunteerSettingsConfig {
   supporterReferencePrefix?: string;
   contactRetentionDays?: number;
   roleCategories?: VolunteerRoleCategory[];
+  committeeRoles?: string[];
+  applyCommitteeRolesAfterLoad?: boolean;
 }
 
 export interface VolunteerRoleCategory {
@@ -481,12 +483,14 @@ export interface VolunteerRoleCount {
 
 export interface VolunteerRoleRow extends VolunteerRoleCount {
   category: string;
+  committee: boolean;
 }
 
 export enum VolunteerRoleField {
   ROLE = "role",
   MEMBER_COUNT = "memberCount",
-  CATEGORY = "category"
+  CATEGORY = "category",
+  COMMITTEE = "committee"
 }
 
 export enum VolunteerRoleCategoriesSubTab {
@@ -534,6 +538,8 @@ export const KNOWN_RAMBLERS_VOLUNTEER_ROLES: string[] = [
   "Public Rights of Way Manager",
   "Web Editor"
 ];
+
+export const DEFAULT_COMMITTEE_VOLUNTEER_ROLE_NAMES: string[] = ["chair", "secretary", "treasurer", "walks coordinator", "membership secretary", "membership secretary support", "social secretary", "technical support"];
 
 export const DEFAULT_VOLUNTEER_ROLE_CATEGORY_RULES: VolunteerRoleCategoryRule[] = [
   {name: "Footpaths and rights of way", keywords: ["footpath", "rights of way", "path"]},

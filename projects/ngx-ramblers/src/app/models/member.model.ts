@@ -186,6 +186,7 @@ export interface Member extends HasEmailFirstAndLastName, MemberPrivileges, Audi
   membershipJoinDate?: number;
   membershipEndDate?: number;
   volunteerRoles?: string;
+  ramblersVolunteerRoles?: RamblersVolunteerRole[] | null;
   membershipExpiryDate?: number;
   membershipNumber?: string;
   postcode?: string;
@@ -231,6 +232,7 @@ export const HEAD_OFFICE_SUPPORTER_FIELDS: (keyof Member)[] = [
   "membershipJoinDate",
   "membershipEndDate",
   "volunteerRoles",
+  "ramblersVolunteerRoles",
   "wellbeingWalker",
   "walkLeader",
   ...HEAD_OFFICE_SENDING_PERMISSION_FIELDS,
@@ -354,6 +356,7 @@ export interface RamblersMember extends HasEmailFirstAndLastName {
   membershipJoinDate?: string;
   membershipEndDate?: string;
   volunteerRoles?: string;
+  ramblersVolunteerRoles?: RamblersVolunteerRole[] | null;
   membershipNumber: string;
   mobileNumber: string;
   postcode: string;
@@ -405,6 +408,7 @@ export enum WriteDataType {
   DATE = "date",
   STRING = "string",
   BOOLEAN = "boolean",
+  ROLE_LIST = "role-list",
 }
 
 export enum MemberTerm {
@@ -624,3 +628,9 @@ export const SORT_BY_NAME = sortBy("order", "member.lastName", "member.firstName
 export const NONE = "(none)";
 
 export const NO_CHANGES_OR_DIFFERENCES = "No changes or differences found";
+
+export interface RamblersVolunteerRole {
+  roleName: string;
+  displayName?: string | null;
+  startDate?: number | null;
+}

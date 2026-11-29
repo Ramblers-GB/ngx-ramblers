@@ -95,7 +95,7 @@ describe("salesforce-sync supporter snapshot reconciliation", () => {
 
     expect(result.members).toHaveLength(1);
     expect(result.members[0].salesforceTeamStatus).toEqual("Member");
-    expect(result.members[0].volunteerRoles).toEqual("Walk Leader, Footpath Warden");
+    expect(result.members[0].ramblersVolunteerRoles.map(role => role.roleName)).toEqual(["Walk Leader", "Footpath Warden"]);
   });
 });
 

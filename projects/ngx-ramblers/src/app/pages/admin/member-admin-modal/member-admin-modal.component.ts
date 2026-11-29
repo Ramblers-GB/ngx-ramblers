@@ -2,7 +2,8 @@ import { booleanOf } from "../../../functions/strings";
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { ActivatedRoute, Router } from "@angular/router";
 import { faCopy, faEye, faEyeSlash, faPaste, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
-import { omit, trim, values } from "es-toolkit/compat";
+import { omit, values } from "es-toolkit/compat";
+import { volunteerRoleList } from "../../../functions/volunteer-roles";
 import { BsModalRef } from "ngx-bootstrap/modal";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subscription } from "rxjs";
@@ -115,8 +116,8 @@ export class MemberAdminModalComponent implements OnInit, OnDestroy {
   public member: Member;
 
   public volunteerRolesText(): string {
-    const roles = trim(this.member?.volunteerRoles);
-    return (!roles || roles === "[object Object]") ? "—" : roles;
+    const roles = volunteerRoleList(this.member);
+    return roles.length > 0 ? roles.join(", ") : "—";
   }
 
   public pendingSyncNotificationCount = 0;

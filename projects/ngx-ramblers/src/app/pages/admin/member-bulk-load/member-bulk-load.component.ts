@@ -68,6 +68,8 @@ import { MemberAdminModalComponent } from "../member-admin-modal/member-admin-mo
 import { SalesforceAreaQueryMode, SalesforceConfig, memberBulkLoadSourceLabel } from "../../../models/salesforce.model";
 import { SalesforceConfigService } from "../../../services/salesforce/salesforce-config.service";
 import { SalesforceSyncService } from "../../../services/salesforce/salesforce-sync.service";
+import { CommitteeConfigService } from "../../../services/committee/commitee-config.service";
+import { CloudflareEmailRoutingService } from "../../../services/cloudflare/cloudflare-email-routing.service";
 import { EmailAddress, MailMessagingConfig } from "../../../models/mail.model";
 import { MailMessagingService } from "../../../services/mail/mail-messaging.service";
 import { MailListUpdaterService } from "../../../services/mail/mail-list-updater.service";
@@ -810,6 +812,8 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   public systemConfig: SystemConfig;
   private salesforceConfigService = inject(SalesforceConfigService);
   private salesforceSyncService = inject(SalesforceSyncService);
+  private committeeConfigService = inject(CommitteeConfigService);
+  private cloudflareEmailRoutingService = inject(CloudflareEmailRoutingService);
   private uiActionsService = inject(UiActionsService);
   private dateUtils = inject(DateUtilsService);
   private subscriptions: Subscription[] = [];
@@ -1240,10 +1244,11 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
       await this.refreshMemberUpdateAudit();
       const validationSuccessful = await this.validateBulkUploadProcessing({action: null, request: null, response: audit});
       const emailListsSummary = validationSuccessful ? await this.sendSubscriptionUpdates() : "";
-      await this.refreshMembers();
+      const members = await this.refreshMembers();
+      const committeeRolesSummary = validationSuccessful ? await this.applyCommitteeRolesAfterLoad(members) : "";
       await this.salesforceConfigService.refresh();
       if (validationSuccessful) {
-        this.notifyLoadFinished(applyResult, emailListsSummary);
+        this.notifyLoadFinished(applyResult, emailListsSummary, committeeRolesSummary);
       }
     } catch (error) {
       this.logger.error("Ramblers Team Emails sync error", error);
@@ -1862,9 +1867,30 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
     }
   }
 
-  private notifyLoadFinished(applyResult: MemberBulkApplyResult, emailListsSummary: string) {
-    const message = [this.memberBulkLoadService.finishedMessage(applyResult), emailListsSummary].filter(part => !!part).join(". ");
+  private notifyLoadFinished(applyResult: MemberBulkApplyResult, ...summaries: string[]) {
+    const message = [this.memberBulkLoadService.finishedMessage(applyResult), ...summaries].filter(part => !!part).join(". ");
     this.notify.success({title: "Bulk member load", message});
+  }
+
+  private async applyCommitteeRolesAfterLoad(members: Member[]): Promise<string> {
+    if (!this.systemConfig?.volunteers?.applyCommitteeRolesAfterLoad) {
+      return "";
+    } else {
+      try {
+        const baseDomain = await this.cloudflareEmailRoutingService.queryCloudflareConfig()
+          .then(config => config?.baseDomain || null)
+          .catch(() => null);
+        const changes = await this.committeeConfigService.applyRamblersRoles(members, this.systemConfig.volunteers, !this.areaSite(), baseDomain);
+        if (changes.length > 0) {
+          return `${this.stringUtils.pluraliseWithCount(changes.length, "committee role")} updated from the Ramblers roles`;
+        } else {
+          return "";
+        }
+      } catch (error) {
+        this.logger.error("applyCommitteeRolesAfterLoad:error", error);
+        return `Committee roles were not updated (${extractErrorMessage(error)}), so update them in Committee Settings`;
+      }
+    }
   }
 
   async sendSubscriptionUpdates(): Promise<string> {

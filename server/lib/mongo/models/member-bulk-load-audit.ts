@@ -34,6 +34,7 @@ const RamblersMemberSchema = new mongoose.Schema({
   membershipJoinDate: {type: String},
   membershipEndDate: {type: String},
   volunteerRoles: {type: String},
+  ramblersVolunteerRoles: {type: [{_id: false, roleName: String, displayName: String, startDate: Number}], default: undefined},
   mobileNumber: {type: String},
   email: {type: String},
   firstName: {type: String},

@@ -639,16 +639,14 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
     }));
     this.subscriptions.push(this.mailMessagingService.events().subscribe(mailMessagingConfig => {
       if (!this.mailMessagingConfig || this.acceptNextConfigEmission) {
-        this.mailMessagingConfig = mailMessagingConfig;
+        this.mailMessagingConfig = {...mailMessagingConfig};
         this.acceptNextConfigEmission = false;
         this.pendingApiKeyValidation = false;
-      } else if (mailMessagingConfig?.brevo?.lists && this.mailMessagingConfig.brevo) {
+      } else {
         this.mailMessagingConfig = {
-          ...this.mailMessagingConfig,
-          brevo: {
-            ...this.mailMessagingConfig.brevo,
-            lists: mailMessagingConfig.brevo.lists
-          }
+          ...mailMessagingConfig,
+          mailConfig: this.mailMessagingConfig.mailConfig,
+          notificationConfigs: this.mailMessagingConfig.notificationConfigs
         };
       }
     }));
@@ -746,10 +744,14 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
 
   save() {
     this.logger.info("saving config", this.mailMessagingConfig?.mailConfig);
-    this.acceptNextConfigEmission = true;
+    const mailMessagingConfig = this.mailMessagingConfig;
+    const deletedConfigs = this.deletedConfigs;
     this.notify.setBusy();
     return (this.systemConfig ? this.systemConfigService.saveConfig(this.systemConfig) : Promise.resolve())
-      .then(() => this.mailMessagingService.saveConfig(this.mailMessagingConfig, this.deletedConfigs))
+      .then(() => {
+        this.acceptNextConfigEmission = true;
+        return this.mailMessagingService.saveConfig(mailMessagingConfig, deletedConfigs);
+      })
       .then(response => {
         this.pendingApiKeyValidation = false;
         this.notify.success({title: "Mail settings", message: "Settings saved"});

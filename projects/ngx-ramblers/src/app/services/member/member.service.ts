@@ -102,6 +102,7 @@ export class MemberService {
       teamEmailsIgnoredReason: 1,
       groupCodes: 1,
       volunteerRoles: 1,
+      ramblersVolunteerRoles: 1,
       salesforceTeamStatus: 1,
     },
     limit: MEMBER_ADMIN_TABLE_PAGE_SIZE

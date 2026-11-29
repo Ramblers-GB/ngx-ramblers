@@ -1,5 +1,5 @@
-import { countBy, isString, keys, uniq, values } from "es-toolkit/compat";
-import { Member, VOLUNTEER_TEAM_STATUS } from "../models/member.model";
+import { countBy, isString, keys, uniq, uniqBy, values } from "es-toolkit/compat";
+import { Member, RamblersVolunteerRole, VOLUNTEER_TEAM_STATUS } from "../models/member.model";
 import { teamStatusOf } from "./team-emails-membership";
 import {
   DEFAULT_VOLUNTEER_ROLE_CATEGORY_RULES,
@@ -23,8 +23,24 @@ export function volunteerRolesFromText(roles: string): string[] {
   return text.split(",").map(role => role.trim()).filter(role => !!role);
 }
 
+export function ramblersVolunteerRoleName(role: RamblersVolunteerRole): string {
+  return (role?.displayName || role?.roleName || "").trim();
+}
+
 export function volunteerRoleList(member: Member): string[] {
-  return volunteerRolesFromText(member?.volunteerRoles);
+  if (member?.ramblersVolunteerRoles !== undefined) {
+    return uniq((member.ramblersVolunteerRoles ?? []).map(role => ramblersVolunteerRoleName(role)).filter(name => !!name));
+  } else {
+    return volunteerRolesFromText(member?.volunteerRoles);
+  }
+}
+
+export function combinedRamblersVolunteerRoles(first: RamblersVolunteerRole[] | null | undefined, second: RamblersVolunteerRole[] | null | undefined): RamblersVolunteerRole[] | null | undefined {
+  if (first === undefined && second === undefined) {
+    return undefined;
+  } else {
+    return uniqBy([...(first ?? []), ...(second ?? [])], role => ramblersVolunteerRoleName(role));
+  }
 }
 
 export function combinedVolunteerRoles(first: string, second: string): string {

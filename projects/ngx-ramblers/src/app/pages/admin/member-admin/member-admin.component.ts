@@ -919,8 +919,7 @@ applySortTo(field: string, filterSource: MemberTableFilter) {
         return "";
       } else {
         const displayName = trimmedNamePart(member.displayName);
-        const distinctDisplayName = displayName && displayName.toLowerCase() !== fullName.toLowerCase() ? displayName : "";
-        return [distinctDisplayName, member.membershipNumber, member.postcode].filter(part => !!part).join(" · ");
+        return displayName && displayName.toLowerCase() !== fullName.toLowerCase() ? displayName : "";
       }
     }
   }

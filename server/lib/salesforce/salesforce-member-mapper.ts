@@ -49,6 +49,6 @@ export function mapSalesforceMemberToRamblersMember(supporter: SalesforceMember)
     phoneConsent: supporter.phoneConsent,
     phoneConsentLastUpdated: formatIsoDateAs(supporter.phoneConsentLastUpdated, RamblersInsightHubDateFormat.FOUR_DIGIT_YEAR),
     emailConsentWellbeingWalks: supporter.emailConsentWellbeingWalks,
-    volunteerRoles: supporter.volunteerRoles?.length ? supporter.volunteerRoles.map(role => role.displayName || role.roleName).filter(name => name).join(", ") : null,
+    ramblersVolunteerRoles: (supporter.volunteerRoles ?? []).filter(role => role.roleName || role.displayName).map(role => ({roleName: role.roleName || role.displayName, displayName: role.displayName || null, startDate: role.startDate ? dateTimeFromIso(role.startDate).toMillis() : null})),
   } as RamblersMember;
 }

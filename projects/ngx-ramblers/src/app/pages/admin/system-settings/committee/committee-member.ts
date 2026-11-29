@@ -73,7 +73,9 @@ import { EmailRoutingStatusComponent } from "./email-routing-status";
 import { CopyIconComponent } from "../../../../modules/common/copy-icon/copy-icon";
 import { MarkdownComponent } from "ngx-markdown";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faAdd, faFileImport, faSpinner } from "@fortawesome/free-solid-svg-icons";
+import { faAdd, faArrowLeft, faArrowRight, faFileImport, faSpinner, faTimes } from "@fortawesome/free-solid-svg-icons";
+import { TooltipDirective } from "ngx-bootstrap/tooltip";
+import { committeeRoleDescriptionFromRamblersRoles, committeeRoleWithGeneratedDescription, committeeRoleWithRamblersRoleNames } from "../../../../functions/committee-ramblers-roles";
 import { NgTemplateOutlet } from "@angular/common";
 import { SectionToggle } from "../../../../shared/components/section-toggle";
 import { ContentTextEditor } from "../../../../modules/common/tiptap-editor/content-text-editor";
@@ -287,8 +289,44 @@ import { CommitteeRoleMailboxesComponent } from "../../../../shared/components/c
                          [disabled]="isContactUsSystemRole()"
                          id="committee-member-description-{{index}}"
                     type="text" class="form-control">
-                  @if (roleTypeAddressShortenedFromDescription()) {
+                  @if (ramblersRoleNames().length > 0) {
+                    <p class="text-muted small mt-2 mb-0">
+                      @if (committeeMember.customDescription) {
+                        Your own wording.
+                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="useGeneratedDescription()">Use generated</button>
+                      } @else {
+                        Made from the Ramblers roles below. Type your own wording to replace it.
+                      }
+                    </p>
+                  }
+                  @if (existingRole) {
+                    <p class="text-muted small mt-1 mb-0">Changing the description does not change this role's email address.</p>
+                  } @else if (roleTypeAddressShortenedFromDescription()) {
                     <p class="text-muted small mt-2 mb-0">The role email uses the first part of this description (before a comma or similar) so it stays a unique, valid address.</p>
+                  }
+                  @if (ramblersRoleNames().length > 0) {
+                    <div class="mt-3">
+                      <div class="control-label mb-1">Ramblers roles</div>
+                      <div class="d-flex flex-wrap gap-2">
+                        @for (ramblersRole of ramblersRoleNames(); track ramblersRole; let first = $first; let last = $last; let position = $index) {
+                          <span class="ramblers-role-pill">
+                            {{ ramblersRole }}
+                            <button type="button" class="ramblers-role-pill-action" [disabled]="first" (click)="moveRamblersRole(position, -1)"
+                                    tooltip="Move earlier" placement="bottom" container="body" [attr.aria-label]="'Move ' + ramblersRole + ' earlier'">
+                              <fa-icon [icon]="faArrowLeft"/>
+                            </button>
+                            <button type="button" class="ramblers-role-pill-action" [disabled]="last" (click)="moveRamblersRole(position, 1)"
+                                    tooltip="Move later" placement="bottom" container="body" [attr.aria-label]="'Move ' + ramblersRole + ' later'">
+                              <fa-icon [icon]="faArrowRight"/>
+                            </button>
+                            <button type="button" class="ramblers-role-pill-action" (click)="removeRamblersRole(ramblersRole)"
+                                    tooltip="Remove from this role" placement="bottom" container="body" [attr.aria-label]="'Remove ' + ramblersRole">
+                              <fa-icon [icon]="faTimes"/>
+                            </button>
+                          </span>
+                        }
+                      </div>
+                    </div>
                   }
                 </div>
               </div>
@@ -544,7 +582,33 @@ import { CommitteeRoleMailboxesComponent } from "../../../../shared/components/c
     }
     `,
     styleUrls: ["./committee-member.sass"],
-  imports: [FormsModule, NgSelectComponent, FontAwesomeModule, CommitteeMemberLookupComponent, CreateOrAmendSenderComponent, EmailRoutingStatusComponent, CopyIconComponent, MarkdownComponent, ContentTextEditor, SectionToggle, RecipientMultiSelect, NgTemplateOutlet, AlertComponent, RouterLink, CommitteeRoleMailboxesComponent]
+  styles: [`
+    .ramblers-role-pill
+      display: inline-flex
+      align-items: center
+      gap: 0.1rem
+      padding: 0.1rem 0.2rem 0.1rem 0.65rem
+      font-size: 0.85rem
+      border-radius: 999px
+      border: 1px solid var(--ramblers-colour-mintcake, rgb(155, 200, 171))
+      background-color: rgba(155, 200, 171, 0.2)
+    .ramblers-role-pill-action
+      display: inline-flex
+      align-items: center
+      justify-content: center
+      width: 1.5rem
+      height: 1.5rem
+      padding: 0
+      border: none
+      border-radius: 50%
+      background: transparent
+      color: inherit
+      &:hover:not(:disabled)
+        background-color: var(--ramblers-colour-mintcake, rgb(155, 200, 171))
+      &:disabled
+        opacity: 0.35
+  `],
+  imports: [TooltipDirective, FormsModule, NgSelectComponent, FontAwesomeModule, CommitteeMemberLookupComponent, CreateOrAmendSenderComponent, EmailRoutingStatusComponent, CopyIconComponent, MarkdownComponent, ContentTextEditor, SectionToggle, RecipientMultiSelect, NgTemplateOutlet, AlertComponent, RouterLink, CommitteeRoleMailboxesComponent]
 })
 export class CommitteeMemberEditor implements OnInit, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("CommitteeMemberEditor", NgxLoggerLevel.ERROR);
@@ -590,6 +654,7 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
 
   @Input("committeeMember") set committeeMemberValue(committeeMember: CommitteeMember) {
     this.committeeMember = committeeMember;
+    this.existingRole = !!committeeMember?.type;
     if (this.committeeMember && !this.committeeMember.emailDerivation) {
       this.committeeMember.emailDerivation = EmailDerivation.ROLE;
     }
@@ -629,6 +694,10 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
   protected readonly faAdd = faAdd;
   protected readonly faSpinner = faSpinner;
   protected readonly faFileImport = faFileImport;
+  protected readonly faArrowLeft = faArrowLeft;
+  protected readonly faArrowRight = faArrowRight;
+  protected readonly faTimes = faTimes;
+  existingRole = false;
   private recipientRegistrations = new Set<string>();
   readonly GMAIL_TOKEN_PREFIX = "gmail:";
   connectedGmailInboxes: string[] = [];
@@ -749,16 +818,55 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
   }
 
   changeDescription() {
-    const takenTypes = this.takenRoleTypes();
-    this.committeeMember.type = uniqueCommitteeRoleType(
-      committeeRoleTypeFromDescription(this.committeeMember.description),
-      takenTypes,
-      this.committeeMember.email
-    );
-    this.deriveRoleEmail();
+    const description = this.committeeMember.description || "";
+    this.committeeMember.customDescription = !!description && description !== committeeRoleDescriptionFromRamblersRoles(this.ramblersRoleNames());
+    if (this.existingRole) {
+      this.changeNameAndDescription();
+    } else {
+      const takenTypes = this.takenRoleTypes();
+      this.committeeMember.type = uniqueCommitteeRoleType(
+        committeeRoleTypeFromDescription(this.committeeMember.description),
+        takenTypes,
+        this.committeeMember.email
+      );
+      this.deriveRoleEmail();
+      this.changeNameAndDescription();
+      this.syncEmailDerivationFromEmail();
+      this.syncMailboxAddresses();
+    }
+  }
+
+  ramblersRoleNames(): string[] {
+    return this.committeeMember?.ramblersRoleNames ?? [];
+  }
+
+  moveRamblersRole(position: number, offset: number): void {
+    const names = [...this.ramblersRoleNames()];
+    const target = position + offset;
+    if (target >= 0 && target < names.length) {
+      const moved = names.splice(position, 1);
+      names.splice(target, 0, ...moved);
+      this.applyRamblersRoleNames(names);
+    }
+  }
+
+  removeRamblersRole(ramblersRole: string): void {
+    this.applyRamblersRoleNames(this.ramblersRoleNames().filter(name => name !== ramblersRole));
+  }
+
+  useGeneratedDescription(): void {
+    const generated = committeeRoleWithGeneratedDescription(this.committeeMember);
+    this.committeeMember.description = generated.description;
+    this.committeeMember.customDescription = generated.customDescription;
     this.changeNameAndDescription();
-    this.syncEmailDerivationFromEmail();
-    this.syncMailboxAddresses();
+  }
+
+  private applyRamblersRoleNames(names: string[]): void {
+    const updated = committeeRoleWithRamblersRoleNames(this.committeeMember, names);
+    this.committeeMember.ramblersRoleNames = updated.ramblersRoleNames;
+    this.committeeMember.description = updated.description;
+    this.committeeMember.customDescription = updated.customDescription;
+    this.changeNameAndDescription();
   }
 
   changeNameAndDescription() {

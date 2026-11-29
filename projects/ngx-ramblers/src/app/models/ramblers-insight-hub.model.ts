@@ -71,6 +71,7 @@ export const AUDIT_FIELDS: AuditField[] = [
     dateFormat: RamblersInsightHubDateFormat.FOUR_DIGIT_YEAR
   },
   {fieldName: "volunteerRoles", writeDataIf: WriteDataRule.CHANGED, type: WriteDataType.STRING},
+  {fieldName: "ramblersVolunteerRoles", writeDataIf: WriteDataRule.CHANGED, type: WriteDataType.ROLE_LIST},
   {fieldName: "wellbeingWalker", writeDataIf: WriteDataRule.CHANGED, type: WriteDataType.BOOLEAN},
   {fieldName: "walkLeader", writeDataIf: WriteDataRule.CHANGED, type: WriteDataType.BOOLEAN},
   {fieldName: "canEmailVolunteers", writeDataIf: WriteDataRule.CHANGED, type: WriteDataType.BOOLEAN},

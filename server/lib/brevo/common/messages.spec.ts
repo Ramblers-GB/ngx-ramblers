@@ -10,6 +10,8 @@ import {
   composeShellAndBody,
   escapeUnknownTemplateExpressions,
   extractContentBlockKeys,
+  BREVO_API_KEY_REJECTED_MESSAGE,
+  brevoErrorBody,
   httpStatusForBrevoError,
   normaliseEmailContentUrls,
   performTemplateSubstitution,
@@ -152,10 +154,27 @@ describe("brevo messages", () => {
     });
   });
 
+  describe("brevoErrorBody", () => {
+
+    it("explains a rejected API key instead of passing on Key not found", () => {
+      expect(brevoErrorBody(401, {code: "unauthorized", message: "Key not found"})).toEqual({code: "unauthorized", message: BREVO_API_KEY_REJECTED_MESSAGE});
+    });
+
+    it("keeps Brevo's own explanation when the key is fine but the IP address is not recognised", () => {
+      const body = {code: "unauthorized", message: "We have detected you are using an unrecognised IP address 203.0.113.5"};
+      expect(brevoErrorBody(401, body)).toEqual(body);
+    });
+
+    it("leaves other errors alone", () => {
+      const body = {code: "document_not_found", message: "List ID does not exist"};
+      expect(brevoErrorBody(404, body)).toEqual(body);
+    });
+  });
+
   describe("httpStatusForBrevoError", () => {
 
-    it("maps Brevo 401 to 502 so the browser does not treat it as a session expiry", () => {
-      expect(httpStatusForBrevoError(401)).toBe(502);
+    it("keeps 401 for a rejected Brevo key, which the browser tells apart from its own login by the messageType in the body", () => {
+      expect(httpStatusForBrevoError(401)).toBe(401);
     });
 
     it("keeps other Brevo status codes", () => {

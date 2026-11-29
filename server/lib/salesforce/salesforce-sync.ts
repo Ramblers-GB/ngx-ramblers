@@ -25,7 +25,7 @@ import {
 import { memberBulkLoadAudit } from "../mongo/models/member-bulk-load-audit";
 import { uniq } from "es-toolkit/compat";
 import { strongestTeamStatus } from "../../../projects/ngx-ramblers/src/app/functions/team-emails-membership";
-import { combinedVolunteerRoles } from "../../../projects/ngx-ramblers/src/app/functions/volunteer-roles";
+import { combinedRamblersVolunteerRoles, combinedVolunteerRoles } from "../../../projects/ngx-ramblers/src/app/functions/volunteer-roles";
 
 const debugLog = debug(envConfig.logNamespace("salesforce-sync"));
 debugLog.enabled = true;
@@ -76,6 +76,7 @@ export function combinedTeamRecord(existing: RamblersMember, candidate: Ramblers
     ...candidate,
     salesforceTeamStatus: strongestTeamStatus(existing.salesforceTeamStatus, candidate.salesforceTeamStatus),
     volunteerRoles: combinedVolunteerRoles(existing.volunteerRoles, candidate.volunteerRoles),
+    ramblersVolunteerRoles: combinedRamblersVolunteerRoles(existing.ramblersVolunteerRoles, candidate.ramblersVolunteerRoles),
     groupCodes: uniq([...(existing.groupCodes ?? []), ...(candidate.groupCodes ?? [])])
   };
 }

@@ -52,6 +52,7 @@ export const memberSchema = new mongoose.Schema({
   membershipJoinDate: {type: Number},
   membershipEndDate: {type: Number},
   volunteerRoles: {type: String},
+  ramblersVolunteerRoles: {type: [{_id: false, roleName: String, displayName: String, startDate: Number}], default: undefined},
   teamEmailsIgnoredReason: {type: String},
   groupCodes: {type: [String], default: undefined},
   firstName: {type: String, required: true},

@@ -480,12 +480,21 @@ function summariseRequestBody(body: unknown): unknown {
 }
 
 export function httpStatusForBrevoError(statusCode: number | null): number {
-  if (statusCode === 401) {
-    return 502;
-  } else if (statusCode) {
+  if (statusCode) {
     return statusCode;
   } else {
     return 500;
+  }
+}
+
+export const BREVO_API_KEY_REJECTED_MESSAGE = "Brevo did not accept the API key. Copy a current key from SMTP & API → API keys in Brevo, paste it into the API Key field in Mail Settings and save.";
+
+export function brevoErrorBody(statusCode: number | null, body: any): any {
+  const brevoMessage: string = isString(body?.message) ? body.message : "";
+  if (statusCode === 401 && !/\bip\b|ip address/i.test(brevoMessage)) {
+    return {...(isObject(body) ? body : {}), message: BREVO_API_KEY_REJECTED_MESSAGE};
+  } else {
+    return body;
   }
 }
 
@@ -497,7 +506,7 @@ export function handleError(req: Request, res: Response, messageType: string, _d
   } else if (error instanceof HttpError) {
     res.status(error.status).json({request: {messageType}, error: errorResponse(error)});
   } else if (brevoError) {
-    res.status(httpStatusForBrevoError(brevoError.statusCode)).json({request: {messageType}, error: brevoError.body});
+    res.status(httpStatusForBrevoError(brevoError.statusCode)).json({request: {messageType}, error: brevoErrorBody(brevoError.statusCode, brevoError.body)});
   } else {
     res.status(500).json({request: {messageType}, error: errorResponse(error)});
   }

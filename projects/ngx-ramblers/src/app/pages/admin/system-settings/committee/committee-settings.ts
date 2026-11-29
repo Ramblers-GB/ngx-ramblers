@@ -11,6 +11,7 @@ import {
   faClose,
   faEdit,
   faExternalLinkAlt,
+  faIdBadge,
   faSave,
   faSearch,
   faSort,
@@ -31,6 +32,8 @@ import {
   LEGACY_COMMITTEE_CONFIGURATION_TAB,
   CommitteeFileTypeField,
   CommitteeMember,
+  CommitteeRoleChange,
+  CommitteeRoleChangeKind,
   DEFAULT_COST_PER_MILE,
   EmailDerivation,
   ForwardEmailTarget,
@@ -76,6 +79,7 @@ import { SortDirection } from "../../../../models/sort.model";
 import { Logger, LoggerFactory } from "../../../../services/logger-factory.service";
 import { AlertInstance, NotifierService } from "../../../../services/notifier.service";
 import { StringUtilsService } from "../../../../services/string-utils.service";
+import { DateUtilsService } from "../../../../services/date-utils.service";
 import { UrlService } from "../../../../services/url.service";
 import { CommitteeConfigService } from "../../../../services/committee/commitee-config.service";
 import { CommitteeFileService } from "../../../../services/committee/committee-file.service";
@@ -99,6 +103,8 @@ import { PageComponent } from "../../../../page/page.component";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { ContentTextEditor } from "../../../../modules/common/tiptap-editor/content-text-editor";
 import { CommitteeUnassignedRolesComponent } from "./committee-unassigned-roles";
+import { CommitteeRamblersRolesComponent } from "./committee-ramblers-roles";
+import { committeeRoleChangeActionLabel, committeeRoleChangeChipText, committeeRoleChangeSummary, committeeRolesWithChange, rejectedRamblersRoles } from "../../../../functions/committee-ramblers-roles";
 import { CommitteeMemberEditor } from "./committee-member";
 import { EmailRoutingLogComponent } from "./email-routing-log";
 import { RecipientMultiSelect } from "./recipient-multi-select";
@@ -119,8 +125,6 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
 @Component({
     selector: "app-committee-settings",
     styles: [`
-      .committee-roles-alert
-        padding: 1.25rem
       .table-container
         max-height: calc(100vh - 520px)
         overflow-y: auto
@@ -164,6 +168,51 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
           background-color: #F6821F
           border-color: #F6821F
           color: white
+      tr.has-role-chips > td
+        border-bottom: none !important
+      tr.role-chips-row > td
+        padding-top: 0 !important
+      .role-chips
+        display: flex
+        flex-wrap: wrap
+        align-items: center
+        gap: 0.4rem
+      .role-chips-label
+        display: inline-flex
+        align-items: center
+        gap: 0.3rem
+        font-size: 0.75rem
+        font-weight: 600
+        color: var(--bs-secondary-color)
+      .role-chip
+        display: inline-flex
+        align-items: center
+        gap: 0.15rem
+        padding: 0.05rem 0.15rem 0.05rem 0.6rem
+        font-size: 0.75rem
+        font-weight: 600
+        line-height: 1.4
+        white-space: nowrap
+        border-radius: 999px
+        border: 1px solid var(--ramblers-colour-mintcake, rgb(155, 200, 171))
+        background-color: rgba(155, 200, 171, 0.2)
+      .role-chip-action
+        display: inline-flex
+        align-items: center
+        justify-content: center
+        width: 1.4rem
+        height: 1.4rem
+        padding: 0
+        border: none
+        border-radius: 50%
+        background: transparent
+        color: inherit
+        cursor: pointer
+        &:hover
+          background-color: var(--ramblers-colour-mintcake, rgb(155, 200, 171))
+      .proposed-role-text
+        color: var(--bs-secondary-color)
+        font-style: italic
       .role-delete-button
         display: inline-flex
         align-items: center
@@ -254,7 +303,7 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                               (click)="createNewRole()" tooltip="Add a new committee role">
                         <fa-icon [icon]="faAdd"/>Add Role
                       </button>
-                      <button class="btn btn-success btn-sm d-inline-flex align-items-center gap-2" [disabled]="!!editingRoleDraft || !committeeMembersWithoutRole.length || !committeeRolesAlertDismissed"
+                      <button class="btn btn-success btn-sm d-inline-flex align-items-center gap-2" [disabled]="!!editingRoleDraft || !committeeMembersWithoutRole.length"
                               (click)="addMissingCommitteeRoles()"
                               tooltip="Add a role for each member flagged as Committee Member in Member Admin who is not yet linked to a role">
                         <fa-icon [icon]="faAdd"/>Add missing roles
@@ -328,6 +377,9 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                     </div>
                   </div>
                   <app-committee-unassigned-roles/>
+                  <app-committee-ramblers-roles [roles]="committeeConfig.roles" [baseDomain]="baseDomain" [rejections]="committeeConfig.rejectedRamblersRoles ?? []"
+                                                (rolesChange)="ramblersRolesApplied($event)" (changesChange)="ramblersChanges = $event"
+                                                (rejectionsChange)="committeeConfig.rejectedRamblersRoles = $event"/>
                   @if (mailMessagingService.brevoAccountConfigured() && missingCommitteeSenderPlans.length > 0 && !committeeSendersAlertDismissed && !editingRoleDraft) {
                     <div class="alert alert-warning d-flex align-items-start mt-2 mb-3">
                       <fa-icon [icon]="ALERT_ERROR.icon" class="me-2 mt-1"></fa-icon>
@@ -374,31 +426,6 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                             </div>
                           </div>
                         }
-                      </div>
-                    </div>
-                  }
-                  @if (committeeMembersLoaded && !editingRoleDraft && committeeMembersWithoutRole.length && !committeeRolesAlertDismissed) {
-                    <div class="alert alert-warning committee-roles-alert">
-                      <fa-icon [icon]="ALERT_ERROR.icon"></fa-icon>
-                      <strong class="ms-2">{{ stringUtils.pluraliseWithCount(committeeMembersWithoutRole.length, "committee member") }} not yet linked to a role</strong>
-                      <div class="mt-2">
-                        These members have the <strong>Committee Member</strong> privilege ticked in Member Admin but are not
-                        linked to any role here, so they do not yet appear in the list. Add a role for each of them in one
-                        click, then set the actual role (Secretary, Treasurer, etc.) and Save.
-                      </div>
-                      <ul class="mt-2 mb-2">
-                        @for (member of committeeMembersWithoutRole; track member.id) {
-                          <li>{{ memberFullName(member) }}</li>
-                        }
-                      </ul>
-                      <div class="d-flex gap-2">
-                        <button type="button" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2" (click)="addMissingCommitteeRoles()">
-                          <fa-icon [icon]="faAdd"/>Add {{ stringUtils.pluraliseWithCount(committeeMembersWithoutRole.length, "role") }}
-                        </button>
-                        <button type="button" class="btn btn-sm btn-quiet d-inline-flex align-items-center gap-2"
-                                (click)="committeeRolesAlertDismissed = true">
-                          <fa-icon [icon]="faTimes"/>Dismiss
-                        </button>
                       </div>
                     </div>
                   }
@@ -456,6 +483,7 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                         <tbody>
                           @for (role of filteredRoles; track $index) {
                             <tr [class.row-selected]="editingRoleOriginal === role || pendingDeleteRole === role"
+                                [class.has-role-chips]="ramblersChangesFor(role).length > 0"
                                 class="pointer" (click)="toggleEditRole(role)">
                               <td>
                                 {{ role.fullName || '\u2014' }}
@@ -529,6 +557,30 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                                 }
                               </td>
                             </tr>
+                            @if (ramblersChangesFor(role).length > 0) {
+                              <tr class="no-hover role-chips-row">
+                                <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6">
+                                  <div class="role-chips">
+                                    <span class="role-chips-label"><fa-icon [icon]="faIdBadge"/>From Ramblers:</span>
+                                    @for (change of ramblersChangesFor(role); track change.ramblersRole) {
+                                      <span class="role-chip">
+                                        <span [tooltip]="ramblersChangeSummary(change)" placement="bottom" container="body">{{ ramblersChipText(change) }}</span>
+                                        <button type="button" class="role-chip-action" (click)="applyRamblersChange(change)"
+                                                [tooltip]="ramblersChangeActionLabel(change)" placement="bottom" container="body"
+                                                [attr.aria-label]="ramblersChangeActionLabel(change) + ': ' + ramblersChipText(change)">
+                                          <fa-icon [icon]="faCheck"/>
+                                        </button>
+                                        <button type="button" class="role-chip-action" (click)="rejectRamblersChange(change)"
+                                                tooltip="Reject: Ramblers has this wrong" placement="bottom" container="body"
+                                                [attr.aria-label]="'Reject: ' + ramblersChipText(change)">
+                                          <fa-icon [icon]="faTimes"/>
+                                        </button>
+                                      </span>
+                                    }
+                                  </div>
+                                </td>
+                              </tr>
+                            }
                             @if (pendingDeleteRole === role) {
                               <tr class="no-hover">
                                 <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6" class="p-2">
@@ -551,6 +603,67 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                                 </td>
                               </tr>
                             }
+                          }
+                          @for (member of unlinkedCommitteeMembers(); track member.id) {
+                            <tr class="no-hover proposed-role-row has-role-chips">
+                              <td class="proposed-role-text">{{ memberFullName(member) }}</td>
+                              <td class="small proposed-role-text">{{ '—' }}</td>
+                              <td class="proposed-role-text">{{ roleTypeLabel(RoleType.COMMITTEE_MEMBER) }}</td>
+                              <td class="proposed-role-text">No role yet</td>
+                              <td></td>
+                              @if (cloudflareEmailRoutingService.emailForwardingAvailable()) {
+                                <td></td>
+                              }
+                              <td></td>
+                            </tr>
+                            <tr class="no-hover role-chips-row">
+                              <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6">
+                                <div class="role-chips">
+                                  <span class="role-chips-label"><fa-icon [icon]="ALERT_ERROR.icon"/>From Member Admin:</span>
+                                  <span class="role-chip">
+                                    <span tooltip="Has the Committee Member privilege in Member Admin but no role here. Add a role, then choose which role it is and Save."
+                                          placement="bottom" container="body">Committee Member, no role</span>
+                                    <button type="button" class="role-chip-action" (click)="addCommitteeRoleFor(member)"
+                                            tooltip="Add role" placement="bottom" container="body" aria-label="Add role">
+                                      <fa-icon [icon]="faCheck"/>
+                                    </button>
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                          }
+                          @for (change of ramblersRolesToAdd(); track change.memberId) {
+                            <tr class="no-hover proposed-role-row has-role-chips">
+                              <td class="proposed-role-text">{{ change.memberName }}</td>
+                              <td class="small proposed-role-text">{{ '—' }}</td>
+                              <td class="proposed-role-text">{{ roleTypeLabel(RoleType.COMMITTEE_MEMBER) }}</td>
+                              <td class="proposed-role-text">{{ change.description }}</td>
+                              <td></td>
+                              @if (cloudflareEmailRoutingService.emailForwardingAvailable()) {
+                                <td></td>
+                              }
+                              <td></td>
+                            </tr>
+                            <tr class="no-hover role-chips-row">
+                              <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6">
+                                <div class="role-chips">
+                                  <span class="role-chips-label"><fa-icon [icon]="faIdBadge"/>From Ramblers:</span>
+                                  <span class="role-chip">
+                                    <span [tooltip]="ramblersChangeSummary(change)" placement="bottom" container="body">{{ ramblersChipText(change) }}</span>
+                                    <button type="button" class="role-chip-action" (click)="applyRamblersChange(change)"
+                                            tooltip="Add role" placement="bottom" container="body"
+                                            [attr.aria-label]="'Add role: ' + ramblersChipText(change)">
+                                      <fa-icon [icon]="faCheck"/>
+                                    </button>
+                                    <button type="button" class="role-chip-action" (click)="rejectRamblersChange(change)"
+                                            tooltip="Reject: Ramblers has this wrong" placement="bottom" container="body"
+                                            [attr.aria-label]="'Reject: ' + ramblersChipText(change)">
+                                      <fa-icon [icon]="faTimes"/>
+                                    </button>
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
                           }
                         </tbody>
                       </table>
@@ -936,7 +1049,7 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
         </div>
       </div>
     </app-page>`,
-    imports: [PageComponent, TabsetComponent, TabDirective, ContentTextEditor, CommitteeMemberEditor, EmailRoutingLogComponent, TooltipDirective, FontAwesomeModule, FormsModule, AlertComponent, AsyncPipe, RouterLink, RecipientMultiSelect, CloudflareButton, FormSaveActionsComponent, DurationPickerComponent, CommitteeUnassignedRolesComponent, SortableTableComponent, SortableTableCellDirective, CloudflareWorkersList]
+    imports: [PageComponent, TabsetComponent, TabDirective, ContentTextEditor, CommitteeMemberEditor, EmailRoutingLogComponent, TooltipDirective, FontAwesomeModule, FormsModule, AlertComponent, AsyncPipe, RouterLink, RecipientMultiSelect, CloudflareButton, FormSaveActionsComponent, DurationPickerComponent, CommitteeUnassignedRolesComponent, CommitteeRamblersRolesComponent, SortableTableComponent, SortableTableCellDirective, CloudflareWorkersList]
 })
 export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   @ViewChild(CommitteeMemberEditor) private roleEditor: CommitteeMemberEditor | null = null;
@@ -963,6 +1076,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   ];
   private logger: Logger = inject(LoggerFactory).createLogger("CommitteeSettingsComponent", NgxLoggerLevel.ERROR);
   stringUtils = inject(StringUtilsService);
+  private dateUtils = inject(DateUtilsService);
   private urlService = inject(UrlService);
   private router = inject(Router);
   private activatedRoute = inject(ActivatedRoute);
@@ -1003,6 +1117,9 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   protected readonly faClose = faClose;
   protected readonly faAdd = faAdd;
   protected readonly faCheck = faCheck;
+  protected readonly faIdBadge = faIdBadge;
+  protected readonly RoleType = RoleType;
+  ramblersChanges: CommitteeRoleChange[] = [];
   protected readonly faEdit = faEdit;
   protected readonly faSave = faSave;
   protected readonly faSpinner = faSpinner;
@@ -1054,7 +1171,6 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   protected readonly InboxCatchAllMode = InboxCatchAllMode;
   platformAdminEnabled = false;
   committeeMembersLoaded = false;
-  committeeRolesAlertDismissed = false;
   committeeSendersAlertDismissed = false;
   missingCommitteeSenderPlans: CommitteeSenderPlan[] = [];
   creatingMissingSenders = false;
@@ -1290,6 +1406,55 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
     );
     role.nameAndDescription = this.committeeConfigService.nameAndDescriptionFrom(role);
     return role;
+  }
+
+  ramblersRolesApplied(roles: CommitteeMember[]): void {
+    this.committeeConfig.roles = roles.map(role => ({...role, nameAndDescription: this.committeeConfigService.nameAndDescriptionFrom(role)}));
+  }
+
+  ramblersChangesFor(role: CommitteeMember): CommitteeRoleChange[] {
+    return this.ramblersChanges.filter(change => change.kind !== CommitteeRoleChangeKind.CREATE && change.roleType === role.type);
+  }
+
+  ramblersRolesToAdd(): CommitteeRoleChange[] {
+    const term = this.searchTerm?.toLowerCase();
+    return this.ramblersChanges
+      .filter(change => change.kind === CommitteeRoleChangeKind.CREATE)
+      .filter(change => !term || change.description.toLowerCase().includes(term) || (change.memberName ?? "").toLowerCase().includes(term));
+  }
+
+  ramblersChangeSummary(change: CommitteeRoleChange): string {
+    return committeeRoleChangeSummary(change);
+  }
+
+  ramblersChipText(change: CommitteeRoleChange): string {
+    return committeeRoleChangeChipText(change);
+  }
+
+  ramblersChangeActionLabel(change: CommitteeRoleChange): string {
+    return committeeRoleChangeActionLabel(change);
+  }
+
+  applyRamblersChange(change: CommitteeRoleChange): void {
+    this.ramblersRolesApplied(committeeRolesWithChange(this.committeeConfig.roles, change, this.baseDomain || null));
+  }
+
+  rejectRamblersChange(change: CommitteeRoleChange): void {
+    this.committeeConfig.rejectedRamblersRoles = [...(this.committeeConfig.rejectedRamblersRoles ?? []), ...rejectedRamblersRoles(change, this.dateUtils.dateTimeNowAsValue())];
+  }
+
+  unlinkedCommitteeMembers(): Member[] {
+    const term = this.searchTerm?.toLowerCase();
+    const proposedByRamblers = this.ramblersChanges.filter(change => change.kind === CommitteeRoleChangeKind.CREATE).map(change => change.memberId);
+    return this.committeeMembersLoaded
+      ? this.committeeMembersWithoutRole
+        .filter(member => !proposedByRamblers.includes(member.id))
+        .filter(member => !term || this.memberFullName(member).toLowerCase().includes(term))
+      : [];
+  }
+
+  addCommitteeRoleFor(member: Member): void {
+    this.committeeConfig.roles = [...this.committeeConfig.roles, this.roleForMember(member)];
   }
 
   addMissingCommitteeRoles(): void {

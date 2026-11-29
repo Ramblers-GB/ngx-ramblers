@@ -1,4 +1,4 @@
-import { isBoolean, isEmpty, isNull, isNumber, isString, isUndefined } from "es-toolkit/compat";
+import { isArray, isBoolean, isEmpty, isNull, isNumber, isString, isUndefined } from "es-toolkit/compat";
 import { MemberApplyContext, MemberApplyDates, MemberApplyOutcome, MemberMatchKeys } from "../models/member-bulk-apply.model";
 import {
   Member,
@@ -9,6 +9,7 @@ import {
   NONE,
   RamblersMember,
   RamblersMemberAndContact,
+  RamblersVolunteerRole,
   UpdateAudit,
   WriteDataRule,
   WriteDataType
@@ -28,6 +29,7 @@ import { createDisplayNameFromMember, createUserName, removeCharactersNotPartOfN
 import { asNumber } from "./numbers";
 import { booleanOf } from "./strings";
 import { fromTeamEmailsFeed, teamEmailsIgnoredReason } from "./team-emails-membership";
+import { ramblersVolunteerRoleName } from "./volunteer-roles";
 
 export const TEAM_EMAILS_IGNORED_RESOLUTION = "Ignored: would not be on Insight Hub";
 
@@ -158,6 +160,11 @@ export function newMemberFor(ramblersMember: RamblersMember, existingMembers: Me
 function formatValue(value: any, field: AuditField, dates: MemberApplyDates): any {
   if (value && field.type === WriteDataType.DATE) {
     return dates.displayDate(value);
+  } else if (field.type === WriteDataType.ROLE_LIST) {
+    const roles: RamblersVolunteerRole[] = isArray(value) ? value : [];
+    return roles.length > 0
+      ? roles.map(role => `${ramblersVolunteerRoleName(role)}${role.startDate ? ` (since ${dates.displayDate(role.startDate)})` : ""}`).join(", ")
+      : NONE;
   } else {
     return noValueFor(value) ? NONE : value;
   }

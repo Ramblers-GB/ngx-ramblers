@@ -1,7 +1,9 @@
 import { inject, Injectable } from "@angular/core";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Observable, ReplaySubject } from "rxjs";
-import { applyCommitteeRoleDefaultSender, BuiltInRole, CommitteeConfig, CommitteeMember, committeeMeetingTypesFromFileTypes, CONTACT_US_LABEL, CONTACT_US_TYPE, DEFAULT_COST_PER_MILE, reassignCommitteeRoleMember, RoleType, roleEmailAddresses, roleMailboxExtras, roleHasBuiltInRole } from "../../models/committee.model";
+import { committeeRoleChanges, committeeRolesWithChanges, ramblersCommitteeRoles } from "../../functions/committee-ramblers-roles";
+import { VolunteerSettingsConfig } from "../../models/system.model";
+import { applyCommitteeRoleDefaultSender, BuiltInRole, CommitteeConfig, CommitteeMember, CommitteeRoleChange, committeeMeetingTypesFromFileTypes, CONTACT_US_LABEL, CONTACT_US_TYPE, DEFAULT_COST_PER_MILE, reassignCommitteeRoleMember, RoleType, roleEmailAddresses, roleMailboxExtras, roleHasBuiltInRole } from "../../models/committee.model";
 import { committeeSenderDisplayName } from "../../functions/committee-senders";
 import { emailListed, normaliseEmail } from "../../functions/strings";
 import { memberFullName } from "../../functions/member-names";
@@ -209,6 +211,27 @@ export class CommitteeConfigService {
           this.refreshConfig();
           return Promise.reject(error);
         });
+    }
+  }
+
+  async applyRamblersRoles(members: Member[], volunteers: VolunteerSettingsConfig | null | undefined, groupSite: boolean, baseDomain: string | null): Promise<CommitteeRoleChange[]> {
+    if (!this.memberLoginService.allowMemberAdminEdits()) {
+      return Promise.reject("You cannot change committee roles here.");
+    } else {
+      const config = await this.queryConfig();
+      const changes = committeeRoleChanges(config?.roles ?? [], members, ramblersCommitteeRoles(members, volunteers, groupSite), config?.rejectedRamblersRoles ?? []);
+      if (changes.length === 0) {
+        return changes;
+      } else {
+        const roles = committeeRolesWithChanges(config.roles ?? [], changes, baseDomain)
+          .map(role => ({...role, nameAndDescription: this.nameAndDescriptionFrom(role)}));
+        try {
+          await this.saveConfig({...config, roles});
+          return changes;
+        } finally {
+          this.refreshConfig();
+        }
+      }
     }
   }
 

@@ -85,7 +85,7 @@ describe("salesforce-member-mapper", () => {
     expect(mapSalesforceMemberToRamblersMember(supporter({ doNotEmail: true })).emailMarketingConsent).toEqual("false");
   });
 
-  it("maps volunteer roles to their names rather than stringifying the objects", () => {
+  it("keeps volunteer roles as a list, with display names and start dates, so a comma in a name is safe", () => {
     const mapped = mapSalesforceMemberToRamblersMember(supporter({
       volunteerRoles: [
         {roleName: "Local Footpath Officer", startDate: "2020-01-01", displayName: null, walkLeaderStatus: null, wellbeingWalksRole: false},
@@ -93,11 +93,14 @@ describe("salesforce-member-mapper", () => {
       ]
     }));
 
-    expect(mapped.volunteerRoles).toEqual("Local Footpath Officer, Observer, Chartham");
-    expect(mapped.volunteerRoles).not.toContain("[object Object]");
+    expect(mapped.ramblersVolunteerRoles).toEqual([
+      {roleName: "Local Footpath Officer", displayName: null, startDate: Date.UTC(2020, 0, 1)},
+      {roleName: "Parish Footpath Observer", displayName: "Observer, Chartham", startDate: Date.UTC(2021, 0, 1)}
+    ]);
+    expect(mapped.volunteerRoles).toBeUndefined();
   });
 
-  it("leaves volunteer roles empty when a supporter holds none", () => {
-    expect(mapSalesforceMemberToRamblersMember(supporter({volunteerRoles: []})).volunteerRoles).toEqual(null);
+  it("gives an empty list when a supporter holds no volunteer roles", () => {
+    expect(mapSalesforceMemberToRamblersMember(supporter({volunteerRoles: []})).ramblersVolunteerRoles).toEqual([]);
   });
 });

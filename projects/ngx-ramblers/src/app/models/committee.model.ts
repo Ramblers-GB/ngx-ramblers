@@ -328,6 +328,32 @@ export interface CommitteeMember {
   inboxRecipientsFromRoleType?: string;
   inboxVisibleToAllRoles?: boolean;
   inboxVisibleToRoleTypes?: string[];
+  ramblersRoleNames?: string[];
+  customDescription?: boolean;
+}
+
+export enum CommitteeRoleChangeKind {
+  ASSIGN = "assign",
+  LINK = "link",
+  UNLINK = "unlink",
+  CREATE = "create",
+  VACATE = "vacate"
+}
+
+export interface CommitteeRoleChange {
+  kind: CommitteeRoleChangeKind;
+  ramblersRole: string;
+  ramblersRoleNames: string[];
+  roleType: string | null;
+  description: string;
+  memberId: string | null;
+  memberName: string | null;
+  previousHolder: string | null;
+}
+
+export interface PersonChanges {
+  changes: CommitteeRoleChange[];
+  claimedRoleTypes: string[];
 }
 
 export function roleAddressDomain(role: CommitteeMember, domain?: string | null): string {
@@ -687,6 +713,13 @@ export interface CommitteeConfig {
   expenses: ExpensesConfig;
   meetingFrequencyAmount?: number;
   meetingFrequencyUnit?: DateRangeUnit;
+  rejectedRamblersRoles?: RejectedRamblersRole[];
+}
+
+export interface RejectedRamblersRole {
+  ramblersRole: string;
+  memberId: string | null;
+  rejectedAt: number;
 }
 
 export interface GroupEventsFilter {
