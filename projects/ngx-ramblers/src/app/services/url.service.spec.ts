@@ -180,6 +180,42 @@ describe("UrlService", () => {
         });
     });
 
+    describe("handleOwnSiteClick", () => {
+        const navigateByUrl = vi.fn().mockResolvedValue(true);
+
+        beforeEach(() => {
+            LOCATION_VALUE.location.href = "https://www.example.co.uk/committee";
+            navigateByUrl.mockClear();
+            Object.assign(TestBed.inject(Router), {navigateByUrl});
+        });
+
+        function clickOn(target: string | null): MouseEvent {
+            const anchor = document.createElement("a");
+            anchor.setAttribute("href", "/committee/documents/agm-minutes");
+            if (target) {
+                anchor.setAttribute("target", target);
+            }
+            document.body.appendChild(anchor);
+            const event = new MouseEvent("click", {cancelable: true, button: 0});
+            Object.defineProperty(event, "target", {value: anchor});
+            TestBed.inject(UrlService).handleOwnSiteClick(event);
+            anchor.remove();
+            return event;
+        }
+
+        it.each([null, "_self"])("navigates in the app for an own-site link with target %s", target => {
+            const event = clickOn(target);
+            expect(navigateByUrl).toHaveBeenCalledWith("/committee/documents/agm-minutes");
+            expect(event.defaultPrevented).toBe(true);
+        });
+
+        it("leaves a link that opens in a new tab to the browser", () => {
+            const event = clickOn("_blank");
+            expect(navigateByUrl).not.toHaveBeenCalled();
+            expect(event.defaultPrevented).toBe(false);
+        });
+    });
+
     describe("area", () => {
 
         it("should return first url segment minus the slash", () => {

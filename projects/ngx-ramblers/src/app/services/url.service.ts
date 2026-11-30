@@ -143,7 +143,8 @@ export class UrlService {
     } else {
       const target = event.target as Element | null;
       const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
-      if (!anchor || anchor.hasAttribute("download")) {
+      const anchorTarget = anchor?.getAttribute("target");
+      if (!anchor || anchor.hasAttribute("download") || (anchorTarget && anchorTarget !== "_self")) {
         return;
       } else {
         const href = anchor.getAttribute("href");

@@ -25,6 +25,7 @@ import { PageContentActionsService } from "../../../services/page-content-action
 import { PageContentService } from "../../../services/page-content.service";
 import { PageService } from "../../../services/page.service";
 import { UrlService } from "../../../services/url.service";
+import { AppShellService } from "../../../services/maps/app-shell.service";
 import { BroadcastService } from "../../../services/broadcast-service";
 import { CommitteeDisplayService } from "../../../pages/committee/committee-display.service";
 import { AlertInstance, NotifierService } from "../../../services/notifier.service";
@@ -182,6 +183,7 @@ export class CommitteeDocumentsRow implements OnInit, OnDestroy {
   private pageContentService = inject(PageContentService);
   private pageService = inject(PageService);
   urlService = inject(UrlService);
+  private appShell = inject(AppShellService);
   private broadcastService = inject<BroadcastService<any>>(BroadcastService);
   private notifierService = inject(NotifierService);
   private subscriptions: Subscription[] = [];
@@ -557,7 +559,7 @@ export class CommitteeDocumentsRow implements OnInit, OnDestroy {
       {id: CommitteeFileAction.HEADING, label: file.fileType, extraLabel: this.display.fileTitle(file), type: ButtonDropdownItemType.HEADER},
       {id: CommitteeFileAction.HEADING_DIVIDER, type: ButtonDropdownItemType.DIVIDER},
       {id: CommitteeFileAction.PREVIEW, label: "Preview", icon: faEye, hidden: !this.display.canViewInBrowser(file)},
-      {id: CommitteeFileAction.NEW_TAB, label: "View in new tab", icon: faUpRightFromSquare, href: this.display.viewUrl(file, this.documentsSourcePath), target: "_blank", rel: "noopener", hidden: !this.display.canViewInBrowser(file)},
+      {id: CommitteeFileAction.NEW_TAB, label: "View in new tab", icon: faUpRightFromSquare, href: this.display.viewUrl(file, this.documentsSourcePath), target: "_blank", rel: "noopener", hidden: !this.display.canViewInBrowser(file) || this.appShell.installed()},
       {id: CommitteeFileAction.PRINT, label: "Print / A4", icon: faPrint, href: this.display.composedDocumentPrintUrl(file, this.documentsSourcePath), target: "_blank", rel: "noopener", hidden: !this.display.isComposedDocument(file)},
       {id: CommitteeFileAction.DOWNLOAD, label: "Download", icon: faDownload, hidden: this.display.isComposedDocument(file)},
       {id: CommitteeFileAction.CONVERT_DIVIDER, type: ButtonDropdownItemType.DIVIDER, hidden: !this.display.allowEditCommitteeFile(file) || !this.display.canConvertToComposedDocument(file)},
