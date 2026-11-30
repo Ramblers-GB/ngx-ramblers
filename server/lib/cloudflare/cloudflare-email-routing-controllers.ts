@@ -3,7 +3,7 @@ import { createErrorDebugLog } from "../shared/error-debug-log";
 import { Request, Response } from "express";
 import { envConfig } from "../env-config/env-config";
 import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
-import { configuredCloudflare, configuredCloudflareForCurrentSite, nonSensitiveCloudflareConfig } from "./cloudflare-config";
+import { addressBelongsToDomain, configuredCloudflare, configuredCloudflareForCurrentSite, nonSensitiveCloudflareConfig, siteMailDomain } from "./cloudflare-config";
 import {
   catchAllRule,
   createEmailRoutingRule,
@@ -54,6 +54,7 @@ import {
   CreateOrUpdateEmailRouteRequest,
   CreateOrUpdateWorkerRequest,
   EmailForwardingMode,
+  EmailRoutingLogEntry,
   EmailRoutingLogsRequest,
   EmailRoutingMatcherType,
   EmailRoutingMatcherField,
@@ -553,8 +554,7 @@ export async function getInboxRouterHealth(_req: Request, res: Response): Promis
   const start = end.minus({hours: 24});
   let cloudflareAcceptedLastDay = 0;
   try {
-    const cloudflareConfig = await configuredCloudflareForCurrentSite();
-    const logs = await queryEmailRoutingLogs(cloudflareConfig, {
+    const logs = await siteEmailRoutingLogs({
       startDate: start.toUTC().toISO(),
       endDate: end.toUTC().toISO(),
       limit: 50
@@ -582,10 +582,20 @@ export async function getInboxRouterHealth(_req: Request, res: Response): Promis
 export async function postEmailRoutingLogs(req: Request, res: Response): Promise<void> {
   const request: EmailRoutingLogsRequest = req.body;
   debugLog("POST /logs/email-routing request:", request);
-  const cloudflareConfig = await configuredCloudflare();
-  const logs = await queryEmailRoutingLogs(cloudflareConfig, request);
+  const logs = await siteEmailRoutingLogs(request);
   debugLog("POST /logs/email-routing returned %d entries", logs.length);
   res.json({request: {messageType}, response: logs});
+}
+
+async function siteEmailRoutingLogs(request: EmailRoutingLogsRequest): Promise<EmailRoutingLogEntry[]> {
+  const domain = await siteMailDomain();
+  if (!domain || (request.recipientEmail && !addressBelongsToDomain(request.recipientEmail, domain))) {
+    return [];
+  } else {
+    const cloudflareConfig = await configuredCloudflareForCurrentSite();
+    const logs = await queryEmailRoutingLogs(cloudflareConfig, request);
+    return logs.filter(entry => addressBelongsToDomain(entry.to, domain));
+  }
 }
 
 export async function postWorkerLogs(req: Request, res: Response): Promise<void> {

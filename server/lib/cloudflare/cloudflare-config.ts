@@ -93,3 +93,14 @@ export async function nonSensitiveCloudflareConfig(): Promise<NonSensitiveCloudf
     return {configured: false};
   }
 }
+
+export async function siteMailDomain(): Promise<string> {
+  const primaryHost = await primaryHostFromSystemConfig();
+  const cloudflareConfig = primaryHost ? null : await configuredCloudflare();
+  return (primaryHost || cloudflareConfig?.baseDomain || "").replace(/^www\./, "").trim().toLowerCase();
+}
+
+export function addressBelongsToDomain(address: string, domain: string): boolean {
+  const addressDomain = (address || "").split("@").pop()?.trim().toLowerCase() || "";
+  return !!domain && (addressDomain === domain || addressDomain.endsWith(`.${domain}`));
+}
