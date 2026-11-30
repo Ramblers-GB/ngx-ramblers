@@ -22,7 +22,7 @@ import { ListSubscriberCountComponent } from "../mail/list-subscriber-count";
 import { interpretRecipientDraft, isValidEmailAddress } from "../../../functions/email-addresses";
 import { committeeAudienceChipQualifier, combinedMemberChipQualifier } from "../../../functions/member-chip-qualifier";
 import { MemberBulkLoadDateMap } from "../../../models/member.model";
-import { composerMemberIdentityRecipients, composerRecipientFromMember, composerRecipientFromSuggestion, composerRecipientIsExpandableSet, composerRecipientIsSamePerson, composerRecipientSetCanExpand, composerRecipientLacksMarketingConsent, composerRecipientMatchesQuery, composerShouldKeepRecipientQuery, composerSuggestionShowsEmail } from "../../../functions/email-composer";
+import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,composerRecipientFromMember, composerRecipientFromSuggestion, composerRecipientIsExpandableSet, composerRecipientIsSamePerson, composerRecipientSetCanExpand, composerRecipientLacksMarketingConsent, composerRecipientMatchesQuery, composerShouldKeepRecipientQuery, composerSuggestionShowsEmail } from "../../../functions/email-composer";
 
 @Component({
   selector: "app-recipient-field",
@@ -1194,8 +1194,11 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
     const email = parsed.email.toLowerCase();
     const matched = this.savedRecipients.find(item => item.email.toLowerCase() === email);
     const member = this.memberEntries().find(item => item.email.toLowerCase() === email);
+    const role = composerCommitteeRecipientForEmail(email, this.committeeAddresses);
     const name = parsed.name || matched?.name || member?.name || this.nameFromEmail(email);
-    if (matched) {
+    if (role) {
+      return {...role, name: parsed.name || role.name};
+    } else if (matched) {
       return {email: matched.email, name: name || undefined, existingId: matched.id, saveForReuse: false};
     } else {
       return {email, name: name || undefined, saveForReuse: member ? false : this.reuseNewAddresses()};

@@ -176,6 +176,7 @@ import { Member } from "../../models/member.model";
 import { siteMemberLabel } from "../../functions/site-membership";
 import {
   appendUniqueRecipients,
+  composerRecipientKeepingTypedRoleAddress,
   batchSendJobWasLost,
   COMPOSER_SUBJECT_REQUIRED_MESSAGE,
   composerCommitteeRecipients,
@@ -2149,7 +2150,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       }
       if (headers && this.session.state.brandingMode === BrandingMode.UNBRANDED) {
         event.consume();
-        const asRecipient = (addr: {name: string; email: string}) => ({email: addr.email, name: addr.name || this.sender.nameFromEmail(addr.email) || null, saveForReuse: true});
+        const asRecipient = (addr: {name: string; email: string}) => composerRecipientKeepingTypedRoleAddress({email: addr.email, name: addr.name || this.sender.nameFromEmail(addr.email) || null, saveForReuse: true}, this.recipientResolution.committeeRecipientAddresses());
         this.session.state.externalRecipients = appendUniqueRecipients([], headers.to.map(asRecipient));
         const toEmails = new Set(headers.to.map(recipient => recipient.email.toLowerCase()));
         this.session.state.ccRecipients = appendUniqueRecipients([], headers.cc.filter(recipient => !toEmails.has(recipient.email.toLowerCase())).map(asRecipient));

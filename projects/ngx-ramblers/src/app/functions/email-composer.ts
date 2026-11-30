@@ -719,8 +719,8 @@ export function composerRecipientFromMember(member: Member): ComposerExternalRec
   }
 }
 
-export function composerRecipientIsSamePerson(left: {email: string; memberId?: string}, right: {email: string; memberId?: string}): boolean {
-  if (left.memberId && right.memberId) {
+export function composerRecipientIsSamePerson(left: {email: string; memberId?: string; committeeRoleType?: string}, right: {email: string; memberId?: string; committeeRoleType?: string}): boolean {
+  if (left.memberId && right.memberId && !left.committeeRoleType && !right.committeeRoleType) {
     return left.memberId === right.memberId;
   } else {
     return (left.email || "").toLowerCase() === (right.email || "").toLowerCase();
@@ -927,6 +927,16 @@ export function composerCommitteeRecipients(roles: CommitteeMember[]): ComposerE
       }
     }, list);
   }, []);
+}
+
+export function composerCommitteeRecipientForEmail(email: string, committeeAddresses: ComposerExternalRecipient[]): ComposerExternalRecipient | null {
+  const wanted = (email || "").trim().toLowerCase();
+  return (wanted && (committeeAddresses ?? []).find(address => address.committeeRoleType && (address.email || "").trim().toLowerCase() === wanted)) || null;
+}
+
+export function composerRecipientKeepingTypedRoleAddress(recipient: ComposerExternalRecipient, committeeAddresses: ComposerExternalRecipient[]): ComposerExternalRecipient {
+  const role = recipient.committeeRoleType ? null : composerCommitteeRecipientForEmail(recipient.email, committeeAddresses);
+  return role ? {...role, name: recipient.name || role.name} : recipient;
 }
 
 export function appendUniqueRecipients(list: ComposerExternalRecipient[], additions: ComposerExternalRecipient[]): ComposerExternalRecipient[] {

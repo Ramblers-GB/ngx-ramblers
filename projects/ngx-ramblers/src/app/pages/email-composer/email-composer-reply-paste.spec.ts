@@ -76,7 +76,7 @@ describe("composer reply paste", () => {
         },
         inboxReplyContext: null
       },
-      sender: {nameFromEmail: vi.fn()},
+      sender: {nameFromEmail: vi.fn()}, recipientResolution: {committeeRecipientAddresses: () => []},
       autoResolveTrackingUrls: vi.fn(() => Promise.resolve()),
       subjectStillAutomatic: vi.fn(() => false)
     };
@@ -117,7 +117,7 @@ describe("composer reply paste", () => {
         },
         inboxReplyContext: null
       },
-      sender: {nameFromEmail: vi.fn()},
+      sender: {nameFromEmail: vi.fn()}, recipientResolution: {committeeRecipientAddresses: () => []},
       autoResolveTrackingUrls: vi.fn(() => Promise.resolve()),
       subjectStillAutomatic: vi.fn(() => false)
     };
@@ -173,7 +173,7 @@ describe("composer reply paste", () => {
     Object.assign(instance, {
       session: {state, inboxReplyContext: null, notify: {warning}},
       recipients: recipientReset(state),
-      changeDetector: {detectChanges: vi.fn()}, sender: {nameFromEmail: vi.fn()}
+      changeDetector: {detectChanges: vi.fn()}, sender: {nameFromEmail: vi.fn()}, recipientResolution: {committeeRecipientAddresses: () => []}
     });
     const syncValue = vi.fn();
     Object.defineProperty(instance, "introEditor", {get: () => ({syncValue, focusAtEnd: vi.fn()})});

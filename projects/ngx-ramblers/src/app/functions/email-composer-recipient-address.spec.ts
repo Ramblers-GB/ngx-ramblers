@@ -28,6 +28,8 @@ import {
   composerRecipientForStorage,
   composerRecipientFromSuggestion,
   composerRecipientIsSamePerson,
+  composerCommitteeRecipientForEmail,
+  composerRecipientKeepingTypedRoleAddress,
   composerRecipientMatchesQuery,
   composerShouldKeepRecipientQuery,
   composerSuggestionShowsEmail,
@@ -826,5 +828,25 @@ describe("composer recipient lists", () => {
     const merged = appendUniqueRecipients(existing, [{email: "A@x.org"}, {email: "b@x.org", name: "B"}]);
     expect(merged).toEqual([{email: "a@x.org", name: "A"}, {email: "b@x.org", name: "B"}]);
     expect(recipientsWithoutEmails(merged, new Set(["b@x.org"]))).toEqual([{email: "a@x.org", name: "A"}]);
+  });
+});
+
+describe("typed committee role addresses", () => {
+  const chair = {email: "chair@group.example.org.uk", name: "Chair", saveForReuse: false, memberId: "liz", committeeRoleType: "chairman"};
+  const personal = {email: "liz@example.com", name: "Liz", saveForReuse: false, memberId: "liz"};
+
+  it("finds the role chip for a typed role address", () => {
+    expect(composerCommitteeRecipientForEmail("CHAIR@group.example.org.uk", [chair])).toEqual(chair);
+    expect(composerCommitteeRecipientForEmail("someone@example.com", [chair])).toBeNull();
+  });
+
+  it("turns a pasted role address into a role chip", () => {
+    expect(composerRecipientKeepingTypedRoleAddress({email: "chair@group.example.org.uk", name: "Tom typed", saveForReuse: true}, [chair]))
+      .toEqual({...chair, name: "Tom typed"});
+  });
+
+  it("does not treat a role chip and the holder's personal chip as the same person", () => {
+    expect(composerRecipientIsSamePerson(chair, personal)).toEqual(false);
+    expect(appendUniqueRecipients([chair], [personal]).length).toEqual(2);
   });
 });
