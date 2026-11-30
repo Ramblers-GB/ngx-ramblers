@@ -191,6 +191,9 @@ export interface InboxUserFolder extends Identifiable {
   slug: string;
   sortIndex: number;
   createdByMemberId: string | null;
+  parentId?: string | null;
+  roleType?: string | null;
+  importId?: string | null;
 }
 
 export interface InboxUserFolderView {
@@ -199,6 +202,31 @@ export interface InboxUserFolderView {
   slug: string;
   sortIndex: number;
   unreadCount: number;
+  parentId?: string | null;
+  roleType?: string | null;
+}
+
+export interface InboxFolderTreeNode {
+  id: string;
+  name: string;
+  sortIndex: number;
+  parentId?: string | null;
+}
+
+export interface InboxFolderTreeRow<T extends InboxFolderTreeNode = InboxUserFolderView> {
+  folder: T;
+  depth: number;
+  hasChildren: boolean;
+  expanded: boolean;
+}
+
+export const INBOX_FOLDER_PATH_DELIMITER = "/";
+
+export interface InboxFolderPathOptions {
+  roleType: string | null;
+  visibleToRoleType?: string | null;
+  importId: string | null;
+  createdByMemberId: string | null;
 }
 
 export interface InboxUserFoldersResponse {
@@ -240,6 +268,10 @@ export interface InboxMailboxConnection extends Identifiable {
 
 export interface InboxMailboxConnectionView extends Omit<InboxMailboxConnection, "oauthRefreshTokenEncrypted"> {
   hasRefreshToken: boolean;
+}
+
+export interface InboxInboundStoreOptions {
+  notify: boolean;
 }
 
 export interface InboxAliasConfig extends Identifiable {
@@ -526,6 +558,7 @@ export interface InboxMessage extends Identifiable {
   conversationKey?: string | null;
   calendarRsvp?: CalendarRsvpStatus | null;
   junkReasons?: InboxJunkReason[];
+  importId?: string | null;
 }
 
 export enum InboxJunkReason {

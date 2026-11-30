@@ -108,7 +108,7 @@ async function processBuffer(session: ImapSession): Promise<void> {
     if (session.literal.remaining === 0) {
       const literal = session.literal;
       session.literal = null;
-      await finishAppend(session, literal.tag, literal.mailbox, Buffer.concat(literal.chunks.map(chunk => Uint8Array.from(chunk))));
+      await finishAppend(session, literal.tag, literal.mailbox, Buffer.concat(literal.chunks.map(chunk => Uint8Array.from(chunk))), literal.flags);
       await processBuffer(session);
     }
   } else {
@@ -416,7 +416,7 @@ async function login(session: ImapSession, tag: string, args: string): Promise<v
           session.member = member;
           session.username = username;
           session.role = role;
-          session.mailboxes = await listMailboxes();
+          session.mailboxes = await listMailboxes(session.role?.type ?? null);
           write(session, `* CAPABILITY ${imapCapabilities()}`);
           write(session, `${tag} OK LOGIN completed`);
         }
@@ -429,7 +429,7 @@ async function login(session: ImapSession, tag: string, args: string): Promise<v
 }
 
 async function list(session: ImapSession, tag: string, command: string, args: string): Promise<void> {
-  session.mailboxes = await listMailboxes();
+  session.mailboxes = await listMailboxes(session.role?.type ?? null);
   const {reference, pattern} = listMailboxQuery(args);
   if (!pattern) {
     write(session, `* ${command} (\\Noselect) "/" ""`);
@@ -453,14 +453,16 @@ async function list(session: ImapSession, tag: string, command: string, args: st
     ]);
     session.mailboxes.filter(mailbox => expression.test(mailbox.name)).forEach(mailbox => {
       const specialUse = attributes.get(mailbox.folder);
-      write(session, `* ${command} (\\HasNoChildren${specialUse ? ` ${specialUse}` : ""}) "/" "${escapeQuoted(mailbox.name)}"`);
+      const childPrefix = `${mailbox.name.toLowerCase()}/`;
+      const children = !!mailbox.userFolderId && session.mailboxes.some(other => other.name.toLowerCase().startsWith(childPrefix));
+      write(session, `* ${command} (${children ? "\\HasChildren" : "\\HasNoChildren"}${specialUse ? ` ${specialUse}` : ""}) "/" "${escapeQuoted(mailbox.name)}"`);
     });
   }
   write(session, `${tag} OK ${command} completed`);
 }
 
 async function selectMailbox(session: ImapSession, tag: string, name: string, readOnly: boolean): Promise<void> {
-  session.mailboxes = await listMailboxes();
+  session.mailboxes = await listMailboxes(session.role?.type ?? null);
   const mailbox = mailboxByName(session.mailboxes, name);
   if (!mailbox || !session.role || !session.member) {
     write(session, `${tag} NO [TRYCREATE] mailbox does not exist`);
@@ -486,7 +488,7 @@ async function selectMailbox(session: ImapSession, tag: string, name: string, re
 
 async function statusMailbox(session: ImapSession, tag: string, args: string): Promise<void> {
   const [name] = splitQuoted(args);
-  session.mailboxes = await listMailboxes();
+  session.mailboxes = await listMailboxes(session.role?.type ?? null);
   const mailbox = mailboxByName(session.mailboxes, name);
   if (!mailbox || !session.role || !session.member) {
     write(session, `${tag} NO [TRYCREATE] mailbox does not exist`);
@@ -550,14 +552,14 @@ function parseAppendArgs(args: string): {mailbox: string; flags: string[]; size:
   }
 }
 
-async function finishAppend(session: ImapSession, tag: string, mailboxName: string, raw: Buffer): Promise<void> {
+async function finishAppend(session: ImapSession, tag: string, mailboxName: string, raw: Buffer, flags: string[]): Promise<void> {
   try {
     sessionLog(session, "APPEND storing", {tag, mailbox: mailboxName, octets: raw.length});
     const mailbox = await mailboxForWrite(session, mailboxName);
     if (!mailbox || !session.role || !session.member) {
       write(session, `${tag} NO [TRYCREATE] mailbox does not exist`);
     } else {
-      const appended = await appendMailClientRfc822(session.role, mailbox, raw, session.member);
+      const appended = await appendMailClientRfc822(session.role, mailbox, raw, session.member, flags);
       write(session, `${tag} OK ${appended.uid ? `[APPENDUID ${appended.uidValidity} ${appended.uid}] ` : ""}APPEND completed`);
       sessionLog(session, "APPEND completed", {tag, mailbox: mailboxName, octets: raw.length, uid: appended.uid});
     }
@@ -569,21 +571,21 @@ async function finishAppend(session: ImapSession, tag: string, mailboxName: stri
 
 async function mailboxForWrite(session: ImapSession, name: string): Promise<MailClientMailbox | null> {
   const wanted = normalisedMailboxName(name);
-  session.mailboxes = await listMailboxes();
+  session.mailboxes = await listMailboxes(session.role?.type ?? null);
   const existing = mailboxByName(session.mailboxes, wanted);
   if (existing || !wanted || !session.member?.id || clientOnlyMailboxName(wanted)) {
     return existing;
   } else {
-    await createMailboxFolder(wanted, session.member.id);
-    session.mailboxes = await listMailboxes();
+    await createMailboxFolder(wanted, session.member.id, session.role?.type ?? null);
+    session.mailboxes = await listMailboxes(session.role?.type ?? null);
     return mailboxByName(session.mailboxes, wanted);
   }
 }
 
 async function deleteMailbox(session: ImapSession, tag: string, args: string): Promise<void> {
   const [name] = splitQuoted(args);
-  await deleteMailboxFolder(name);
-  session.mailboxes = await listMailboxes();
+  await deleteMailboxFolder(name, session.role?.type ?? null);
+  session.mailboxes = await listMailboxes(session.role?.type ?? null);
   if (session.selected && normalisedMailboxName(session.selected.name).toLowerCase() === normalisedMailboxName(name).toLowerCase()) {
     session.selected = null;
     session.messages = [];
@@ -594,15 +596,15 @@ async function deleteMailbox(session: ImapSession, tag: string, args: string): P
 async function renameMailbox(session: ImapSession, tag: string, args: string): Promise<void> {
   const [fromName, toName] = splitQuoted(args);
   if (renamedIntoDeleted(toName)) {
-    await deleteMailboxFolder(fromName);
-    session.mailboxes = await listMailboxes();
+    await deleteMailboxFolder(fromName, session.role?.type ?? null);
+    session.mailboxes = await listMailboxes(session.role?.type ?? null);
     if (session.selected && normalisedMailboxName(session.selected.name).toLowerCase() === normalisedMailboxName(fromName).toLowerCase()) {
       session.selected = null;
       session.messages = [];
     }
   } else {
-    const renamed = await renameMailboxFolder(fromName, toName);
-    session.mailboxes = await listMailboxes();
+    const renamed = await renameMailboxFolder(fromName, toName, session.role?.type ?? null);
+    session.mailboxes = await listMailboxes(session.role?.type ?? null);
     if (session.selected && normalisedMailboxName(session.selected.name).toLowerCase() === normalisedMailboxName(fromName).toLowerCase()) {
       session.selected = renamed;
     }
@@ -612,7 +614,7 @@ async function renameMailbox(session: ImapSession, tag: string, args: string): P
 
 async function createMailbox(session: ImapSession, tag: string, name: string): Promise<void> {
   const wanted = normalisedMailboxName(name);
-  session.mailboxes = await listMailboxes();
+  session.mailboxes = await listMailboxes(session.role?.type ?? null);
   const existing = mailboxByName(session.mailboxes, wanted);
   if (!wanted || clientOnlyMailboxName(wanted)) {
     write(session, `${tag} NO mailbox name is not allowed`);
@@ -621,8 +623,8 @@ async function createMailbox(session: ImapSession, tag: string, name: string): P
   } else if (!session.member?.id) {
     write(session, `${tag} NO authenticate first`);
   } else {
-    await createMailboxFolder(wanted, session.member.id);
-    session.mailboxes = await listMailboxes();
+    await createMailboxFolder(wanted, session.member.id, session.role?.type ?? null);
+    session.mailboxes = await listMailboxes(session.role?.type ?? null);
     write(session, `${tag} OK CREATE completed`);
   }
 }

@@ -1,7 +1,7 @@
 import expect from "expect";
 import sinon from "sinon";
 import {afterEach, beforeEach, describe, it} from "mocha";
-import {appendMailClientRfc822, copyMailClientMessage} from "./mail-client-imap-append";
+import {appendFlagsSeen, appendMailClientRfc822, copyMailClientMessage, mailClientMessageDate, quietAppend} from "./mail-client-imap-append";
 import * as aliases from "../inbox/inbox-aliases";
 import * as mailboxQueries from "./mail-client-imap-mailbox";
 import * as submission from "./mail-client-submit";
@@ -12,6 +12,7 @@ import {inboxMessage} from "../mongo/models/inbox-message";
 import {CommitteeMember} from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import {Member} from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import {InboxMessage, InboxMessageDirection, InboxThreadFolder} from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import {dateTimeFromIso, dateTimeFromMillis} from "../shared/dates";
 
 const role = {type: "chair", email: "chair@group.example.org.uk"} as CommitteeMember;
 const member = {id: "member-1"} as Member;
@@ -84,6 +85,50 @@ describe("mail application saved copies", () => {
     expect(inbound.calledOnce).toBe(true);
     expect(inbound.firstCall.args[1].from).toEqual({name: "Alex Reed", email: "alex.reed@example.com"});
     expect(inbound.firstCall.args[1].direction).toBe(InboxMessageDirection.INBOUND);
+  });
+
+  it("keeps the original date on a copied Inbox message, stores it quietly and marks it read", async () => {
+    const inbox = {name: "INBOX", folder: InboxThreadFolder.INBOX, userFolderId: null};
+    const copied = Buffer.from(`From: Alex Reed <alex.reed@example.com>\r\nTo: chair@group.example.org.uk\r\nDate: Tue, 3 Mar 2020 09:30:00 +0000\r\nMessage-ID: ${messageId}\r\nSubject: Old walk query\r\n\r\nFrom the old mailbox\r\n`);
+    sandbox.stub(inboxMessage, "findOne").returns({lean: async () => null} as any);
+    sandbox.stub(submission, "storeMailClientAttachments").resolves([]);
+    const inbound = sandbox.stub(messageImport, "storeInboundMessage").resolves({threadId: "thread-9"} as any);
+    const seen = sandbox.stub(mailboxQueries, "markThreadSeen").resolves();
+    sandbox.stub(mailboxQueries, "mailboxMessageUid").resolves(9);
+    await appendMailClientRfc822(role, inbox, copied, member, ["\\Seen"]);
+    expect(inbound.firstCall.args[1].receivedAt).toEqual(Date.UTC(2020, 2, 3, 9, 30));
+    expect(inbound.firstCall.args[1].sentAt).toEqual(Date.UTC(2020, 2, 3, 9, 30));
+    expect(inbound.firstCall.args[4]).toEqual({notify: false});
+    expect(seen.firstCall.args).toEqual([{id: "thread-9"}, "member-1", true]);
+  });
+
+  it("stores a received message saved into a user folder as received, quietly, and files it there", async () => {
+    const folder = {name: "Paths/Canterbury", folder: null, userFolderId: "folder-7"};
+    const copied = Buffer.from(`From: Alex Reed <alex.reed@example.com>\r\nTo: chair@group.example.org.uk\r\nDate: Tue, 3 Mar 2020 09:30:00 +0000\r\nMessage-ID: ${messageId}\r\nSubject: Stile broken\r\n\r\nNear the church\r\n`);
+    sandbox.stub(inboxMessage, "findOne").returns({lean: async () => null} as any);
+    sandbox.stub(submission, "storeMailClientAttachments").resolves([]);
+    const inbound = sandbox.stub(messageImport, "storeInboundMessage").resolves({threadId: "thread-9"} as any);
+    const outbound = sandbox.stub(messageImport, "recordOutboundMessage");
+    const filed = sandbox.stub(inboxThread, "updateOne").resolves({} as any);
+    sandbox.stub(mailboxQueries, "mailboxMessageUid").resolves(9);
+    await appendMailClientRfc822(role, folder, copied, member);
+    expect(outbound.called).toBe(false);
+    expect(inbound.firstCall.args[1].direction).toBe(InboxMessageDirection.INBOUND);
+    expect(inbound.firstCall.args[4]).toEqual({notify: false});
+    expect(filed.firstCall.args).toEqual([{_id: "thread-9"}, {$set: {userFolderId: "folder-7"}}]);
+  });
+
+  it("still notifies for a new unread message saved to the Inbox", async () => {
+    const inbox = {name: "INBOX", folder: InboxThreadFolder.INBOX, userFolderId: null};
+    const incoming = Buffer.from(`From: Alex Reed <alex.reed@example.com>\r\nTo: chair@group.example.org.uk\r\nMessage-ID: ${messageId}\r\nSubject: Walk query\r\n\r\nCan I join Saturday?\r\n`);
+    sandbox.stub(inboxMessage, "findOne").returns({lean: async () => null} as any);
+    sandbox.stub(submission, "storeMailClientAttachments").resolves([]);
+    const inbound = sandbox.stub(messageImport, "storeInboundMessage").resolves({threadId: "thread-9"} as any);
+    const seen = sandbox.stub(mailboxQueries, "markThreadSeen").resolves();
+    sandbox.stub(mailboxQueries, "mailboxMessageUid").resolves(9);
+    await appendMailClientRfc822(role, inbox, incoming, member);
+    expect(inbound.firstCall.args[4]).toEqual({notify: true});
+    expect(seen.called).toBe(false);
   });
 
   it("classifies an existing own-address Inbox copy as outbound before filing it", async () => {
@@ -240,5 +285,29 @@ describe("mail application saved copies", () => {
     await expect(appendMailClientRfc822(role, sent, raw, member)).rejects.toThrow("attachment could not be stored");
     expect(store.calledOnce).toBe(true);
     expect(create.called).toBe(false);
+  });
+});
+
+describe("mail application copied message dates and read state", () => {
+  const now = Date.UTC(2026, 10, 30, 12, 0);
+
+  it("uses the message's own date, and today for a missing, invalid or future date", () => {
+    expect(mailClientMessageDate(dateTimeFromMillis(Date.UTC(2019, 0, 2)).toJSDate(), now)).toEqual(Date.UTC(2019, 0, 2));
+    expect(mailClientMessageDate(undefined, now)).toEqual(now);
+    expect(mailClientMessageDate(dateTimeFromIso("not a date").toJSDate(), now)).toEqual(now);
+    expect(mailClientMessageDate(dateTimeFromMillis(now + 2 * 60 * 1000).toJSDate(), now)).toEqual(now);
+    expect(mailClientMessageDate(dateTimeFromMillis(now + 24 * 60 * 60 * 1000).toJSDate(), now)).toEqual(now);
+  });
+
+  it("reads the Seen flag whatever its case", () => {
+    expect(appendFlagsSeen(["\\Seen", "\\Flagged"])).toBe(true);
+    expect(appendFlagsSeen(["\\SEEN"])).toBe(true);
+    expect(appendFlagsSeen(["\\Flagged"])).toBe(false);
+  });
+
+  it("stores read or day-old copies quietly and notifies for recent unread ones", () => {
+    expect(quietAppend(true, now, now)).toBe(true);
+    expect(quietAppend(false, now - 2 * 24 * 60 * 60 * 1000, now)).toBe(true);
+    expect(quietAppend(false, now - 60 * 1000, now)).toBe(false);
   });
 });

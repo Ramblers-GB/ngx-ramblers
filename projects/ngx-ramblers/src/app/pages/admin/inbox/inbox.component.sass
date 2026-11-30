@@ -307,7 +307,10 @@
   display: flex
   align-items: center
   gap: 0.35rem
-  padding: 0.25rem 0.6rem 0.25rem 2.1rem
+  padding: 0.25rem 0.6rem 0.25rem calc(2.1rem + var(--folder-depth, 0) * 1rem)
+
+.inbox-nav-new-folder-trigger
+  padding-left: calc(2.1rem + var(--folder-depth, 0) * 1rem)
 
 .inbox-nav-folder-add
   flex: 0 0 auto
@@ -762,3 +765,22 @@
   position: fixed
   z-index: 1080
   max-width: 300px
+
+.inbox-nav-folder-row
+  position: relative
+
+.inbox-nav-folder-row .inbox-nav-folder-node
+  padding-left: calc(2.1rem + var(--folder-depth, 0) * 1rem)
+
+.inbox-nav-folder-twisty
+  position: absolute
+  top: 50%
+  left: calc(0.6rem + var(--folder-depth, 0) * 1rem)
+  transform: translateY(-50%)
+  width: 1.4rem
+  border: none
+  background: transparent
+  color: $ramblers-colour-granite
+  padding: 0
+  text-align: center
+  z-index: 1

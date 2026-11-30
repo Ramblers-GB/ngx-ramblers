@@ -166,6 +166,21 @@ describe("mail application mailbox contents", () => {
     expect(mailboxes[5].userFolderId).toBe("folder-1");
   });
 
+  it("lists nested folders by their full path and hides folders that belong to another role", async () => {
+    sandbox.stub(inboxFolder, "find").returns({sort: () => ({lean: async () => [
+      {_id: "paths", name: "Paths", sortIndex: 0, parentId: null, roleType: "footpaths"},
+      {_id: "canterbury", name: "Canterbury", sortIndex: 1, parentId: "paths", roleType: "footpaths"},
+      {_id: "shared", name: "Walk planning", sortIndex: 2, parentId: null, roleType: null}
+    ]})} as any);
+    expect((await listMailboxes("footpaths")).slice(5).map(mailbox => [mailbox.name, mailbox.userFolderId])).toEqual([
+      ["Paths", "paths"],
+      ["Paths/Canterbury", "canterbury"],
+      ["Walk planning", "shared"]
+    ]);
+    expect((await listMailboxes("chair")).slice(5).map(mailbox => mailbox.name)).toEqual(["Walk planning"]);
+    expect(mailboxByName(await listMailboxes("footpaths"), "INBOX/Paths/Canterbury")?.userFolderId).toEqual("canterbury");
+  });
+
   it("omits leftover folders that mail clients renamed into Deleted", async () => {
     sandbox.stub(inboxFolder, "find").returns({sort: () => ({lean: async () => [
       {_id: "folder-1", name: "Walk planning"},

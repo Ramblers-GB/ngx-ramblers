@@ -1,4 +1,5 @@
 import { HttpClient } from "@angular/common/http";
+import { InboxImport, InboxImportHostDetection, InboxImportRequest, InboxImportsResponse, InboxImportStartRequest } from "../../models/inbox-import.model";
 import { inject, Injectable } from "@angular/core";
 import { NgxLoggerLevel } from "ngx-logger";
 import { ApiResponse } from "../../models/api-response.model";
@@ -56,6 +57,46 @@ export class InboxService {
   private http = inject(HttpClient);
   private commonDataService = inject(CommonDataService);
   private BASE_URL = "api/inbox";
+
+  async listImports(): Promise<InboxImport[]> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.get<ApiResponse>(`${this.BASE_URL}/imports`));
+    return (response.response as InboxImportsResponse).imports;
+  }
+
+  async readImport(id: string): Promise<InboxImport> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.get<ApiResponse>(`${this.BASE_URL}/imports/${encodeURIComponent(id)}`));
+    return response.response as InboxImport;
+  }
+
+  async detectImportHost(domain: string): Promise<InboxImportHostDetection | null> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.get<ApiResponse>(`${this.BASE_URL}/imports/detect-host`, {params: {domain}}));
+    return response.response as InboxImportHostDetection | null;
+  }
+
+  async createImport(request: InboxImportRequest): Promise<InboxImport> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/imports`, request));
+    return response.response as InboxImport;
+  }
+
+  async rehearseImport(id: string, password: string | null): Promise<InboxImport> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/imports/${encodeURIComponent(id)}/rehearse`, {password}));
+    return response.response as InboxImport;
+  }
+
+  async startImport(id: string, request: InboxImportStartRequest): Promise<InboxImport> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/imports/${encodeURIComponent(id)}/start`, request));
+    return response.response as InboxImport;
+  }
+
+  async stopImport(id: string): Promise<InboxImport> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/imports/${encodeURIComponent(id)}/stop`, {}));
+    return response.response as InboxImport;
+  }
+
+  async removeImport(id: string): Promise<InboxImport> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/imports/${encodeURIComponent(id)}/remove`, {}));
+    return response.response as InboxImport;
+  }
 
   async listAliases(): Promise<InboxAliasConfigView[]> {
     return (await this.aliasSummary()).aliases;
@@ -200,8 +241,8 @@ export class InboxService {
     return response.response as InboxUserFoldersResponse;
   }
 
-  async createFolder(name: string): Promise<InboxUserFolderView> {
-    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/folders`, {name}));
+  async createFolder(name: string, parentId: string | null = null): Promise<InboxUserFolderView> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/folders`, {name, parentId}));
     return response.response as InboxUserFolderView;
   }
 

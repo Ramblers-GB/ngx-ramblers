@@ -181,6 +181,8 @@ async function scheduleInboxBackgroundWork(): Promise<void> {
   await scheduleInboxTokenHealthCheck();
   await scheduleInboxMessageDigest();
   await scheduleInboxDeletedPurge();
+  const { resumeInboxImports } = await import("./inbox/inbox-import-runner");
+  await resumeInboxImports().catch(error => debugLog("resuming mailbox imports failed:", (error as Error).message));
   const pollerEnabled = await inboxPollingEnabled();
   if (pollerEnabled) {
     const { startInboxPolling } = await import("./inbox/inbox-poller");
@@ -340,9 +342,7 @@ if (fs.existsSync(distFolder)) {
   app.use((req, res, next) => {
     if (staticAssetExtensions.test(req.path)) {
       res.status(404).send(`Asset not found: ${req.path}`);
-      return;
-    }
-    if (fs.existsSync(indexPath)) {
+    } else if (fs.existsSync(indexPath)) {
       serveIndexHtml(indexPath, res, req.path).catch(next);
     } else {
       debugLog("⚠️ index.html not found in", distFolder, "— likely running in dev before build.");

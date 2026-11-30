@@ -21,7 +21,7 @@ describe("inbox folder controllers", () => {
     const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};
     await listInboxFolders({user: {memberId: "member-1"}} as any, response as any);
     expect(response.json.firstCall.args[0].response.folders).toEqual([
-      {id: "folder-1", name: "Walks", slug: "walks", sortIndex: 0, unreadCount: 2}
+      {id: "folder-1", name: "Walks", slug: "walks", sortIndex: 0, unreadCount: 2, parentId: null, roleType: null}
     ]);
   });
 
@@ -69,28 +69,58 @@ describe("inbox folder controllers", () => {
     expect(response.json.firstCall.args[0].response).toEqual({matched: 1, modified: 1});
   });
 
-  it("returns filed conversations to the inbox when a folder is deleted", async () => {
+  it("returns filed conversations to the inbox when a folder and its subfolders are deleted", async () => {
+    sandbox.stub(access, "permittedInboxRoleTypes").resolves(["webmaster"]);
     sandbox.stub(inboxFolder, "findOne").returns({lean: async () => ({_id: "folder-1", name: "Walks"})} as any);
+    sandbox.stub(inboxFolder, "find").returns({select: () => ({lean: async () => [
+      {_id: "folder-1", name: "Walks", sortIndex: 0, parentId: null},
+      {_id: "folder-2", name: "2025", sortIndex: 1, parentId: "folder-1"},
+      {_id: "folder-3", name: "Other", sortIndex: 2, parentId: null}
+    ]})} as any);
     const unfile = sandbox.stub(inboxThread, "updateMany").resolves({matchedCount: 2, modifiedCount: 2});
-    const remove = sandbox.stub(inboxFolder, "deleteOne").resolves({deletedCount: 1});
+    const remove = sandbox.stub(inboxFolder, "deleteMany").resolves({deletedCount: 2});
     const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};
     await deleteInboxFolder({params: {id: "folder-1"}, query: {contents: InboxFolderDeleteContents.INBOX}} as any, response as any);
     expect(unfile.firstCall.args[0]).toMatchObject({userFolderId: "folder-1"});
     expect(unfile.firstCall.args[1]).toEqual({$unset: {userFolderId: 1}});
-    expect(remove.called).toBe(true);
+    expect(unfile.secondCall.args[0]).toMatchObject({userFolderId: "folder-2"});
+    expect(remove.firstCall.args[0]).toMatchObject({_id: {$in: ["folder-1", "folder-2"]}});
     expect(response.json.firstCall.args[0].response).toEqual({deleted: true, contents: InboxFolderDeleteContents.INBOX});
   });
 
-  it("moves folder conversations to Deleted when that option is chosen", async () => {
+  it("moves conversations in a folder and its subfolders to Deleted when that option is chosen", async () => {
+    sandbox.stub(access, "permittedInboxRoleTypes").resolves(["webmaster"]);
     sandbox.stub(inboxFolder, "findOne").returns({lean: async () => ({_id: "folder-1", name: "Walks"})} as any);
+    sandbox.stub(inboxFolder, "find").returns({select: () => ({lean: async () => [
+      {_id: "folder-1", name: "Walks", sortIndex: 0, parentId: null},
+      {_id: "folder-2", name: "2025", sortIndex: 1, parentId: "folder-1"},
+      {_id: "folder-3", name: "Other", sortIndex: 2, parentId: null}
+    ]})} as any);
     const toDeleted = sandbox.stub(deleted, "moveUserFolderThreadsToDeleted").resolves();
-    const remove = sandbox.stub(inboxFolder, "deleteOne").resolves({deletedCount: 1});
+    const remove = sandbox.stub(inboxFolder, "deleteMany").resolves({deletedCount: 2});
     const unfile = sandbox.stub(inboxThread, "updateMany");
     const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};
     await deleteInboxFolder({params: {id: "folder-1"}, query: {contents: InboxFolderDeleteContents.DELETED}} as any, response as any);
     expect(toDeleted.calledWith("folder-1")).toBe(true);
+    expect(toDeleted.calledWith("folder-2")).toBe(true);
     expect(unfile.called).toBe(false);
     expect(remove.called).toBe(true);
     expect(response.json.firstCall.args[0].response).toEqual({deleted: true, contents: InboxFolderDeleteContents.DELETED});
+  });
+
+  it("refuses to delete a folder holding a subfolder that belongs to another role", async () => {
+    sandbox.stub(access, "permittedInboxRoleTypes").resolves(["webmaster"]);
+    sandbox.stub(inboxFolder, "findOne").returns({lean: async () => ({_id: "folder-1", name: "Walks"})} as any);
+    sandbox.stub(inboxFolder, "find").returns({select: () => ({lean: async () => [
+      {_id: "folder-1", name: "Walks", sortIndex: 0, parentId: null},
+      {_id: "folder-2", name: "Accounts", sortIndex: 1, parentId: "folder-1", roleType: "treasurer"}
+    ]})} as any);
+    const unfile = sandbox.stub(inboxThread, "updateMany");
+    const remove = sandbox.stub(inboxFolder, "deleteMany");
+    const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};
+    await deleteInboxFolder({params: {id: "folder-1"}, query: {contents: InboxFolderDeleteContents.INBOX}} as any, response as any);
+    expect(response.status.calledWith(403)).toBe(true);
+    expect(unfile.called).toBe(false);
+    expect(remove.called).toBe(false);
   });
 });

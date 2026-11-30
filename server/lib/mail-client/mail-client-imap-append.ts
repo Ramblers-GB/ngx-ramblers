@@ -16,9 +16,9 @@ import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { dateTimeNow } from "../shared/dates";
 import { defaultTenantSlug } from "../inbox/inbox-aliases";
-import { MailClientAppendResult, MailClientMailbox } from "./mail-client-imap.model";
+import { MailClientAppendResult, MailClientMailbox, MailClientStoredMessage, MailClientStoreOptions } from "./mail-client-imap.model";
 import { storeMailClientAttachments } from "./mail-client-submit";
-import { mailboxUidState, mailboxMessageUid, mailboxByName } from "./mail-client-imap-mailbox";
+import { mailboxUidState, mailboxMessageUid, mailboxByName, markThreadSeen } from "./mail-client-imap-mailbox";
 import { Member } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { normaliseEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 
@@ -26,9 +26,38 @@ export async function appendMailClientRfc822(
   role: CommitteeMember,
   mailbox: MailClientMailbox,
   raw: Buffer,
-  member: Member
+  member: Member,
+  flags: string[] = []
 ): Promise<MailClientAppendResult> {
+  const stored = await storeMailClientRfc822(role, mailbox, raw, {flags, readByMemberIds: member?.id ? [member.id] : [], importId: null, quiet: false});
+  if (stored.placeholder) {
+    const state = await mailboxUidState(role, mailbox);
+    return {uidValidity: state.uidValidity, uid: state.uidNext};
+  } else {
+    return appendResult(role, mailbox, stored.messageId, stored.documentId, stored.redirectedToSent);
+  }
+}
+
+async function markSeenFor(threadId: string | null | undefined, memberIds: string[]): Promise<void> {
+  await memberIds.filter(Boolean).reduce<Promise<void>>(async (previous, memberId) => {
+    await previous;
+    if (threadId) {
+      await markThreadSeen({id: threadId} as InboxThread, memberId, true);
+    }
+  }, Promise.resolve());
+}
+
+export async function storeMailClientRfc822(
+  role: CommitteeMember,
+  mailbox: MailClientMailbox,
+  raw: Buffer,
+  options: MailClientStoreOptions
+): Promise<MailClientStoredMessage> {
+  const flags = options.flags;
   const parsed = await simpleParser(raw, {skipImageLinks: true});
+  const now = dateTimeNow().toMillis();
+  const messageAt = mailClientMessageDate(parsed.date, now);
+  const seen = appendFlagsSeen(flags);
   const from = fromAddressForRole(firstAddress(parsed.from), role, mailbox);
   const to = addressesOf(parsed.to);
   const cc = addressesOf(parsed.cc);
@@ -56,10 +85,11 @@ export async function appendMailClientRfc822(
       subject: parsed.subject || "(no subject)",
       bodyHtml: parsed.html ? String(parsed.html) : null,
       bodyText: parsed.text || null,
-      receivedAt: mailbox.folder === InboxThreadFolder.INBOX ? dateTimeNow().toMillis() : null,
-      sentAt: dateTimeNow().toMillis(),
+      receivedAt: mailbox.folder === InboxThreadFolder.INBOX ? messageAt : null,
+      sentAt: mailbox.folder === InboxThreadFolder.DRAFTS ? now : messageAt,
       externalSource: InboxReaderProvider.MAIL_CLIENT,
       externalId: null,
+      ...(options.importId ? {importId: options.importId} : {}),
       attachments: mailbox.folder !== InboxThreadFolder.DRAFTS && existingThread?.folder !== InboxThreadFolder.DRAFTS && existing ? existing.attachments : await storeMailClientAttachments(parsed.attachments ?? [])
     };
     const incomingEmpty = !mailClientAppendHasContent(parsed);
@@ -69,7 +99,7 @@ export async function appendMailClientRfc822(
         await inboxMessageModel.deleteMany({threadId: existing.threadId});
         await inboxThreadModel.deleteMany({_id: existing.threadId});
       }
-      return appendResult(role, mailbox, messageId, stored.id);
+      return {messageId, documentId: stored.id, redirectedToSent: false, placeholder: false};
     } else {
       if (existing) {
         if ((!incomingEmpty && inboxMessageHasNoContent(existing))
@@ -82,15 +112,25 @@ export async function appendMailClientRfc822(
         }
         await placeExistingInMailbox(existing, mailbox, outbound, role);
       } else if (incomingEmpty && (sentMailbox(mailbox) || sentCopyOnInbox(mailbox, outbound, role))) {
-        const state = await mailboxUidState(role, mailbox);
-        return {uidValidity: state.uidValidity, uid: state.uidNext};
+        return {messageId, documentId: null, redirectedToSent: false, placeholder: true};
       } else if (sentMailbox(mailbox) || sentCopyOnInbox(mailbox, outbound, role)) {
         const stored = outbound.deliveryRecipients?.length
           ? await recordOutboundMessage(alias, outbound)
           : await persistWithoutRecipients(alias.roleType, outbound, InboxThreadFolder.SENT, null);
-        return appendResult(role, mailbox, stored?.messageId || messageId, stored?.id || null, sentCopyOnInbox(mailbox, outbound, role));
+        return {messageId: stored?.messageId || messageId, documentId: stored?.id || null, redirectedToSent: sentCopyOnInbox(mailbox, outbound, role), placeholder: false};
       } else if (mailbox.folder === InboxThreadFolder.INBOX) {
-        await storeInboundMessage(alias, {...outbound, direction: InboxMessageDirection.INBOUND, receivedAt: dateTimeNow().toMillis()});
+        const stored = await storeInboundMessage(alias, {...outbound, direction: InboxMessageDirection.INBOUND, receivedAt: messageAt}, InboxThreadFolder.INBOX, undefined, {notify: !options.quiet && !quietAppend(seen, messageAt, now)});
+        if (seen) {
+          await markSeenFor(stored?.threadId, options.readByMemberIds);
+        }
+      } else if (mailbox.userFolderId && receivedByRole(outbound, role)) {
+        const stored = await storeInboundMessage(alias, {...outbound, direction: InboxMessageDirection.INBOUND, receivedAt: messageAt}, InboxThreadFolder.INBOX, undefined, {notify: false});
+        if (stored?.threadId) {
+          await inboxThreadModel.updateOne({_id: stored.threadId}, {$set: {userFolderId: mailbox.userFolderId}});
+        }
+        if (seen) {
+          await markSeenFor(stored?.threadId, options.readByMemberIds);
+        }
       } else if (mailbox.userFolderId) {
         const stored = outbound.deliveryRecipients?.length
           ? await recordOutboundMessage(alias, outbound)
@@ -102,9 +142,14 @@ export async function appendMailClientRfc822(
       } else {
         await persistWithoutRecipients(alias.roleType, outbound, mailbox.folder ?? InboxThreadFolder.INBOX, mailbox.userFolderId);
       }
-      return appendResult(role, mailbox, messageId, null, sentCopyOnInbox(mailbox, outbound, role));
+      return {messageId, documentId: null, redirectedToSent: sentCopyOnInbox(mailbox, outbound, role), placeholder: false};
     }
   }
+}
+
+export function receivedByRole(message: InboxMessage, role: CommitteeMember): boolean {
+  const from = normaliseEmail(message.from?.email || "");
+  return Boolean(from) && from !== normaliseEmail(role.email || "");
 }
 
 export async function copyMailClientMessage(role: CommitteeMember, mailbox: MailClientMailbox, message: InboxMessage): Promise<MailClientAppendResult> {
@@ -216,8 +261,8 @@ async function persistWithoutRecipients(roleType: string, outbound: InboxMessage
     subject: outbound.subject,
     normalisedSubject: (outbound.subject || "").trim().toLowerCase(),
     slug: `imap-append-${now}`,
-    firstSeenAt: now,
-    lastSeenAt: now,
+    firstSeenAt: outbound.sentAt ?? now,
+    lastSeenAt: outbound.sentAt ?? now,
     lastDirection: outbound.direction,
     unread: false,
     messageIds: [outbound.messageId],
@@ -262,4 +307,20 @@ function referencesOf(value: string | string[] | undefined): string[] {
   } else {
     return value.split(/\s+/).filter(Boolean);
   }
+}
+
+const QUIET_APPEND_AGE_MS = 24 * 60 * 60 * 1000;
+const FUTURE_DATE_TOLERANCE_MS = 5 * 60 * 1000;
+
+export function mailClientMessageDate(date: Date | undefined, now: number): number {
+  const millis = date instanceof Date ? date.getTime() : NaN;
+  return Number.isFinite(millis) && millis > 0 && millis <= now + FUTURE_DATE_TOLERANCE_MS ? Math.min(millis, now) : now;
+}
+
+export function appendFlagsSeen(flags: string[]): boolean {
+  return flags.some(flag => flag.toLowerCase() === "\\seen");
+}
+
+export function quietAppend(seen: boolean, messageAt: number, now: number): boolean {
+  return seen || now - messageAt > QUIET_APPEND_AGE_MS;
 }

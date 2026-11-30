@@ -41,7 +41,8 @@ const inboxMessageSchema = new mongoose.Schema({
   notifiedAt: {type: Number, default: null},
   conversationKey: {type: String, default: null, index: true},
   calendarRsvp: {type: String, default: null},
-  junkReasons: [{type: String}]
+  junkReasons: [{type: String}],
+  importId: {type: String, default: undefined, index: true, sparse: true}
 }, {collection: "inboxMessages"});
 
 inboxMessageSchema.index({"to.email": 1});

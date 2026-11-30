@@ -138,3 +138,17 @@ export interface MailClientAppendResult {
   uidValidity: number;
   uid: number | null;
 }
+
+export interface MailClientStoreOptions {
+  flags: string[];
+  readByMemberIds: string[];
+  importId: string | null;
+  quiet: boolean;
+}
+
+export interface MailClientStoredMessage {
+  messageId: string;
+  documentId: string | null;
+  redirectedToSent: boolean;
+  placeholder: boolean;
+}

@@ -5,6 +5,7 @@ import { envConfig } from "../env-config/env-config";
 import {
   InboxAddress,
   InboxAliasConfig,
+  InboxInboundStoreOptions,
   InboxMessage,
   InboxMessageDirection,
   InboxNewMessageEvent,
@@ -356,7 +357,7 @@ async function aliasForOwnSentCopy(fallback: InboxAliasConfig, message: InboxMes
   return senderAlias && !isInboxGeneralRoleType(senderAlias.roleType) ? senderAlias : fallback;
 }
 
-export async function storeInboundMessage(aliasConfig: InboxAliasConfig, message: InboxMessage, folder: InboxThreadFolder = InboxThreadFolder.INBOX, internalEmails?: Set<string>): Promise<InboxMessage> {
+export async function storeInboundMessage(aliasConfig: InboxAliasConfig, message: InboxMessage, folder: InboxThreadFolder = InboxThreadFolder.INBOX, internalEmails?: Set<string>, options: InboxInboundStoreOptions = {notify: true}): Promise<InboxMessage> {
   const skipped = await isRecordedDeletedInbound(aliasConfig.tenantSlug, message);
   const alreadyOutbound = !skipped && message.messageId
     ? await inboxMessageModel.findOne({messageId: message.messageId, direction: InboxMessageDirection.OUTBOUND}).lean() as InboxMessage | null
@@ -377,7 +378,7 @@ export async function storeInboundMessage(aliasConfig: InboxAliasConfig, message
       ? alreadyOutbound as InboxMessage
       : outbound
         ? (storedOutbound ?? outbound)
-        : await storeReceivedInboundMessage(aliasConfig, message, folder, internalEmails);
+        : await storeReceivedInboundMessage(aliasConfig, message, folder, internalEmails, options);
   if (skipped) {
     debugLog(`storeInboundMessage: skipping deleted identity message=${message.messageId} externalId=${message.externalId}`);
   } else if (sameRoleAsSent) {
@@ -395,7 +396,7 @@ async function recordMeetingRsvpFrom(message: InboxMessage): Promise<InboxMessag
   return message;
 }
 
-async function storeReceivedInboundMessage(aliasConfig: InboxAliasConfig, message: InboxMessage, folder: InboxThreadFolder, internalEmails?: Set<string>): Promise<InboxMessage> {
+async function storeReceivedInboundMessage(aliasConfig: InboxAliasConfig, message: InboxMessage, folder: InboxThreadFolder, internalEmails: Set<string> | undefined, options: InboxInboundStoreOptions): Promise<InboxMessage> {
   const isJunk = folder === InboxThreadFolder.JUNK;
   const now = dateTimeNow().toMillis();
   const messageAt = message.receivedAt ?? message.sentAt ?? now;
@@ -459,7 +460,7 @@ async function storeReceivedInboundMessage(aliasConfig: InboxAliasConfig, messag
       debugLog(`✅ stored junk message ${message.messageId} on thread ${persistedMessage.threadId}`);
       outcome.message = persistedMessage.toObject();
     } else {
-      if (refreshUnread) {
+      if (refreshUnread && options.notify) {
         const unreadCountForRole = await unreadConversationCountForRole(aliasConfig.roleType, null);
         const event: InboxNewMessageEvent = {
           threadId: persistedMessage.threadId,
@@ -472,7 +473,9 @@ async function storeReceivedInboundMessage(aliasConfig: InboxAliasConfig, messag
           .catch(notifyError => debugLog(`inbox push notify failed: ${(notifyError as Error).message}`));
         debugLog(`✅ stored inbound message ${message.messageId} on thread ${persistedMessage.threadId}`);
       } else {
-        debugLog(`✅ stored older inbound message ${message.messageId} on thread ${persistedMessage.threadId} without changing read state`);
+        debugLog(refreshUnread
+          ? `✅ stored inbound message ${message.messageId} on thread ${persistedMessage.threadId} without notifying`
+          : `✅ stored older inbound message ${message.messageId} on thread ${persistedMessage.threadId} without changing read state`);
       }
       outcome.message = await recordMeetingRsvpFrom(persistedMessage.toObject());
     }

@@ -402,6 +402,11 @@ const rp = adminRelativePath;
         .then(m => m.InboxComponent),
       canActivate: [SystemHealthyGuard, CommitteeAuthGuard]
     },
+    {
+      path: rp(AdminPath.MAILBOX_IMPORT), loadComponent: () => import("../../pages/admin/inbox/mailbox-import")
+        .then(m => m.MailboxImportComponent),
+      canActivate: [SystemHealthyGuard, CommitteeAuthGuard]
+    },
 
     {
       path: rp(AdminPath.MEETING_ROOM) + "/:room",

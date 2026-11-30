@@ -181,7 +181,7 @@ describe("mail application IMAP commands", () => {
     const write = sandbox.spy();
     await handleMailClientImapCommand(sessionFor(write), "a1", "CREATE", "\"INBOX/Mongo/\"");
     expect(created.calledOnce).toBe(true);
-    expect(created.firstCall.args).toEqual(["Mongo", "member-1"]);
+    expect(created.firstCall.args).toEqual(["Mongo", "member-1", "chair"]);
     expect(outputOf(write)).toContain("a1 OK CREATE completed");
   });
 
@@ -192,7 +192,7 @@ describe("mail application IMAP commands", () => {
     const session = sessionFor(write);
     session.selected = mailboxes[3];
     await handleMailClientImapCommand(session, "a1", "RENAME", "\"Walk planning\" \"Route planning\"");
-    expect(renamed.firstCall.args).toEqual(["Walk planning", "Route planning"]);
+    expect(renamed.firstCall.args).toEqual(["Walk planning", "Route planning", "chair"]);
     expect(session.selected?.name).toEqual("Route planning");
     expect(outputOf(write)).toContain("a1 OK RENAME completed");
   });
@@ -203,7 +203,7 @@ describe("mail application IMAP commands", () => {
     const renamed = sandbox.stub(mailboxSource, "renameMailboxFolder").resolves({name: "Deleted/Mongo2", folder: null, userFolderId: "folder-2"});
     const write = sandbox.spy();
     await handleMailClientImapCommand(sessionFor(write), "a1", "RENAME", "\"Mongo2\" \"Deleted/Mongo2\"");
-    expect(removed.firstCall.args).toEqual(["Mongo2"]);
+    expect(removed.firstCall.args).toEqual(["Mongo2", "chair"]);
     expect(renamed.called).toBe(false);
     expect(outputOf(write)).toContain("a1 OK RENAME completed");
   });
@@ -215,7 +215,7 @@ describe("mail application IMAP commands", () => {
     const session = sessionFor(write);
     session.selected = mailboxes[3];
     await handleMailClientImapCommand(session, "a1", "DELETE", "\"Walk planning\"");
-    expect(deleted.firstCall.args).toEqual(["Walk planning"]);
+    expect(deleted.firstCall.args).toEqual(["Walk planning", "chair"]);
     expect(session.selected).toEqual(null);
     expect(outputOf(write)).toContain("a1 OK DELETE completed");
   });

@@ -15,10 +15,11 @@ import {
   InboxUserFolderView
 } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { inboxFolderSlug, inboxFolderMovedToTrash, uniqueInboxFolderSlug } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
+import { inboxFolderVisibleToRoles } from "../../../projects/ngx-ramblers/src/app/functions/inbox-folder-tree";
 import { permittedInboxRoleTypes, requestingMemberId } from "./inbox-access";
 import { defaultTenantSlug } from "./inbox-aliases";
 import { conversationCount, unreadConditionForMember } from "./inbox-unread-counts";
-import { moveUserFolderThreadsToDeleted } from "./inbox-deleted";
+import { deleteFolderTree, InboxFolderTreeNotPermittedError } from "./inbox-folder-store";
 
 const messageType = "inbox";
 const debugLog = debug(envConfig.logNamespace(messageType));
@@ -39,7 +40,9 @@ function folderView(folder: InboxUserFolder, unreadCount: number): InboxUserFold
     name: folder.name,
     slug: folder.slug || inboxFolderSlug(folder.name),
     sortIndex: folder.sortIndex,
-    unreadCount
+    unreadCount,
+    parentId: folder.parentId ?? null,
+    roleType: folder.roleType ?? null
   };
 }
 
@@ -55,7 +58,7 @@ export async function listInboxFolders(req: Request, res: Response): Promise<voi
   try {
     const allowedRoleTypes = await permittedInboxRoleTypes(req);
     const folders = (await inboxFolderModel.find({tenantSlug: defaultTenantSlug()}).sort({sortIndex: 1, name: 1}).lean() as InboxUserFolder[])
-      .filter(folder => !inboxFolderMovedToTrash(folder.name));
+      .filter(folder => !inboxFolderMovedToTrash(folder.name) && inboxFolderVisibleToRoles(folder, allowedRoleTypes));
     const memberId = requestingMemberId(req);
     const views = await Promise.all(folders.map(async folder => {
       const unreadCount = allowedRoleTypes.length === 0
@@ -86,16 +89,25 @@ export async function createInboxFolder(req: Request, res: Response): Promise<vo
       res.status(400).json({request: {messageType}, error: "A folder cannot be created in Deleted"});
     } else {
       const tenantSlug = defaultTenantSlug();
-      const highest = await inboxFolderModel.findOne({tenantSlug}).sort({sortIndex: -1}).select("sortIndex").lean() as {sortIndex?: number} | null;
-      const slug = await uniqueFolderSlugForTenant(tenantSlug, name);
-      const created = await inboxFolderModel.create({
-        tenantSlug,
-        name,
-        slug,
-        sortIndex: (highest?.sortIndex ?? -1) + 1,
-        createdByMemberId: requestingMemberId(req)
-      });
-      res.json({request: {messageType}, response: folderView(created, 0)});
+      const parentId = isString(req.body?.parentId) && req.body.parentId ? req.body.parentId : null;
+      const parent = parentId ? await inboxFolderModel.findOne({_id: parentId, tenantSlug}).lean() as InboxUserFolder | null : null;
+      const allowedRoleTypes = parent?.roleType ? await permittedInboxRoleTypes(req) : [];
+      if (parentId && (!parent || !inboxFolderVisibleToRoles(parent, allowedRoleTypes))) {
+        res.status(404).json({request: {messageType}, error: "Parent folder not found"});
+      } else {
+        const highest = await inboxFolderModel.findOne({tenantSlug}).sort({sortIndex: -1}).select("sortIndex").lean() as {sortIndex?: number} | null;
+        const slug = await uniqueFolderSlugForTenant(tenantSlug, name);
+        const created = await inboxFolderModel.create({
+          tenantSlug,
+          name,
+          slug,
+          sortIndex: (highest?.sortIndex ?? -1) + 1,
+          createdByMemberId: requestingMemberId(req),
+          parentId: parent ? folderId(parent) : null,
+          roleType: parent?.roleType ?? null
+        });
+        res.json({request: {messageType}, response: folderView(created, 0)});
+      }
     }
   } catch (error) {
     errorDebugLog("Error creating inbox folder:", (error as Error).message);
@@ -141,21 +153,17 @@ export async function deleteInboxFolder(req: Request, res: Response): Promise<vo
       if (!existing) {
         res.status(404).json({request: {messageType}, error: "Folder not found"});
       } else {
-        if (contents === InboxFolderDeleteContents.DELETED) {
-          await moveUserFolderThreadsToDeleted(req.params.id, tenantSlug);
-        } else {
-          await inboxThreadModel.updateMany(
-            {tenantSlug, userFolderId: req.params.id},
-            {$unset: {userFolderId: 1}}
-          );
-        }
-        await inboxFolderModel.deleteOne({_id: req.params.id, tenantSlug});
+        await deleteFolderTree(tenantSlug, req.params.id, contents as InboxFolderDeleteContents, await permittedInboxRoleTypes(req));
         res.json({request: {messageType}, response: {deleted: true, contents}});
       }
     }
   } catch (error) {
-    errorDebugLog("Error deleting inbox folder:", (error as Error).message);
-    res.status(500).json({request: {messageType}, error: errorResponse(error)});
+    if (error instanceof InboxFolderTreeNotPermittedError) {
+      res.status(403).json({request: {messageType}, error: error.message});
+    } else {
+      errorDebugLog("Error deleting inbox folder:", (error as Error).message);
+      res.status(500).json({request: {messageType}, error: errorResponse(error)});
+    }
   }
 }
 

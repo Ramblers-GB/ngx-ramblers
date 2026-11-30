@@ -204,6 +204,8 @@ export enum StoredValue {
   HOSTNAME_SORT_ORDER = "hostname-sort-order",
   IMPORT_MODE = "import-mode",
   INBOX_FILTER = "inbox-filter",
+  INBOX_IMPORT_FOLDER_SORT = "inbox-import-folder-sort",
+  INBOX_IMPORT_FOLDER_SORT_ORDER = "inbox-import-folder-sort-order",
   INCLUDE_SECRETS = "include-secrets",
   INVITE_SECTION = "invite-section",
   JUNK_SWEEP = "junk-sweep",

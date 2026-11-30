@@ -1,6 +1,8 @@
 import { CommitteeMember } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import {
   foldersExcludedFromInboxList,
+  INBOX_FOLDER_PATH_DELIMITER,
+  InboxFolderDeleteContents,
   InboxMessage,
   InboxThread,
   InboxThreadFolder,
@@ -19,7 +21,8 @@ import { imapMailboxKey, imapUidExpungedMessageIds, imapUidMailboxState, imapUid
 import { IMAP_SHARED_FOLDER_ROLE, MailClientUidMailbox, MailClientUidState, MailClientUidMailboxRecord } from "./mail-client-imap-uid.model";
 import { roleMatchingFrom } from "./mail-client-auth";
 import { sentFolderFilter, sentMessageFilter } from "../inbox/inbox-sent";
-import { moveUserFolderThreadsToDeleted } from "../inbox/inbox-deleted";
+import { deleteFolderTree, ensureFolderPath, folderTreeNodes, storedFolderId } from "../inbox/inbox-folder-store";
+import { inboxFolderDescendantIds, inboxFolderPath, inboxFolderPathSegments, inboxFolderTreeRows, inboxFolderVisibleToRoles } from "../../../projects/ngx-ramblers/src/app/functions/inbox-folder-tree";
 import { MailClientImapMessage, MailClientMailbox, MailClientMailboxSnapshot } from "./mail-client-imap.model";
 import { chunk, toPairs } from "es-toolkit/compat";
 import {MailClientMessageMetadata, RFC822_BODY_ESCAPES} from "./mail-client-mime.model";
@@ -45,12 +48,16 @@ export function selectedRoleForUsername(roles: CommitteeMember[], username: stri
   return roleMatchingFrom(roles, username) ?? roles[0] ?? null;
 }
 
-export async function listMailboxes(): Promise<MailClientMailbox[]> {
-  const userFolders = await inboxFolderModel.find({tenantSlug: defaultTenantSlug()}).sort({sortIndex: 1, name: 1}).lean() as InboxUserFolder[];
-  return SYSTEM_MAILBOXES.concat(userFolders.filter(folder => !inboxFolderMovedToTrash(folder.name)).map(folder => ({
-    name: folder.name,
+export async function listMailboxes(roleType: string | null = null): Promise<MailClientMailbox[]> {
+  const stored = await inboxFolderModel.find({tenantSlug: defaultTenantSlug()}).sort({sortIndex: 1, name: 1}).lean() as InboxUserFolder[];
+  const visible = folderTreeNodes(stored)
+    .filter(folder => !inboxFolderMovedToTrash(folder.name))
+    .filter(folder => !roleType || inboxFolderVisibleToRoles(folder, [roleType]));
+  const rows = inboxFolderTreeRows(visible, new Set(visible.map(folder => folder.id)));
+  return SYSTEM_MAILBOXES.concat(rows.map(row => ({
+    name: inboxFolderPath(row.folder, visible),
     folder: null,
-    userFolderId: folder.id ?? (folder as unknown as {_id: {toString(): string}})._id?.toString() ?? null
+    userFolderId: row.folder.id
   })));
 }
 
@@ -64,6 +71,7 @@ const MAILBOX_NAME_ALIASES: Record<string, string> = {
 };
 
 const CLIENT_ONLY_MAILBOXES = ["archive", "conversation history", "outbox", "snoozed", "sync issues", "conflicts", "local failures", "server failures"];
+
 
 export function clientOnlyMailboxName(name: string): boolean {
   const wanted = normalisedMailboxName(name).toLowerCase();
@@ -253,66 +261,70 @@ function messageHeaderProjection(includeAttachmentBodies = true) {
     bodySizeBytes: {$strLenBytes: body}};
 }
 
-export async function createMailboxFolder(name: string, memberId: string): Promise<MailClientMailbox> {
-  const tenantSlug = defaultTenantSlug();
+export async function createMailboxFolder(name: string, memberId: string, roleType: string | null = null): Promise<MailClientMailbox> {
   const trimmed = normalisedMailboxName(name);
-  if (!trimmed) {
+  const segments = inboxFolderPathSegments(trimmed);
+  if (!trimmed || segments.length === 0) {
     throw new Error("Mailbox name is empty");
   } else if (inboxFolderMovedToTrash(trimmed)) {
     throw new Error("Mailbox cannot be created in Deleted");
   } else {
-    const existing = await listMailboxes();
-    const match = existing.find(mailbox => mailbox.name.toLowerCase() === trimmed.toLowerCase());
+    const existing = await listMailboxes(roleType);
+    const match = mailboxByName(existing, segments.join(INBOX_FOLDER_PATH_DELIMITER));
     if (match) {
       return match;
     } else {
-      const folders = await inboxFolderModel.find({tenantSlug}).select("slug name sortIndex").lean() as InboxUserFolder[];
-      const highest = folders.reduce((max, folder) => Math.max(max, folder.sortIndex ?? 0), -1);
-      const created = await inboxFolderModel.create({
-        tenantSlug,
-        name: trimmed,
-        slug: uniqueInboxFolderSlug(inboxFolderSlug(trimmed), folders.map(folder => folder.slug || inboxFolderSlug(folder.name))),
-        sortIndex: highest + 1,
-        createdByMemberId: memberId
-      });
-      return {name: created.name, folder: null, userFolderId: created.id ?? created._id?.toString() ?? null};
+      const userFolderId = await ensureFolderPath(defaultTenantSlug(), segments, {roleType: null, visibleToRoleType: roleType, importId: null, createdByMemberId: memberId});
+      return {name: segments.join(INBOX_FOLDER_PATH_DELIMITER), folder: null, userFolderId};
     }
   }
 }
 
-export async function renameMailboxFolder(fromName: string, toName: string): Promise<MailClientMailbox> {
+
+export async function renameMailboxFolder(fromName: string, toName: string, roleType: string | null = null): Promise<MailClientMailbox> {
   const from = normalisedMailboxName(fromName);
-  const to = normalisedMailboxName(toName);
-  const existing = await listMailboxes();
+  const to = inboxFolderPathSegments(normalisedMailboxName(toName)).join(INBOX_FOLDER_PATH_DELIMITER);
+  const existing = await listMailboxes(roleType);
   const source = mailboxByName(existing, from);
   const destination = mailboxByName(existing, to);
+  const segments = inboxFolderPathSegments(to);
+  const parentPath = segments.slice(0, -1).join(INBOX_FOLDER_PATH_DELIMITER);
+  const parent = parentPath ? mailboxByName(existing, parentPath) : null;
+  const tenantSlug = defaultTenantSlug();
+  const stored = await inboxFolderModel.find({tenantSlug}).select("_id name slug sortIndex parentId roleType").lean() as InboxUserFolder[];
+  const insideItself = !!parent?.userFolderId && !!source?.userFolderId
+    && (parent.userFolderId === source.userFolderId || inboxFolderDescendantIds(source.userFolderId, folderTreeNodes(stored)).includes(parent.userFolderId));
   if (!from || !to) {
     throw new Error("Mailbox name is empty");
   } else if (!source?.userFolderId || (destination && !destination.userFolderId)) {
     throw new Error(source ? "Mailbox cannot be renamed" : "Mailbox does not exist");
   } else if (destination?.userFolderId && destination.userFolderId !== source.userFolderId) {
     throw new Error("Mailbox already exists");
+  } else if (parentPath && !parent?.userFolderId) {
+    throw new Error("Parent mailbox does not exist");
+  } else if (insideItself) {
+    throw new Error("Mailbox cannot be moved inside itself");
   } else {
-    const tenantSlug = defaultTenantSlug();
-    const folders = await inboxFolderModel.find({tenantSlug}).select("slug name").lean() as InboxUserFolder[];
-    const slug = uniqueInboxFolderSlug(inboxFolderSlug(to), folders
-      .filter(folder => (folder.id ?? folder["_id"]?.toString()) !== source.userFolderId)
+    const name = segments[segments.length - 1];
+    const slug = uniqueInboxFolderSlug(inboxFolderSlug(name), stored
+      .filter(folder => storedFolderId(folder) !== source.userFolderId)
       .map(folder => folder.slug || inboxFolderSlug(folder.name)));
-    await inboxFolderModel.updateOne({_id: source.userFolderId, tenantSlug}, {$set: {name: to, slug}});
+    await inboxFolderModel.updateOne({_id: source.userFolderId, tenantSlug}, {$set: {name, slug, parentId: parent?.userFolderId ?? null}});
     return {name: to, folder: null, userFolderId: source.userFolderId};
   }
 }
 
-export async function deleteMailboxFolder(name: string): Promise<void> {
+
+export async function deleteMailboxFolder(name: string, roleType: string | null = null): Promise<void> {
   const wanted = normalisedMailboxName(name);
-  const source = mailboxByName(await listMailboxes(), wanted);
+  const source = mailboxByName(await listMailboxes(roleType), wanted);
   if (!wanted || !source?.userFolderId) {
     throw new Error(source ? "Mailbox cannot be deleted" : "Mailbox does not exist");
   } else {
-    await moveUserFolderThreadsToDeleted(source.userFolderId, defaultTenantSlug());
-    await inboxFolderModel.deleteOne({_id: source.userFolderId, tenantSlug: defaultTenantSlug()});
+    await deleteFolderTree(defaultTenantSlug(), source.userFolderId, InboxFolderDeleteContents.DELETED, roleType ? [roleType] : null);
   }
 }
+
 
 export async function markThreadSeen(thread: InboxThread, memberId: string, seen: boolean): Promise<void> {
   const threadId = inboxThreadId(thread);

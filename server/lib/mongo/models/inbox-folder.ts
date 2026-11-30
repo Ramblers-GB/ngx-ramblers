@@ -9,7 +9,10 @@ const inboxFolderSchema = new mongoose.Schema({
   name: {type: String, required: true},
   slug: {type: String, default: "", index: true},
   sortIndex: {type: Number, required: true, index: true},
-  createdByMemberId: {type: String, default: null}
+  createdByMemberId: {type: String, default: null},
+  parentId: {type: String, default: null, index: true},
+  roleType: {type: String, default: null, index: true},
+  importId: {type: String, default: null, index: true}
 }, {collection: INBOX_FOLDERS_COLLECTION});
 
 inboxFolderSchema.index({tenantSlug: 1, slug: 1}, {unique: true, name: "tenantSlug_1_slug_1"});
