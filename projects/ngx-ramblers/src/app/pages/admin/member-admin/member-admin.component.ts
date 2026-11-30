@@ -19,6 +19,7 @@ import {
   ASCENDING,
   DESCENDING,
   ALL_MEMBERS_FILTER_TITLE,
+  IGNORED_MEMBERS_FILTER_TITLE,
   WALK_LEADER_FILTER_TITLE,
   MEMBER_SORT,
   MEMBER_ADMIN_PAGE_SIZE,
@@ -277,6 +278,9 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
       },
       {
         title: `Active ${this.siteMemberLabel()}`, group: MEMBERSHIP_FILTER_GROUP, filter: this.memberService.filterFor.GROUP_MEMBERS
+      },
+      {
+        title: IGNORED_MEMBERS_FILTER_TITLE, group: MEMBERSHIP_FILTER_GROUP, filter: (member: Member) => ignoredMember(member)
       }];
     const filter2: TableFilterItem[] = this.subscribedToLists();
     const filter3: TableFilterItem[] = [
@@ -892,7 +896,11 @@ applySortTo(field: string, filterSource: MemberTableFilter) {
   }
 
   private visibleMembers(): Member[] {
-    return this.showIgnoredMembers ? this.members : this.members.filter(member => !ignoredMember(member));
+    return this.showIgnoredMembers || this.ignoredMembersFilterSelected() ? this.members : this.members.filter(member => !ignoredMember(member));
+  }
+
+  private ignoredMembersFilterSelected(): boolean {
+    return this.memberFilter?.selectedFilter?.title === IGNORED_MEMBERS_FILTER_TITLE;
   }
 
   toggleShowIgnoredMembers() {

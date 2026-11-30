@@ -20,16 +20,16 @@
             <div class="row">
               <div class="col-sm-12">
                 <div class="form-group">
-                  <p class="title-in-thumbnail">The following contact information is managed
-                    locally in the member database and is never overwritten by the monthly Ramblers head office
-                  data</p>
+                  <p class="title-in-thumbnail">Contact information is edited here. Head office data only fills in a
+                    field that is blank, so local changes are kept</p>
+                  <app-member-field-origin-legend/>
                 </div>
               </div>
             </div>
             <div class="row">
               <div class="col-sm-2">
                 <form class="form-group">
-                  <label for="title">Title</label>
+                  <label for="title">Title<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS"/></label>
                   <input autocomplete="new-password"
                          name="title" [disabled]="!allowEdits" [(ngModel)]="member.title"
                          type="text"
@@ -39,7 +39,7 @@
               </div>
               <div class="col-sm-4">
                 <form class="form-group">
-                  <label for="first-name">First Name</label>
+                  <label for="first-name">First Name<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS"/></label>
                   <input autocomplete="new-password"
                          name="firstName" [disabled]="!allowEdits" [(ngModel)]="member.firstName"
                          type="text"
@@ -49,7 +49,7 @@
               </div>
               <div class="col-sm-4">
                 <form class="form-group">
-                  <label for="last-name">Last Name</label>
+                  <label for="last-name">Last Name<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS"/></label>
                   <input autocomplete="new-password" name="lastName" [disabled]="!allowEdits"
                          [(ngModel)]="member.lastName"
                          type="text"
@@ -59,7 +59,7 @@
               </div>
               <div class="col-sm-2">
                 <form class="form-group">
-                  <label for="name-alias">Alias</label>
+                  <label for="name-alias">Alias<app-member-field-origin-badge [origin]="MemberFieldOrigin.LOCAL_ONLY"/></label>
                   <input autocomplete="new-password" name="nameAlias" [disabled]="!allowEdits"
                          [(ngModel)]="member.nameAlias"
                          type="text"
@@ -71,7 +71,7 @@
             <div class="row">
               <div class="col-sm-6">
                 <form class="form-group">
-                  <label for="mobile-number">Mobile Number</label>
+                  <label for="mobile-number">Mobile Number<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS"/></label>
                   <input autocomplete="new-password" name="mobileNumber" [disabled]="!allowEdits"
                          [(ngModel)]="member.mobileNumber"
                          type="text" class="form-control input-sm" id="mobile-number"
@@ -80,7 +80,7 @@
               </div>
               <div class="col-sm-6">
                 <form class="form-group">
-                  <label for="landline-number">Land Line Number</label>
+                  <label for="landline-number">Land Line Number<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS"/></label>
                   <input autocomplete="new-password" name="landlineTelephone" [disabled]="!allowEdits"
                          [(ngModel)]="member.landlineTelephone"
                          type="text" class="form-control input-sm" id="landline-number"
@@ -89,7 +89,7 @@
               </div>
               <div class="col col-sm-6">
                 <form class="form-group">
-                  <label for="contact-email">Contact Email</label>
+                  <label for="contact-email">Contact Email<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS"/></label>
                   <input autocomplete="new-password" name="email" [disabled]="!allowEdits" [(ngModel)]="member.email"
                          appLowercaseInput
                          type="text"
@@ -101,7 +101,7 @@
             <div class="row">
               <div class="col col-sm-6">
                 <form class="form-group">
-                  <label for="postcode">Postcode</label>
+                  <label for="postcode">Postcode<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_ONLY"/></label>
                   <input autocomplete="new-password" name="postcode" [(ngModel)]="member.postcode" type="text"
                          class="form-control input-sm" id="postcode"
                          placeholder="Enter home postcode">
@@ -109,7 +109,7 @@
               </div>
               <div class="col col-sm-6">
                 <form class="form-group">
-                  <label for="display-name">Display Name</label>
+                  <label for="display-name">Display Name<app-member-field-origin-badge [origin]="MemberFieldOrigin.LOCAL_ONLY"/></label>
                   <input autocomplete="new-password" name="displayName" [(ngModel)]="member.displayName" type="text"
                          class="form-control input-sm" id="display-name"
                          placeholder="The display name as shown in walks and social events">
@@ -117,7 +117,7 @@
               </div>
             </div>
             <div class="row thumbnail-heading-frame">
-              <div class="thumbnail-heading">Preferences</div>
+              <div class="thumbnail-heading">Preferences<app-member-field-origin-badge [origin]="MemberFieldOrigin.LOCAL_ONLY"/></div>
               <div class="col-sm-12">
                 <p>Please deselect the checkbox below to prompt {{member | fullNameWithAlias}} to
                   confirm their profile settings on next login:</p>
@@ -138,10 +138,11 @@
         <tab [active]="tabActive(MemberAdminModalTab.LOGIN)" (selectTab)="selectTab(MemberAdminModalTab.LOGIN)" heading="Login">
           <form>
             <div class="img-thumbnail thumbnail-admin-edit">
+              <app-member-field-origin-legend/>
               <div class="row">
                 <div class="col-sm-6">
                   <form class="form-group">
-                    <label for="login-user-name">Login User Name</label>
+                    <label for="login-user-name">Login User Name<app-member-field-origin-badge [origin]="MemberFieldOrigin.LOCAL_ONLY"/></label>
                     <input autocomplete="new-password" name="userName" [disabled]="!allowEdits"
                            [(ngModel)]="member.userName" appLowercaseInput type="text"
                            class="form-control input-sm" id="login-user-name"
@@ -150,7 +151,7 @@
                 </div>
                 <div class="col-sm-6">
                   <form class="form-group">
-                    <label for="new-password">Password</label>
+                    <label for="new-password">Password<app-member-field-origin-badge [origin]="MemberFieldOrigin.LOCAL_ONLY"/></label>
                     <app-secret-input
                       autocomplete="new-password"
                       id="new-password"
@@ -163,7 +164,7 @@
                 </div>
                 <div class="col-sm-6">
                   <div class="form-group">
-                    <label for="lastLogin">Last Login</label>
+                    <label for="lastLogin">Last Login<app-member-field-origin-badge [origin]="MemberFieldOrigin.LOCAL_ONLY"/></label>
                     <input [disabled]="true" type="text"
                            value="{{lastLoggedIn | displayDateAndTime}}"
                            class="form-control input-sm" id="lastLogin"
@@ -185,8 +186,9 @@
         </tab>
         <tab [active]="tabActive(MemberAdminModalTab.PRIVILEGES)" (selectTab)="selectTab(MemberAdminModalTab.PRIVILEGES)" heading="Privileges">
           <div class="img-thumbnail thumbnail-admin-edit">
+            <app-member-field-origin-legend/>
             <div class="row thumbnail-heading-frame">
-              <div class="thumbnail-heading">Website privileges</div>
+              <div class="thumbnail-heading">Website privileges<app-member-field-origin-badge [origin]="MemberFieldOrigin.LOCAL_ONLY"/></div>
               <div class="col-sm-12">
                 <p>Please select the <b>privileges</b> that should be assigned to
                 {{member |
@@ -296,7 +298,7 @@
               </div>
             </div>
             <div class="row thumbnail-heading-frame">
-              <div class="thumbnail-heading">Ramblers Team Emails</div>
+              <div class="thumbnail-heading">Ramblers Team Emails<app-member-field-origin-badge [origin]="MemberFieldOrigin.TEAM_EMAILS_ONLY"/></div>
               <div class="col-sm-12">
                 @if (ramblersTeamEmailsEnabled()) {
                   <div class="alert alert-warning small py-2 px-3 mb-2">
@@ -349,6 +351,18 @@
         </tab>
       <tab [active]="tabActive(MemberAdminModalTab.RAMBLERS_MEMBERSHIP)" (selectTab)="selectTab(MemberAdminModalTab.RAMBLERS_MEMBERSHIP)" heading="Ramblers Membership">
         <div class="img-thumbnail thumbnail-admin-edit">
+          <div class="row mb-3">
+            <div class="col-sm-12">
+              <app-section-toggle
+                [tabs]="membershipSubTabs()"
+                [(selectedTab)]="ramblersMembershipSubTab"
+                [queryParamKey]="StoredValue.MEMBERSHIP_SUB_TAB"/>
+            </div>
+            <div class="col-sm-12 mt-2">
+              <app-member-field-origin-legend/>
+            </div>
+          </div>
+          @if (showMembershipSection(RamblersMembershipSubTab.MEMBERSHIP)) {
           <div class="row thumbnail-heading-frame">
             <div class="thumbnail-heading">Membership</div>
             <div class="col-sm-12">
@@ -364,8 +378,10 @@
               <div class="row">
                 <div class="col col-sm-6">
                   <div class="form-group">
+                    <label>Membership Expiry Date
+                      <app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS"/>
+                    </label>
                     <app-date-picker startOfDay
-                                     [label]="'Membership Expiry Date'"
                                      [size]="'md round'"
                                      [placeholder]="isLifeMember() ? 'Lifetime' : ''"
                                      [disabled]="isLifeMember()"
@@ -377,7 +393,7 @@
                 </div>
                 <div class="col col-sm-6">
                   <div class="form-group">
-                    <label for="membership-number">Membership Number</label>
+                    <label for="membership-number">Membership Number<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS"/></label>
                     <input [(ngModel)]="member.membershipNumber" type="text"
                            class="form-control input-sm" id="membership-number"
                            placeholder="Enter Membership Number here">
@@ -387,7 +403,7 @@
               <div class="row">
                 <div class="col col-sm-6">
                   <div class="form-group">
-                    <label for="member-status">Member Status</label>
+                    <label for="member-status">Member Status<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS"/></label>
                     <input disabled [(ngModel)]="member.memberStatus" type="text"
                            class="form-control input-sm" id="member-status"
                            placeholder="Member Status">
@@ -395,7 +411,7 @@
                 </div>
                 <div class="col col-sm-6">
                   <div class="form-group">
-                    <label for="member-term">Member Term</label>
+                    <label for="member-term">Member Term<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_ONLY"/></label>
                     <input disabled [(ngModel)]="member.memberTerm" type="text"
                            class="form-control input-sm" id="member-term"
                            placeholder="Member Term">
@@ -406,7 +422,7 @@
                 @if (member?.jointWith) {
                   <div class="col col-sm-6">
                     <div class="form-group">
-                      <label for="joint-with">Joint with</label>
+                      <label for="joint-with">Joint with<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_ONLY"/></label>
                       <input disabled [value]="jointWith(member.jointWith)" type="text"
                              class="form-control input-sm" id="joint-with"
                              placeholder="(not found)">
@@ -416,7 +432,7 @@
                 @if (member?.jointWith) {
                   <div class="col col-sm-6">
                     <div class="form-group">
-                      <label for="joint-with-membership-number">Joint Membership Number</label>
+                      <label for="joint-with-membership-number">Joint Membership Number<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_ONLY"/></label>
                       <input disabled [value]="member.jointWith" type="text"
                              class="form-control input-sm" id="joint-with-membership-number"
                              placeholder="(not found)">
@@ -426,8 +442,10 @@
               </div>
             </div>
           </div>
+          }
+          @if (showMembershipSection(RamblersMembershipSubTab.EMAIL_CONSENT)) {
           <div class="row thumbnail-heading-frame">
-            <div class="thumbnail-heading">Email marketing consent</div>
+            <div class="thumbnail-heading">Email marketing consent<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS"/></div>
             <div class="col-sm-12">
               @if (consentGiven()) {
                 <p class="mb-2">Email Marketing Consent was provided
@@ -450,12 +468,20 @@
               }
             </div>
           </div>
-          @if (hasHeadOfficeSupporterData()) {
+          }
+          @if (hasHeadOfficeSupporterData() && showMembershipSection(RamblersMembershipSubTab.HEAD_OFFICE_DATA)) {
             <div class="row thumbnail-heading-frame">
-              <div class="thumbnail-heading">Head office supporter data</div>
+              <div class="thumbnail-heading">Head office supporter data<app-member-field-origin-badge [origin]="MemberFieldOrigin.TEAM_EMAILS_ONLY"/></div>
               <div class="col-sm-12">
-                <p>The fields below come directly from Ramblers head office via the Ramblers Team Emails API. They are
+                <p>The fields below come directly from Ramblers head office via Ramblers Team Emails. They are
                   read-only here and are refreshed on each supporter sync.</p>
+                @if (member.teamEmailsIgnoredReason) {
+                  <div class="alert alert-warning small mb-3">
+                    <fa-icon [icon]="faTriangleExclamation" class="me-2"></fa-icon>
+                    <strong>Ignored because: {{ member.teamEmailsIgnoredReason }}.</strong>
+                    NGX worked this out from the Membership Status and Team Status that head office supplied, so this member is hidden from the member list unless ignored members are shown.
+                  </div>
+                }
                 <div class="ho-supporter-fields">
                   <div class="form-group">
                     <label for="ho-team-status">Team Status</label>
@@ -467,13 +493,6 @@
                       <label for="ho-group-codes">Groups</label>
                       <input disabled [value]="member.groupCodes.join(', ')" type="text"
                              class="form-control input-sm" id="ho-group-codes">
-                    </div>
-                  }
-                  @if (member.teamEmailsIgnoredReason) {
-                    <div class="form-group">
-                      <label for="ho-ignored-reason">Ignored Because</label>
-                      <input disabled [value]="member.teamEmailsIgnoredReason" type="text"
-                             class="form-control input-sm" id="ho-ignored-reason">
                     </div>
                   }
                   <div class="form-group">
@@ -497,64 +516,67 @@
                            type="text" class="form-control input-sm" id="ho-end-date">
                   </div>
                 </div>
-                <div class="row thumbnail-heading-frame">
-                  <div class="thumbnail-heading">Sending permissions and preferences</div>
-                  <div class="col-sm-12">
-                    <div class="row">
-                      <div class="col-sm-6">
-                        <dl class="dl-horizontal input-sm">
-                          <dt>Walk Leader</dt>
-                          <dd><app-switch-icon [on]="member.walkLeader"/></dd>
-                        </dl>
-                        <dl class="dl-horizontal input-sm">
-                          <dt>Wellbeing Walker</dt>
-                          <dd><app-switch-icon [on]="member.wellbeingWalker"/></dd>
-                        </dl>
-                        <dl class="dl-horizontal input-sm">
-                          <dt>Post Consent
-                            @if (member.postConsentLastUpdated) {
-                              <div class="small text-muted fw-normal">Updated {{ member.postConsentLastUpdated | displayDate }}</div>
-                            }
-                          </dt>
-                          <dd><app-switch-icon [on]="member.postConsent"/></dd>
-                        </dl>
-                        <dl class="dl-horizontal input-sm">
-                          <dt>Phone Consent
-                            @if (member.phoneConsentLastUpdated) {
-                              <div class="small text-muted fw-normal">Updated {{ member.phoneConsentLastUpdated | displayDate }}</div>
-                            }
-                          </dt>
-                          <dd><app-switch-icon [on]="member.phoneConsent"/></dd>
-                        </dl>
-                      </div>
-                      <div class="col-sm-6">
-                        <dl class="dl-horizontal input-sm">
-                          <dt>Do Not Email</dt>
-                          <dd><app-switch-icon [on]="member.doNotEmail"/></dd>
-                        </dl>
-                        <dl class="dl-horizontal input-sm">
-                          <dt>No Walk Programme</dt>
-                          <dd><app-switch-icon [on]="member.noWalkProgram"/></dd>
-                        </dl>
-                        <dl class="dl-horizontal input-sm">
-                          <dt>No Campaigning</dt>
-                          <dd><app-switch-icon [on]="member.noCampaigning"/></dd>
-                        </dl>
-                        <dl class="dl-horizontal input-sm">
-                          <dt>No Surveys</dt>
-                          <dd><app-switch-icon [on]="member.noSurveys"/></dd>
-                        </dl>
-                        <dl class="dl-horizontal input-sm">
-                          <dt>Wellbeing Walks Email Consent</dt>
-                          <dd><app-switch-icon [on]="member.emailConsentWellbeingWalks"/></dd>
-                        </dl>
-                      </div>
-                    </div>
-                  </div>
-                </div>
               </div>
             </div>
           }
+          @if (hasHeadOfficeSupporterData() && showMembershipSection(RamblersMembershipSubTab.SENDING_PERMISSIONS)) {
+          <div class="row thumbnail-heading-frame">
+            <div class="thumbnail-heading">Sending permissions and preferences<app-member-field-origin-badge [origin]="MemberFieldOrigin.TEAM_EMAILS_ONLY"/></div>
+            <div class="col-sm-12">
+              <div class="row">
+                <div class="col-sm-6">
+                  <dl class="dl-horizontal input-sm">
+                    <dt>Walk Leader</dt>
+                    <dd><app-switch-icon [on]="member.walkLeader"/></dd>
+                  </dl>
+                  <dl class="dl-horizontal input-sm">
+                    <dt>Wellbeing Walker</dt>
+                    <dd><app-switch-icon [on]="member.wellbeingWalker"/></dd>
+                  </dl>
+                  <dl class="dl-horizontal input-sm">
+                    <dt>Post Consent
+                      @if (member.postConsentLastUpdated) {
+                        <div class="small text-muted fw-normal">Updated {{ member.postConsentLastUpdated | displayDate }}</div>
+                      }
+                    </dt>
+                    <dd><app-switch-icon [on]="member.postConsent"/></dd>
+                  </dl>
+                  <dl class="dl-horizontal input-sm">
+                    <dt>Phone Consent
+                      @if (member.phoneConsentLastUpdated) {
+                        <div class="small text-muted fw-normal">Updated {{ member.phoneConsentLastUpdated | displayDate }}</div>
+                      }
+                    </dt>
+                    <dd><app-switch-icon [on]="member.phoneConsent"/></dd>
+                  </dl>
+                </div>
+                <div class="col-sm-6">
+                  <dl class="dl-horizontal input-sm">
+                    <dt>Do Not Email</dt>
+                    <dd><app-switch-icon [on]="member.doNotEmail"/></dd>
+                  </dl>
+                  <dl class="dl-horizontal input-sm">
+                    <dt>No Walk Programme</dt>
+                    <dd><app-switch-icon [on]="member.noWalkProgram"/></dd>
+                  </dl>
+                  <dl class="dl-horizontal input-sm">
+                    <dt>No Campaigning</dt>
+                    <dd><app-switch-icon [on]="member.noCampaigning"/></dd>
+                  </dl>
+                  <dl class="dl-horizontal input-sm">
+                    <dt>No Surveys</dt>
+                    <dd><app-switch-icon [on]="member.noSurveys"/></dd>
+                  </dl>
+                  <dl class="dl-horizontal input-sm">
+                    <dt>Wellbeing Walks Email Consent</dt>
+                    <dd><app-switch-icon [on]="member.emailConsentWellbeingWalks"/></dd>
+                  </dl>
+                </div>
+              </div>
+            </div>
+          </div>
+          }
+          @if (showMembershipSection(RamblersMembershipSubTab.WALKS_MANAGER)) {
           <div class="row thumbnail-heading-frame">
             <div class="thumbnail-heading">Walks Manager</div>
             <div class="col-sm-12">
@@ -564,7 +586,7 @@
                                    description="Walks Manager fields help"/>
               <div class="row mt-2">
                 <div class="col col-sm-6">
-                  <label for="ramblers-contact-name">Walks Manager Contact Name</label>
+                  <label for="ramblers-contact-name">Walks Manager Contact Name<app-member-field-origin-badge [origin]="MemberFieldOrigin.LOCAL_ONLY"/></label>
                   <div class="input-group">
                     <input autocomplete="new-password" name="contactId" [(ngModel)]="member.contactId" type="text"
                            class="form-control input-sm" id="ramblers-contact-name"
@@ -577,6 +599,7 @@
               </div>
             </div>
           </div>
+          }
         </div>
       </tab>
         @if (systemConfig?.mailDefaults?.mailProvider === MailProvider.MAILCHIMP) {

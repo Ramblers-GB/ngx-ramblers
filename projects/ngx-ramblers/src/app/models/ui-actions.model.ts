@@ -252,6 +252,7 @@ export enum StoredValue {
   MARKDOWN_FIELD_HIDDEN = "markdown-field-hidden",
   MAXIMISE = "maximise",
   MEDIA_SUB_TAB = "media-sub-tab",
+  MEMBERSHIP_SUB_TAB = "membership-sub-tab",
   MEETING_RSVP_SORT = "meeting-rsvp-sort",
   MEETING_RSVP_SORT_ORDER = "meeting-rsvp-sort-order",
   MEETING_TITLE = "meeting-title",

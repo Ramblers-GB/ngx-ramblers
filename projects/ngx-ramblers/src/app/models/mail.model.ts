@@ -1432,6 +1432,15 @@ export enum MemberAdminModalTab {
   MEMBER_RAW_DATA = "member-raw-data"
 }
 
+export enum RamblersMembershipSubTab {
+  MEMBERSHIP = "membership",
+  EMAIL_CONSENT = "email-consent",
+  HEAD_OFFICE_DATA = "head-office-data",
+  SENDING_PERMISSIONS = "sending-permissions",
+  WALKS_MANAGER = "walks-manager",
+  ALL = "all"
+}
+
 export enum BrevoTabSubTab {
   AUDIT_LOG = "audit-log",
   ACTIVITY = "brevo-activity"
@@ -2024,3 +2033,31 @@ export interface SmtpAuthIdentity {
   user: string;
   pass: string;
 }
+
+export enum MemberFieldOrigin {
+  INSIGHT_HUB_ONLY = "insight-hub-only",
+  INSIGHT_HUB_AND_TEAM_EMAILS = "insight-hub-and-team-emails",
+  TEAM_EMAILS_ONLY = "team-emails-only",
+  LOCAL_ONLY = "local-only"
+}
+
+export const MEMBER_FIELD_ORIGIN_LABELS: Record<MemberFieldOrigin, string> = {
+  [MemberFieldOrigin.INSIGHT_HUB_ONLY]: "Insight Hub only",
+  [MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS]: "Insight Hub + Ramblers Team Emails",
+  [MemberFieldOrigin.TEAM_EMAILS_ONLY]: "Ramblers Team Emails only",
+  [MemberFieldOrigin.LOCAL_ONLY]: "Local only"
+};
+
+export const MEMBER_FIELD_ORIGIN_DESCRIPTIONS: Record<MemberFieldOrigin, string> = {
+  [MemberFieldOrigin.INSIGHT_HUB_ONLY]: "Legacy field: only supplied by the Insight Hub bulk load. Ramblers Team Emails does not send it, so it stops being updated once bulk loads stop.",
+  [MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS]: "Same field as before: supplied by the Insight Hub bulk load and now also kept up to date by Ramblers Team Emails.",
+  [MemberFieldOrigin.TEAM_EMAILS_ONLY]: "New field: only supplied by Ramblers Team Emails, so it is empty for members who have only ever come from a bulk load.",
+  [MemberFieldOrigin.LOCAL_ONLY]: "Local field: only held in NGX. Neither the Insight Hub bulk load nor Ramblers Team Emails supplies or changes it."
+};
+
+export const MEMBER_FIELD_ORIGIN_BADGE_CLASSES: Record<MemberFieldOrigin, string> = {
+  [MemberFieldOrigin.INSIGHT_HUB_ONLY]: "badge-cloudy",
+  [MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS]: "badge-mintcake",
+  [MemberFieldOrigin.TEAM_EMAILS_ONLY]: "badge-granite",
+  [MemberFieldOrigin.LOCAL_ONLY]: "badge-sunrise"
+};

@@ -38,8 +38,14 @@ import { MailMessagingService } from "../../../services/mail/mail-messaging.serv
 import {
   MailListAudit,
   MailMessagingConfig,
-  MemberAdminModalTab
+  MemberAdminModalTab,
+  MemberFieldOrigin,
+  RamblersMembershipSubTab
 } from "../../../models/mail.model";
+import { SectionToggle } from "../../../shared/components/section-toggle";
+import { MemberFieldOriginBadge } from "./member-field-origin-badge";
+import { MemberFieldOriginLegend } from "./member-field-origin-legend";
+import { SectionToggleTab } from "../../../models/section-toggle.model";
 import { MailListAuditService } from "../../../services/mail/mail-list-audit.service";
 import { MemberDefaultsService } from "../../../services/member/member-defaults.service";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
@@ -72,7 +78,7 @@ import { PhotoVideoOptOutComponent } from "../profile/photo-video-opt-out";
   providers: [FormatAuditPipe],
   imports: [TabsetComponent, TabDirective, FormsModule, DatePicker, ContentTextEditor, TooltipDirective,
     FontAwesomeModule, MailChimpSubscriptionSettingsComponent, MailSubscriptionSettingsComponent, SwitchIconComponent,
-    SecretInputComponent, JsonPipe, CreatedAuditPipe, DisplayDateAndTimePipe, DisplayDatePipe, FullNamePipe, FullNameWithAliasPipe, LastConfirmedDateDisplayed, UpdatedAuditPipe, MemberAuditHistoryComponent, LowercaseInputDirective, PhotoVideoOptOutComponent]
+    SecretInputComponent, JsonPipe, CreatedAuditPipe, DisplayDateAndTimePipe, DisplayDatePipe, FullNamePipe, FullNameWithAliasPipe, LastConfirmedDateDisplayed, UpdatedAuditPipe, MemberAuditHistoryComponent, LowercaseInputDirective, PhotoVideoOptOutComponent, SectionToggle, MemberFieldOriginBadge, MemberFieldOriginLegend]
 })
 export class MemberAdminModalComponent implements OnInit, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("MemberAdminModalComponent", NgxLoggerLevel.ERROR);
@@ -101,6 +107,20 @@ export class MemberAdminModalComponent implements OnInit, OnDestroy {
   private activatedRoute = inject(ActivatedRoute);
   protected activeTabKey: MemberAdminModalTab = MemberAdminModalTab.CONTACT;
   protected readonly MemberAdminModalTab = MemberAdminModalTab;
+  protected readonly RamblersMembershipSubTab = RamblersMembershipSubTab;
+  protected readonly MemberFieldOrigin = MemberFieldOrigin;
+  protected readonly StoredValue = StoredValue;
+  protected ramblersMembershipSubTab: RamblersMembershipSubTab = RamblersMembershipSubTab.MEMBERSHIP;
+  private readonly membershipSubTabsWithHeadOfficeData: SectionToggleTab[] = [
+    {value: RamblersMembershipSubTab.MEMBERSHIP, label: "Membership"},
+    {value: RamblersMembershipSubTab.EMAIL_CONSENT, label: "Email consent"},
+    {value: RamblersMembershipSubTab.HEAD_OFFICE_DATA, label: "Head office data"},
+    {value: RamblersMembershipSubTab.SENDING_PERMISSIONS, label: "Sending permissions"},
+    {value: RamblersMembershipSubTab.WALKS_MANAGER, label: "Walks Manager"},
+    {value: RamblersMembershipSubTab.ALL, label: "All"}
+  ];
+  private readonly membershipSubTabsWithoutHeadOfficeData: SectionToggleTab[] = this.membershipSubTabsWithHeadOfficeData
+    .filter(tab => tab.value !== RamblersMembershipSubTab.HEAD_OFFICE_DATA && tab.value !== RamblersMembershipSubTab.SENDING_PERMISSIONS);
   public systemConfig: SystemConfig;
   public salesforceConfig: SalesforceConfig;
   public mailMessagingConfig: MailMessagingConfig;
@@ -447,6 +467,14 @@ export class MemberAdminModalComponent implements OnInit, OnDestroy {
 
   hasHeadOfficeSupporterData(): boolean {
     return HEAD_OFFICE_SUPPORTER_FIELDS.some(field => this.member?.[field] !== undefined && this.member?.[field] !== null);
+  }
+
+  membershipSubTabs(): SectionToggleTab[] {
+    return this.hasHeadOfficeSupporterData() ? this.membershipSubTabsWithHeadOfficeData : this.membershipSubTabsWithoutHeadOfficeData;
+  }
+
+  showMembershipSection(subTab: RamblersMembershipSubTab): boolean {
+    return this.ramblersMembershipSubTab === RamblersMembershipSubTab.ALL || this.ramblersMembershipSubTab === subTab;
   }
 
   ramblersTeamEmailsEnabled(): boolean {
