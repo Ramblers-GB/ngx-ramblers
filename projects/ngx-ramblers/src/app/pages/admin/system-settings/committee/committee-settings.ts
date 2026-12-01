@@ -44,7 +44,8 @@ import {
   roleMailboxExtras,
   uniqueCommitteeRoleType,
   uniqueCommitteeRoleTypes,
-  roleTypeLabel, roleHasBuiltInRole } from "../../../../models/committee.model";
+  roleTypeLabel, roleHasBuiltInRole, HiddenCommitteeMailbox, HiddenMailboxReason } from "../../../../models/committee.model";
+import { committeeConfigWithIncoming, mailboxesHiddenBy, roleTypeRenamesWith, rolesFollowingRename } from "../../../../functions/committee-config-changes";
 import { RANGE_UNIT_OPTIONS } from "../../../../models/search.model";
 import { Member } from "../../../../models/member.model";
 import {
@@ -98,7 +99,7 @@ import { filter, Subscription } from "rxjs";
 import { ConfigKey } from "../../../../models/config.model";
 import { MessageType } from "../../../../models/websocket.model";
 import { WebSocketClientService } from "../../../../services/websockets/websocket-client.service";
-import { cloneDeep, isBoolean, isEqual, isString, values } from "es-toolkit/compat";
+import { cloneDeep, isBoolean, isEqual, isString, toPairs, values } from "es-toolkit/compat";
 import { PageComponent } from "../../../../page/page.component";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { ContentTextEditor } from "../../../../modules/common/tiptap-editor/content-text-editor";
@@ -303,14 +304,6 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                               (click)="createNewRole()" tooltip="Add a new committee role">
                         <fa-icon [icon]="faAdd"/>Add Role
                       </button>
-                      <button class="btn btn-success btn-sm d-inline-flex align-items-center gap-2" [disabled]="!!editingRoleDraft || !committeeMembersWithoutRole.length"
-                              (click)="addMissingCommitteeRoles()"
-                              tooltip="Add a role for each member flagged as Committee Member in Member Admin who is not yet linked to a role">
-                        <fa-icon [icon]="faAdd"/>Add missing roles
-                        @if (committeeMembersWithoutRole.length) {
-                          ({{ committeeMembersWithoutRole.length }})
-                        }
-                      </button>
                       <span class="d-inline-block" [tooltip]="domainForwardRules().length ? 'Delete every per-address Cloudflare rule for this domain. The catch-all is left.' : 'No per-address Cloudflare rules to delete. The catch-all is left as it is.'">
                         <button class="btn btn-quiet btn-sm d-inline-flex align-items-center gap-2" [disabled]="!!editingRoleDraft || !cloudflareZoneId || clearForwardsPending || clearForwardsConfirmPending || !domainForwardRules().length"
                                 (click)="requestClearAllForwards()">
@@ -376,6 +369,15 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                       </div>
                     </div>
                   </div>
+                  @if (hiddenConversationCount > 0) {
+                    <div class="alert alert-warning d-flex align-items-start mb-3">
+                      <fa-icon [icon]="ALERT_ERROR.icon" class="me-2 mt-1"></fa-icon>
+                      <div>
+                        <strong>{{ stringUtils.pluraliseWithCount(hiddenConversationCount, "inbox conversation") }} hidden</strong>
+                        <span class="ms-1">- their mailbox no longer exists. <a [routerLink]="'/' + inboxPath">Open the Email inbox</a> to choose where each should go and remap them.</span>
+                      </div>
+                    </div>
+                  }
                   <app-committee-unassigned-roles/>
                   <app-committee-ramblers-roles [roles]="committeeConfig.roles" [baseDomain]="baseDomain" [rejections]="committeeConfig.rejectedRamblersRoles ?? []"
                                                 (rolesChange)="ramblersRolesApplied($event)" (changesChange)="ramblersChanges = $event"
@@ -500,7 +502,7 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                                 <div class="text-nowrap">{{ role.email || '\u2014' }}</div>
                                 @if (roleMailboxAddresses(role); as addresses) {
                                   @if (addresses.length > 1) {
-                                    <div class="text-muted" [tooltip]="addresses.join(', ')" container="body">{{ stringUtils.pluraliseWithCount(addresses.length, "address") }}</div>
+                                    <div class="text-muted" [tooltip]="addresses.join(', ')" container="body">{{ stringUtils.pluraliseWithCount(addresses.length, "address", "addresses") }}</div>
                                   }
                                 }
                               </td>
@@ -564,7 +566,7 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                                     <span class="role-chips-label"><fa-icon [icon]="faIdBadge"/>From Ramblers:</span>
                                     @for (change of ramblersChangesFor(role); track change.ramblersRole) {
                                       <span class="role-chip">
-                                        <span [tooltip]="ramblersChangeSummary(change)" placement="bottom" container="body">{{ ramblersChipText(change) }}</span>
+                                        <span [tooltip]="ramblersChangeSummary(change)" placement="bottom" [adaptivePosition]="false" container="body">{{ ramblersChipText(change) }}</span>
                                         <button type="button" class="role-chip-action" (click)="applyRamblersChange(change)"
                                                 [tooltip]="ramblersChangeActionLabel(change)" placement="bottom" container="body"
                                                 [attr.aria-label]="ramblersChangeActionLabel(change) + ': ' + ramblersChipText(change)">
@@ -619,10 +621,9 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                             <tr class="no-hover role-chips-row">
                               <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6">
                                 <div class="role-chips">
-                                  <span class="role-chips-label"><fa-icon [icon]="ALERT_ERROR.icon"/>From Member Admin:</span>
+                                  <span class="role-chips-label"><fa-icon [icon]="ALERT_ERROR.icon"/>Marked as a Committee Member in Member Admin, but has no role here:</span>
                                   <span class="role-chip">
-                                    <span tooltip="Has the Committee Member privilege in Member Admin but no role here. Add a role, then choose which role it is and Save."
-                                          placement="bottom" container="body">Committee Member, no role</span>
+                                    <span>Add a role</span>
                                     <button type="button" class="role-chip-action" (click)="addCommitteeRoleFor(member)"
                                             tooltip="Add role" placement="bottom" container="body" aria-label="Add role">
                                       <fa-icon [icon]="faCheck"/>
@@ -649,7 +650,7 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                                 <div class="role-chips">
                                   <span class="role-chips-label"><fa-icon [icon]="faIdBadge"/>From Ramblers:</span>
                                   <span class="role-chip">
-                                    <span [tooltip]="ramblersChangeSummary(change)" placement="bottom" container="body">{{ ramblersChipText(change) }}</span>
+                                    <span [tooltip]="ramblersChangeSummary(change)" placement="bottom" [adaptivePosition]="false" container="body">{{ ramblersChipText(change) }}</span>
                                     <button type="button" class="role-chip-action" (click)="applyRamblersChange(change)"
                                             tooltip="Add role" placement="bottom" container="body"
                                             [attr.aria-label]="'Add role: ' + ramblersChipText(change)">
@@ -1042,6 +1043,30 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
             </div>
           }
         </div>
+        @if (pendingHiddenMailboxes.length > 0) {
+          <div class="col-sm-12">
+            <div class="alert alert-warning d-flex align-items-start">
+              <fa-icon [icon]="ALERT_ERROR.icon" class="me-2 mt-1"></fa-icon>
+              <div class="flex-grow-1">
+                <strong>Saving will hide inbox conversations</strong>
+                <ul class="mb-2 mt-1">
+                  @for (mailbox of pendingHiddenMailboxes; track mailbox.roleType) {
+                    <li>{{ stringUtils.pluraliseWithCount(mailbox.conversations, "conversation") }} in {{ mailbox.description }}, because {{ hiddenMailboxReasonText(mailbox) }}</li>
+                  }
+                </ul>
+                <div class="mb-2">Nothing is deleted, but these conversations stop showing in the inbox until the role has an email address again or they are moved to another mailbox.</div>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-danger d-inline-flex align-items-center gap-2" (click)="saveHidingMailboxes()">
+                    <fa-icon [icon]="faSave"/>Save anyway
+                  </button>
+                  <button type="button" class="btn btn-quiet d-inline-flex align-items-center gap-2" (click)="cancelHidingMailboxes()">
+                    <fa-icon [icon]="faTimes"/>Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        }
         <div class="col-sm-12">
           <app-form-save-actions
             [disabled]="notReady()"
@@ -1158,6 +1183,13 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   workerScripts: EmailWorkerScript[] = [];
   workerDeletePending: string | null = null;
   baseDomain = "";
+  savedCommitteeConfig: CommitteeConfig | null = null;
+  discardUnsavedChanges = false;
+  pendingHiddenMailboxes: HiddenCommitteeMailbox[] = [];
+  exitAfterConfirmedSave = false;
+  roleTypeRenames: Record<string, string> = {};
+  hiddenConversationCount = 0;
+  inboxPath = AdminPath.INBOX;
   cloudflareAccountId: string = "";
   cloudflareZoneId: string = "";
   cloudflareOwnsZone: boolean;
@@ -1192,6 +1224,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
     this.cloudflareEmailRoutingService.invalidateCache();
     this.committeeConfigService.refreshConfig();
+    void this.refreshHiddenConversationCount();
     this.committeeFileService.committeeDocumentsPages()
       .then(pages => this.documentsPages = pages)
       .catch(error => this.logger.error("committee documents pages not available:", error));
@@ -1258,7 +1291,10 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
         }
       }),
       this.committeeConfigService.committeeConfigEvents().subscribe(committeeConfig => {
-        this.committeeConfig = {...committeeConfig, fileTypes: mapCommitteeFileTypeAccessLevels(committeeConfig.fileTypes)};
+        const incoming = cloneDeep({...committeeConfig, fileTypes: mapCommitteeFileTypeAccessLevels(committeeConfig.fileTypes)});
+        this.committeeConfig = this.discardUnsavedChanges ? incoming : committeeConfigWithIncoming(this.committeeConfig, this.savedCommitteeConfig, incoming);
+        this.savedCommitteeConfig = cloneDeep(incoming);
+        this.discardUnsavedChanges = false;
         if (!this.committeeConfig?.expenses) {
           this.committeeConfig.expenses = {costPerMile: DEFAULT_COST_PER_MILE};
         }
@@ -1271,7 +1307,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
         }
         this.logger.info("retrieved committeeConfig", committeeConfig);
         if (this.editingRoleDraft?.type) {
-          const updated = committeeConfig.roles?.find(role => role.type === this.editingRoleDraft.type);
+          const updated = this.committeeConfig.roles?.find(role => role.type === this.editingRoleDraft.type);
           if (updated) {
             this.editingRoleOriginal = updated;
           }
@@ -1455,14 +1491,6 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
 
   addCommitteeRoleFor(member: Member): void {
     this.committeeConfig.roles = [...this.committeeConfig.roles, this.roleForMember(member)];
-  }
-
-  addMissingCommitteeRoles(): void {
-    const newRoles = this.committeeMembersWithoutRole.map(member => this.roleForMember(member));
-    if (!newRoles.length) {
-      return;
-    }
-    this.committeeConfig.roles = [...this.committeeConfig.roles, ...newRoles];
   }
 
   isDuplicateMemberIdRole(role: CommitteeMember): boolean {
@@ -1839,14 +1867,16 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
           role.forwardEmailCustom = null;
         }
       });
-      await this.save();
+      const saved = await this.save();
       this.clearForwardsConfirmPending = false;
-      this.notify.success({
-        title: "Address rules cleared",
-        message: result.deleted.length
-          ? `Deleted ${this.stringUtils.pluraliseWithCount(result.deleted.length, "address rule")} for ${this.baseDomain}.`
-          : `No per-address rules on Cloudflare for ${this.baseDomain}.`
-      });
+      const cleared = result.deleted.length
+        ? `Deleted ${this.stringUtils.pluraliseWithCount(result.deleted.length, "address rule")} for ${this.baseDomain}.`
+        : `No per-address rules on Cloudflare for ${this.baseDomain}.`;
+      if (saved) {
+        this.notify.success({title: "Address rules cleared", message: cleared});
+      } else {
+        this.notify.warning({title: "Address rules cleared", message: `${cleared} The committee settings are not saved yet: answer the question above the save buttons.`});
+      }
     } catch (error) {
       this.notify.error(error);
     } finally {
@@ -2280,11 +2310,14 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
       if (this.editingRoleOriginal) {
         const index = this.committeeConfig.roles.indexOf(this.editingRoleOriginal);
         if (index >= 0) {
-          this.committeeConfig.roles = [
+          const previousType = this.editingRoleOriginal.type;
+          const replaced = [
             ...this.committeeConfig.roles.slice(0, index),
             this.editingRoleDraft,
             ...this.committeeConfig.roles.slice(index + 1)
           ];
+          this.committeeConfig.roles = rolesFollowingRename(replaced, previousType, this.editingRoleDraft.type);
+          this.roleTypeRenames = roleTypeRenamesWith(this.roleTypeRenames, previousType, this.editingRoleDraft.type);
         }
       } else {
         this.committeeConfig.roles = [this.editingRoleDraft, ...this.committeeConfig.roles];
@@ -2387,7 +2420,13 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
 
   saveAndExit() {
     return this.save()
-      .then(() => this.urlService.navigateTo(["admin"]));
+      .then(saved => {
+        if (saved) {
+          this.urlService.navigateTo(["admin"]);
+        } else {
+          this.exitAfterConfirmedSave = true;
+        }
+      });
   }
 
   tabActive(tab: string): boolean {
@@ -2400,37 +2439,92 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
     void this.router.navigate([], {relativeTo: this.activatedRoute, queryParams: {[StoredValue.TAB]: tab}, queryParamsHandling: "merge"});
   }
 
-  save() {
+  async save(confirmedHiding = false): Promise<boolean> {
     this.saveRoleEdit();
-    this.logger.info("saving config", this.committeeConfig);
-    this.committeeConfig.roles = uniqueCommitteeRoleTypes(this.committeeConfig.roles).map(role => ({
+    const roles = uniqueCommitteeRoleTypes(this.committeeConfig.roles).map(role => ({
       ...role,
       additionalEmails: roleMailboxExtras(role, this.baseDomain)
     }));
-    this.committeeConfig.fileTypes = [...this.committeeConfig.fileTypes].sort(sortBy("description"));
-    this.notify.setBusy();
-    return this.committeeConfigService.saveConfig(this.committeeConfig)
-      .then(async response => {
+    const hidden = confirmedHiding ? [] : await this.mailboxesHiddenBySaving(roles);
+    if (hidden.length > 0) {
+      this.pendingHiddenMailboxes = hidden;
+      return false;
+    } else {
+      this.pendingHiddenMailboxes = [];
+      this.committeeConfig.roles = roles;
+      this.committeeConfig.fileTypes = [...this.committeeConfig.fileTypes].sort(sortBy("description"));
+      this.logger.info("saving config", this.committeeConfig);
+      this.notify.setBusy();
+      try {
+        await this.committeeConfigService.saveConfig(this.committeeConfig);
+        this.savedCommitteeConfig = cloneDeep(this.committeeConfig);
+        await this.moveRenamedRoleConversations();
         this.notify.success({title: "Committee settings", message: "Settings saved"});
-        await this.warnIfInboxThreadsOrphaned();
-        return response;
-      })
-      .catch((error) => {
+        await this.refreshHiddenConversationCount();
+        return true;
+      } catch (error) {
         this.notify.error(error);
         return Promise.reject(error);
-      })
-      .finally(() => this.notify.clearBusy());
+      } finally {
+        this.notify.clearBusy();
+      }
+    }
   }
 
-  private async warnIfInboxThreadsOrphaned(): Promise<void> {
+  private async mailboxesHiddenBySaving(roles: CommitteeMember[]): Promise<HiddenCommitteeMailbox[]> {
     try {
-      const response = await this.inboxService.orphanedThreads();
-      if (response.totalCount > 0) {
+      const conversationsByRoleType = await this.inboxService.threadCountsByRole();
+      return mailboxesHiddenBy(this.savedCommitteeConfig?.roles ?? [], roles, conversationsByRoleType, this.roleTypeRenames);
+    } catch (error) {
+      this.logger.info("inbox conversation count check skipped:", error);
+      return [];
+    }
+  }
+
+  private async moveRenamedRoleConversations(): Promise<void> {
+    const renames = toPairs(this.roleTypeRenames).map(([fromRoleType, toRoleType]) => ({fromRoleType, toRoleType}));
+    this.roleTypeRenames = {};
+    if (renames.length > 0) {
+      try {
+        await this.inboxService.renameRoleTypes(renames);
+      } catch (error) {
+        this.logger.error("moving renamed role conversations failed:", error);
         this.notify.warning({
-          title: "Inbox conversations need remapping",
-          message: `${response.totalCount} inbox conversation${response.totalCount === 1 ? "" : "s"} now point at a mailbox that no longer exists and are hidden. Open the Email inbox to choose where each should go and remap them.`
+          title: "Conversations not moved",
+          message: `The conversations for ${renames.map(rename => `${rename.fromRoleType} to ${rename.toRoleType}`).join(", ")} could not be moved to the renamed roles. Open the Email inbox to remap them.`
         });
       }
+    }
+  }
+
+  async saveHidingMailboxes(): Promise<void> {
+    const exitAfterSave = this.exitAfterConfirmedSave;
+    this.exitAfterConfirmedSave = false;
+    const saved = await this.save(true);
+    if (saved && exitAfterSave) {
+      this.urlService.navigateTo(["admin"]);
+    }
+  }
+
+  cancelHidingMailboxes(): void {
+    this.pendingHiddenMailboxes = [];
+    this.exitAfterConfirmedSave = false;
+  }
+
+  hiddenMailboxReasonText(mailbox: HiddenCommitteeMailbox): string {
+    if (mailbox.reason === HiddenMailboxReason.DELETED) {
+      return "the role is being deleted or renamed";
+    } else if (mailbox.reason === HiddenMailboxReason.VACANT) {
+      return "the role is being marked vacant";
+    } else {
+      return "the role will have no email address";
+    }
+  }
+
+  private async refreshHiddenConversationCount(): Promise<void> {
+    try {
+      const response = await this.inboxService.orphanedThreads();
+      this.hiddenConversationCount = response.totalCount;
     } catch (error) {
       this.logger.info("orphaned inbox-thread check skipped:", error);
     }
@@ -2470,6 +2564,9 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
     this.editingRoleOriginal = null;
     this.editingRoleDraft = null;
     this.pendingDeleteRole = null;
+    this.pendingHiddenMailboxes = [];
+    this.roleTypeRenames = {};
+    this.discardUnsavedChanges = true;
     this.committeeConfigService.refreshConfig();
   }
 }

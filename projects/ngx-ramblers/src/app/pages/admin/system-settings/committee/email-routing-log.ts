@@ -369,7 +369,7 @@ export class EmailRoutingLogComponent implements OnInit, AfterViewInit, OnDestro
       return "badge bg-success";
     } else if (status === EmailRoutingLogStatus.DROPPED && this.routeType === "worker") {
       return this.workerErrorNear(log.datetime) ? "badge bg-danger" : "badge bg-success";
-    } else if (status === EmailRoutingLogStatus.REJECTED || status === EmailRoutingLogStatus.DELIVERY_FAILED) {
+    } else if (status === EmailRoutingLogStatus.REJECTED || status === EmailRoutingLogStatus.DELIVERY_FAILED || status === EmailRoutingLogStatus.ERROR) {
       return "badge bg-danger";
     } else if (status === EmailRoutingLogStatus.DROPPED) {
       return "badge bg-warning";
@@ -443,9 +443,11 @@ export class EmailRoutingLogComponent implements OnInit, AfterViewInit, OnDestro
     } else if (status === EmailRoutingLogStatus.DROPPED) {
       return log.errorDetail || "Email was dropped - check worker logs for details";
     } else if (status === EmailRoutingLogStatus.REJECTED) {
-      return "Email was rejected by the routing rule";
+      return log.errorDetail || "Email was rejected by the routing rule";
+    } else if (status === EmailRoutingLogStatus.ERROR || status === EmailRoutingLogStatus.DELIVERY_FAILED) {
+      return log.errorDetail || "Cloudflare reported an error for this message without giving a reason";
     } else {
-      return "";
+      return log.errorDetail || "";
     }
   }
 

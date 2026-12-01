@@ -20,7 +20,7 @@ import { InboxService } from "../../../services/inbox/inbox.service";
             <fa-icon [icon]="faTriangleExclamation" class="mt-1 me-2"/>
             <div>
               <strong>{{ totalCount }} conversation{{ totalCount === 1 ? '' : 's' }} cannot be shown -</strong>
-              <span class="ms-1">their mailbox no longer exists, most likely because a committee role was renamed or removed. Pick where each old mailbox's conversations should go and remap them in one go. Nothing is deleted.</span>
+              <span class="ms-1">their mailbox no longer exists, because a committee role was renamed, removed, made vacant or left without an email address. Pick where each old mailbox's conversations should go and remap them in one go. Nothing is deleted.</span>
             </div>
           </div>
         }
@@ -105,6 +105,7 @@ export class InboxOrphanedThreadsComponent implements OnInit {
   protected remapCandidates: InboxRemapCandidate[] = [];
   protected folderlessThreadIds: string[] = [];
   protected totalCount = 0;
+  protected roleTypesWithoutAddress: string[] = [];
   protected busy = false;
   protected statusMessage: string | null = null;
 
@@ -120,6 +121,7 @@ export class InboxOrphanedThreadsComponent implements OnInit {
       const response = await this.inboxService.orphanedThreads();
       this.remapCandidates = response.remapCandidates;
       this.totalCount = response.totalCount;
+      this.roleTypesWithoutAddress = response.roleTypesWithoutAddress ?? [];
       this.groups = this.groupByRoleType(response.orphanedThreads);
       this.folderlessThreadIds = response.folderlessThreadIds;
     } catch (error) {
@@ -189,7 +191,9 @@ export class InboxOrphanedThreadsComponent implements OnInit {
   groupDescription(roleType: string): string {
     return isInboxGeneralRoleType(roleType)
       ? "a general (catch-all) mailbox that no longer exists"
-      : `the removed "${roleType}" mailbox`;
+      : this.roleTypesWithoutAddress.includes(roleType)
+        ? `the "${roleType}" role, which is vacant or has no email address. Fill the role or give it its address again in Committee settings and they show again, or move them here`
+        : `the removed "${roleType}" mailbox`;
   }
 
   async remapGroup(group: InboxOrphanedThreadGroup): Promise<void> {

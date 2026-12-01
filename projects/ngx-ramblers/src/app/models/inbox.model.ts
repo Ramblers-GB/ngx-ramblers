@@ -734,8 +734,35 @@ export interface OrphanedInboxThreadsResponse {
   orphanedThreads: OrphanedInboxThread[];
   totalCount: number;
   affectedRoleTypes: string[];
+  roleTypesWithoutAddress: string[];
   remapCandidates: InboxRemapCandidate[];
   folderlessThreadIds: string[];
+}
+
+export interface InboxRoleTypeRenameRequest {
+  fromRoleType: string;
+  toRoleType: string;
+}
+
+export interface InboxRoleTypeRenamesRequest {
+  renames: InboxRoleTypeRenameRequest[];
+}
+
+export interface InboxRoleTypeRenamesResponse {
+  renames: InboxRoleTypeRenameResponse[];
+}
+
+export interface InboxRoleTypeRenameResponse {
+  fromRoleType: string;
+  toRoleType: string;
+  conversations: number;
+  folders: number;
+  imports: number;
+  emailSettings: number;
+}
+
+export interface InboxThreadCountsByRoleResponse {
+  countsByRoleType: Record<string, number>;
 }
 
 export interface InboxThreadIdsRequest {

@@ -4,10 +4,11 @@ import { createErrorDebugLog } from "../shared/error-debug-log";
 import { isArray, isString } from "es-toolkit/compat";
 import { envConfig } from "../env-config/env-config";
 import { errorResponse } from "../shared/error-response";
-import { InboxThreadIdsRequest, InboxThreadRemapRequest, InboxThreadRemapResponse, InboxThreadUpdateResult, OrphanedInboxThreadsResponse } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { InboxRoleTypeRenamesRequest, InboxRoleTypeRenamesResponse, InboxThreadCountsByRoleResponse, InboxThreadIdsRequest, InboxThreadRemapRequest, InboxThreadRemapResponse, InboxThreadUpdateResult, OrphanedInboxThreadsResponse } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { requireInboxConfigurationAdministrator } from "./inbox-access";
 import { derivedAliases } from "./inbox-aliases";
-import { folderlessThreadIds, orphanedInboxThreads, remapCandidatesFrom, remapInboxThreads, restoreThreadsToInbox } from "./inbox-orphaned-threads";
+import { folderlessThreadIds, orphanedInboxThreads, remapCandidatesFrom, remapInboxThreads, restoreThreadsToInbox, roleTypesWithoutAddress, threadCountsByRoleType } from "./inbox-orphaned-threads";
+import { moveRoleTypeReferences } from "./inbox-role-type-rename";
 const messageType = "inbox";
 const debugLog = debug(envConfig.logNamespace(messageType));
 debugLog.enabled = true;
@@ -21,6 +22,7 @@ export async function listOrphanedThreads(req: Request, res: Response): Promise<
         orphanedThreads,
         totalCount: orphanedThreads.length,
         affectedRoleTypes,
+        roleTypesWithoutAddress: await roleTypesWithoutAddress(affectedRoleTypes),
         remapCandidates: remapCandidatesFrom(aliases),
         folderlessThreadIds: folderless
       };
@@ -66,5 +68,36 @@ export async function restoreOrphanedThreads(req: Request, res: Response): Promi
   catch (error) {
     errorDebugLog("Error restoring inbox threads to the inbox folder:", (error as Error).message);
     res.status(400).json({ request: { messageType }, error: errorResponse(error) });
+  }
+}
+export async function listThreadCountsByRole(req: Request, res: Response): Promise<void> {
+  try {
+    if (requireInboxConfigurationAdministrator(req, res)) {
+      const response: InboxThreadCountsByRoleResponse = {countsByRoleType: await threadCountsByRoleType()};
+      res.json({ request: { messageType }, response });
+    }
+  }
+  catch (error) {
+    errorDebugLog("Error counting inbox threads by role:", (error as Error).message);
+    res.status(500).json({ request: { messageType }, error: errorResponse(error) });
+  }
+}
+export async function renameRoleType(req: Request, res: Response): Promise<void> {
+  try {
+    if (requireInboxConfigurationAdministrator(req, res)) {
+      const request = req.body as InboxRoleTypeRenamesRequest;
+      if (!isArray(request?.renames) || !request.renames.every(rename => isString(rename?.fromRoleType) && isString(rename?.toRoleType))) {
+        res.status(400).json({ request: { messageType }, error: "Each rename needs fromRoleType and toRoleType" });
+      }
+      else {
+        const response: InboxRoleTypeRenamesResponse = {renames: await moveRoleTypeReferences(request.renames)};
+        debugLog("Moved role type references:", response);
+        res.json({ request: { messageType }, response });
+      }
+    }
+  }
+  catch (error) {
+    errorDebugLog("Error moving role type references:", (error as Error).message);
+    res.status(500).json({ request: { messageType }, error: errorResponse(error) });
   }
 }

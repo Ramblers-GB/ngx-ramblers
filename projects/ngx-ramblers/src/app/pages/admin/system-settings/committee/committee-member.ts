@@ -21,6 +21,7 @@ import {
   BuiltInRoleOption,
   roleEmailAddresses,
   roleMailboxExtras,
+  roleWithoutMailboxAddress,
   uniqueCommitteeRoleType, roleHasBuiltInRole } from "../../../../models/committee.model";
 import { Member } from "../../../../models/member.model";
 import {
@@ -1059,12 +1060,9 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
   }
 
   removeMailboxAddress(address: string) {
-    const wanted = normaliseEmail(address);
-    this.committeeMember.additionalEmails = (this.committeeMember.additionalEmails ?? [])
-      .filter(email => normaliseEmail(email) !== wanted);
-    if (normaliseEmail(this.committeeMember.email ?? "") === wanted) {
-      this.committeeMember.email = null;
-    }
+    const updated = roleWithoutMailboxAddress(this.committeeMember, address, this.baseDomain);
+    this.committeeMember.additionalEmails = updated.additionalEmails;
+    this.committeeMember.email = updated.email;
     this.syncMailboxAddresses();
     this.persistMailboxChange(this.committeeConfigService.removeRoleMailbox(this.committeeMember.type, address, this.baseDomain));
   }

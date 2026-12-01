@@ -42,6 +42,10 @@ import {
   InboxThreadMoveRequest,
   InboxUserFolderView,
   InboxUserFoldersResponse,
+  InboxRoleTypeRenameRequest,
+  InboxRoleTypeRenameResponse,
+  InboxRoleTypeRenamesResponse,
+  InboxThreadCountsByRoleResponse,
   OrphanedInboxThreadsResponse
 } from "../../models/inbox.model";
 import { Logger, LoggerFactory } from "../logger-factory.service";
@@ -298,6 +302,16 @@ export class InboxService {
   async orphanedThreads(): Promise<OrphanedInboxThreadsResponse> {
     const response = await this.commonDataService.responseFrom(this.logger, this.http.get<ApiResponse>(`${this.BASE_URL}/orphaned-threads`));
     return response.response as OrphanedInboxThreadsResponse;
+  }
+
+  async renameRoleTypes(renames: InboxRoleTypeRenameRequest[]): Promise<InboxRoleTypeRenameResponse[]> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/role-type-renamed`, {renames}));
+    return (response.response as InboxRoleTypeRenamesResponse).renames;
+  }
+
+  async threadCountsByRole(): Promise<Record<string, number>> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.get<ApiResponse>(`${this.BASE_URL}/thread-counts-by-role`));
+    return (response.response as InboxThreadCountsByRoleResponse).countsByRoleType ?? {};
   }
 
   async unassignedCommitteeRoles(): Promise<UnassignedCommitteeRolesResponse> {

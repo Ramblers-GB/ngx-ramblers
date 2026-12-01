@@ -424,7 +424,8 @@ export enum EmailRoutingLogStatus {
   REJECTED = "Rejected",
   DROPPED = "Dropped",
   DELIVERY_FAILED = "Delivery Failed",
-  DELIVERED = "Delivered"
+  DELIVERED = "Delivered",
+  ERROR = "Error"
 }
 
 export enum EmailAuthResult {

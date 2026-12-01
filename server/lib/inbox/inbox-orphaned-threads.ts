@@ -3,6 +3,9 @@ import { InboxAliasConfig, InboxMessage, InboxMessageDirection, InboxRemapCandid
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
 import { derivedAliases, defaultTenantSlug } from "./inbox-aliases";
+import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
+import { CommitteeConfig, CommitteeMember } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
+import * as config from "../mongo/controllers/config";
 
 export function configuredRoleTypeSet(aliases: InboxAliasConfig[]): Set<string> {
   return new Set(aliases.map(alias => alias.roleType));
@@ -99,4 +102,23 @@ export async function remapInboxThreads(threadIds: string[], targetRoleType: str
     {$set: {roleType: targetRoleType}}
   );
   return {matched: result.matchedCount ?? 0, modified: result.modifiedCount ?? 0, targetRoleType};
+}
+
+export function roleTypesStillConfigured(affectedRoleTypes: string[], roles: CommitteeMember[]): string[] {
+  const configuredTypes = (roles ?? []).map(role => role.type);
+  return affectedRoleTypes.filter(roleType => configuredTypes.includes(roleType));
+}
+
+export async function roleTypesWithoutAddress(affectedRoleTypes: string[]): Promise<string[]> {
+  const committeeConfigDocument = await config.queryKey(ConfigKey.COMMITTEE);
+  const committeeConfig: CommitteeConfig = committeeConfigDocument?.value;
+  return roleTypesStillConfigured(affectedRoleTypes, committeeConfig?.roles ?? []);
+}
+
+export async function threadCountsByRoleType(): Promise<Record<string, number>> {
+  const counts = await inboxThreadModel.aggregate([
+    {$match: {tenantSlug: defaultTenantSlug()}},
+    {$group: {_id: "$roleType", count: {$sum: 1}}}
+  ]) as {_id: string; count: number}[];
+  return Object.fromEntries(counts.filter(item => !!item._id).map(item => [item._id, item.count]));
 }

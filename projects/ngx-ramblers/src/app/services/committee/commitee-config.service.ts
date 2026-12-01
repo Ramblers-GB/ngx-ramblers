@@ -3,7 +3,7 @@ import { NgxLoggerLevel } from "ngx-logger";
 import { Observable, ReplaySubject } from "rxjs";
 import { committeeRoleChanges, committeeRolesWithChanges, ramblersCommitteeRoles } from "../../functions/committee-ramblers-roles";
 import { VolunteerSettingsConfig } from "../../models/system.model";
-import { applyCommitteeRoleDefaultSender, BuiltInRole, CommitteeConfig, CommitteeMember, CommitteeRoleChange, committeeMeetingTypesFromFileTypes, CONTACT_US_LABEL, CONTACT_US_TYPE, DEFAULT_COST_PER_MILE, reassignCommitteeRoleMember, RoleType, roleEmailAddresses, roleMailboxExtras, roleHasBuiltInRole } from "../../models/committee.model";
+import { applyCommitteeRoleDefaultSender, BuiltInRole, CommitteeConfig, CommitteeMember, CommitteeRoleChange, committeeMeetingTypesFromFileTypes, CONTACT_US_LABEL, CONTACT_US_TYPE, DEFAULT_COST_PER_MILE, reassignCommitteeRoleMember, RoleType, roleEmailAddresses, roleMailboxExtras, roleHasBuiltInRole, roleWithoutMailboxAddress } from "../../models/committee.model";
 import { committeeSenderDisplayName } from "../../functions/committee-senders";
 import { emailListed, normaliseEmail } from "../../functions/strings";
 import { memberFullName } from "../../functions/member-names";
@@ -13,6 +13,8 @@ import { ConfigService } from "../config.service";
 import { Logger, LoggerFactory } from "../logger-factory.service";
 import { MemberLoginService } from "../member/member-login.service";
 import { CommitteeReferenceData } from "./committee-reference-data";
+import { InboxService } from "../inbox/inbox.service";
+import { rolesWithReplacedRole } from "../../functions/committee-config-changes";
 import { map } from "es-toolkit/compat";
 
 @Injectable({
@@ -22,6 +24,7 @@ export class CommitteeConfigService {
   private logger: Logger = inject(LoggerFactory).createLogger("CommitteeConfigService", NgxLoggerLevel.ERROR);
   private config = inject(ConfigService);
   private memberLoginService = inject(MemberLoginService);
+  private inboxService = inject(InboxService);
   private committeeReferenceDataSubject = new ReplaySubject<CommitteeReferenceData>();
   private committeeCommitteeConfigSubject = new ReplaySubject<CommitteeConfig>();
   private latestConfig: CommitteeConfig | null = null;
@@ -175,36 +178,30 @@ export class CommitteeConfigService {
 
   removeRoleMailbox(roleType: string, email: string, domain?: string): Promise<void> {
     const currentRole = this.latestConfig?.roles.find(role => role.type === roleType) ?? null;
-    const wanted = normaliseEmail(email);
     if (!this.memberLoginService.allowMemberAdminEdits()) {
       return Promise.reject("You cannot change committee email addresses here.");
     } else if (!currentRole) {
       return Promise.reject("Committee settings could not be loaded.");
     } else {
-      const without = {
-        ...currentRole,
-        additionalEmails: (currentRole.additionalEmails ?? []).filter(address => normaliseEmail(address) !== wanted),
-        email: normaliseEmail(currentRole.email ?? "") === wanted ? null : currentRole.email
-      };
-      return this.replaceRoleAndSave(currentRole.type, {
-        ...without,
-        additionalEmails: roleMailboxExtras(without, domain)
-      });
+      return this.replaceRoleAndSave(currentRole.type, roleWithoutMailboxAddress(currentRole, email, domain));
     }
   }
 
-  replaceRoleAndSave(previousType: string, updatedRole: CommitteeMember): Promise<void> {
-    const config = this.latestConfig;
+  async replaceRoleAndSave(previousType: string, updatedRole: CommitteeMember): Promise<void> {
+    const config = await this.queryConfig();
     if (!config) {
       return Promise.reject("Committee settings could not be loaded.");
     } else {
       const next = {
         ...config,
-        roles: config.roles.map(role => role.type === previousType ? updatedRole : role)
+        roles: rolesWithReplacedRole(config.roles, previousType, updatedRole)
       };
-      this.publishConfig(next);
       return this.saveConfig(next)
-        .then(() => {
+        .then(async () => {
+          if (previousType !== updatedRole.type) {
+            const moved = await this.inboxService.renameRoleTypes([{fromRoleType: previousType, toRoleType: updatedRole.type}]);
+            this.logger.info("moved role type references:", moved);
+          }
           this.refreshConfig();
         })
         .catch(error => {

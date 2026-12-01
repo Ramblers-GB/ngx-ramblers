@@ -4,7 +4,8 @@ import sinon from "sinon";
 import {CommitteeMember} from "../../../../../projects/ngx-ramblers/src/app/models/committee.model";
 import {ConfigKey} from "../../../../../projects/ngx-ramblers/src/app/models/config.model";
 import {CONFIG_COLLECTION, NOTIFICATION_CONFIG_COLLECTION} from "../shared/collection-names";
-import {notificationConfigWithReplacedRoles, roleTypeReplacements, up} from "./20261006190000-remap-email-roles-renamed-from-description";
+import {roleTypeReplacements, up} from "./20261006190000-remap-email-roles-renamed-from-description";
+import {notificationConfigWithReplacedRoles} from "../../../../../projects/ngx-ramblers/src/app/functions/notification-config-role-types";
 
 const supportRole = {type: "support-nick-barrett", description: "Support", email: "support-nick-barrett@pvramblers.org.uk"} as CommitteeMember;
 

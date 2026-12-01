@@ -514,6 +514,18 @@ export function roleMailboxExtras(role: CommitteeMember, domain?: string | null)
   return additionalEmailsFromMailboxList(roleEmailAddresses(role, domain), role.email, generated.concat(obsolete));
 }
 
+export function roleWithoutMailboxAddress(role: CommitteeMember, address: string, domain?: string | null): CommitteeMember {
+  const wanted = normaliseEmail(address);
+  const additionalEmails = (role.additionalEmails ?? []).filter(email => normaliseEmail(email) !== wanted);
+  const removingDefault = normaliseEmail(role.email ?? "") === wanted;
+  const without = {...role, additionalEmails, email: removingDefault ? null : role.email};
+  const promoted = removingDefault
+    ? [...additionalEmails, ...roleEmailAddresses(without, domain)].find(email => normaliseEmail(email) !== wanted) ?? null
+    : role.email;
+  const updated = {...without, email: promoted};
+  return {...updated, additionalEmails: roleMailboxExtras(updated, domain)};
+}
+
 export function applyCommitteeRoleDefaultSender(role: CommitteeMember, address: string, domain?: string | null): CommitteeMember {
   const local = emailLocalPart(address).toLowerCase();
   const roleLocal = (role.type || "").toLowerCase();
@@ -720,6 +732,19 @@ export interface RejectedRamblersRole {
   ramblersRole: string;
   memberId: string | null;
   rejectedAt: number;
+}
+
+export enum HiddenMailboxReason {
+  DELETED = "deleted",
+  VACANT = "vacant",
+  NO_ADDRESS = "no-address"
+}
+
+export interface HiddenCommitteeMailbox {
+  roleType: string;
+  description: string;
+  conversations: number;
+  reason: HiddenMailboxReason;
 }
 
 export interface GroupEventsFilter {

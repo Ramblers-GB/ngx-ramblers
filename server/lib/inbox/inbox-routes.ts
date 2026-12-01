@@ -12,7 +12,7 @@ import { readInboxUnreadCounts, listInboxThreads } from "./inbox-thread-list-con
 import { createInboxFolder, deleteInboxFolder, listInboxFolders, moveThreadsToUserFolder, renameInboxFolder } from "./inbox-folders-controllers";
 import { createInboxImportRequest, detectInboxImportHostRequest, listInboxImports, readInboxImport, rehearseInboxImportRequest, removeInboxImportRequest, startInboxImportRequest, stopInboxImportRequest } from "./inbox-import-controllers";
 import { readInboxThread, readInboxThreadMessage, readInboxMessageViewInBrowserUrl, markThreadRead, markThreadUnread, deleteInboxThread, restoreInboxThread, moveThreadToInbox } from "./inbox-controllers";
-import { listOrphanedThreads, remapOrphanedThreads, restoreOrphanedThreads } from "./inbox-repair-controllers";
+import { listOrphanedThreads, listThreadCountsByRole, remapOrphanedThreads, renameRoleType, restoreOrphanedThreads } from "./inbox-repair-controllers";
 import { markThreadsJunk, previewJunkSweepRequest, runJunkSweepRequest, undoJunkSweepRequest } from "./inbox-junk-controllers";
 
 const router = express.Router();
@@ -57,6 +57,8 @@ router.post("/junk-sweep/:id/undo", authConfig.authenticate(), undoJunkSweepRequ
 router.get("/threads", authConfig.authenticate(), listInboxThreads);
 router.get("/unassigned-roles", authConfig.authenticate(), handleUnassignedCommitteeRoles);
 router.get("/orphaned-threads", authConfig.authenticate(), listOrphanedThreads);
+router.get("/thread-counts-by-role", authConfig.authenticate(), listThreadCountsByRole);
+router.post("/role-type-renamed", authConfig.authenticate(), renameRoleType);
 router.post("/orphaned-threads/remap", authConfig.authenticate(), remapOrphanedThreads);
 router.post("/orphaned-threads/restore-to-inbox", authConfig.authenticate(), restoreOrphanedThreads);
 router.post("/threads/delete", authConfig.authenticate(), permanentlyDeleteSelectedThreads);
