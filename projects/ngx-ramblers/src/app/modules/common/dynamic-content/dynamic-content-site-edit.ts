@@ -17,7 +17,7 @@ import {
   faSpinner,
   faUndo
 } from "@fortawesome/free-solid-svg-icons";
-import { cloneDeep, first, isArray, isEmpty, isNull, isNumber, isObject, isString, isUndefined, keys, last, uniq } from "es-toolkit/compat";
+import { cloneDeep, first, isArray, isEmpty, isNull, isNumber, isObject, isString, isUndefined, kebabCase, keys, last, uniq } from "es-toolkit/compat";
 import { BsDropdownConfig } from "ngx-bootstrap/dropdown";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subject, Subscription } from "rxjs";
@@ -64,7 +64,8 @@ import { ContentMetadataService } from "../../../services/content-metadata.servi
 import { StringUtilsService } from "../../../services/string-utils.service";
 import { SystemConfigService } from "../../../services/system/system-config.service";
 import { UrlService } from "../../../services/url.service";
-import { RootFolder } from "../../../models/system.model";
+import { RootFolder, SystemSettingsTab } from "../../../models/system.model";
+import { AdminSettingsPath } from "../../../models/admin-route-paths.model";
 import { SiteEditService } from "../../../site-edit/site-edit.service";
 import { DataPopulationService } from "../../../pages/admin/data-population.service";
 import { fieldStartsWithPath } from "../../../functions/mongo";
@@ -882,6 +883,11 @@ import { DateUtilsService } from "../../../services/date-utils.service";
             <div class="col-12">
               @if (totalReferenceCount() > 0) {
                 <div>Referenced by ({{ totalReferenceCount() }}):
+                  @if (onSiteMenu()) {
+                    <a class="ms-2 rams-text-decoration-pink"
+                       [routerLink]="'/' + adminSettingsSystemSettingsPath"
+                       [queryParams]="siteMenuSettingsQueryParams">Site menu</a>{{ allReferences().length > 0 ? ',' : '' }}
+                  }
                   @for (ref of allReferences(); track ref.path; let linkIndex = $index) {
                     <a class="ms-2 rams-text-decoration-pink"
                        [href]="ref.path">{{ ref.path }}</a>{{ linkIndex < allReferences().length - 1 ? ',' : '' }}
@@ -1102,6 +1108,8 @@ export class DynamicContentSiteEditComponent implements OnInit, OnDestroy {
   protected readonly faExternalLinkAlt = faExternalLinkAlt;
 
   protected readonly EM_DASH_WITH_SPACES = EM_DASH_WITH_SPACES;
+  protected readonly adminSettingsSystemSettingsPath = AdminSettingsPath.SYSTEM_SETTINGS;
+  protected readonly siteMenuSettingsQueryParams = {[StoredValue.TAB]: kebabCase(SystemSettingsTab.WEBSITE_HEADER)};
 
   ngOnInit() {
     this.logger.debug("ngOnInit");
@@ -2383,6 +2391,9 @@ export class DynamicContentSiteEditComponent implements OnInit, OnDestroy {
       return "Delete this page";
     }
     const parts: string[] = [];
+    if (this.onSiteMenu()) {
+      parts.push("it's on the site menu, remove it there first");
+    }
     if (this.allReferringPageCount() > 0) {
       parts.push(this.stringUtils.pluraliseWithCount(this.allReferringPageCount(), "page") + " links to this page");
     }
@@ -2392,16 +2403,21 @@ export class DynamicContentSiteEditComponent implements OnInit, OnDestroy {
     return "Can't delete: " + parts.join(", ");
   }
 
-  public deletePagContentTooltip() {
-    return this.deletePageContentTooltip();
-  }
-
   public totalReferenceCount(): number {
-    return this.allReferringPageCount() + this.fragmentUsages.length + this.albumIndexParents.length;
+    return this.siteMenuReferenceCount() + this.allReferringPageCount() + this.fragmentUsages.length + this.albumIndexParents.length;
   }
 
   public hardReferenceCount(): number {
-    return this.allReferringPageCount() + this.fragmentUsages.length;
+    return this.siteMenuReferenceCount() + this.allReferringPageCount() + this.fragmentUsages.length;
+  }
+
+  public onSiteMenu(): boolean {
+    const pagePath = first(this.pageContent?.path?.split("#"));
+    return !!pagePath && !!this.pageHrefs?.includes(pagePath);
+  }
+
+  private siteMenuReferenceCount(): number {
+    return this.onSiteMenu() ? 1 : 0;
   }
 
   public deletePageContentDisabled(): boolean {
@@ -2420,14 +2436,8 @@ export class DynamicContentSiteEditComponent implements OnInit, OnDestroy {
     return this.allReferringPages().length;
   }
 
-  private mainPagesReferred(): string[] {
-    const mainPagesReferredTo = this.pageHrefs?.filter(href => href === first(this.pageContent.path.split("#")));
-    this.logger.debug("mainPagesReferredTo:", mainPagesReferredTo);
-    return mainPagesReferredTo;
-  }
-
   public allReferringPages(): string[] {
-    const allReferringPages = this.referringPages.map(pageContent => first(pageContent.path.split("?"))).concat(this.mainPagesReferred());
+    const allReferringPages = this.referringPages.map(pageContent => first(pageContent.path.split("?")));
     this.logger.debug("allReferringPages:", allReferringPages);
     return allReferringPages;
   }
@@ -2466,10 +2476,6 @@ export class DynamicContentSiteEditComponent implements OnInit, OnDestroy {
     } catch (error) {
       this.logger.warn("collectNestedAlbumIndexes failed:", error);
     }
-  }
-
-  public deletePagContentDisabled(): boolean {
-    return this.allReferringPages().length > 0;
   }
 
   async performCopyOrMoveAction() {
