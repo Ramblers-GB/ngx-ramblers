@@ -127,6 +127,8 @@ export function optionalAuthenticate() {
       if (user) {
         req.user = user;
         applyViewAs(req).then(() => next()).catch(error => res.status(error.status || 500).json({error: error.message}));
+      } else if (/^Bearer\s+\S+/i.test(req.headers?.authorization || "")) {
+        res.status(401).json({error: "Token expired or invalid"});
       } else {
         next();
       }

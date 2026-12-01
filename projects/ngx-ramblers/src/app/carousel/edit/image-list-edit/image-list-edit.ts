@@ -33,11 +33,13 @@ import {
   faCamera,
   faCircleCheck,
   faCircleExclamation,
+  faCommentDots,
   faCircleInfo,
   faCloudArrowUp,
   faCompress,
   faEraser,
   faFile,
+  faDownload,
   faImages,
   faRemove,
   faSave,
@@ -69,7 +71,8 @@ import {
   AlbumEditRole,
   AlbumContributor,
   contributorOwnsItem,
-  draftFiles
+  draftFiles,
+  isImageItem
 } from "../../../models/content-metadata.model";
 import { Tag } from "../../../models/tag.model";
 import { MemberResourcesPermissions } from "../../../models/member-resource.model";
@@ -114,6 +117,7 @@ import { ApiResponse } from "../../../models/api-response.model";
 import { isArray } from "es-toolkit/compat";
 import { EventType, MessageType, ProgressResponse } from "../../../models/websocket.model";
 import { uploadGroupEventType } from "../../../models/committee.model";
+import { extractErrorMessage } from "../../../functions/strings";
 
 @Component({
   selector: "app-image-list-edit",
@@ -256,6 +260,14 @@ import { uploadGroupEventType } from "../../../models/committee.model";
     .album-sticky-bar .album-sticky-bar-wide
       grid-column: 1 / -1
 
+    @media (min-width: 992px)
+      .album-sticky-bar
+        grid-template-columns: repeat(5, minmax(0, 1fr))
+        grid-auto-rows: 1fr
+        align-items: stretch
+        &:has(> :nth-child(6))
+          grid-template-columns: repeat(3, minmax(0, 1fr))
+
     :host.workflow-mode
       display: block
 
@@ -347,6 +359,9 @@ import { uploadGroupEventType } from "../../../models/committee.model";
       border-radius: var(--radius-3, 8px)
       background: rgba(249, 177, 4, 0.08)
 
+    .drafts-alert
+      padding: var(--space-3, 12px) calc(var(--space-3, 12px) + 1px)
+
     .cover-drop-zone.cdk-drop-list-dragging
       background: rgba(249, 177, 4, 0.2)
 
@@ -411,6 +426,16 @@ import { uploadGroupEventType } from "../../../models/committee.model";
       background: var(--rsm-panel-bg, white)
       cursor: pointer
       touch-action: pan-y
+
+    .image-reorder-document
+      display: flex
+      flex-direction: column
+      align-items: center
+      justify-content: center
+      gap: var(--space-2, 8px)
+      aspect-ratio: 4 / 3
+      color: var(--rsm-muted, rgb(110, 112, 115))
+      font-size: 0.75rem
 
     .image-reorder-preview:focus-visible
       outline: 3px solid var(--ramblers-colour-sunrise)
@@ -613,7 +638,7 @@ import { uploadGroupEventType } from "../../../models/committee.model";
         <ng-content select="[albumReport]"/>
       }
       <input #photosInput class="d-none" type="file" ng2FileSelect multiple
-             accept="image/*,image/heic,image/heif,.heic,.heif"
+             [attr.accept]="dropBox ? null : 'image/*,image/heic,image/heif,.heic,.heif'"
              (onFileSelected)="onFileSelectOrDropped($event)"
              [uploader]="uploader">
       <input #cameraInput class="d-none" type="file" ng2FileSelect
@@ -622,7 +647,7 @@ import { uploadGroupEventType } from "../../../models/committee.model";
              (onFileSelected)="onFileSelectOrDropped($event)"
              [uploader]="uploader">
       @if (albumEditorView === AlbumEditorView.PHOTOS) {
-      <h5 class="fw-bold mb-2">{{ stringUtils.pluraliseWithCount(filteredFiles.length, "photo") }}</h5>
+      <h5 class="fw-bold mb-2">{{ stringUtils.pluraliseWithCount(filteredFiles.length, dropBox ? "file" : "photo") }}</h5>
       <div class="row mb-3">
         <div class="col-12">
           <div #uploadZone
@@ -726,8 +751,8 @@ import { uploadGroupEventType } from "../../../models/committee.model";
         </div>
       </div>
       @if (albumEditorView === AlbumEditorView.PHOTOS && !contributor() && pendingDrafts().length > 0) {
-        <div class="alert alert-warning d-flex align-items-start gap-2 mb-3">
-          <fa-icon [icon]="faCircleExclamation" class="flex-shrink-0 mt-1"/>
+        <div class="alert alert-warning drafts-alert d-flex align-items-center gap-2 mb-3">
+          <fa-icon [icon]="faCircleExclamation" class="flex-shrink-0"/>
           <div class="flex-grow-1 min-w-0">
             <strong class="d-block">{{ stringUtils.pluraliseWithCount(pendingDrafts().length, "photo") }} awaiting approval</strong>
             <span>Added by members and hidden from visitors until approved. Approve each one below, or all at once, then save.</span>
@@ -769,8 +794,8 @@ import { uploadGroupEventType } from "../../../models/committee.model";
             <div class="copy-image-introduction">
               <img [src]="urlService.imageSourceFor(copySourceItem, contentMetadata)" [alt]="imageAlt(copySourceItem) || copySourceItem.image">
               <div>
-                <strong id="copy-image-title" class="d-block">Add a copy to another album</strong>
-                <p class="mb-0">The original photo and this album will not be changed. The destination receives its own image file and a copy of the title, date, event link and matching tags.</p>
+                <strong id="copy-image-title" class="d-block">{{ copyMove ? "Move to another album" : "Add a copy to another album" }}</strong>
+                <p class="mb-0">{{ copyMove ? "The photo is added to the destination album, with its title, date, event link and matching tags, and removed from this one." : "The original photo and this album will not be changed. The destination receives its own image file and a copy of the title, date, event link and matching tags." }}</p>
               </div>
             </div>
             <div class="copy-image-form">
@@ -778,8 +803,8 @@ import { uploadGroupEventType } from "../../../models/committee.model";
                 <div class="alert alert-success d-flex align-items-start" role="status">
                   <fa-icon class="me-2" [icon]="faCircleCheck"/>
                   <div>
-                    <strong class="d-block">Copy added</strong>
-                    A separate copy was added to {{ contentMetadataService.contentMetadataName({name: copyDestinationAlbumName}) }}.
+                    <strong class="d-block">{{ copyMove ? "Photo moved" : "Copy added" }}</strong>
+                    {{ copyMove ? "The photo was moved to" : "A separate copy was added to" }} {{ contentMetadataService.contentMetadataName({name: copyDestinationAlbumName}) }}.
                   </div>
                 </div>
                 <button type="button" class="btn btn-primary" (click)="cancelCopyToAlbum()">
@@ -806,7 +831,7 @@ import { uploadGroupEventType } from "../../../models/committee.model";
                   <button type="button" class="btn btn-primary" [disabled]="!copyDestinationAlbumName || copyInProgress"
                           (click)="confirmCopyToAlbum()">
                     <fa-icon [icon]="copyInProgress ? faSpinner : faAdd" [animation]="copyInProgress ? 'spin' : null"/>
-                    {{ copyInProgress ? "Adding copy" : "Add copy" }}
+                    {{ copyMove ? (copyInProgress ? "Moving" : "Move photo") : (copyInProgress ? "Adding copy" : "Add copy") }}
                   </button>
                   <button type="button" class="btn btn-quiet" [disabled]="copyInProgress" (click)="cancelCopyToAlbum()">
                     <fa-icon [icon]="faRemove"/>
@@ -854,16 +879,33 @@ import { uploadGroupEventType } from "../../../models/committee.model";
                (cdkDropListDropped)="imageOrderDropped($event)">
             @for (item of reorderPageImages; track metadataItemTracker($index, item); let index = $index) {
               <article class="image-reorder-item" cdkDrag [cdkDragData]="item" [cdkDragDisabled]="contributor() || photosWorking()">
-                <button type="button" class="image-reorder-preview" [disabled]="photosWorking()"
-                        [attr.aria-label]="'Open photo ' + (index + 1) + (item.text ? ': ' + item.text : '')" (click)="openPhoto(item)">
-                  <img loading="lazy" decoding="async" [src]="item.youtubeId ? youtubeService.thumbnailUrl(item.youtubeId, YouTubeQuality.HQ) : urlService.imageSourceFor(item, contentMetadata)" [alt]="imageAlt(item) || 'Photo ' + (index + 1)">
-                </button>
+                @if (isImageItem(item)) {
+                  <button type="button" class="image-reorder-preview" [disabled]="photosWorking()"
+                          [attr.aria-label]="'Open photo ' + (index + 1) + (item.text ? ': ' + item.text : '')" (click)="openPhoto(item)">
+                    <img loading="lazy" decoding="async" [src]="item.youtubeId ? youtubeService.thumbnailUrl(item.youtubeId, YouTubeQuality.HQ) : urlService.imageSourceFor(item, contentMetadata)" [alt]="imageAlt(item) || 'Photo ' + (index + 1)">
+                  </button>
+                } @else {
+                  <div class="image-reorder-document">
+                    <fa-icon [icon]="faFile" size="3x"/>
+                    <span>{{ item.fileSize ? numberUtils.humanFileSize(item.fileSize) : item.contentType }}</span>
+                  </div>
+                }
                 @if (isCoverImage(item)) {
                   <span class="image-reorder-cover-badge"><fa-icon [icon]="faBookOpen"/>Cover</span>
                 }
                 <div class="image-reorder-details">
                   <span class="image-reorder-name">{{ item.text || item.originalFileName || 'Photo ' + (index + 1) }}</span>
-                  @if (!contributor()) {
+                  @if (!isImageItem(item)) {
+                    @if (!item.base64Content) {
+                      <a class="btn btn-quiet btn-icon" [href]="urlService.imageSourceFor(item, contentMetadata)" target="_blank" rel="noopener"
+                         [attr.download]="item.originalFileName || null" tooltip="Download"
+                         [attr.aria-label]="'Download ' + (item.originalFileName || 'file')"><fa-icon [icon]="faDownload"/></a>
+                    }
+                    @if (!contributor() || item.base64Content) {
+                      <button type="button" class="btn btn-quiet btn-icon" [disabled]="photosWorking()" tooltip="Remove"
+                              [attr.aria-label]="'Remove ' + (item.originalFileName || 'file')" (click)="delete(item)"><fa-icon [icon]="faRemove"/></button>
+                    }
+                  } @else if (!contributor()) {
                     <button type="button" class="btn btn-quiet btn-icon" [disabled]="photosWorking() || !!item.youtubeId || !!item.draft"
                             [class.active]="isCoverImage(item)" [attr.aria-pressed]="isCoverImage(item)"
                             [attr.aria-label]="isCoverImage(item) ? 'Clear cover' : 'Use photo ' + (index + 1) + ' as cover'"
@@ -878,6 +920,11 @@ import { uploadGroupEventType } from "../../../models/committee.model";
                 @if (item.base64Content || item.draft) {
                   <div class="image-reorder-status"><fa-icon [icon]="item.base64Content ? faCloudArrowUp : faCircleExclamation" class="me-1"/>
                     {{ item.base64Content ? "Ready to save" : "Awaiting approval" }}
+                  </div>
+                }
+                @if (!contributor() && item.draft && (item.uploadedByName || item.uploadNote)) {
+                  <div class="image-reorder-status"><fa-icon [icon]="faCommentDots" class="me-1"/>
+                    {{ item.uploadedByName }}{{ item.uploadedByName && item.uploadNote ? ": " : "" }}{{ item.uploadNote ? "“" + item.uploadNote + "”" : "" }}
                   </div>
                 }
               </article>
@@ -919,7 +966,8 @@ import { uploadGroupEventType } from "../../../models/committee.model";
                         (delete)="delete($event)"
                         (moveUp)="moveUp($event)"
                         (moveDown)="moveDown($event)"
-                        (copyToAlbum)="startCopyToAlbum($event)">
+                        (copyToAlbum)="startCopyToAlbum($event)"
+                        (moveToAlbum)="startMoveToAlbum($event)">
         </app-image-edit>
         }
       }
@@ -978,6 +1026,8 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
   @Input() workflowMode = false;
   @Input() role: AlbumEditRole = AlbumEditRole.CURATOR;
   @Input() contributorIdentity: AlbumContributor | null = null;
+  @Input() uploadNote = "";
+  @Input() dropBox = false;
   @HostBinding("class.workflow-mode") get workflowModeClass(): boolean {
     return this.workflowMode;
   }
@@ -1043,6 +1093,7 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
   protected copyDestinationAlbumName: string = null;
   protected copyInProgress = false;
   protected copyCompleted = false;
+  protected copyMove = false;
   protected copyDestinationAlbumsLoading = false;
   private searchChangeObservable = new Subject<string>();
   private subscriptions: Subscription[] = [];
@@ -1060,9 +1111,12 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
   protected readonly faAdd = faAdd;
   protected readonly faBookOpen = faBookOpen;
   protected readonly faFile = faFile;
+  protected readonly faDownload = faDownload;
+  protected readonly isImageItem = isImageItem;
   protected readonly faTableCells = faTableCells;
   protected readonly faCircleCheck = faCircleCheck;
   protected readonly faCircleExclamation = faCircleExclamation;
+  protected readonly faCommentDots = faCommentDots;
   protected readonly faCircleInfo = faCircleInfo;
   protected readonly faImages = faImages;
   protected readonly faCamera = faCamera;
@@ -1218,7 +1272,7 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
             const unmatchedQueue: ContentMetadataItem[] = [...this.unsavedImages()];
             const matches: ContentMetadataItem[] = responses.map(response => {
               const baseResponseName = this.fileUtils.basename(response.uploadedFile.originalname)?.toLowerCase();
-              const matchedByBaseName = this.contentMetadata.files.find(item => {
+              const matchedByBaseName = unmatchedQueue.find(item => {
                 const baseOriginalName = this.fileUtils.basename(item.originalFileName || "")?.toLowerCase();
                 return baseOriginalName && baseOriginalName === baseResponseName;
               });
@@ -1386,7 +1440,7 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
         this.logger.info("metadata query complete for:", this.name);
         this.postMetadataRetrieveMapping();
       })
-      .catch(response => this.notify.error({title: "Failed to refresh images", message: response}))
+      .catch(response => this.notify.error({title: "Failed to refresh images", message: extractErrorMessage(response)}))
       .finally(() => {
         this.loadingAlbum = false;
         this.clearBusy();
@@ -1539,12 +1593,21 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
   saveAndExitCaption(): string {
     if (!this.workflowMode) {
       return "Save changes and exit";
+    } else if (this.dropBox) {
+      return this.contributor() ? "Send photos" : "Save album";
+    } else {
+      return this.isCompactViewport() ? "Save and return" : "Save and return to walk";
     }
-    return this.isCompactViewport() ? "Save and return" : "Save and return to walk";
   }
 
   exitWithoutSavingCaption(): string {
-    return this.workflowMode ? "Discard changes and return to walk" : "Discard changes and exit";
+    if (!this.workflowMode) {
+      return "Discard changes and exit";
+    } else if (this.dropBox) {
+      return "Discard changes";
+    } else {
+      return "Discard changes and return to walk";
+    }
   }
 
   private isCompactViewport(): boolean {
@@ -1584,7 +1647,7 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
           return;
         }
         this.exit.next(saved);
-      }).catch(response => this.notify.error({title: "Failed to save images", message: response}));
+      }).catch(response => this.notify.error({title: "Failed to save images", message: extractErrorMessage(response)}));
   }
 
   saveChanges(): Promise<ContentMetadata> {
@@ -1608,7 +1671,7 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
         return this.contentMetadata;
       })
       .catch(response => {
-        this.notify.error({title: "Failed to save changes", message: response});
+        this.notify.error({title: "Failed to save changes", message: extractErrorMessage(response)});
         return null;
       });
   }
@@ -1632,7 +1695,7 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
     this.pendingCoverItem = null;
     this.nonImageFiles = [];
     return this.refreshContentAndS3Metadata(this.name)
-      .catch(response => this.notify.error({title: "Failed to undo changes", message: response}));
+      .catch(response => this.notify.error({title: "Failed to undo changes", message: extractErrorMessage(response)}));
   }
 
   applyAllowEdits() {
@@ -1666,7 +1729,7 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
   approveAll(): void {
     this.pendingDrafts().forEach(item => item.draft = false);
     this.applyFilter();
-    this.notify.success({title: "Photos approved", message: "Save to make them visible to everyone"});
+    this.notify.success({title: "Photos approved", message: `Choose “${this.saveAndExitCaption()}” to make them visible to everyone.`});
   }
 
   saveOrUpdateSuccessful() {
@@ -1757,8 +1820,14 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
     this.contentMetadata.coverImage = null;
   }
 
+  protected startMoveToAlbum(item: ContentMetadataItem): void {
+    this.startCopyToAlbum(item);
+    this.copyMove = true;
+  }
+
   protected startCopyToAlbum(item: ContentMetadataItem): void {
     this.copySourceItem = item;
+    this.copyMove = false;
     this.copyDestinationAlbumName = null;
     this.copyDestinationAlbums = [];
     this.copyCompleted = false;
@@ -1783,6 +1852,7 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
 
   protected cancelCopyToAlbum(): void {
     this.copySourceItem = null;
+    this.copyMove = false;
     this.copyDestinationAlbumName = null;
     this.copyDestinationAlbums = [];
     this.copyCompleted = false;
@@ -1802,13 +1872,20 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
       try {
         await this.contentMetadataService.copyImageToAlbum(request);
         this.rememberCopyDestinationAlbum(this.copyDestinationAlbumName);
-        this.notify.success({
-          title: "Image copied",
-          message: `A separate copy was added to ${this.contentMetadataService.contentMetadataName({name: this.copyDestinationAlbumName} as ContentMetadata)}. The original image was not changed.`
-        });
+        const destinationName = this.contentMetadataService.contentMetadataName({name: this.copyDestinationAlbumName} as ContentMetadata);
+        if (this.copyMove) {
+          this.delete(this.copySourceItem);
+          const saved = await this.saveChanges();
+          if (!saved) {
+            throw new Error(`The photo was copied to ${destinationName}, but could not be removed from this album, so it is now in both.`);
+          }
+          this.notify.success({title: "Photo moved", message: `The photo was moved to ${destinationName}.`});
+        } else {
+          this.notify.success({title: "Image copied", message: `A separate copy was added to ${destinationName}. The original image was not changed.`});
+        }
         this.copyCompleted = true;
       } catch (error) {
-        this.notify.error({title: "Image copy failed", message: error});
+        this.notify.error({title: this.copyMove ? "Photo move failed" : "Image copy failed", message: error});
       } finally {
         this.copyInProgress = false;
       }
@@ -1939,6 +2016,7 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
       uploadedByName: item.uploadedByName || identity?.name,
       uploadedByEmail: item.uploadedByEmail || identity?.email,
       uploadedAt: item.uploadedAt || uploadedAt,
+      uploadNote: item.uploadNote || this.uploadNote?.trim() || undefined,
       draft: this.contributor()
     }));
     this.logger.info("insert:new items", initialisedItems, "before:", this.contentMetadata.files);
@@ -2091,22 +2169,32 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
           title: "Preparing photos",
           message: "Reading " + this.stringUtils.pluraliseWithCount(droppedCount, "photo")
         });
-        const prepared = await this.fileUtils.prepareDroppedFiles(fileList, this.contentMetadata.files || []);
-        this.base64Files = prepared.images;
+        const prepared = await this.fileUtils.prepareDroppedFiles(fileList, this.contentMetadata.files || [], !!this.dropBox);
+        const added: Base64File[] = [...prepared.images, ...(prepared.documents || [])];
+        const rejectedFiles: string[] = prepared.rejectedFiles || [];
+        const noun = this.dropBox ? "file" : "photo";
+        this.base64Files = added;
         this.nonImageFiles = [];
-        if (prepared.images.length === 0 && !prepared.skippedDuplicates) {
+        if (added.length === 0 && !prepared.skippedDuplicates && rejectedFiles.length === 0) {
           this.notify.warning({
-            title: "No photos added",
-            message: "None of the selected files could be prepared. Choose JPEG, PNG or HEIC photos and try again."
+            title: `No ${noun}s added`,
+            message: this.dropBox ? "None of the selected files could be read. Try again." : "None of the selected files could be prepared. Choose JPEG, PNG or HEIC photos and try again."
           });
-        } else if (prepared.images.length > 0) {
-          const inserted = await this.imageInsert(...prepared.images.map(item => this.fileUtils.contentMetadataItemFromBase64File(item)));
+        } else if (added.length > 0) {
+          const inserted = await this.imageInsert(...added.map(item => this.fileUtils.contentMetadataItemFromBase64File(item)));
           if (inserted) {
             this.notify.success({
-              title: "Photos ready",
-              message: `${this.stringUtils.pluraliseWithCount(prepared.images.length, "photo")} added. Save when you are done.`
+              title: this.dropBox ? "Files ready" : "Photos ready",
+              message: `${this.stringUtils.pluraliseWithCount(added.length, noun)} added. Save when you are done.`
             });
           }
+        }
+        if (rejectedFiles.length > 0) {
+          this.notify.warning({
+            title: "Some files can't be sent",
+            message: rejectedFiles.join(". "),
+            continue: true
+          });
         }
         if (prepared.skippedDuplicates > 0) {
           this.notify.warning({

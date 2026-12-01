@@ -180,6 +180,37 @@ describe("FileUtilsService", () => {
     expect(prepared.failedFiles).toEqual(["unreadable.jpeg", "corrupt.jpeg", "unsupported.heic"]);
   });
 
+  it("accepts documents for the drop box and rejects programs before reading them", async () => {
+    const service = TestBed.inject(FileUtilsService);
+    const pdf = new File(["pdf"], "newsletter.pdf", {type: "application/pdf"});
+    const word = new File(["doc"], "minutes.docx", {type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+    const program = new File(["exe"], "setup.exe", {type: "application/octet-stream"});
+    const read = vi.spyOn(service, "fileListToBase64Files").mockImplementation(async files => Array.from(files as File[]).map((file: File) => ({file, base64Content: btoa(file.name)})));
+    const checked = vi.spyOn(service, "checkedImageFromBase64File");
+
+    const prepared = await service.prepareDroppedFiles([pdf, word, program], [], true);
+
+    expect(read).toHaveBeenCalledWith([pdf, word]);
+    expect(prepared.documents.map(document => document.file.name)).toEqual(["newsletter.pdf", "minutes.docx"]);
+    expect(prepared.images).toEqual([]);
+    expect(prepared.failedFiles).toEqual([]);
+    expect(prepared.rejectedFiles).toEqual(["setup.exe: programs and scripts can't be sent"]);
+    expect(checked).not.toHaveBeenCalled();
+    expect(service.contentMetadataItemFromBase64File(prepared.documents[0])).toEqual(expect.objectContaining({contentType: "application/pdf", fileSize: 3}));
+  });
+
+  it("treats documents as failed photos outside the drop box", async () => {
+    const service = TestBed.inject(FileUtilsService);
+    const pdf = new File(["pdf"], "newsletter.pdf", {type: "application/pdf"});
+    vi.spyOn(service, "fileListToBase64Files").mockResolvedValue([{file: pdf, base64Content: btoa("pdf")}]);
+    vi.spyOn(service, "checkedImageFromBase64File").mockImplementation(async file => ({file, isImage: false}));
+
+    const prepared = await service.prepareDroppedFiles([pdf]);
+
+    expect(prepared.documents).toEqual([]);
+    expect(prepared.failedFiles).toEqual(["newsletter.pdf"]);
+  });
+
   it("skips a repeated HEIC before conversion even after the accepted photo has been resized", async () => {
     const service = TestBed.inject(FileUtilsService);
     const file = new File(["HEIC"], "photo.heic", {type: "image/heic"});

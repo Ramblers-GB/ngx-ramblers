@@ -467,6 +467,10 @@ export class PageContentActionsService {
     return row?.type === PageContentType.AREA_MAP;
   }
 
+  public isPhotoDropBox(row: PageContentRow): boolean {
+    return row?.type === PageContentType.PHOTO_DROP_BOX;
+  }
+
   public isMap(row: PageContentRow) {
     return row?.type === PageContentType.MAP;
   }

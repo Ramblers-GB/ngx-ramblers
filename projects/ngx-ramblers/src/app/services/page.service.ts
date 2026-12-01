@@ -1,7 +1,7 @@
 import {GroupEventSummary} from "../models/committee.model";
 import {PageContentService} from "./page-content.service";
-import {rowsWithin} from "../functions/map-location-markers";
-import {PageContentType} from "../models/content-text.model";
+import {navbarEventPage, navbarPagePaths} from "../functions/walks/walk-album-lookup";
+import {PageContent} from "../models/content-text.model";
 import {RamblersEventType} from "../models/ramblers-walks-manager.model";
 import { inject, Injectable, Injector, signal } from "@angular/core";
 import { Title } from "@angular/platform-browser";
@@ -56,13 +56,16 @@ export class PageService {
     return this.findPageForArea(this.urlService.area());
   }
 
+  async navbarPageContents(pages: Link[]): Promise<PageContent[]> {
+    const paths = navbarPagePaths(pages);
+    return paths.length ? this.injector.get(PageContentService).all({criteria: {path: {$in: paths}}}) : [];
+  }
+
   async eventPagesFor(types: RamblersEventType[]): Promise<Map<RamblersEventType, Link>> {
     const links = this.group?.pages || [];
-    const paths = links.map(link => (link.href || "").replace(/^\/+|\/+$/g, ""));
-    const pages = paths.length ? await this.injector.get(PageContentService).all({criteria: {path: {$in: paths}}}) : [];
+    const pages = await this.navbarPageContents(links);
     return types.reduce((result, type) => {
-      const page = links.find(link => pages.some(content => content.path === (link.href || "").replace(/^\/+|\/+$/g, "")
-        && rowsWithin(content.rows).some(row => row.type === PageContentType.EVENTS && row.events?.eventTypes?.includes(type))));
+      const page = navbarEventPage(links, pages, type);
       if (page) {
         result.set(type, page);
       }

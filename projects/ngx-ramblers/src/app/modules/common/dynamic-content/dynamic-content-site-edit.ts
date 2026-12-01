@@ -697,6 +697,13 @@ import { DateUtilsService } from "../../../services/date-utils.service";
                 @if (actions.isLocation(row)) {
                   <app-dynamic-content-site-edit-location [row]="row" [rowIndex]="rowIndex"/>
                 }
+                @if (actions.isPhotoDropBox(row)) {
+                  <div class="alert alert-warning mb-0">
+                    <fa-icon [icon]="faCircleExclamation"/>
+                    <strong class="ms-2">Send photos to the committee</strong>
+                    <div>Visitors to this page can send photos to the committee. Who can use it and which role is notified are set in the Photo drop box section of the walks settings.</div>
+                  </div>
+                }
                 @if (actions.isMigrationNote(row)) {
                   <app-dynamic-content-view-migration-note [row]="row"/>
                 }

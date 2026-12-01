@@ -5,6 +5,8 @@ import { Subscription } from "rxjs";
 import { NotificationConfig } from "../../../../models/mail.model";
 import { MailMessagingService } from "../../../../services/mail/mail-messaging.service";
 import { notificationConfigIdFieldFor } from "../../../../functions/event-type-notification-config";
+import { defaultPhotoAlbumBasePath } from "../../../../functions/walks/walk-album-lookup";
+import { PageService } from "../../../../services/page.service";
 import { EventLeaderContactMethod, EventPopulation, Organisation, SystemConfig } from "../../../../models/system.model";
 import { StringUtilsService } from "../../../../services/string-utils.service";
 import { enumKeyValues, enumValues, KEY_NULL_VALUE_NONE, KeyValue } from "../../../../functions/enums";
@@ -201,9 +203,12 @@ const FIELD_MAPPINGS: Record<string, EventTypeFieldMapping> = {
       <small class="form-text text-muted d-block">
         One path per line. New albums from a {{ eventTypeTitle.toLowerCase() }} are created under the first path as
         <code>&lt;base&gt;/&lt;year&gt;/&lt;slug&gt;</code>.
-        Extra lines are also searched when linking an existing album, for example
-        <code>walks/weekends-away</code>.
-        Leave blank for <code>{{ photoAlbumBasePathPlaceholder }}</code> (from the site nav).
+        Extra lines are also searched when linking an existing album.
+        @if (photoAlbumBasePathPlaceholder) {
+          Leave blank for <code>{{ photoAlbumBasePathPlaceholder }}</code>, from the navbar page that lists {{ eventTypeTitle.toLowerCase() }}s.
+        } @else {
+          No navbar page lists {{ eventTypeTitle.toLowerCase() }}s, so enter a path here before creating albums.
+        }
       </small>
     </div>`,
   imports: [FormsModule]
@@ -212,6 +217,7 @@ export class EventTypeSettingsComponent implements OnInit, OnDestroy {
 
   private committeeConfig = inject(CommitteeConfigService);
   private mailMessagingService = inject(MailMessagingService);
+  private pageService = inject(PageService);
   private subscriptions: Subscription[] = [];
   stringUtils = inject(StringUtilsService);
   notificationConfigsPlusNone: NotificationConfig[] = [];
@@ -230,14 +236,14 @@ export class EventTypeSettingsComponent implements OnInit, OnDestroy {
   fields: EventTypeFieldMapping;
   group: Organisation;
   eventTypeTitle: string;
-  photoAlbumBasePathPlaceholder = "walks/photos";
+  photoAlbumBasePathPlaceholder = "";
   photoAlbumPathsText = "";
 
   ngOnInit() {
     this.fields = FIELD_MAPPINGS[this.eventType];
     this.group = this.config.group;
     this.eventTypeTitle = this.stringUtils.asTitle(this.eventType);
-    this.photoAlbumBasePathPlaceholder = this.eventType === RamblersEventType.GROUP_EVENT ? "social/photos" : "walks/photos";
+    void this.refreshPhotoAlbumBasePathPlaceholder();
     this.applyDefaults();
     this.subscriptions.push(this.committeeConfig.committeeReferenceDataEvents().subscribe((data: CommitteeReferenceData) => {
       this.committeeRoles = uniqueCommitteeMembersByType(data.committeeMembers());
@@ -298,6 +304,11 @@ export class EventTypeSettingsComponent implements OnInit, OnDestroy {
       .filter(Boolean);
     (this.group as any)[this.fields.photoAlbumBasePath] = lines[0] || null;
     (this.group as any)[this.fields.photoAlbumExtraBasePaths] = lines.slice(1);
+  }
+
+  private async refreshPhotoAlbumBasePathPlaceholder(): Promise<void> {
+    const pageContents = await this.pageService.navbarPageContents(this.config?.group?.pages).catch(() => []);
+    this.photoAlbumBasePathPlaceholder = defaultPhotoAlbumBasePath(this.config, pageContents, this.eventType) || "";
   }
 
   private photoAlbumPathsFromGroup(): string {

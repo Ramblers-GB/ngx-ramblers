@@ -714,6 +714,7 @@ export enum PageContentType {
   SHARED_FRAGMENT = "shared-fragment",
   LOCATION = "location",
   MIGRATION_NOTE = "migration-note",
+  PHOTO_DROP_BOX = "photo-drop-box",
 }
 
 export const MIGRATION_NOTE_SOURCE_IDENTIFIER = "migration-note";

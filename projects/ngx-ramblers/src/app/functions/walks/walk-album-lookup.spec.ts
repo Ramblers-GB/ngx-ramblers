@@ -1,8 +1,12 @@
 import { PageContentType } from "../../models/content-text.model";
+import { RamblersEventType } from "../../models/ramblers-walks-manager.model";
 import {
   albumRowMatchesEventDate,
   albumRowReferencesEvent,
   normalisedAlbumBasePaths,
+  defaultPhotoAlbumBasePath,
+  navbarPagePaths,
+  photoAlbumLookupPrefixes,
   preferredWalkAlbumPage,
   walkAlbumEventIds
 } from "./walk-album-lookup";
@@ -58,5 +62,38 @@ describe("walk-album-lookup", () => {
       }
     ] as any, ["new-id"], 1746831600000);
     expect(chosen?.path).toEqual("walks/weekends-away/shropshire-may-2025/day-2");
+  });
+
+  const eventsRow = (eventType: RamblersEventType) => ({type: PageContentType.EVENTS, events: {eventTypes: [eventType]}});
+
+  it("puts walk and event albums under the navbar pages that list them, ignoring the header buttons", () => {
+    const config = {
+      group: {pages: [{title: "Home", href: ""}, {title: "Rambles", href: "rambles"}, {title: "Get Together", href: "/get-together/"}]},
+      header: {navigationButtons: [{title: "Current Group Site", href: "https://www.ramblers.org.uk/go-walking/ramblers-groups/finchley-hornsey-group"}]}
+    } as any;
+    const pageContents = [
+      {path: "rambles", rows: [{type: PageContentType.TEXT, columns: [{rows: [eventsRow(RamblersEventType.GROUP_WALK)]}]}]},
+      {path: "get-together", rows: [eventsRow(RamblersEventType.GROUP_EVENT)]}
+    ] as any;
+    expect(defaultPhotoAlbumBasePath(config, pageContents, RamblersEventType.GROUP_WALK)).toEqual("rambles/photos");
+    expect(defaultPhotoAlbumBasePath(config, pageContents, RamblersEventType.GROUP_EVENT)).toEqual("get-together/photos");
+  });
+
+  it("ignores navbar links to other websites", () => {
+    const config = {group: {pages: [{title: "Find a walk", href: "https://www.ramblers.org.uk/go-walking"}]}} as any;
+    const pageContents = [{path: "https://www.ramblers.org.uk/go-walking", rows: [eventsRow(RamblersEventType.GROUP_WALK)]}] as any;
+    expect(navbarPagePaths(config.group.pages)).toEqual([]);
+    expect(defaultPhotoAlbumBasePath(config, pageContents, RamblersEventType.GROUP_WALK)).toBeNull();
+  });
+
+  it("has no album path when no navbar page lists the event type and none is configured", () => {
+    const config = {group: {pages: [{title: "Walks", href: "walks"}]}} as any;
+    expect(photoAlbumLookupPrefixes(config, [{path: "walks", rows: []}] as any, RamblersEventType.GROUP_WALK)).toEqual([]);
+  });
+
+  it("prefers configured album paths over the navbar", () => {
+    const config = {group: {pages: [{title: "Walks", href: "walks"}], walkPhotoAlbumBasePath: "/gallery/walks/"}} as any;
+    const pageContents = [{path: "walks", rows: [eventsRow(RamblersEventType.GROUP_WALK)]}] as any;
+    expect(photoAlbumLookupPrefixes(config, pageContents, RamblersEventType.GROUP_WALK)).toEqual(["gallery/walks"]);
   });
 });

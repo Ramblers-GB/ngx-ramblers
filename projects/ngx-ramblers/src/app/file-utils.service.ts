@@ -15,6 +15,9 @@ import {
   FileType,
   FileTypeAttributes,
   fileTypeAttributes,
+  contentTypeForExtension,
+  dropBoxFileRejection,
+  fileNameExtension,
 } from "./models/content-metadata.model";
 import { AwsFileData } from "./models/aws-object.model";
 import { base64ToFile } from "ngx-image-cropper";
@@ -87,13 +90,21 @@ export class FileUtilsService {
     }
   }
 
-  public async prepareDroppedFiles(fileList: FileList | File[], existingFiles: ContentMetadataItem[] = []): Promise<PreparedDroppedImages> {
+  public isDocumentFile(file: File | null): boolean {
+    return !this.isHeicFile(file) && !this.fileTypeAttributesForFile(file) && !(file?.type || "").toLowerCase().startsWith("image/");
+  }
+
+  public async prepareDroppedFiles(fileList: FileList | File[], existingFiles: ContentMetadataItem[] = [], acceptAnyFile = false): Promise<PreparedDroppedImages> {
     const files: File[] = Array.from(fileList || []);
-    const allBase64Files: Base64File[] = await this.fileListToBase64Files(files);
-    const unread = Math.max(0, files.length - allBase64Files.length);
+    const rejections: string[] = acceptAnyFile ? files.map(file => dropBoxFileRejection(file.name, file.size)) : files.map(() => null);
+    const accepted: File[] = files.filter((file, index) => !rejections[index]);
+    const rejectedFiles: string[] = rejections.filter(Boolean);
+    const allBase64Files: Base64File[] = await this.fileListToBase64Files(accepted);
+    const unread = Math.max(0, accepted.length - allBase64Files.length);
     const unique = await this.imageDuplicatesService.uniqueFilesFrom(allBase64Files, existingFiles);
+    const documents: Base64File[] = acceptAnyFile ? unique.files.filter(file => this.isDocumentFile(file.file)) : [];
     const checkedResults: CheckedImage[] = [];
-    for (const file of unique.files) {
+    for (const file of unique.files.filter(file => !documents.includes(file))) {
       const datedFile = {...file, dateTaken: await this.photoDateTaken(file.file)};
       checkedResults.push(await this.checkedImageFromBase64File(datedFile));
     }
@@ -102,10 +113,10 @@ export class FileUtilsService {
     const skippedHeic = skippedHeicFiles.length;
     const readFiles = new Set(allBase64Files.map(item => item.file));
     const failedFiles = [
-      ...files.filter(file => !readFiles.has(file)).map(file => file.name),
+      ...accepted.filter(file => !readFiles.has(file)).map(file => file.name),
       ...checkedResults.filter(result => !result.isImage).map(result => result.file.file.name)
     ];
-    return {images, failedFiles, skippedHeic, skippedHeicFiles, unread, skippedDuplicates: unique.skippedDuplicates};
+    return {images, documents, failedFiles, rejectedFiles, skippedHeic, skippedHeicFiles, unread, skippedDuplicates: unique.skippedDuplicates};
   }
 
   private async photoDateTaken(file: File): Promise<number | null> {
@@ -393,7 +404,9 @@ export class FileUtilsService {
   }
 
   public contentMetadataItemFromBase64File(base64File: Base64File): ContentMetadataItem {
+    const document = this.isDocumentFile(base64File.file);
     return {
+      ...(document ? {contentType: base64File.file.type || contentTypeForExtension(fileNameExtension(base64File.file.name)), fileSize: base64File.file.size} : {}),
       eventId: null,
       dateSource: "upload",
       date: base64File.dateTaken || this.dateUtils.asDateTime(base64File.file.lastModified).toMillis(),

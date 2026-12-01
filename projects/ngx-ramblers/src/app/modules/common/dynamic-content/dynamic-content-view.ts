@@ -23,6 +23,7 @@ import { AreaMap } from "../../../pages/area-map/area-map";
 import { DynamicContentViewMap } from "./dynamic-content-view-map";
 import { DynamicContentViewRoute } from "./dynamic-content-view-route";
 import { DynamicContentViewLocation } from "./dynamic-content-view-location";
+import { DynamicContentViewPhotoDropBox } from "./dynamic-content-view-photo-drop-box";
 import { FragmentService } from "../../../services/fragment.service";
 import { DynamicContentViewIndex } from "./dynamic-content-view-index";
 import { DynamicContentViewMigrationNote } from "./dynamic-content-view-migration-note";
@@ -75,6 +76,9 @@ import { DocumentationLinksComponent } from "../documentation-links/documentatio
           @if (actions.isAreaMap(row)) {
             <app-area-map [row]="row" [pageContent]="viewablePageContent"/>
           }
+          @if (actions.isPhotoDropBox(row)) {
+            <app-dynamic-content-view-photo-drop-box [row]="row" [pageContent]="viewablePageContent"/>
+          }
           @if (actions.isMap(row)) {
             <app-dynamic-content-view-map [row]="row" [pageContent]="viewablePageContent"/>
           }
@@ -113,7 +117,7 @@ import { DocumentationLinksComponent } from "../documentation-links/documentatio
         </app-documentation-links>
       }`,
     styleUrls: ["./dynamic-content.sass"],
-  imports: [DocumentationLinksComponent, DynamicContentViewMigrationNote, ActionButtons, CommitteeDocumentsRow, DynamicContentViewTextRow, DynamicContentViewCarousel, DynamicContentViewIndex, DynamicContentViewAlbum, EventsRow, FontAwesomeModule, AreaMap, DynamicContentViewMap, DynamicContentViewRoute, DynamicContentViewLocation]
+  imports: [DocumentationLinksComponent, DynamicContentViewMigrationNote, ActionButtons, CommitteeDocumentsRow, DynamicContentViewTextRow, DynamicContentViewCarousel, DynamicContentViewIndex, DynamicContentViewAlbum, EventsRow, FontAwesomeModule, AreaMap, DynamicContentViewMap, DynamicContentViewRoute, DynamicContentViewLocation, DynamicContentViewPhotoDropBox]
 })
 export class DynamicContentViewComponent implements OnInit, AfterViewInit, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("DynamicContentViewComponent", NgxLoggerLevel.ERROR);

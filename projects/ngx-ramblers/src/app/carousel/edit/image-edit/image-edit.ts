@@ -37,6 +37,7 @@ import {
   faCircleExclamation,
   faCopy,
   faCropSimple,
+  faFolderOpen,
   faImage,
   faLink,
   faLinkSlash,
@@ -174,6 +175,11 @@ import { YoutubeInputComponent } from "../../../modules/common/youtube-input/you
                   <app-badge-button fullWidth noRightMargin [disabled]="editActive || !item.image || !!item.youtubeId"
                                     [icon]="faCopy" caption="Add to another album"
                                     (click)="copyToAlbum.emit(item)"/>
+                </div>
+                <div class="col-6 col-lg-4">
+                  <app-badge-button fullWidth noRightMargin [disabled]="editActive || !item.image || !!item.youtubeId"
+                                    [icon]="faFolderOpen" caption="Move to another album"
+                                    (click)="moveToAlbum.emit(item)"/>
                 </div>
                 <div class="col-6 col-lg-4">
                   <app-badge-button fullWidth noRightMargin [disabled]="editActive || !item.cropperPosition"
@@ -390,6 +396,7 @@ export class ImageEditComponent implements OnInit {
   @Output() imageInsert: EventEmitter<ContentMetadataItem> = new EventEmitter();
   @Output() imageEdit: EventEmitter<ContentMetadataItem> = new EventEmitter();
   @Output() copyToAlbum: EventEmitter<ContentMetadataItem> = new EventEmitter();
+  @Output() moveToAlbum: EventEmitter<ContentMetadataItem> = new EventEmitter();
   @Output() approve: EventEmitter<ContentMetadataItem> = new EventEmitter();
   @Input() selectedCover: ContentMetadataItem | null = null;
   @Output() coverChange = new EventEmitter<ContentMetadataItem>();
@@ -420,6 +427,7 @@ export class ImageEditComponent implements OnInit {
   protected readonly faAngleDown = faAngleDown;
   protected readonly faBook = faBook;
   protected readonly faCopy = faCopy;
+  protected readonly faFolderOpen = faFolderOpen;
   protected readonly faCropSimple = faCropSimple;
   protected readonly faLink = faLink;
   protected readonly faLinkSlash = faLinkSlash;

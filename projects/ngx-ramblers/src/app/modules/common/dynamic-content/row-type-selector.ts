@@ -41,7 +41,10 @@ export class RowTypeSelectorComponent {
   displayValue(value: string): string {
     if (value === PageContentType.ALBUM_INDEX) {
       return "Index";
+    } else if (value === PageContentType.PHOTO_DROP_BOX) {
+      return "Send photos to the committee";
+    } else {
+      return this.stringUtils.asTitle(value);
     }
-    return this.stringUtils.asTitle(value);
   }
 }

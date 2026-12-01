@@ -181,7 +181,8 @@ export enum AlbumPanelPresentation {
 
 export enum WalkAlbumWorkflowStage {
   PHOTOS = "photos",
-  SHARE = "share"
+  SHARE = "share",
+  CONFIRMED = "confirmed"
 }
 
 export function isDraftItem(item: ContentMetadataItem): boolean {
@@ -253,6 +254,32 @@ export interface ContentMetadataItem extends WithMongoId, HasEventId {
   uploadedByEmail?: string;
   uploadedAt?: number;
   draft?: boolean;
+  uploadNote?: string;
+  contentType?: string;
+  fileSize?: number;
+}
+
+export const DROP_BOX_MAX_FILE_BYTES = 50 * 1024 * 1024;
+
+export const DROP_BOX_BLOCKED_EXTENSIONS: string[] = ["apk", "app", "bat", "cmd", "com", "cpl", "dll", "dmg", "exe", "hta", "jar", "js", "jse", "lnk", "msi", "msp", "pif", "pkg", "ps1", "reg", "scr", "sh", "vb", "vbe", "vbs", "ws", "wsf", "wsh"];
+
+export function fileNameExtension(name: string): string {
+  const match = /\.([^.\\/]+)$/.exec(name || "");
+  return match ? match[1].toLowerCase() : "";
+}
+
+export function dropBoxFileRejection(name: string, size: number): string | null {
+  if (DROP_BOX_BLOCKED_EXTENSIONS.includes(fileNameExtension(name))) {
+    return `${name}: programs and scripts can't be sent`;
+  } else if (size > DROP_BOX_MAX_FILE_BYTES) {
+    return `${name}: larger than ${DROP_BOX_MAX_FILE_BYTES / (1024 * 1024)} MB`;
+  } else {
+    return null;
+  }
+}
+
+export function isImageItem(item: ContentMetadataItem): boolean {
+  return !!item?.youtubeId || !item?.contentType || item.contentType.startsWith("image/");
 }
 
 export interface AlbumContributor {
@@ -333,6 +360,8 @@ export interface PreparedDroppedImages {
   skippedHeicFiles: string[];
   unread: number;
   skippedDuplicates: number;
+  documents: Base64File[];
+  rejectedFiles: string[];
 }
 
 export interface UniqueImageFiles {

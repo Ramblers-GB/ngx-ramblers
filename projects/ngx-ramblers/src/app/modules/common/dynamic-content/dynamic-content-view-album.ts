@@ -17,7 +17,7 @@ import { SocialShareAlbumComponent } from "../../../carousel/edit/social-share-a
 import { SocialPostLinksComponent } from "../../../album/view/social-post-links";
 import { RootFolder } from "../../../models/system.model";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faChevronDown, faChevronUp, faCircleExclamation, faImages, faShareNodes } from "@fortawesome/free-solid-svg-icons";
+import { faChevronDown, faChevronUp, faImages, faShareNodes } from "@fortawesome/free-solid-svg-icons";
 import { BroadcastService } from "../../../services/broadcast-service";
 import { EventSlugResolverService } from "../../../services/walks-and-events/event-slug-resolver.service";
 import { NamedEventType } from "../../../models/broadcast.model";
@@ -25,6 +25,7 @@ import { SocialPublishService } from "../../../services/social/social-publish.se
 import { CreateWalkAlbumService } from "../../../services/walks/create-walk-album.service";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { WalkAlbumWorkflow } from "./walk-album-workflow";
+import { AlbumDraftsAlert } from "./album-drafts-alert";
 
 @Component({
   selector: "app-dynamic-content-view-album",
@@ -94,12 +95,6 @@ import { WalkAlbumWorkflow } from "./walk-album-workflow";
     .share-panel-shell
       margin-bottom: 1.25rem
 
-    .album-drafts-alert
-      display: flex
-      align-items: flex-start
-      gap: 0.5rem
-      margin: 0 0 1rem
-
     @media (max-width: 767.98px)
       .share-toggle-bar
         align-items: stretch
@@ -119,16 +114,11 @@ import { WalkAlbumWorkflow } from "./walk-album-workflow";
       <div [class]="actions.rowClasses(row)">
         @if (walkAlbum() && role === AlbumEditRole.CURATOR && pendingDraftCount > 0) {
           <div class="col-sm-12">
-            <div class="alert alert-warning album-drafts-alert">
-              <fa-icon [icon]="faCircleExclamation" class="flex-shrink-0 mt-1"/>
-              <div class="flex-grow-1 min-w-0">
-                <strong class="d-block">{{ pendingDraftCount }} {{ pendingDraftCount === 1 ? "photo is" : "photos are" }} awaiting approval</strong>
-                <span>Members have added photos to this album. They stay hidden from visitors until you approve them.</span>
-              </div>
-              <button type="button" class="btn btn-primary btn-sm flex-shrink-0" (click)="openWorkflow()">
-                <fa-icon [icon]="faImages" class="me-2"/>Review photos
-              </button>
-            </div>
+            <app-album-drafts-alert
+              [title]="pendingDraftCount + (pendingDraftCount === 1 ? ' photo is' : ' photos are') + ' awaiting approval'"
+              message="Members have added photos to this album. They stay hidden from visitors until you approve them."
+              buttonLabel="Review photos"
+              (review)="openWorkflow()"/>
           </div>
         }
         @if (row.carousel.showTitle && row.carousel.albumView !== AlbumView.BACKGROUNDS) {
@@ -211,14 +201,13 @@ import { WalkAlbumWorkflow } from "./walk-album-workflow";
         </div>
       </div>
     }`,
-  imports: [MarkdownComponent, CardImageComponent, AlbumComponent, DisplayDayPipe, SocialShareAlbumComponent, SocialPostLinksComponent, FontAwesomeModule, WalkAlbumWorkflow]
+  imports: [MarkdownComponent, CardImageComponent, AlbumComponent, DisplayDayPipe, SocialShareAlbumComponent, SocialPostLinksComponent, FontAwesomeModule, WalkAlbumWorkflow, AlbumDraftsAlert]
 })
 export class DynamicContentViewAlbum implements OnInit, OnDestroy {
   protected readonly AlbumView = AlbumView;
   protected readonly faShareNodes = faShareNodes;
   protected readonly faChevronDown = faChevronDown;
   protected readonly faChevronUp = faChevronUp;
-  protected readonly faCircleExclamation = faCircleExclamation;
   protected readonly faImages = faImages;
   protected readonly AlbumEditRole = AlbumEditRole;
   public role: AlbumEditRole | null = null;

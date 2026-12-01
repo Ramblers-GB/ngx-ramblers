@@ -29,6 +29,7 @@ export enum SystemSettingsTab {
   VOLUNTEERS = "Volunteers",
   SCHEDULED_TASKS = "Scheduled Tasks",
   VIDEO_MEETINGS = "Video Meetings",
+  PHOTO_DROP_BOX = "Photo drop box",
   RELEASE_NOTE_UPDATES = "Release Note Updates",
   DIAGNOSTICS = "Diagnostics",
 }
@@ -457,8 +458,17 @@ export interface SystemConfig {
   }
   volunteers?: VolunteerSettingsConfig;
   videoMeetings?: VideoMeetingsConfig;
+  photoDropBox?: PhotoDropBoxConfig;
   emoji?: EmojiSettings;
   activeChangelogCollection?: string;
+}
+
+export const DEFAULT_PHOTO_DROP_BOX_ALBUM_NAME = "photo-drop-box";
+
+export interface PhotoDropBoxConfig {
+  albumName?: string;
+  notifyRoleType?: string;
+  accessLevel?: AccessLevel;
 }
 
 export interface VolunteerSettingsConfig {

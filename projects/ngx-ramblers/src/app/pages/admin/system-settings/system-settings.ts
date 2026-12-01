@@ -36,6 +36,7 @@ import { SystemMeetupSettingsComponent } from "./external/system-meetup-settings
 import { SystemRecaptchaSettingsComponent } from "./external/system-recaptcha-settings";
 import { SystemGoogleAnalyticsSettings } from "./google-analytics/system-google-analytics-settings";
 import { SystemVideoMeetingsSettings } from "./video-meetings/system-video-meetings-settings";
+import { SystemPhotoDropBoxSettings } from "./photo-drop-box/system-photo-drop-box-settings";
 import { SystemGoogleSearchConsoleSettings } from "./google-search-console/system-google-search-console-settings";
 import { SystemOsMapsSettings } from "./os-maps/system-os-maps-settings";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
@@ -410,6 +411,13 @@ import { MemberResourcesReferenceDataService } from "../../../services/member/me
                     <app-system-video-meetings-settings [config]="config"/>
                   </div>
                 </tab>
+                <tab heading="{{enumValueForKey(SystemSettingsTab, SystemSettingsTab.PHOTO_DROP_BOX)}}"
+                     [active]="tabActive(SystemSettingsTab.PHOTO_DROP_BOX)"
+                     (selectTab)="selectTab(SystemSettingsTab.PHOTO_DROP_BOX)">
+                  <div class="img-thumbnail thumbnail-admin-edit">
+                    <app-system-photo-drop-box-settings [config]="config"/>
+                  </div>
+                </tab>
                 @if (platformAdminEnabled) {
                   <tab heading="{{enumValueForKey(SystemSettingsTab, SystemSettingsTab.RELEASE_NOTE_UPDATES)}}"
                        [active]="tabActive(SystemSettingsTab.RELEASE_NOTE_UPDATES)"
@@ -452,7 +460,7 @@ import { MemberResourcesReferenceDataService } from "../../../services/member/me
           </div>
         </div>
       </app-page>`,
-  imports: [PageComponent, TabsetComponent, TabDirective, FormsModule, LinksEditComponent, ImageSettings, ColourSelectorComponent, InstagramSettings, FlickrSettings, SystemRecaptchaSettingsComponent, SystemGoogleAnalyticsSettings, SystemGoogleSearchConsoleSettings, SystemOsMapsSettings, SystemGoogleMapsSettingsComponent, FontAwesomeModule, AreaAndGroupSettingsComponent, ImageSettings, ImageCollectionSettingsComponent, RamblersSettings, InstagramSettings, SystemMeetupSettingsComponent, RamblersSettings, GlobalStyles, SystemAreaMapSyncComponent, SectionToggle, SystemCloudflareSettingsComponent, SystemCloudflareWebAnalyticsSettings, CloudflareWebAnalyticsDashboard, FooterLinkSetting, SocialFeedStyleSelectComponent, SalesforceSettings, MemberSyncPolicySettings, ScheduledTasksComponent, SystemLogsSettingsComponent, SystemMemorySettingsComponent, IntegrationWorkerQueueComponent, MemberBulkLoadAuditSettingsComponent, FormSaveActionsComponent, SystemSocialPublishingSettings, VolunteerSettings, VolunteerRoleCategories, SystemVideoMeetingsSettings, ReleaseNoteUpdateSettings]
+  imports: [PageComponent, TabsetComponent, TabDirective, FormsModule, LinksEditComponent, ImageSettings, ColourSelectorComponent, InstagramSettings, FlickrSettings, SystemRecaptchaSettingsComponent, SystemGoogleAnalyticsSettings, SystemGoogleSearchConsoleSettings, SystemOsMapsSettings, SystemGoogleMapsSettingsComponent, FontAwesomeModule, AreaAndGroupSettingsComponent, ImageSettings, ImageCollectionSettingsComponent, RamblersSettings, InstagramSettings, SystemMeetupSettingsComponent, RamblersSettings, GlobalStyles, SystemAreaMapSyncComponent, SectionToggle, SystemCloudflareSettingsComponent, SystemCloudflareWebAnalyticsSettings, CloudflareWebAnalyticsDashboard, FooterLinkSetting, SocialFeedStyleSelectComponent, SalesforceSettings, MemberSyncPolicySettings, ScheduledTasksComponent, SystemLogsSettingsComponent, SystemMemorySettingsComponent, IntegrationWorkerQueueComponent, MemberBulkLoadAuditSettingsComponent, FormSaveActionsComponent, SystemSocialPublishingSettings, VolunteerSettings, VolunteerRoleCategories, SystemVideoMeetingsSettings, SystemPhotoDropBoxSettings, ReleaseNoteUpdateSettings]
 })
 export class SystemSettingsComponent implements OnInit, OnDestroy {
 

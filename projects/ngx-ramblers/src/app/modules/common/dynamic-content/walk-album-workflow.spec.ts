@@ -26,7 +26,7 @@ class ReportEditorStub {
   @Output() changed = new EventEmitter<ContentText>();
 }
 
-@Component({selector: "app-image-list-edit", template: "<ng-content/>", inputs: ["name", "workflowMode", "role", "contributorIdentity"]})
+@Component({selector: "app-image-list-edit", template: "<ng-content/>", inputs: ["name", "workflowMode", "role", "contributorIdentity", "uploadNote", "dropBox"]})
 class PhotosStub {
   @Output() exit = new EventEmitter();
 }
@@ -43,7 +43,7 @@ describe("assisted album report", () => {
         {provide: PageContentService, useValue: {createOrUpdate: savePage}},
         {provide: ContentMetadataService, useValue: {}},
         {provide: SystemConfigService, useValue: {events: () => of({})}},
-        {provide: CreateWalkAlbumService, useValue: {}},
+        {provide: CreateWalkAlbumService, useValue: {isPhotoDropBoxAlbum: () => false}},
         {provide: SiteEditService, useValue: {}},
         {provide: MemberLoginService, useValue: {memberLoggedIn: () => false}}
       ]

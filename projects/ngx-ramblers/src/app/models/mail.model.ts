@@ -559,11 +559,12 @@ export const EMAIL_TEMPLATES: Record<EmailTemplateName, EmailTemplateDefinition>
 };
 
 export interface WalkPhotosAddedNotificationRequest {
-  walkId: string;
+  walkId?: string;
   albumPath: string;
   photoCount: number;
   contributorName?: string;
   contributorEmail?: string;
+  note?: string;
 }
 
 export interface WalkPhotosAddedNotificationResponse {

@@ -127,6 +127,13 @@ export class ContentMetadataService {
     return apiResponse.response;
   }
 
+  async ensurePhotoDropBoxAlbum(): Promise<ContentMetadata> {
+    const apiResponse = await this.commonDataService.responseFrom(this.logger, this.http.post<ContentMetadataApiResponse>(`${this.BASE_URL}/photo-drop-box`, {}), this.contentMetadataSubject);
+    this.albumCataloguePromise = null;
+    return apiResponse.response;
+  }
+
+
   async update(contentMetaData: ContentMetadata): Promise<ContentMetadata> {
     this.logger.debug("updating", contentMetaData);
     const apiResponse = await this.commonDataService.responseFrom(this.logger, this.http.put<ContentMetadataApiResponse>(this.BASE_URL + "/" + contentMetaData.id, contentMetaData), this.contentMetadataSubject);

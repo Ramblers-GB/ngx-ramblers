@@ -149,7 +149,7 @@ describe("ImageListEditComponent photo preparation", () => {
 
     await component.onFileSelectOrDropped(files);
 
-    expect(component["fileUtils"].prepareDroppedFiles).toHaveBeenCalledWith(files, expect.any(Array));
+    expect(component["fileUtils"].prepareDroppedFiles).toHaveBeenCalledWith(files, expect.any(Array), false);
     expect(component["unsavedImages"]().map(item => item.originalFileName)).toEqual(["photo-1.heic", "photo-3.heic", "photo-100.jpg"]);
     expect(component["notify"].warning).toHaveBeenCalledWith(expect.objectContaining({title: "Some photos could not be added"}));
     expect(component["preparingPhotos"]).toBe(false);

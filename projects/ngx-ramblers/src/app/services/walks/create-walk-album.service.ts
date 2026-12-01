@@ -5,11 +5,12 @@ import { NgxLoggerLevel } from "ngx-logger";
 import { ExtendedGroupEvent } from "../../models/group-event.model";
 import { AlbumEditRole, ContentMetadata, ContentMetadataItem, draftFiles, publishedFiles, WalkAlbumLink } from "../../models/content-metadata.model";
 import { ContentTemplateType, PageContent, PageContentRow, PageContentType, USER_TEMPLATES_PATH_PREFIX } from "../../models/content-text.model";
-import { RootFolder, SystemConfig } from "../../models/system.model";
+import { DEFAULT_PHOTO_DROP_BOX_ALBUM_NAME, RootFolder, SystemConfig } from "../../models/system.model";
 import { ContentMetadataService } from "../content-metadata.service";
 import { PageContentService } from "../page-content.service";
 import { PageContentActionsService } from "../page-content-actions.service";
 import { UrlService } from "../url.service";
+import { PageService } from "../page.service";
 import { DateUtilsService } from "../date-utils.service";
 import { SystemConfigService } from "../system/system-config.service";
 import { AiService } from "../ai/ai.service";
@@ -18,7 +19,7 @@ import { RamblersEventType } from "../../models/ramblers-walks-manager.model";
 import { memberLeadsWalk, walkLeaderFirstNameForAlbumThanks } from "../../functions/walks/walk-leader-fields";
 import {
   albumRowReferencesEvent,
-  normalisedAlbumBasePaths,
+  photoAlbumLookupPrefixes,
   preferredWalkAlbumPage,
   walkAlbumEventIds
 } from "../../functions/walks/walk-album-lookup";
@@ -53,6 +54,7 @@ export class CreateWalkAlbumService {
   private walksConfigService = inject(WalksConfigService);
   private walksAndEventsService = inject(WalksAndEventsService);
   private http = inject(HttpClient);
+  private pageService = inject(PageService);
   private config: SystemConfig;
   private readonly WALK_ALBUM_TEMPLATE_PATH = `${USER_TEMPLATES_PATH_PREFIX}walk-album`;
 
@@ -60,9 +62,37 @@ export class CreateWalkAlbumService {
     this.systemConfigService.events().subscribe(config => this.config = config);
   }
 
-  photoContributionAllowed(): boolean {
-    const accessLevel = this.walksConfigService.walksConfig()?.walkPhotoContributionAccessLevel ?? AccessLevel.LOGGED_IN_MEMBER;
+  photoContributionAllowed(accessLevel: AccessLevel = this.walksConfigService.walksConfig()?.walkPhotoContributionAccessLevel ?? AccessLevel.LOGGED_IN_MEMBER): boolean {
     return !!this.memberResourcesReferenceData.accessLevelFor(accessLevel)?.filter();
+  }
+
+  photoDropBoxAccessLevel(): AccessLevel {
+    const walksConfig = this.walksConfigService.walksConfig();
+    return this.config?.photoDropBox?.accessLevel ?? walksConfig?.walkPhotoContributionAccessLevel ?? AccessLevel.LOGGED_IN_MEMBER;
+  }
+
+  photoDropBoxRole(): AlbumEditRole | null {
+    if (this.curator()) {
+      return AlbumEditRole.CURATOR;
+    } else if (this.photoContributionAllowed(this.photoDropBoxAccessLevel())) {
+      return AlbumEditRole.CONTRIBUTOR;
+    } else {
+      return null;
+    }
+  }
+
+  photoDropBoxAlbumName(): string {
+    const albumName = this.config?.photoDropBox?.albumName?.trim() || DEFAULT_PHOTO_DROP_BOX_ALBUM_NAME;
+    return albumName.replace(/^\/+|\/+$/g, "");
+  }
+
+  isPhotoDropBoxAlbum(albumName: string): boolean {
+    return !!albumName && albumName.replace(/^\/+|\/+$/g, "") === this.photoDropBoxAlbumName();
+  }
+
+  async ensurePhotoDropBoxAlbum(): Promise<string> {
+    const album = await this.contentMetadataService.ensurePhotoDropBoxAlbum().catch(() => null);
+    return album?.name || this.photoDropBoxAlbumName();
   }
 
   private curator(): boolean {
@@ -138,48 +168,14 @@ export class CreateWalkAlbumService {
     return firstValueFrom(this.http.post<WalkPhotosAddedNotificationResponse>("/api/database/walks/album-photos-added", request));
   }
 
-  private navAreaFor(eventType: RamblersEventType): string {
-    const buttons = this.config?.header?.navigationButtons || [];
-    const segments = buttons.map(button => (button.href || "").replace(/^\/+/, "").split("/")[0]).filter(Boolean);
-    if (eventType === RamblersEventType.GROUP_EVENT) {
-      const knownSocial = segments.find(segment => segment === "social" || segment === "socials" || segment === "group-events");
-      if (knownSocial) {
-        return knownSocial;
-      }
-      const socialButton = buttons.find(button => /social|group.event/i.test(button.href || "") || /social|group event/i.test(button.title || ""));
-      return (socialButton?.href || "").replace(/^\/+/, "").split("/")[0] || "social";
-    }
-    const knownWalks = segments.find(segment => segment === "walks" || segment === "go-walking");
-    if (knownWalks) {
-      return knownWalks;
-    }
-    const walkButton = buttons.find(button => /walk/i.test(button.href || "") || /walk/i.test(button.title || ""));
-    return (walkButton?.href || "").replace(/^\/+/, "").split("/")[0] || "walks";
+  async photoAlbumBasePath(eventType: RamblersEventType = RamblersEventType.GROUP_WALK): Promise<string | null> {
+    const prefixes = await this.photoAlbumLookupPrefixes(eventType);
+    return prefixes[0] || null;
   }
 
-  photoAlbumBasePath(eventType: RamblersEventType = RamblersEventType.GROUP_WALK): string {
-    const prefixes = this.photoAlbumLookupPrefixes(eventType);
-    if (prefixes.length > 0) {
-      return prefixes[0];
-    } else {
-      return `${this.navAreaFor(eventType)}/photos`;
-    }
-  }
-
-  photoAlbumLookupPrefixes(eventType: RamblersEventType = RamblersEventType.GROUP_WALK): string[] {
-    const group = this.config?.group;
-    const primary = eventType === RamblersEventType.GROUP_EVENT
-      ? group?.socialPhotoAlbumBasePath
-      : group?.walkPhotoAlbumBasePath;
-    const extras = eventType === RamblersEventType.GROUP_EVENT
-      ? group?.socialPhotoAlbumExtraBasePaths
-      : group?.walkPhotoAlbumExtraBasePaths;
-    const configured = normalisedAlbumBasePaths([primary, ...(extras || [])]);
-    if (configured.length > 0) {
-      return configured;
-    } else {
-      return [`${this.navAreaFor(eventType)}/photos`];
-    }
+  async photoAlbumLookupPrefixes(eventType: RamblersEventType = RamblersEventType.GROUP_WALK): Promise<string[]> {
+    const pageContents = await this.pageService.navbarPageContents(this.config?.group?.pages).catch(() => []);
+    return photoAlbumLookupPrefixes(this.config, pageContents, eventType);
   }
 
   private slugFor(walk: ExtendedGroupEvent): string {
@@ -194,8 +190,13 @@ export class CreateWalkAlbumService {
       : this.dateUtils.yearFromDate(this.dateUtils.dateTimeNowAsValue()));
   }
 
-  albumNameFor(walk: ExtendedGroupEvent, eventType: RamblersEventType = RamblersEventType.GROUP_WALK): string {
-    return `${this.photoAlbumBasePath(eventType)}/${this.yearFor(walk)}/${this.slugFor(walk)}`;
+  async albumNameFor(walk: ExtendedGroupEvent, eventType: RamblersEventType = RamblersEventType.GROUP_WALK): Promise<string> {
+    const basePath = await this.photoAlbumBasePath(eventType);
+    if (basePath) {
+      return `${basePath}/${this.yearFor(walk)}/${this.slugFor(walk)}`;
+    } else {
+      throw new Error(`No page in the navbar lists ${eventType === RamblersEventType.GROUP_EVENT ? "group events" : "group walks"}, so there is nowhere to put the album. Add one, or set the photo album paths in System Settings.`);
+    }
   }
 
   private eventIdsFor(walk: ExtendedGroupEvent): string[] {
@@ -218,7 +219,7 @@ export class CreateWalkAlbumService {
     if (eventPage?.path) {
       return this.albumLinkFromPage(eventPage, eventPage.path, eventIds);
     } else {
-      const prefixes = this.photoAlbumLookupPrefixes(this.eventTypeFor(walk));
+      const prefixes = await this.photoAlbumLookupPrefixes(this.eventTypeFor(walk));
       const byPath = await this.pageContentService.findByPathPrefixes(prefixes).catch(() => []);
       const pathPage = preferredWalkAlbumPage(byPath, eventIds, eventDateMs);
       if (pathPage?.path) {
@@ -337,7 +338,7 @@ export class CreateWalkAlbumService {
       return existingLink.path;
     }
     const eventType = this.eventTypeFor(walk);
-    const albumName = this.albumNameFor(walk, eventType);
+    const albumName = await this.albumNameFor(walk, eventType);
     this.markAlbumForAutoCover(albumName);
     this.markPendingAlbum(albumName);
     await this.ensureContentMetadata(albumName);

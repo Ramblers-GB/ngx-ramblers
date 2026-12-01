@@ -11,8 +11,8 @@ debugLog.enabled = true;
 export async function notifyWalkPhotosAdded(req: Request, res: Response): Promise<void> {
   const request = req.body as WalkPhotosAddedNotificationRequest;
   const uploadedByMemberId = (req.user as Partial<MemberCookie>)?.memberId || "";
-  if (!request?.walkId) {
-    res.status(400).json({error: "walkId is required"});
+  if (!request?.walkId && !request?.albumPath) {
+    res.status(400).json({error: "walkId or albumPath is required"});
   } else if (!uploadedByMemberId && !request.contributorEmail) {
     res.status(400).json({error: "contributorEmail is required when not logged in"});
   } else {
