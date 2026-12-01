@@ -21,7 +21,18 @@ no `configs.json` file; the workflow reads the database directly at run time.
 - **environments**: Space-separated list of environment names, or `all` to deploy everywhere
   (default: `all`).
 - **image_tag**: Docker image tag to deploy — `latest`, or a previous build run number
-  (default: `latest`).
+  (default: `latest`). A run number must be a run of the Docker build workflow, never CodeQL
+  or a deploy.
+- **allow_old_image**: set to `true` only for a deliberate rollback to an image older than the
+  recent build history (default: `false`).
+
+### 1a. `validate-image-tag` Job
+
+- **Purpose**: Stops a deploy of the wrong image before anything is touched.
+- Accepts `latest` straight away. Otherwise the tag must be a number matching a run of
+  `build-push-and-deploy-ngx-ramblers-docker-image.yml`. A failed, cancelled or timed-out
+  build is rejected; a build still running is waited for (up to 18 checks, 10 seconds apart).
+- If the run never shows as a success, the deploy fails unless `allow_old_image` is set.
 
 ### 2. `set-environments` Job
 
@@ -56,7 +67,7 @@ no `configs.json` file; the workflow reads the database directly at run time.
 
 ## Retrying the main build and staging deployment
 
-The main workflow, `build-push-and-deploy-ngx-ramblers-docker-image.yml`, separates building images from deploying them:
+The main workflow, `build-push-and-deploy-ngx-ramblers-docker-image.yml`, runs on pushes to `main` and `pre-main`, and separates building images from deploying them. A `pre-main` push goes through the same build and staging deploy, but does not tag the image `latest` or publish release notes:
 
 1. `resolve` and `test` check configuration and run the test suites.
 2. `build-images` builds and publishes the website image with the workflow run number as its tag. When worker changes are detected, it also publishes `integration-worker-<run-number>` and passes that decision to the deployment job.

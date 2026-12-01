@@ -1,6 +1,6 @@
 # Database Migrations
 
-This directory contains database migrations managed by [migrate-mongo](https://github.com/seppevs/migrate-mongo).
+This directory contains database migrations, run by NGX-Ramblers' own migration runner (`migrations-runner.ts`). It records applied migrations in the same `changelog` collection format that [migrate-mongo](https://github.com/seppevs/migrate-mongo) uses, but the `migrate-mongo` command line tool is not used.
 
 ## Overview
 
@@ -21,33 +21,25 @@ Migrations run automatically on server startup:
 
 ## Manual Commands
 
-```bash
-# Check migration status
-npm run migrate:status
+Pending migrations normally run on startup. To see their status or run them by hand:
 
-# Run pending migrations (normally done automatically on startup)
-npm run migrate
+- **Admin → Site Maintenance** shows applied, pending and failed migrations, and can retry them.
+- The CLI runs pending migrations against an environment from the repository root:
+  ```bash
+  npm run cli -- database migrate <environment-name>
+  ```
+  Without an environment name it uses `MONGODB_URI`.
 
-# Rollback last migration
-npm run migrate:down
-
-# Create a new migration
-npm run migrate:create <migration-name>
-```
-
-**Note**: Manual commands require `MONGODB_URI` environment variable to be set.
+There is no rollback command. To undo a migration, write a new migration that reverses it.
 
 ## Creating New Migrations
 
-1. Create a new migration file:
-   ```bash
-   npm run migrate:create my-migration-name
-   ```
+1. Add a new file to `database/`, named with a timestamp and a short description, e.g. `20261201120000-my-migration-name.ts`.
 
-2. Edit the generated file in `migrations/` using ESM syntax:
+2. Write it using ESM syntax:
    ```typescript
    import { Db, MongoClient } from "mongodb";
-   import createMigrationLogger from "./migration-logger";
+   import createMigrationLogger from "../migrations-logger";
 
    const debugLog = createMigrationLogger("my-migration-name");
 
@@ -70,6 +62,8 @@ npm run migrate:create <migration-name>
 
 ## Existing Migrations
 
+There are over 130 migrations in `database/`. The ones below need some explanation; the file names and code describe the rest.
+
 ### 20240101000000-migrate-media-urls.ts (Retrospective)
 Migrates media URLs from old format (`api/aws/s3/...`) to new direct format.
 
@@ -89,54 +83,6 @@ Updates OS Maps URLs from old domain (`osmaps.ordnancesurvey.co.uk`) to new doma
 ```bash
 npm run migrate:mark-old-applied
 ```
-
-### 20251022220737-migrate-inline-content-text.ts
-Migrates `contentTextId` references to inline `contentText` in all page content columns, including action buttons, nested rows, and all page content types.
-
-**Purpose**: Eliminates the separate `contentText` collection dependency by inlining text directly into page content documents. Handles all page content types including ACTION_BUTTONS, text columns, and nested structures recursively.
-
-**How it works**:
-
-1. **Scans all page content documents** from the `pageContent` collection
-2. **Recursively processes all rows and columns** (including nested rows)
-3. For each column that has a `contentTextId` but no `contentText`:
-   - Looks up the corresponding document in the `contentText` collection
-   - Copies the `text` field to `contentText` on the column
-   - **Deletes** the `contentTextId` field (removes it entirely, not set to null)
-4. **Only updates documents that changed** using deep equality comparison (`isEqual`)
-5. Logs each inlined contentTextId for debugging
-
-**What gets migrated**:
-- Regular text columns with `contentTextId`
-- ACTION_BUTTONS columns (admin buttons, committee year buttons, etc.)
-- Nested rows at any depth (columns can contain rows which contain columns, etc.)
-- All page content types (TEXT, ACTION_BUTTONS, slides, carousels, etc.)
-
-**Before** (column structure):
-```json
-{
-  "title": "Migration Settings",
-  "icon": "faExchangeAlt",
-  "href": "admin/migration-settings",
-  "contentTextId": "507f1f77bcf86cd799439011"
-}
-```
-
-**After** (column structure):
-```json
-{
-  "title": "Migration Settings",
-  "icon": "faExchangeAlt",
-  "href": "admin/migration-settings",
-  "contentText": "Configure settings for migrating content from legacy static websites."
-}
-```
-
-**Safety features**:
-- Skips columns that already have `contentText` (idempotent)
-- Handles missing contentText documents gracefully (logs error, continues)
-- Only updates documents with actual changes
-- Uses `es-toolkit` `isEqual` for robust comparison (avoids property order issues)
 
 ### 20251022220623-cleanup-duplicate-page-content.ts
 Removes duplicate page content entries and creates a unique index on the `path` field.
@@ -186,6 +132,28 @@ Extracts location information from walk titles and descriptions for walks still 
 - `TITLE_EXTRACTION` — place name from walk title
 - `START_LOCATION` — explicit start location text
 
+### 20261021200000-scope-inbox-router-to-zone.ts
+
+Also ensures the Cloudflare Workers entry on Platform Admin using the shared, idempotent menu function, including environments where router migration is skipped or deferred. This menu change belongs to the same migration.
+
+Moves an existing Direct-to-inbox catch-all from the legacy account-wide router to one worker per Cloudflare zone. It runs automatically on startup, including local development against the selected environment's configured services.
+
+| Current configuration | Migration behaviour |
+| --- | --- |
+| No selected inbox provider, or Gmail-connected inbox | Skip without contacting Cloudflare or changing mailbox connections |
+| Direct-to-inbox subdomain of another Cloudflare zone | Skip; the apex environment migrates the shared zone once |
+| Disabled catch-all, ordinary forwarding, drop rule or custom worker | Preserve the existing routing choice |
+| Active legacy inbox router on the zone apex | Publish the zone worker, configure its signing secret, then move the existing catch-all |
+| Already using the zone worker with HTTPS to the origin | Skip without republishing |
+| Relevant router with Off or Flexible origin encryption | Check the hostname's issued, unexpired Fly certificate, set Full (strict), and verify the resulting mode |
+| Full, Full (strict) or authenticated origin encryption | Keep the existing SSL mode |
+
+Only a fallback explicitly recorded on the zone's catch-all is preserved. The migration never copies the legacy worker's account-wide fallback, chooses a Gmail account, creates mailbox connections, switches providers, sends verification emails or deletes workers or secrets. Direct-to-inbox sites without a recorded fallback remain independent of Gmail; failures are reported by the worker instead of forwarding to an unchosen address. An existing target worker with an unrecorded fallback secret requires administrator review before it can be reused.
+
+API, certificate and deployment failures return a deferred result. The application can start, and the migration stays pending rather than being recorded as applied or skipped. It retries on a later restart or through the existing migration retry control. A retry after a partial upload is safe because routing moves only after the worker and required secrets are ready. The down migration retains the zone workers and SSL settings.
+
+For a local test, stop the running local site, then run `./bin/ngx-cli local dev <environment>` from the repository root. Startup logs report either the migrated zone and worker or the reason the environment was skipped or deferred. This uses that environment's real Cloudflare configuration. Restarting after success must leave the migrated worker untouched. Tests of SSL repair use mocked Cloudflare and Fly responses; there is no need to weaken a working live zone to exercise that branch.
+
 ## Best Practices
 
 1. **Test First**: Test migrations on local/staging before production
@@ -205,8 +173,7 @@ Server will not start until migrations are successful
 
 **Resolution**:
 1. Fix the migration code
-2. Or manually rollback: `npm run migrate:down`
-3. Restart the server
+2. Deploy the fix, or retry from **Admin → Site Maintenance** once it is in
 
 ### Check Health Status
 The `/api/health` endpoint includes migration status:
@@ -261,33 +228,11 @@ When migrations are pending or have failed, the application automatically shows 
 
 ## Configuration
 
-Configuration is in `migrations/migrate-mongo-config.ts`:
+Configuration is in `migrations-config.ts`:
 - **URL**: Uses `MONGODB_URI` environment variable
-- **Migrations Dir**: `migrations/`
+- **Migrations Dir**: `migrations/database/`
 - **File Extension**: `.ts` (TypeScript)
 - **Changelog Collection**: `changelog`
 - **Lock Collection**: `changelog_lock` (TTL: 300s)
 
-All npm migration scripts automatically use the config file in the migrations folder.
 
-### 20261021200000-scope-inbox-router-to-zone.ts
-
-Also ensures the Cloudflare Workers entry on Platform Admin using the shared, idempotent menu helper, including environments where router migration is skipped or deferred. This menu change belongs to the same migration.
-
-Moves an existing Direct-to-inbox catch-all from the legacy account-wide router to one worker per Cloudflare zone. It runs automatically on startup, including local development against the selected environment's configured services.
-
-| Current configuration | Migration behaviour |
-| --- | --- |
-| No selected inbox provider, or Gmail-connected inbox | Skip without contacting Cloudflare or changing mailbox connections |
-| Direct-to-inbox subdomain of another Cloudflare zone | Skip; the apex environment migrates the shared zone once |
-| Disabled catch-all, ordinary forwarding, drop rule or custom worker | Preserve the existing routing choice |
-| Active legacy inbox router on the zone apex | Publish the zone worker, configure its signing secret, then move the existing catch-all |
-| Already using the zone worker with HTTPS to the origin | Skip without republishing |
-| Relevant router with Off or Flexible origin encryption | Check the hostname's issued, unexpired Fly certificate, set Full (strict), and verify the resulting mode |
-| Full, Full (strict) or authenticated origin encryption | Keep the existing SSL mode |
-
-Only a fallback explicitly recorded on the zone's catch-all is preserved. The migration never copies the legacy worker's account-wide fallback, chooses a Gmail account, creates mailbox connections, switches providers, sends verification emails or deletes workers or secrets. Direct-to-inbox sites without a recorded fallback remain independent of Gmail; failures are reported by the worker instead of forwarding to an unchosen address. An existing target worker with an unrecorded fallback secret requires administrator review before it can be reused.
-
-API, certificate and deployment failures return a deferred result. The application can start, and the migration stays pending rather than being recorded as applied or skipped. It retries on a later restart or through the existing migration retry control. A retry after a partial upload is safe because routing moves only after the worker and required secrets are ready. The down migration retains the zone workers and SSL settings.
-
-For a local test, stop the running local site, then run `./bin/ngx-cli local dev <environment>` from the repository root. Startup logs report either the migrated zone and worker or the reason the environment was skipped or deferred. This uses that environment's real Cloudflare configuration. Restarting after success must leave the migrated worker untouched. Tests of SSL repair use mocked Cloudflare and Fly responses; there is no need to weaken a working live zone to exercise that branch.

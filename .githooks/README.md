@@ -42,21 +42,28 @@ Co-Authored-By: Claude Sonnet <noreply@anthropic.com>
 ```
 
 ### pre-push
-Runs the test suite when pushing to `main` or `pre-main`.
+Runs the full set of checks before any push, on every branch:
+
+1. `npm run lint:all` (frontend, server and the GitHub Actions Node 24 check)
+2. `npm run typecheck:server`
+3. `npm run test` (frontend unit tests)
+4. `npm run test:server` (server unit tests)
 
 **Behaviours:**
-- Blocks the push if tests fail.
-- Skips for other branches.
+- Switches to the project's Node.js version with `nvm use` when nvm is installed.
+- Blocks the push if any step fails, and prints a timing summary for each step.
+
+**`pre-main`:** pushing to `pre-main` is the way to try a change on staging before it goes on `main`. The Docker build workflow runs for both branches and deploys to staging either way, but only a `main` push tags the image `latest` and publishes release notes. `pre-main` is disposable and can always be force-pushed.
 
 ## Optional Post-Push Deployment
 
-Git has no native `post-push` hook. Use `npm run push` instead of `git push` when on `main` to get an interactive prompt after the push succeeds:
+Git has no native `post-push` hook. Use `npm run push` instead of `git push` when on `main` to be asked after the push succeeds:
 
 ```
-Deploy to all environments? [y/N]
+Deploy to all environments after the main build succeeds? [y/N]
 ```
 
-If you answer `y`, it triggers the "Deploy to Selected Environments" GitHub Actions workflow with `environments=all image_tag=latest`. The build workflow must complete before the deploy actually deploys.
+If you answer `y` (or set `DEPLOY_ALL_AFTER_BUILD=1`), the script waits for the Docker build workflow for the pushed commit to finish. If the build succeeds, it triggers the "Deploy to Selected Environments" workflow with `environments=all` and the build's run number as `image_tag`, falling back to `latest` only if the run does not show up in the workflow list in time. On any other branch `npm run push` behaves like a plain `git push`.
 
 ## How It Works
 

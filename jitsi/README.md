@@ -134,7 +134,7 @@ Pass: the 375px layout is correct headlessly, and a real handset can join and ho
    Minutes, including a matters-arising/carryover section [driven].
 2. Planning creates a `CommitteeFile` with `eventDate` → it appears on the plan calendar **and**
    the committee documents page [driven].
-3. `GET /api/calendar/meeting/:room` → a `METHOD:REQUEST` `.ics` with the committee secretary as
+3. `GET /api/calendar/meeting/:id` → a `METHOD:REQUEST` `.ics` with the committee secretary as
    organiser [driven — fetch and eyeball the VEVENT].
 4. Send the invite → the `.ics` is attached, and it opens as an **add-to-calendar** invite in a
    real mail client (Apple Mail / Gmail) [human].

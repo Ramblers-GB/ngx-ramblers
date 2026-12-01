@@ -919,4 +919,3 @@ This gives you a working baseline to experiment with mappings and configurations
 ## Related Documentation
 
 - **Database Migrations**: See `docs/admin/MIGRATIONS.md` for MongoDB schema migrations (different topic)
-- **Phase 7 Overview**: Historical context in `docs/MIGRATION_PHASE_7.md` (superseded by this guide)

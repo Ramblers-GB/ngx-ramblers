@@ -9,7 +9,7 @@ description: >
 
 # Unslop
 
-Edit text to remove AI patterns. Follow the prose rules in `AGENTS.md` (and `CLAUDE.md` if the checkout has one). Do not copy banned-word tables into this skill.
+Edit text to remove AI patterns. Follow the prose rules in `AGENTS.md`, plus the full banned-word table in `~/.claude/writing-rules.md` when it exists. Do not copy banned-word tables into this skill.
 
 ## When it applies
 

@@ -1,10 +1,10 @@
 # Using the iPhone and Android walking apps
 
-## What has changed
+## Two ways to install
 
-Until now, deploying the website made the walking app available through the website. Adding it to the phone's Home Screen gave it an app icon, but it still ran using the phone's browser. This is often called a progressive web app, or PWA.
+Deploying the website makes the walking app available through the website. Adding it to the phone's Home Screen gives it an app icon, but it still runs using the phone's browser. This is often called a progressive web app, or PWA.
 
-This session added a second way to install the walking app: an actual iPhone or Android application. It contains the existing walking screens and a native GPS recorder that can continue while another app is open or the screen is locked. There is no third-party location licence for this recorder.
+There is also a second way to install the walking app: an actual iPhone or Android application. It contains the existing walking screens and a native GPS recorder that can continue while another app is open or the screen is locked. There is no third-party location licence for this recorder.
 
 **A normal website deployment does not install this new recorder on anybody's phone.** Someone must first build and distribute the native application, and each walker must install it. The existing website and Home Screen installation remain available.
 
