@@ -15,6 +15,9 @@ import {
   rememberGuestName,
   rememberMeetingNotesStartedAt,
   rememberedGuestName,
+  recorderEchoCancellation,
+  sameRoomDetectionAllowed,
+  sharedMicrophoneProcessing,
   shouldAutoJoinMeeting,
   VIDEO_MEETING_ACTIVE_ROOM_KEY,
   VIDEO_MEETING_GUEST_NAME_KEY,
@@ -445,4 +448,48 @@ describe("videoMeetingMediaHelp", () => {
     expect(help?.issue).toEqual(VideoMeetingMediaIssue.MEDIA_BLOCKED);
   });
 
+});
+
+describe("sharedMicrophoneProcessing", () => {
+  it("is true for Safari on a Mac, where every microphone capture shares one echo canceller", () => {
+    expect(sharedMicrophoneProcessing(videoMeetingClient({userAgent: DESKTOP_SAFARI}))).toBe(true);
+  });
+
+  it("is true for any browser on an iPhone or iPad", () => {
+    expect(sharedMicrophoneProcessing(videoMeetingClient({userAgent: IPHONE_CHROME}))).toBe(true);
+    expect(sharedMicrophoneProcessing(videoMeetingClient({userAgent: IPAD_SAFARI}))).toBe(true);
+  });
+
+  it("is false for Chrome on a computer or Android", () => {
+    expect(sharedMicrophoneProcessing(videoMeetingClient({userAgent: DESKTOP_CHROME}))).toBe(false);
+    expect(sharedMicrophoneProcessing(videoMeetingClient({userAgent: ANDROID_CHROME}))).toBe(false);
+  });
+});
+
+describe("sameRoomDetectionAllowed", () => {
+  it("never listens for the same-room beacon in Safari, because it would switch off echo cancellation for the call", () => {
+    expect(sameRoomDetectionAllowed(videoMeetingClient({userAgent: DESKTOP_SAFARI}))).toBe(false);
+  });
+
+  it("never listens in an in-app browser", () => {
+    expect(sameRoomDetectionAllowed(videoMeetingClient({userAgent: IPHONE_FACEBOOK}))).toBe(false);
+  });
+
+  it("listens in Chrome on a computer", () => {
+    expect(sameRoomDetectionAllowed(videoMeetingClient({userAgent: DESKTOP_CHROME}))).toBe(true);
+  });
+});
+
+describe("recorderEchoCancellation", () => {
+  it("keeps echo cancellation on in Safari even when recording everyone the device can hear", () => {
+    expect(recorderEchoCancellation(false, videoMeetingClient({userAgent: DESKTOP_SAFARI}))).toBe(true);
+  });
+
+  it("turns echo cancellation off in Chrome when recording everyone the device can hear", () => {
+    expect(recorderEchoCancellation(false, videoMeetingClient({userAgent: DESKTOP_CHROME}))).toBe(false);
+  });
+
+  it("keeps echo cancellation on when recording only this microphone", () => {
+    expect(recorderEchoCancellation(true, videoMeetingClient({userAgent: DESKTOP_CHROME}))).toBe(true);
+  });
 });

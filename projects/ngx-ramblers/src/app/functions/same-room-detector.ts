@@ -2,6 +2,7 @@ import { isNumber } from "es-toolkit/compat";
 import { BeaconDetectionOptions, SameRoomDetector, SameRoomDetectorOptions } from "../models/video-meeting.model";
 
 export const SAME_ROOM_BEACON_HZ = 18500;
+export const SAME_ROOM_LISTEN_MS = 30000;
 const FFT_SIZE = 4096;
 const DETECT_INTERVAL_MS = 90;
 const EMIT_BURST_MS = 120;
@@ -43,6 +44,7 @@ export function createSameRoomDetector(win: Window, options: SameRoomDetectorOpt
     timer: 0,
     emitGuardUntil: 0,
     nextEmitAt: 0,
+    listenUntil: 0,
     history: [] as boolean[],
     running: false,
     prompted: false
@@ -82,7 +84,9 @@ export function createSameRoomDetector(win: Window, options: SameRoomDetectorOpt
   };
 
   const tick = (): void => {
-    if (state.running) {
+    if (state.running && clock() >= state.listenUntil) {
+      stop();
+    } else if (state.running) {
       const currentTime = clock();
       if (currentTime >= state.nextEmitAt) {
         emitBurst();
@@ -125,6 +129,7 @@ export function createSameRoomDetector(win: Window, options: SameRoomDetectorOpt
         state.data = new Float32Array(analyser.frequencyBinCount);
         state.binIndex = beaconBinIndex(SAME_ROOM_BEACON_HZ, context.sampleRate, FFT_SIZE);
         state.nextEmitAt = clock() + Math.random() * 1500;
+        state.listenUntil = clock() + (options.listenMs ?? SAME_ROOM_LISTEN_MS);
         state.running = true;
         state.timer = win.setInterval(tick, DETECT_INTERVAL_MS);
         started = true;

@@ -17,6 +17,9 @@ import {
   memberMeetingQueryParams,
   nameFromEmailAddress,
   remoteScreenShareParticipant,
+  joinedAfterLocal,
+  replacedByNewerCopy,
+  VIDEO_MEETING_ARRIVAL_SETTLE_MS,
   shouldPromptForGuestName,
   usableMeetingDisplayName,
   occupantIdentityKey,
@@ -409,7 +412,56 @@ describe("duplicateOccupantIdsToKick", () => {
     expect(duplicateOccupantIdsToKick([
       {participantId: "first", displayName: "Jane Walker", email: "jane@example.org", local: false},
       {participantId: "retry", displayName: "Jane Walker", email: "jane@example.org", local: false}
-    ], "me", "retry")).toEqual(["first"]);
+    ], "me", new Map([["retry", 1]]))).toEqual(["first"]);
+  });
+
+  it("keeps the newest join of the same email whatever order Jitsi lists them in", () => {
+    expect(duplicateOccupantIdsToKick([
+      {participantId: "newest", displayName: "Jane Walker", email: "jane@example.org", local: false},
+      {participantId: "older", displayName: "Jane Walker", email: "jane@example.org", local: false},
+      {participantId: "ghost", displayName: "Jane Walker", email: "jane@example.org", local: false}
+    ], "me", new Map([["older", 2], ["newest", 5]]))).toEqual(["older", "ghost"]);
+  });
+
+  it("leaves the newer copy alone when the moderator's own copy is the older one", () => {
+    expect(duplicateOccupantIdsToKick([
+      {participantId: "me", displayName: "Alex Reed", email: "alex.reed@example.com", local: true},
+      {participantId: "phone", displayName: "Alex Reed", email: "alex.reed@example.com", local: false}
+    ], "me", new Map([["me", 1], ["phone", 2]]))).toEqual([]);
+  });
+
+});
+
+describe("replacedByNewerCopy", () => {
+
+  const me = {participantId: "me", displayName: "Jane Walker", email: "jane@example.org", local: true};
+
+  it("is true when the same email joins after this copy", () => {
+    expect(replacedByNewerCopy([
+      me,
+      {participantId: "tablet", displayName: "Jane Walker", email: "JANE@example.org", local: false}
+    ], "me", "", new Map([["me", 1], ["tablet", 2]]))).toBe(true);
+  });
+
+  it("is false for a copy that was already there when this one joined", () => {
+    expect(replacedByNewerCopy([
+      me,
+      {participantId: "ghost", displayName: "Jane Walker", email: "jane@example.org", local: false}
+    ], "me", "", new Map([["me", 3]]))).toBe(false);
+  });
+
+  it("uses the invite email when Jitsi does not report one for this copy", () => {
+    expect(replacedByNewerCopy([
+      {...me, email: null},
+      {participantId: "tablet", displayName: "Jane Walker", email: "jane@example.org", local: false}
+    ], "me", "jane@example.org", new Map([["me", 1], ["tablet", 2]]))).toBe(true);
+  });
+
+  it("is false for people with no email, who are never treated as the same person", () => {
+    expect(replacedByNewerCopy([
+      {...me, email: null},
+      {participantId: "other", displayName: "Jane Walker", email: null, local: false}
+    ], "me", "", new Map([["me", 1], ["other", 2]]))).toBe(false);
   });
 
 });
@@ -470,4 +522,15 @@ describe("video meeting guest URLs", () => {
     )).toEqual("Location: Village Hall");
   });
 
+});
+
+describe("joinedAfterLocal", () => {
+  it("treats people Jitsi announces as this copy joins as already in the room", () => {
+    expect(joinedAfterLocal(null, 1000)).toBe(false);
+    expect(joinedAfterLocal(10000, 10000 + VIDEO_MEETING_ARRIVAL_SETTLE_MS - 1)).toBe(false);
+  });
+
+  it("treats people who arrive once this copy has settled as newer", () => {
+    expect(joinedAfterLocal(10000, 10000 + VIDEO_MEETING_ARRIVAL_SETTLE_MS)).toBe(true);
+  });
 });

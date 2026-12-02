@@ -114,6 +114,11 @@ export enum VideoMeetingRoomPhase {
   UNAVAILABLE = "unavailable"
 }
 
+export enum VideoMeetingCopyClosedReason {
+  JOINED_ELSEWHERE = "joined-elsewhere",
+  REMOVED = "removed"
+}
+
 export enum VideoMeetingQuality {
   LOW = "180",
   STANDARD = "360",
@@ -402,6 +407,7 @@ export interface MeetingTranscriptLine {
   authorName?: string;
   text: string;
   at: number;
+  userAgent?: string;
 }
 
 export interface MeetingTranscriptAppendRequest {
@@ -467,6 +473,7 @@ export interface BeaconDetectionOptions {
 
 export interface SameRoomDetectorOptions {
   onDetected: () => void;
+  listenMs?: number;
 }
 
 export interface SameRoomDetector {

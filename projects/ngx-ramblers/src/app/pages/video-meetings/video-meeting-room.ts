@@ -74,12 +74,13 @@ import {
   VideoMeetingLayoutOption,
   VideoMeetingQuality,
   VideoMeetingQualityOption,
+  VideoMeetingCopyClosedReason,
   VideoMeetingRoomPhase,
   VideoMeetingRuntimeConfig,
   JITSI_KEEP_AWAKE_INTERVAL_MS
 } from "../../models/video-meeting.model";
 import { AlertPanelVariant } from "../../models/alert-panel.model";
-import { applyJitsiHostPageTheme, applyJitsiIframeAllow, displayNameFromToken, duplicateOccupantIdsToKick, GUEST_MEETING_TOKEN_PARAM, guestIdentityFromQuery, JITSI_VIDEO_TYPE_DESKTOP, jitsiEmbedConfigOverwrite, jitsiHostPageUrl, jitsiJoinMode, joinVideoMeetingAsGuest, memberMeetingQueryParams, nameFromEmailAddress, remoteScreenShareParticipant, shouldPromptForGuestName, tokenUserFromJwt, usableMeetingDisplayName, videoMeetingPeople } from "../../functions/video-meeting-join";
+import { applyJitsiHostPageTheme, applyJitsiIframeAllow, displayNameFromToken, duplicateOccupantIdsToKick, GUEST_MEETING_TOKEN_PARAM, guestIdentityFromQuery, JITSI_VIDEO_TYPE_DESKTOP, jitsiEmbedConfigOverwrite, jitsiHostPageUrl, jitsiJoinMode, joinedAfterLocal, joinVideoMeetingAsGuest, memberMeetingQueryParams, nameFromEmailAddress, remoteScreenShareParticipant, replacedByNewerCopy, shouldPromptForGuestName, tokenUserFromJwt, usableMeetingDisplayName, videoMeetingPeople } from "../../functions/video-meeting-join";
 import { createSameRoomDetector } from "../../functions/same-room-detector";
 import {
   activeMeetingRoom,
@@ -92,6 +93,8 @@ import {
   rememberGuestName,
   rememberMeetingNotesStartedAt,
   rememberedGuestName,
+  recorderEchoCancellation,
+  sameRoomDetectionAllowed,
   shouldAutoJoinMeeting,
   videoMeetingClient,
   videoMeetingJoinActionLabel,
@@ -510,6 +513,31 @@ const SPEAKER_TIMELINE_KEEP_MS = 60000;
           </div>
         }
 
+        @if (closedCopyReason) {
+          <div class="meeting-dialog-scrim"></div>
+          <div class="meeting-dialog d-flex flex-column overflow-hidden bg-white text-dark rounded-3 shadow">
+            <div class="d-flex flex-column gap-2 p-3 overflow-auto">
+              @if (closedCopyReason === copyClosedReason.JOINED_ELSEWHERE) {
+                <app-alert-panel title="You've joined from somewhere else" [variant]="alertWarning">
+                  You opened this meeting on another device or in another tab, so we closed it here to stop you
+                  appearing twice. Carry on there, or move the meeting back to this screen.
+                </app-alert-panel>
+              } @else {
+                <app-alert-panel title="You've left the meeting on this screen" [variant]="alertWarning">
+                  You were taken out of the meeting here, usually because you joined again on another device or
+                  in another tab. Carry on there, or move the meeting back to this screen.
+                </app-alert-panel>
+              }
+              <button type="button" class="btn btn-primary w-100" (click)="useThisDevice()">
+                <fa-icon [icon]="faRotateRight" class="me-2"/>Use this screen instead
+              </button>
+              <button type="button" class="btn btn-quiet w-100" (click)="exitRoom()">
+                <fa-icon [icon]="faCheck" class="me-2"/>Close
+              </button>
+            </div>
+          </div>
+        }
+
         @if (minutesState) {
           <div class="meeting-dialog-scrim"></div>
           <div class="meeting-dialog d-flex flex-column overflow-hidden bg-white text-dark rounded-3 shadow">
@@ -691,6 +719,7 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
   sameRoomPrompt = false;
   sharingScreen = false;
   reconnectPrompt = false;
+  closedCopyReason: VideoMeetingCopyClosedReason | null = null;
   recordingEnabled = false;
   recordingByModerator = false;
   recordingNoticeVisible = false;
@@ -750,8 +779,12 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
   private transcriptionUploads: Promise<void>[] = [];
   private captureStartedAt: number | null = null;
   private sameRoomDetector: SameRoomDetector | null = null;
+  private sameRoomCheckedForCount = 0;
   private recoverAttempts = 0;
   private lastRecoverAt = 0;
+  private readonly participantJoinOrder = new Map<string, number>();
+  private joinSequence = 0;
+  private localJoinedAt: number | null = null;
   private stableTimer: number | null = null;
   private recordingNoticeTimer: number | null = null;
   private recordingUsed = false;
@@ -766,6 +799,7 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
   private subscriptions: Subscription[] = [];
 
   protected readonly roomPhase = VideoMeetingRoomPhase;
+  protected readonly copyClosedReason = VideoMeetingCopyClosedReason;
   protected readonly minutesCollectionState = MeetingMinutesCollectionState;
   protected readonly transcribe = TranscribeStatus;
   private capturedLineTotal = 0;
@@ -1138,9 +1172,18 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
       }
       this.refreshPeople();
     }));
+    this.api.addEventListener("participantKickedOut", (payload: { kicked?: { local?: boolean } }) => this.zone.run(() => {
+      if (payload?.kicked?.local) {
+        this.closeThisCopy(VideoMeetingCopyClosedReason.REMOVED);
+      }
+    }));
     this.api.addEventListener("participantJoined", (payload: { id?: string }) => this.zone.run(() => {
+      if (joinedAfterLocal(this.localJoinedAt, this.dateUtils.nowAsValue())) {
+        this.recordJoin(payload?.id || "");
+      }
       this.refreshParticipantCount();
-      this.replaceDuplicateOccupants(payload?.id || null);
+      this.closeIfJoinedElsewhere();
+      this.replaceDuplicateOccupants();
       this.broadcastRecordingState();
       this.broadcastCaptureState();
       this.chooseCaptureMode();
@@ -1154,7 +1197,7 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
     this.api.addEventListener("participantRoleChanged", (payload: { id?: string; role?: string }) => this.zone.run(() => {
       if (payload?.id && payload.id === this.localParticipantId) {
         this.localIsModerator = payload.role === "moderator";
-        this.replaceDuplicateOccupants(null);
+        this.replaceDuplicateOccupants();
       }
     }));
     this.api.addEventListener("tileViewChanged", (payload: { enabled?: boolean }) => this.zone.run(() => {
@@ -1182,6 +1225,8 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
     this.hideHostBranding();
     this.phase = VideoMeetingRoomPhase.IN_MEETING;
     this.localParticipantId = payload?.id || "";
+    this.localJoinedAt = this.dateUtils.nowAsValue();
+    this.recordJoin(this.localParticipantId);
     this.localDisplayName = (payload?.displayName || "").trim() || this.chosenDisplayName();
     this.chosenName = usableMeetingDisplayName(this.chosenName) ? this.chosenName : this.localDisplayName;
     const chosen = this.chosenDisplayName();
@@ -1197,7 +1242,7 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
     this.broadcastRecordingState();
 
     this.refreshParticipantCount();
-    this.replaceDuplicateOccupants(this.localParticipantId);
+    this.replaceDuplicateOccupants();
     try {
       const muted = await this.api?.isAudioMuted?.();
       this.audioMuted = !!muted;
@@ -1355,7 +1400,7 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
 
   private async startSameRoomDetection(): Promise<void> {
     this.stopSameRoomDetection();
-    if (!this.silentJoin && !this.client.inAppBrowser) {
+    if (!this.silentJoin && sameRoomDetectionAllowed(this.client)) {
       const detector = createSameRoomDetector(window, {
         onDetected: () => this.zone.run(() => this.onSameRoomDetected())
       });
@@ -1399,13 +1444,15 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
     } else {
       this.remoteParticipantCount = 0;
     }
-    if (this.remoteParticipantCount > 0) {
-      if (!this.sameRoomDetector) {
-        void this.startSameRoomDetection();
-      }
+    if (this.remoteParticipantCount > this.sameRoomCheckedForCount) {
+      this.sameRoomCheckedForCount = this.remoteParticipantCount;
+      void this.startSameRoomDetection();
     } else {
-      this.stopSameRoomDetection();
-      this.sameRoomPrompt = false;
+      this.sameRoomCheckedForCount = this.remoteParticipantCount;
+      if (this.remoteParticipantCount === 0) {
+        this.stopSameRoomDetection();
+        this.sameRoomPrompt = false;
+      }
     }
     this.refreshPeople();
     this.refreshMediaHelp();
@@ -1513,7 +1560,7 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
     const ownMicrophone = this.everyoneElseCapturing();
     const recorder = createMeetingAudioRecorder(window, {
       chunkMs: MEETING_AUDIO_CHUNK_MS,
-      echoCancellation: ownMicrophone,
+      echoCancellation: recorderEchoCancellation(ownMicrophone, this.client),
       onChunk: blob => this.queueAudioChunk(blob, ownMicrophone)
     });
     this.audioRecorder = recorder;
@@ -1964,14 +2011,50 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
     this.people = videoMeetingPeople(this.api?.getParticipantsInfo?.() || [], this.localParticipantId);
   }
 
-  private replaceDuplicateOccupants(preferParticipantId: string | null): void {
-    if (this.localIsModerator) {
-      const toKick = duplicateOccupantIdsToKick(this.people, this.localParticipantId, preferParticipantId);
+  private recordJoin(participantId: string): void {
+    if (participantId) {
+      this.joinSequence += 1;
+      this.participantJoinOrder.set(participantId, this.joinSequence);
+    }
+  }
+
+  private replaceDuplicateOccupants(): void {
+    if (this.localIsModerator && !this.closedCopyReason) {
+      const toKick = duplicateOccupantIdsToKick(this.people, this.localParticipantId, this.participantJoinOrder);
       if (toKick.length) {
         this.logger.info("replacing duplicate meeting occupants", toKick);
         toKick.forEach(participantId => this.jitsiCommand("kickParticipant", participantId));
       }
     }
+  }
+
+  private closeIfJoinedElsewhere(): void {
+    if (replacedByNewerCopy(this.people, this.localParticipantId, tokenUserFromJwt(this.token).email || "", this.participantJoinOrder)) {
+      this.closeThisCopy(VideoMeetingCopyClosedReason.JOINED_ELSEWHERE);
+    }
+  }
+
+  private closeThisCopy(reason: VideoMeetingCopyClosedReason): void {
+    if (!this.closedCopyReason) {
+      this.logger.info("closing this copy of the meeting", reason);
+      this.closedCopyReason = reason;
+      this.leavingOnPurpose = true;
+      this.recovering = false;
+      this.reconnectPrompt = false;
+      this.confirmingLeave = false;
+      this.closePanels();
+      this.setFullscreen(false);
+      this.hideConnecting();
+      this.disposeApi();
+    }
+  }
+
+  useThisDevice(): void {
+    this.closedCopyReason = null;
+    this.leavingOnPurpose = false;
+    this.recoverAttempts = 0;
+    this.lastRecoverAt = 0;
+    this.joinMeeting();
   }
 
   toggleFullscreen(): void {
@@ -2329,6 +2412,8 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
     this.capturingParticipantIds = [];
     this.recordingForModerator = false;
     this.localParticipantId = "";
+    this.participantJoinOrder.clear();
+    this.localJoinedAt = null;
     this.people = [];
     this.showPeople = false;
     this.localIsModerator = false;

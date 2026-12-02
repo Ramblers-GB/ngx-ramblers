@@ -222,10 +222,29 @@ export function occupantIdentityKey(person: Pick<VideoMeetingParticipant, "displ
   }
 }
 
+export const VIDEO_MEETING_ARRIVAL_SETTLE_MS = 5000;
+
+export function joinedAfterLocal(localJoinedAt: number | null, now: number): boolean {
+  return localJoinedAt !== null && now - localJoinedAt >= VIDEO_MEETING_ARRIVAL_SETTLE_MS;
+}
+
+
+function joinRank(person: VideoMeetingParticipant, joinOrder: Map<string, number>): number {
+  return joinOrder.get(person.participantId) || 0;
+}
+
+function newestOccupant(group: VideoMeetingParticipant[], joinOrder: Map<string, number>): VideoMeetingParticipant {
+  return group.reduce((newest, person) => joinRank(person, joinOrder) >= joinRank(newest, joinOrder) ? person : newest);
+}
+
+function isLocalOccupant(person: VideoMeetingParticipant, localParticipantId: string): boolean {
+  return person.local || (!!localParticipantId && person.participantId === localParticipantId);
+}
+
 export function duplicateOccupantIdsToKick(
   people: VideoMeetingParticipant[],
   localParticipantId: string,
-  preferParticipantId: string | null = null
+  joinOrder: Map<string, number> = new Map<string, number>()
 ): string[] {
   const groups = people.reduce((grouped, person) => {
     const key = occupantIdentityKey(person);
@@ -233,15 +252,33 @@ export function duplicateOccupantIdsToKick(
     return grouped;
   }, new Map<string, VideoMeetingParticipant[]>());
   return [...groups.values()].reduce((ids, group) => {
-    if (group.length < 2) {
+    const newest = newestOccupant(group, joinOrder);
+    const localIsOlderCopy = group.some(person => isLocalOccupant(person, localParticipantId) && person.participantId !== newest.participantId);
+    if (group.length < 2 || localIsOlderCopy) {
       return ids;
     } else {
-      const preferred = group.find(person => person.participantId === preferParticipantId);
-      const localPerson = group.find(person => person.local || person.participantId === localParticipantId);
-      const keepId = (preferred || localPerson || group[group.length - 1]).participantId;
-      return ids.concat(group.filter(person => person.participantId !== keepId).map(person => person.participantId));
+      return ids.concat(group.filter(person => person.participantId !== newest.participantId).map(person => person.participantId));
     }
   }, [] as string[]);
+}
+
+export function replacedByNewerCopy(
+  people: VideoMeetingParticipant[],
+  localParticipantId: string,
+  localEmail: string,
+  joinOrder: Map<string, number>
+): boolean {
+  const localPerson = people.find(person => isLocalOccupant(person, localParticipantId));
+  const email = (localPerson?.email || localEmail || "").trim();
+  if (!localPerson || !email) {
+    return false;
+  } else {
+    const localKey = occupantIdentityKey({...localPerson, email});
+    const localRank = joinRank(localPerson, joinOrder);
+    return people.some(person => !isLocalOccupant(person, localParticipantId)
+      && occupantIdentityKey(person) === localKey
+      && joinRank(person, joinOrder) > localRank);
+  }
 }
 
 export function jitsiEmbedConfigOverwrite(config: VideoMeetingRuntimeConfig, subject: string, silent = false): JitsiEmbedConfigOverwrite {

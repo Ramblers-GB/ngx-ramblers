@@ -6,7 +6,8 @@ const meetingTranscriptSchema = new mongoose.Schema({
   room: {type: String, required: true, index: true},
   authorName: {type: String},
   text: {type: String, required: true},
-  at: {type: Number}
+  at: {type: Number},
+  userAgent: {type: String}
 }, {collection: "meetingTranscript"});
 
 export const meetingTranscriptLine: mongoose.Model<MeetingTranscriptLine> = ensureModel<MeetingTranscriptLine>("meetingTranscriptLine", meetingTranscriptSchema);

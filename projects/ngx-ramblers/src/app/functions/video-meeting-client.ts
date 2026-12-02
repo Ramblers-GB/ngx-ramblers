@@ -50,6 +50,18 @@ export const VIDEO_MEETING_RETURN_PATH_KEY = "videoMeetingReturnPath";
 export const VIDEO_MEETING_NOTES_STARTED_KEY = "videoMeetingNotesStartedAt";
 export const VIDEO_MEETING_GUEST_NAME_KEY = "videoMeetingGuestName";
 
+export function sharedMicrophoneProcessing(client: VideoMeetingClient): boolean {
+  return client.browser === VideoMeetingBrowser.SAFARI || client.device === VideoMeetingDevice.IPHONE || client.device === VideoMeetingDevice.IPAD;
+}
+
+export function sameRoomDetectionAllowed(client: VideoMeetingClient): boolean {
+  return !client.inAppBrowser && !sharedMicrophoneProcessing(client);
+}
+
+export function recorderEchoCancellation(ownMicrophone: boolean, client: VideoMeetingClient): boolean {
+  return ownMicrophone || sharedMicrophoneProcessing(client);
+}
+
 export function rememberActiveMeetingRoom(room: string, storage: Storage): void {
   if (room) {
     storage.setItem(VIDEO_MEETING_ACTIVE_ROOM_KEY, room);

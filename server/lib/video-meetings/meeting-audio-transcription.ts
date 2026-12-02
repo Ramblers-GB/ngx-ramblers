@@ -94,6 +94,7 @@ export async function transcribeMeetingAudio(req: Request, res: Response): Promi
   const participants = participantNamesFromRequest(req.body?.participants);
   const speakers = participantNamesFromRequest(req.body?.speakers);
   const ownMicrophone = ownMicrophoneFromRequest(req.body?.ownMicrophone);
+  const userAgent = (req.headers?.["user-agent"] || "").toString().slice(0, 500);
   const file = (req as Request & {file?: {buffer: Buffer; mimetype: string}}).file;
   const mimeType = (file?.mimetype || "audio/wav").toLowerCase();
   if (!room || !file?.buffer?.length) {
@@ -109,7 +110,7 @@ export async function transcribeMeetingAudio(req: Request, res: Response): Promi
         : speakerLabelledLines(transcription.text, authorName, participants, speakers);
       if (lines.length) {
         const now = dateTimeNowAsValue();
-        await meetingTranscriptLine.insertMany(lines.map((line, index) => ({room, authorName: line.authorName, text: line.text, at: now + index})));
+        await meetingTranscriptLine.insertMany(lines.map((line, index) => ({room, authorName: line.authorName, text: line.text, at: now + index, userAgent})));
       }
       debug("transcribeMeetingAudio:", {
         room,
@@ -117,6 +118,7 @@ export async function transcribeMeetingAudio(req: Request, res: Response): Promi
         participants,
         heardSpeakers: speakers,
         ownMicrophone,
+        userAgent,
         bytes: file.buffer.length,
         chars: transcription.text.length,
         saved: lines.length,
