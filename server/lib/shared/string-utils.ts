@@ -29,13 +29,7 @@ export function tail<T>(results: T[]) {
   return tailItems;
 }
 
-export function pluraliseWithCount(count: number, singular: string, plural?: string) {
-  return `${count} ${pluralise(count, singular, plural)}`;
-}
-
-export function pluralise(count: number, singular: string, plural?: string) {
-  return `${count === 1 ? singular : plural || (singular + "s")}`;
-}
+export { pluralise, pluraliseWithCount } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 
 export function lastItemFrom(key: string) {
   return key?.split("/").filter(item => item)?.pop();

@@ -3,6 +3,8 @@ import { EventSource, ExtendedGroupEvent } from "./group-event.model";
 import { WalksAdminSegment, WALKS_ADMIN_SEGMENT, WALKS_LEADER_SEGMENT } from "./walks-route-paths.model";
 import { DisplayedWalk, LinkSource } from "./walk.model";
 import { RamblersEventType, WalkStatus } from "./ramblers-walks-manager.model";
+import { WalkReadinessOptions } from "./walk-readiness.model";
+import { walkReadinessIssues } from "../functions/walks/walk-readiness";
 
 export enum ProgrammeOverviewStatus {
   AWAITING_LEADER = "awaitingLeader",
@@ -46,21 +48,27 @@ export interface WalkProgrammeSummaryRow {
   leaderName: string;
   leaderMemberId: string;
   hasLocation: boolean;
+  needs: string[];
   itemType: string;
   groupCode: string;
   groupName: string;
   thumbnailUrl: string;
 }
 
-export function walkProgrammeSummaryFromDisplayedWalk(displayedWalk: DisplayedWalk): WalkProgrammeSummaryRow {
+export interface WalkProgrammeSummaryRowWithReadinessSource extends WalkProgrammeSummaryRow {
+  readinessSource: ExtendedGroupEvent;
+}
+
+export function walkProgrammeSummaryFromDisplayedWalk(displayedWalk: DisplayedWalk, readinessOptions: WalkReadinessOptions): WalkProgrammeSummaryRow {
   const groupEvent = displayedWalk?.walk?.groupEvent;
   const firstStyle = groupEvent?.media?.[0]?.styles?.[0];
   const contact = displayedWalk?.walk?.fields?.contactDetails;
+  const status = displayedWalkProgrammeStatus(displayedWalk?.walk, displayedWalk?.status);
   const startLatitude = groupEvent?.start_location?.latitude;
   const locationLatitude = groupEvent?.location?.latitude;
   return {
     id: displayedWalk?.walk?.id,
-    status: displayedWalkProgrammeStatus(displayedWalk?.walk, displayedWalk?.status),
+    status,
     startDateTime: groupEvent?.start_date_time || "",
     title: groupEvent?.title || "",
     url: groupEvent?.url || "",
@@ -71,6 +79,7 @@ export function walkProgrammeSummaryFromDisplayedWalk(displayedWalk: DisplayedWa
     leaderName: contact?.displayName || groupEvent?.walk_leader?.name || "",
     leaderMemberId: contact?.memberId || "",
     hasLocation: !!(startLatitude || locationLatitude),
+    needs: walkProgrammeNeeds(displayedWalk?.walk, status, readinessOptions),
     itemType: groupEvent?.item_type || "",
     groupCode: groupEvent?.group_code || "",
     groupName: groupEvent?.group_name || "",
@@ -246,6 +255,17 @@ export const EMPTY_SLOT_PROGRAMME_STATUSES: ProgrammeOverviewStatus[] = [
   ProgrammeOverviewStatus.AWAITING_LEADER,
   ProgrammeOverviewStatus.AWAITING_WALK_DETAILS
 ];
+
+export const PRE_APPROVAL_PROGRAMME_STATUSES: ProgrammeOverviewStatus[] = [
+  ...EMPTY_SLOT_PROGRAMME_STATUSES,
+  ProgrammeOverviewStatus.AWAITING_APPROVAL
+];
+
+export function walkProgrammeNeeds(walk: ExtendedGroupEvent, status: ProgrammeOverviewStatus, readinessOptions: WalkReadinessOptions): string[] {
+  return eventHasWalkWorkflow(walk?.groupEvent?.item_type) && PRE_APPROVAL_PROGRAMME_STATUSES.includes(status)
+    ? walkReadinessIssues(walk, readinessOptions).map(issue => issue.label)
+    : [];
+}
 
 export function walkIsMemberFacing(
   status: ProgrammeOverviewStatus | undefined,

@@ -81,8 +81,6 @@ import { SystemConfigService } from "../system/system-config.service";
 import { AscentValidationService } from "../walks/ascent-validation.service";
 import { DistanceValidationService } from "../walks/distance-validation.service";
 import { LocalWalksAndEventsService } from "./local-walks-and-events.service";
-import { RiskAssessmentService } from "../walks/risk-assessment.service";
-import { AlertMessage } from "../../models/alert-target.model";
 import { sortBy } from "../../functions/arrays";
 import { HasMedia } from "../../models/group-events.model";
 import { WalksConfigService } from "../system/walks-config.service";
@@ -97,6 +95,7 @@ import { ExtendedGroupEvent, GroupEvent, InputSource } from "../../models/group-
 import { mapRamblersEventToExtendedGroupEvent } from "../../functions/walks/ramblers-event.mapper";
 import { walkEventDataSnapshot } from "../../functions/walks/walk-event-snapshot";
 import { jointWalkLeaderNames, walkLeaderNamesMatch } from "../../functions/walks/joint-walk-leaders";
+import { walkReadinessIssues, walkReadinessOptions } from "../../functions/walks/walk-readiness";
 import {
   remoteWalksManagerContactNameForCompare,
   walksManagerContactNamesForCsv as contactNamesForCsvFromWalk,
@@ -119,7 +118,6 @@ export class RamblersWalksAndEventsService {
 
   private logger: Logger = inject(LoggerFactory).createLogger("RamblersWalksAndEventsService", NgxLoggerLevel.ERROR);
   private http = inject(HttpClient);
-  private riskAssessmentService: RiskAssessmentService = inject(RiskAssessmentService);
   private systemConfigService: SystemConfigService = inject(SystemConfigService);
   private localWalksAndEventsService: LocalWalksAndEventsService = inject(LocalWalksAndEventsService);
   private walksConfigService: WalksConfigService = inject(WalksConfigService);
@@ -982,9 +980,7 @@ export class RamblersWalksAndEventsService {
     this.logger.off("toWalkExport:localAndRamblersWalk:", localAndRamblersWalk, "entered");
     let validationMessages = [] as string[];
     const walk: ExtendedGroupEvent = localAndRamblersWalk.localWalk;
-    const walkDistance: WalkDistance = this.distanceValidationService.parse(walk);
     const walkAscent: WalkAscent = this.ascentValidationService.parse(walk);
-    this.logger.off("validateWalk:walk:", walk, "walkDistance:", walkDistance);
     if (walk?.groupEvent?.end_date_time && !isString(walk?.groupEvent?.end_date_time)) {
       this.logger.warn("toWalkExport:walk.groupEvent.end_date_time is not a string:", walk?.groupEvent?.end_date_time);
     }
@@ -992,36 +988,16 @@ export class RamblersWalksAndEventsService {
     if (isEmpty(walk)) {
       validationMessages.push("walk does not exist");
     } else {
-      if (isEmpty(this.walkTitle(walk))) {
-        validationMessages.push("title is missing");
-      } else if (this.walkTitle(walk).length > 100) {
+      validationMessages.push(...walkReadinessIssues(walk, walkReadinessOptions(this.walksConfigService.walksConfig(), this.walksConfigService.riskAssessmentSections())).map(issue => issue.message));
+      if (this.walkTitle(walk).length > 100) {
         validationMessages.push("title must not exceed 100 characters");
-      } else if (this.walkTitle(walk).length > 100) {
-        validationMessages.push("title must not exceed 100 characters");
-      }
-      if (walkDistance.validationMessage) {
-        validationMessages.push(walkDistance.validationMessage);
       }
       if (walkAscent.validationMessage) {
         validationMessages.push(walkAscent.validationMessage);
       }
-      if (isEmpty(walk.groupEvent.start_date_time)) {
-        validationMessages.push("start time is missing");
-      }
       if (this.walkStartTime(walk) === "Invalid date") {
         validationMessages.push(`start time [${walk.groupEvent.start_date_time}] is invalid`);
       }
-      if (isEmpty(walk.groupEvent.difficulty)) {
-        validationMessages.push("grade is missing");
-      }
-      if (isEmpty(walk.groupEvent.description)) {
-        validationMessages.push("description is missing");
-      }
-
-      if (isEmpty(walk?.groupEvent?.start_location?.postcode) && isEmpty(this.walkDisplayService.gridReferenceFrom(walk?.groupEvent?.start_location))) {
-        validationMessages.push("both starting postcode and grid reference are missing");
-      }
-
       if (isEmpty(walk?.fields?.publishing?.ramblers?.contactName)) {
         validationMessages.push(`Walk leader has no Walks Manager Contact Name entered on their member record. ${contactIdMessage}`);
       } else if (!isNaN(+walk?.fields?.publishing?.ramblers?.contactName)) {
@@ -1034,45 +1010,8 @@ export class RamblersWalksAndEventsService {
       if (/[^\x20-\x7E]/.test(websiteLink)) {
         validationMessages.push(`Website link (${websiteLink}) contains accented or special characters that Walks Manager will not accept. Edit the walk title so the web page address uses plain letters, or correct the address on the Related Links tab`);
       }
-      if (this.walksConfigService.walksConfig()?.requireFinishTime !== false) {
-        if (!walk?.groupEvent?.end_date_time) {
-          validationMessages.push("Estimated Finish Time has not been entered");
-        } else if (!walk?.groupEvent?.end_date_time?.includes(":")) {
-          validationMessages.push(`Estimated Finish time must be entered using hh:mm format but it's been entered as ${walk?.groupEvent?.end_date_time}`);
-        } else if (isEmpty(walk?.groupEvent?.end_date_time?.trim())) {
-          validationMessages.push("Estimated Finish Time cannot be empty");
-        }
-      }
-
       if (this.finishTimeNotAfterStart(walk)) {
         validationMessages.push("Estimated Finish Time must be later than the start time");
-      }
-
-      if (this.walksConfigService.walksConfig()?.requireWalkLeaderDisplayName !== false) {
-        if (isEmpty(walk?.groupEvent?.shape)) {
-          validationMessages.push("Display Name for walk leader is missing. This can be entered manually on the Walk Leader tab");
-        }
-      }
-
-      if (enumValueForKey(WalkType, walk?.groupEvent?.shape) === WalkType.LINEAR && isEmpty(this.walkDisplayService.gridReferenceFrom(walk?.groupEvent?.end_location))) {
-        validationMessages.push(`Walk is ${WalkType.LINEAR} but no finish postcode has been entered in the Walk Details tab`);
-      }
-
-      if (enumValueForKey(WalkType, walk?.groupEvent?.shape) === WalkType.CIRCULAR && !isEmpty(walk?.groupEvent?.end_location?.postcode) && walk?.groupEvent?.end_location?.postcode !== walk?.groupEvent?.start_location?.postcode) {
-        validationMessages.push(`Walk is ${WalkType.CIRCULAR} but the finish postcode ${walk?.groupEvent?.end_location?.postcode} does not match the Starting Postcode ${walk?.groupEvent?.start_location?.postcode} in the Walk Details tab`);
-      }
-
-      if (this.walksConfigService.walksConfig()?.requireRiskAssessment !== false) {
-        const sections = this.walksConfigService.riskAssessmentSections();
-        if (this.riskAssessmentService.unconfirmedRiskAssessmentsExist(walk?.fields.riskAssessment, sections)) {
-          const alertMessage: AlertMessage = this.riskAssessmentService.warningMessage(walk?.fields.riskAssessment, sections);
-          this.logger.off("unconfirmedRiskAssessmentsExist:given walk", walk, "riskAssessment:", walk?.fields.riskAssessment, "alertMessage:", alertMessage);
-          validationMessages.push(`${alertMessage.title}. ${alertMessage.message}`);
-        }
-      }
-
-      if (walk?.groupEvent?.status === WalkStatus.CANCELLED && isEmpty(walk?.groupEvent?.cancellation_reason)) {
-        validationMessages.push("Walk cancellation reason is missing");
       }
     }
     const publishStatus = this.toPublishStatus(localAndRamblersWalk);

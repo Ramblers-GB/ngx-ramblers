@@ -169,13 +169,12 @@ export class WalkProgrammeRowComponent {
   }
 
   whatsMissing(): string[] {
-    return eventHasWalkWorkflow(this.row.itemType) ? [
-      this.row.leaderName || this.display.walkPopulationWalksManager() ? null : "leader",
-      this.row.title ? null : "walk details",
-      this.row.distanceMiles ? null : "distance",
-      this.row.gradeDescription ? null : "grade",
-      this.row.hasLocation ? null : "start location"
-    ].filter(item => item) : [];
+    if (eventHasWalkWorkflow(this.row.itemType)) {
+      const leaderMissing = !this.row.leaderName && !this.display.walkPopulationWalksManager();
+      return [...(leaderMissing ? ["leader"] : []), ...(this.row.needs || [])];
+    } else {
+      return [];
+    }
   }
 
   protected activateRow(): void {

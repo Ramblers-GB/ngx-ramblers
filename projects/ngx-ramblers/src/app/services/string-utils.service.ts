@@ -18,7 +18,7 @@ import {
 import { NgxLoggerLevel } from "ngx-logger";
 import { AlertMessage } from "../models/alert-target.model";
 import { Logger, LoggerFactory } from "./logger-factory.service";
-import { booleanOf as sharedBooleanOf, toKebabCase } from "../functions/strings";
+import { booleanOf as sharedBooleanOf, pluralise as sharedPluralise, pluraliseWithCount as sharedPluraliseWithCount, toKebabCase } from "../functions/strings";
 import he from "he";
 
 @Injectable({
@@ -185,11 +185,11 @@ StringUtilsService {
   }
 
   pluraliseWithCount(count: number, singular: string, plural?: string) {
-    return `${count} ${this.pluralise(count, singular, plural)}`;
+    return sharedPluraliseWithCount(count, singular, plural);
   }
 
   pluralise(count: number, singular: string, plural?: string) {
-    return `${count === 1 ? singular : plural || (singular + "s")}`;
+    return sharedPluralise(count, singular, plural);
   }
 
   arrayFromDelimitedData(items: string[] | string) {

@@ -6,7 +6,12 @@ import * as crudController from "./crud-controller";
 import { EventSource, ExtendedGroupEvent, InputSource } from "../../../../projects/ngx-ramblers/src/app/models/group-event.model";
 import { RamblersEventType, WalkStatus } from "../../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
 import { DocumentField, EventField, EventType, GroupEventField } from "../../../../projects/ngx-ramblers/src/app/models/walk.model";
-import { ProgrammeOverviewStatus, ProgrammeStatusCounts, WalkProgrammeSummaryResponse } from "../../../../projects/ngx-ramblers/src/app/models/walk-programme.model";
+import { ProgrammeOverviewStatus, ProgrammeStatusCounts, walkProgrammeNeeds, WalkProgrammeSummaryResponse, WalkProgrammeSummaryRow, WalkProgrammeSummaryRowWithReadinessSource } from "../../../../projects/ngx-ramblers/src/app/models/walk-programme.model";
+import { ConfigKey } from "../../../../projects/ngx-ramblers/src/app/models/config.model";
+import { WalksConfig } from "../../../../projects/ngx-ramblers/src/app/models/walks-config.model";
+import { WalkReadinessOptions } from "../../../../projects/ngx-ramblers/src/app/models/walk-readiness.model";
+import { walkReadinessOptions } from "../../../../projects/ngx-ramblers/src/app/functions/walks/walk-readiness";
+import { queryKey } from "./config";
 import { dateTimeFromMillis, dateTimeNow } from "../../shared/dates";
 import { parseError } from "./transforms";
 import { LOCAL_ACTIVE_FILTER } from "./extended-group-event";
@@ -230,12 +235,39 @@ function summaryProjection(): any {
         in: {$ifNull: ["$$firstStyle.url", ""]}
       }
     },
+    readinessSource: {
+      groupEvent: {
+        item_type: `$${GroupEventField.ITEM_TYPE}`,
+        title: `$${GroupEventField.TITLE}`,
+        distance_miles: `$${GroupEventField.DISTANCE_MILES}`,
+        start_date_time: `$${GroupEventField.START_DATE}`,
+        difficulty: "$groupEvent.difficulty",
+        description: "$groupEvent.description",
+        start_location: "$groupEvent.start_location",
+        end_location: "$groupEvent.end_location",
+        end_date_time: "$groupEvent.end_date_time",
+        shape: `$${GroupEventField.SHAPE}`,
+        status: `$${GroupEventField.STATUS}`,
+        cancellation_reason: "$groupEvent.cancellation_reason"
+      },
+      fields: {riskAssessment: "$fields.riskAssessment"}
+    },
     hasLocation: {
       $or: [
         {$ne: [{$ifNull: [`$${GroupEventField.START_LOCATION_LATITUDE}`, null]}, null]},
         {$ne: [{$ifNull: [`$${GroupEventField.LOCATION_LATITUDE}`, null]}, null]}
       ]
     }
+  };
+}
+
+function withNeeds(options: WalkReadinessOptions): (row: WalkProgrammeSummaryRowWithReadinessSource) => WalkProgrammeSummaryRow {
+  return (row: WalkProgrammeSummaryRowWithReadinessSource) => {
+    const {readinessSource, ...summary} = row;
+    return {
+      ...summary,
+      needs: walkProgrammeNeeds(readinessSource, summary.status, options)
+    };
   };
 }
 
@@ -283,7 +315,11 @@ export async function programmeSummary(req: Request, res: Response) {
       }
     ];
     debugLog("programmeSummary: dateFrom:", dateFrom, "dateTo:", dateTo, "status:", status, "page:", page, "limit:", limit);
-    const [facetResult] = await extendedGroupEvent.aggregate(pipeline).allowDiskUse(true);
+    const [[facetResult], walksConfigDocument] = await Promise.all([
+      extendedGroupEvent.aggregate(pipeline).allowDiskUse(true),
+      queryKey(ConfigKey.WALKS)
+    ]);
+    const readinessOptions = walkReadinessOptions(walksConfigDocument?.value as WalksConfig || null);
     const counts = (facetResult?.counts || []).reduce((accumulator: ProgrammeStatusCounts, entry: { _id: string; count: number }) => {
       if (entry?._id) {
         accumulator[entry._id] = entry.count;
@@ -293,7 +329,7 @@ export async function programmeSummary(req: Request, res: Response) {
     const total = facetResult?.pageTotal?.[0]?.total || 0;
     const response: WalkProgrammeSummaryResponse = {
       counts,
-      response: facetResult?.page || [],
+      response: (facetResult?.page || []).map(withNeeds(readinessOptions)),
       pagination: {
         total,
         page,

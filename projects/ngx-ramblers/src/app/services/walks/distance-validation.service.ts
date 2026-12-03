@@ -1,6 +1,7 @@
 import { Injectable } from "@angular/core";
 import { DistanceUnit, WalkDistance } from "../../models/walk.model";
 import { ExtendedGroupEvent } from "../../models/group-event.model";
+import { walkDistanceValidationMessage } from "../../functions/walks/walk-readiness";
 
 @Injectable({
   providedIn: "root"
@@ -50,31 +51,11 @@ export class DistanceValidationService {
   }
 
   private validationMessage(extendedGroupEvent: ExtendedGroupEvent) {
-    const units: DistanceUnit = this.distanceUnits(extendedGroupEvent);
-    if (extendedGroupEvent?.groupEvent?.distance_miles > 0) {
-      if (units === DistanceUnit.UNKNOWN) {
-        const distance = this.rawData(extendedGroupEvent);
-        return `Distance in miles should be entered or miles or kilometres can be entered after the distance, but "${distance}" was entered`;
-      } else {
-        return null;
-      }
-    } else {
-      return "Distance is missing";
-    }
+    return walkDistanceValidationMessage(extendedGroupEvent);
   }
 
   private rawData(extendedGroupEvent: ExtendedGroupEvent): string {
     return extendedGroupEvent?.groupEvent?.distance_miles ? (`${extendedGroupEvent?.groupEvent?.distance_miles} miles`) : extendedGroupEvent?.groupEvent?.distance_km ? (`${extendedGroupEvent?.groupEvent?.distance_km} km`) : "nothing";
-  }
-
-  private distanceUnits(extendedGroupEvent: ExtendedGroupEvent): DistanceUnit {
-    if (extendedGroupEvent?.groupEvent?.distance_miles > 0) {
-      return DistanceUnit.MILES;
-    } else if (extendedGroupEvent?.groupEvent?.distance_km > 0) {
-      return DistanceUnit.KILOMETRES;
-    } else {
-      return DistanceUnit.UNKNOWN;
-    }
   }
 
   walkDistances(extendedGroupEvent: ExtendedGroupEvent) {

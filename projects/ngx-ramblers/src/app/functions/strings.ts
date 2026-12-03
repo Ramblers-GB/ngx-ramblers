@@ -302,3 +302,11 @@ export function indexCardDescription(value: string | null | undefined): string |
     return `${truncateAtWordBoundary(trimmed, INDEX_CARD_DESCRIPTION_CHARS)}…`;
   }
 }
+
+export function pluralise(count: number, singular: string, plural?: string): string {
+  return count === 1 ? singular : plural || `${singular}s`;
+}
+
+export function pluraliseWithCount(count: number, singular: string, plural?: string): string {
+  return `${count} ${pluralise(count, singular, plural)}`;
+}

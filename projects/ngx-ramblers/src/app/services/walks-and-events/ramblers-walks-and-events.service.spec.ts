@@ -15,7 +15,6 @@ import { MailchimpConfigService } from "../mailchimp-config.service";
 import { MailchimpLinkService } from "../mailchimp/mailchimp-link.service";
 import { AscentValidationService } from "../walks/ascent-validation.service";
 import { DistanceValidationService } from "../walks/distance-validation.service";
-import { RiskAssessmentService } from "../walks/risk-assessment.service";
 import { AuditDeltaChangedItemsPipePipe } from "../../pipes/audit-delta-changed-items.pipe";
 import { ValueOrDefaultPipe } from "../../pipes/value-or-default.pipe";
 import { SearchFilterPipe } from "../../pipes/search-filter.pipe";
@@ -57,7 +56,6 @@ describe("RamblersWalksAndEventsService", () => {
       MailchimpLinkService,
       AscentValidationService,
       DistanceValidationService,
-      RiskAssessmentService,
       AuditDeltaChangedItemsPipePipe,
       ValueOrDefaultPipe,
       SearchFilterPipe,

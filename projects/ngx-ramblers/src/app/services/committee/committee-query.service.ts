@@ -28,6 +28,8 @@ import { MediaQueryService } from "./media-query.service";
 import { EventQueryParameters, RamblersEventType } from "../../models/ramblers-walks-manager.model";
 import { EventSource, ExtendedGroupEvent, InputSource } from "../../models/group-event.model";
 import { displayedWalkProgrammeStatus, eventHasWalkWorkflow, ProgrammeOverviewStatus, walkProgrammeSummaryFromDisplayedWalk } from "../../models/walk-programme.model";
+import { WalksConfigService } from "../system/walks-config.service";
+import { walkReadinessOptions } from "../../functions/walks/walk-readiness";
 import { DisplayedWalk } from "../../models/walk.model";
 import { DateValue } from "../../models/date.model";
 import { DisplayTimePipe } from "../../pipes/display-time.pipe";
@@ -52,6 +54,7 @@ export class CommitteeQueryService {
   private dateUtils = inject(DateUtilsService);
   private mediaQueryService = inject(MediaQueryService);
   private memberService = inject(MemberService);
+  private walksConfigService = inject(WalksConfigService);
   private stringUtilsService = inject(StringUtilsService);
   private extendedGroupEventQueryService = inject(ExtendedGroupEventQueryService);
   private pageService = inject(PageService);
@@ -138,7 +141,7 @@ export class CommitteeQueryService {
             media: event.groupEvent?.media ?? [],
             selectedMediaIndex: 0,
             programmeStatus: displayedWalkProgrammeStatus(event, derivedEventStatus),
-            programmeRow: walkProgrammeSummaryFromDisplayedWalk({walk: event, status: derivedEventStatus} as DisplayedWalk),
+            programmeRow: walkProgrammeSummaryFromDisplayedWalk({walk: event, status: derivedEventStatus} as DisplayedWalk, walkReadinessOptions(this.walksConfigService.walksConfig(), this.walksConfigService.riskAssessmentSections())),
             deleted: this.groupEventService.hasBeenDeleted(event)
           });
           })));
@@ -181,6 +184,7 @@ export class CommitteeQueryService {
               leaderName: committeeContactDetails?.fullName || "",
               leaderMemberId: "",
               hasLocation: !!committeeFile.postcode,
+              needs: [],
               itemType: GroupEventTypes.COMMITTEE.eventType,
               groupCode: "",
               groupName: "",

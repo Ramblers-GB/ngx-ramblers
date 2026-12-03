@@ -1,6 +1,7 @@
 import { LinkSource } from "./walk.model";
 import { RamblersEventType } from "./ramblers-walks-manager.model";
 import { displayedWalkProgrammeStatus, ProgrammeOverviewStatus, walkIsMemberFacing, walkNeedsLeader, walkProgrammeSummaryFromDisplayedWalk } from "./walk-programme.model";
+import { walkReadinessOptions } from "../functions/walks/walk-readiness";
 
 describe("displayedWalkProgrammeStatus", () => {
   it("treats a Ramblers id and group walk URL as published without a publication event", () => {
@@ -100,7 +101,7 @@ describe("walkProgrammeSummaryFromDisplayedWalk", () => {
         }
       },
       status: ProgrammeOverviewStatus.ON_WEBSITE
-    } as any);
+    } as any, walkReadinessOptions(null));
 
     expect(row.gradeCode).toBe("");
     expect(row.gradeDescription).toBe("");
@@ -116,10 +117,34 @@ describe("walkProgrammeSummaryFromDisplayedWalk", () => {
         }
       },
       status: ProgrammeOverviewStatus.APPROVED
-    } as any);
+    } as any, walkReadinessOptions(null));
 
     expect(row.gradeCode).toBe("moderate");
     expect(row.gradeDescription).toBe("Moderate");
+  });
+
+  it("lists what a walk still needs using the approval checks, and nothing for group events", () => {
+    const walkRow = walkProgrammeSummaryFromDisplayedWalk({
+      walk: {groupEvent: {item_type: RamblersEventType.GROUP_WALK, title: "Summer Picnic", start_date_time: "2027-06-02T10:30:00", difficulty: {code: "moderate", description: "Moderate"}, shape: "CIRCULAR", end_date_time: "12:30"}},
+      status: ProgrammeOverviewStatus.AWAITING_WALK_DETAILS
+    } as any, walkReadinessOptions(null));
+    const eventRow = walkProgrammeSummaryFromDisplayedWalk({
+      walk: {groupEvent: {item_type: RamblersEventType.GROUP_EVENT, title: "PVR AGM"}},
+      status: ProgrammeOverviewStatus.ON_WEBSITE
+    } as any, walkReadinessOptions(null));
+
+    expect(walkRow.needs).toEqual(["distance", "description", "start postcode or grid reference", "risk assessment"]);
+    expect(eventRow.needs).toEqual([]);
+  });
+
+  it("lists nothing a walk needs once it has been approved", () => {
+    const approvedRow = walkProgrammeSummaryFromDisplayedWalk({
+      walk: {groupEvent: {item_type: RamblersEventType.GROUP_WALK, title: "Summer Picnic"}, fields: {publishing: {ramblers: {publish: true}}}},
+      status: ProgrammeOverviewStatus.APPROVED
+    } as any, walkReadinessOptions(null));
+
+    expect(approvedRow.status).toBe(ProgrammeOverviewStatus.APPROVED);
+    expect(approvedRow.needs).toEqual([]);
   });
 });
 
