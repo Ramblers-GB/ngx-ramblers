@@ -10,6 +10,7 @@ import {
 import { equals } from "@serenity-js/assertions";
 import { Accept } from "../common/accept-cookie-prompt";
 import { SetFileInput } from "../../common/set-file-input";
+import { DEFAULT_WAIT_TIMEOUT } from "../../../../config/serenity-timeouts";
 
 export class UploadWalks {
 
@@ -40,6 +41,6 @@ export class UploadWalksSpecifiedWalks {
       SetFileInput.to(fileName).from(WalksPageElements.chooseFilesButton),
       Accept.dismissCookieBanners(),
       ClickWhenReady.on(WalksPageElements.uploadWalksButton),
-      Wait.until(ErrorAlertIsDisplayedOrSuccessAlertHasMessage.including(message), equals(true)));
+      Wait.upTo(DEFAULT_WAIT_TIMEOUT).until(ErrorAlertIsDisplayedOrSuccessAlertHasMessage.including(message), equals(true)));
   }
 }

@@ -8,6 +8,7 @@ import { WalksWithStatus } from "../../../questions/ramblers/walks-have-status";
 import { WalksPageElements } from "../../../ui/ramblers/walks-page-elements";
 import { isVisible, Text } from "@serenity-js/web";
 import { TextThatMightNotYetBeThere } from "../../../questions/common/text-that-might-not-be-there-yet";
+import { DEFAULT_WAIT_TIMEOUT } from "../../../../config/serenity-timeouts";
 
 export class WaitFor {
 
@@ -18,7 +19,7 @@ export class WaitFor {
 
   static successAlertToEventuallyContain(message: string) {
     return Task.where(`#actor waits for the success alert to contain message '${message}'`,
-      Wait.until(TextThatMightNotYetBeThere.of(WalksPageElements.successAlert), includes(message)));
+      Wait.upTo(DEFAULT_WAIT_TIMEOUT).until(TextThatMightNotYetBeThere.of(WalksPageElements.successAlert), includes(message)));
   }
 
   static successAlertToNotContainMessage(message: string) {
