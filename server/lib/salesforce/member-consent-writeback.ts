@@ -1,4 +1,5 @@
 import debug from "debug";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { isString } from "es-toolkit/compat";
 import { Member } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { MailListAuditListType, MailListAuditSource, MailSubscription } from "../../../projects/ngx-ramblers/src/app/models/mail.model";
@@ -62,8 +63,8 @@ export async function writeBackConsentForEmailBlock(
       } else {
         const memberId = memberDoc.id || (isString(memberDoc._id) ? memberDoc._id : memberDoc._id?.toString());
         const auditMessage = outcome.success
-          ? `Salesforce consent writeback succeeded after email block (${outcome.latencyMs}ms, reason ${reasonCode})`
-          : `Salesforce consent writeback failed after email block: ${outcome.errorCode || "UNKNOWN"} - ${outcome.errorMessage || "no detail"} (HTTP ${outcome.status || "n/a"}, ${outcome.latencyMs}ms)`;
+          ? `Salesforce consent writeback succeeded after email block (${friendlyDuration(outcome.latencyMs)}, reason ${reasonCode})`
+          : `Salesforce consent writeback failed after email block: ${outcome.errorCode || "UNKNOWN"} - ${outcome.errorMessage || "no detail"} (HTTP ${outcome.status || "n/a"}, ${friendlyDuration(outcome.latencyMs)})`;
         await mailListAudit.create({
           memberId,
           listId: 0,
@@ -86,10 +87,10 @@ async function writeBackOne(member: Member, createdBy: string): Promise<void> {
     if (!outcome.attempted) {
       return;
     }
-    debugLog("writeBackOne:outcome", member.membershipNumber, outcome.success ? "success" : "failed", `HTTP ${outcome.status ?? "n/a"}`, `${outcome.latencyMs}ms`, outcome.errorCode ?? "", outcome.errorMessage ?? "");
+    debugLog("writeBackOne:outcome", member.membershipNumber, outcome.success ? "success" : "failed", `HTTP ${outcome.status ?? "n/a"}`, friendlyDuration(outcome.latencyMs), outcome.errorCode ?? "", outcome.errorMessage ?? "");
     const auditMessage = outcome.success
-      ? `Email marketing consent withdrawal sent to Ramblers Head Office after all mailing list subscriptions were removed (${outcome.latencyMs}ms).`
-      : `Email marketing consent withdrawal could not be sent to Ramblers Head Office after all mailing list subscriptions were removed (${outcome.latencyMs}ms)${outcome.errorMessage ? `: ${outcome.errorMessage}` : ""}.`;
+      ? `Email marketing consent withdrawal sent to Ramblers Head Office after all mailing list subscriptions were removed (${friendlyDuration(outcome.latencyMs)}).`
+      : `Email marketing consent withdrawal could not be sent to Ramblers Head Office after all mailing list subscriptions were removed (${friendlyDuration(outcome.latencyMs)})${outcome.errorMessage ? `: ${outcome.errorMessage}` : ""}.`;
     await mailListAudit.create({
       memberId: member.id,
       listId: 0,

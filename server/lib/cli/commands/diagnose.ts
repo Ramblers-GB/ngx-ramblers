@@ -1,4 +1,5 @@
 import { Command } from "commander";
+import { friendlyDuration } from "../../../../projects/ngx-ramblers/src/app/functions/durations";
 import mongoose from "mongoose";
 import tls from "tls";
 import dns from "dns/promises";
@@ -152,7 +153,7 @@ async function runDiagnostics(environmentName: string): Promise<void> {
   for (const s of shards) {
     const shardName = s.host.split(".")[0];
     const shardColour = s.tcpMs >= 0 ? colourForMs(s.tcpMs) : RED;
-    const status = s.tcpMs >= 0 ? c(s.tcpMs + "ms", shardColour) : c("FAILED", RED);
+    const status = s.tcpMs >= 0 ? c(friendlyDuration(s.tcpMs), shardColour) : c("FAILED", RED);
     log("  %s %s %s", padRight(shardName, 45), padRight(s.ip, 16), status);
   }
   log("");
@@ -170,7 +171,7 @@ async function runDiagnostics(environmentName: string): Promise<void> {
     ssl: true,
   }).asPromise();
   const connectMs = Date.now() - connectStart;
-  log("  Connection: %s", c(connectMs + "ms", colourForConnectMs(connectMs)));
+  log("  Connection: %s", c(friendlyDuration(connectMs), colourForConnectMs(connectMs)));
 
   const db = diagnosticConn.db;
   if (!db) {
@@ -209,9 +210,9 @@ async function runDiagnostics(environmentName: string): Promise<void> {
     log("  %s %s %s %s %s %s",
       padRight(b.label, colLabel),
       c(padLeft(String(b.docCount), colDocs), colourForDocs(b.docCount)),
-      c(padLeft(b.avgMs + "ms", colAvg), colourForMs(b.avgMs)),
-      c(padLeft(b.minMs + "ms", colMin), colourForMs(b.minMs)),
-      c(padLeft(b.maxMs + "ms", colMax), colourForMs(b.maxMs)),
+      c(padLeft(friendlyDuration(b.avgMs), colAvg), colourForMs(b.avgMs)),
+      c(padLeft(friendlyDuration(b.minMs), colMin), colourForMs(b.minMs)),
+      c(padLeft(friendlyDuration(b.maxMs), colMax), colourForMs(b.maxMs)),
       c(padLeft(String(b.indexes), 3), colourForIndexes(b.indexes)));
   }
   log("");
@@ -295,13 +296,13 @@ async function runDiagnostics(environmentName: string): Promise<void> {
   const warningCollections = benchmarks.filter(b => b.avgMs > 200);
 
   log("── Verdict ──");
-  log("  %s Connection to cluster: %s", statusSymbol(colourForConnectMs(connectMs)), c(connectMs + "ms", colourForConnectMs(connectMs)));
-  log("  %s Average query across %d collections: %s", statusSymbol(colourForMs(overallAvg)), benchmarks.length, c(overallAvg + "ms", colourForMs(overallAvg)));
-  log("  %s Worst: %s (%s)", statusSymbol(RED), worstBenchmark.label, c(worstBenchmark.avgMs + "ms", colourForMs(worstBenchmark.avgMs)));
-  log("  %s Best: %s (%s)", statusSymbol(GREEN), bestBenchmark.label, c(bestBenchmark.avgMs + "ms", colourForMs(bestBenchmark.avgMs)));
+  log("  %s Connection to cluster: %s", statusSymbol(colourForConnectMs(connectMs)), c(friendlyDuration(connectMs), colourForConnectMs(connectMs)));
+  log("  %s Average query across %d collections: %s", statusSymbol(colourForMs(overallAvg)), benchmarks.length, c(friendlyDuration(overallAvg), colourForMs(overallAvg)));
+  log("  %s Worst: %s (%s)", statusSymbol(RED), worstBenchmark.label, c(friendlyDuration(worstBenchmark.avgMs), colourForMs(worstBenchmark.avgMs)));
+  log("  %s Best: %s (%s)", statusSymbol(GREEN), bestBenchmark.label, c(friendlyDuration(bestBenchmark.avgMs), colourForMs(bestBenchmark.avgMs)));
 
   if (cumulativeReadAvgMs > 200) {
-    log("  %s %s", statusSymbol(RED), c("Cumulative read latency high: " + cumulativeReadAvgMs + "ms average across " + cumulativeReadOps + " operations", RED));
+    log("  %s %s", statusSymbol(RED), c("Cumulative read latency high: " + friendlyDuration(cumulativeReadAvgMs) + " average across " + cumulativeReadOps + " operations", RED));
     log("    Check Atlas Real-Time Performance panel for recent slow queries.");
   }
 
@@ -314,7 +315,7 @@ async function runDiagnostics(environmentName: string): Promise<void> {
   if (warningCollections.length > 0) {
     log("  %s %d collection(s) average >200ms:", statusSymbol(AMBER), warningCollections.length);
     for (const w of warningCollections) {
-      log("    %s: %s (%d docs, %d indexes)", w.label, c(w.avgMs + "ms", colourForMs(w.avgMs)), w.docCount, w.indexes);
+      log("    %s: %s (%d docs, %d indexes)", w.label, c(friendlyDuration(w.avgMs), colourForMs(w.avgMs)), w.docCount, w.indexes);
     }
   }
 

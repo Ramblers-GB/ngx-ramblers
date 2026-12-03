@@ -1,4 +1,5 @@
 import { Component, HostListener, inject, Input, OnChanges, OnDestroy, OnInit, SimpleChanges } from "@angular/core";
+import { friendlyDuration } from "../../functions/durations";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Logger, LoggerFactory } from "../../services/logger-factory.service";
 import { UrlService } from "../../services/url.service";
@@ -438,7 +439,7 @@ export class AlbumBackgroundsComponent implements OnInit, OnChanges, OnDestroy {
       clearInterval(this.intervalId);
     }
     const interval = this.album?.slideInterval || 5000;
-    this.logger.info("startAutoAdvance: interval", interval, "ms, backgrounds:", this.allBackgroundSlides.length, "album:", this.allAlbumSlides.length);
+    this.logger.info("startAutoAdvance: interval", friendlyDuration(interval), "backgrounds:", this.allBackgroundSlides.length, "album:", this.allAlbumSlides.length);
     this.intervalId = setInterval(() => {
       if (this.allAlbumSlides.length > 1) {
         this.previousAlbumIndex = this.activeAlbumIndex;

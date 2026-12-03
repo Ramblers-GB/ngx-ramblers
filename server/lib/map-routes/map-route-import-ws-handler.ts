@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import debug from "debug";
 import { createErrorDebugLog } from "../shared/error-debug-log";
 import { envConfig } from "../env-config/env-config";
@@ -679,7 +680,7 @@ async function storeFeaturesInMongoDB(
     };
   });
   const prepTime = dateTimeNowAsValue() - prepStartTime;
-  debugLog(`📝 Document preparation took ${prepTime}ms for ${documents.length} documents`);
+  debugLog(`📝 Document preparation took ${friendlyDuration(prepTime)} for ${documents.length} documents`);
 
   sendProgress(`Inserting ${pluraliseWithCount(documents.length, featureType + " document")} into the database...`);
   const insertStartTime = dateTimeNowAsValue();
@@ -687,7 +688,7 @@ async function storeFeaturesInMongoDB(
   const insertTime = dateTimeNowAsValue() - insertStartTime;
   const totalTime = dateTimeNowAsValue() - startTime;
 
-  debugLog(`✅ storeFeaturesInMongoDB: inserted ${result.length} documents in ${insertTime}ms (total: ${totalTime}ms, prep: ${prepTime}ms)`);
-  sendProgress(`✅ Stored ${result.length} ${featureType} features in database (${totalTime}ms)`);
+  debugLog(`✅ storeFeaturesInMongoDB: inserted ${result.length} documents in ${friendlyDuration(insertTime)} (total: ${friendlyDuration(totalTime)}, prep: ${friendlyDuration(prepTime)})`);
+  sendProgress(`✅ Stored ${result.length} ${featureType} features in database (${friendlyDuration(totalTime)})`);
   return result.length;
 }

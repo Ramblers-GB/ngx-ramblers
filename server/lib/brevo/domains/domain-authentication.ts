@@ -1,4 +1,5 @@
 import debug from "debug";
+import { friendlyDuration } from "../../../../projects/ngx-ramblers/src/app/functions/durations";
 import { BrevoClient } from "@getbrevo/brevo";
 import { brevoDkimRecords, brevoDnsRecordHostname } from "../../../../projects/ngx-ramblers/src/app/functions/brevo-domain-dns";
 import { envConfig } from "../../env-config/env-config";
@@ -53,7 +54,7 @@ async function configureDnsRecords(cfDnsConfig: CloudflareDnsConfig, config: Bre
 
     const allRecordsVerified = config.dnsRecords.brevoCode.status && dkimRecords.length > 0 && dkimRecords.every(record => record.status);
     if (dnsRecordsConfigured && !allRecordsVerified) {
-      debugLog("Waiting", DNS_PROPAGATION_DELAY_MS, "ms for DNS propagation");
+      debugLog("Waiting", friendlyDuration(DNS_PROPAGATION_DELAY_MS), "for DNS propagation");
       await delay(DNS_PROPAGATION_DELAY_MS);
     } else if (dnsRecordsConfigured) {
       debugLog("Skipping DNS propagation delay — records already verified by Brevo");

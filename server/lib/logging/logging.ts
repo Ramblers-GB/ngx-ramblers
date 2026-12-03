@@ -1,4 +1,5 @@
 import debug from "debug";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { MemberCookie } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { Express, Request, Response } from "express";
 import { envConfig } from "../env-config/env-config";
@@ -36,7 +37,7 @@ export function configureLogging(app: Express): void {
       tokens.method(req, res),
       tokens.url(req, res),
       colorStatus(status),
-      tokens["response-time"](req, res), "ms",
+      friendlyDuration(Number(tokens["response-time"](req, res))),
       "id:", tokens.id(req, res),
       "user:", userName,
       ...(viewAsAdministrator ? ["viewed by member:", viewAsAdministrator.memberId, "viewed member:", user?.memberId] : [])

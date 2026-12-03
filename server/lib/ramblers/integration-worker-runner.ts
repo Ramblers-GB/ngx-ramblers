@@ -1,4 +1,5 @@
 import { dateTimeNowAsValue } from "../shared/dates";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { ChildProcess, spawn } from "child_process";
 import debug from "debug";
 import AdmZip from "adm-zip";
@@ -210,7 +211,7 @@ async function uploadSerenityReportToS3(
     await safePostProgress(callback, sharedSecret, {
       jobId,
       type: IntegrationWorkerEventType.LIFECYCLE,
-      payload: `Test report archive built: ${totalFiles} files compressed into ${archiveBuffer.length} bytes in ${zipElapsed} ms; starting S3 PUT`
+      payload: `Test report archive built: ${totalFiles} files compressed into ${archiveBuffer.length} bytes in ${friendlyDuration(zipElapsed)}; starting S3 PUT`
     });
     const putStart = dateTimeNowAsValue();
     await client.send(new PutObjectCommand({
@@ -223,7 +224,7 @@ async function uploadSerenityReportToS3(
     await safePostProgress(callback, sharedSecret, {
       jobId,
       type: IntegrationWorkerEventType.LIFECYCLE,
-      payload: `Test report archive upload to S3 complete: zip ${zipElapsed} ms, PUT ${putElapsed} ms, total ${dateTimeNowAsValue() - startedAt} ms`
+      payload: `Test report archive upload to S3 complete: zip ${friendlyDuration(zipElapsed)}, PUT ${friendlyDuration(putElapsed)}, total ${friendlyDuration(dateTimeNowAsValue() - startedAt)}`
     });
     debugLog("uploaded test report archive to S3 for jobId:", jobId, "bucket:", reportUpload.bucket, "key:", archiveKey, "files:", totalFiles, "archiveBytes:", archiveBuffer.length, "zipMs:", zipElapsed, "putMs:", putElapsed, "elapsedMs:", dateTimeNowAsValue() - startedAt);
     return true;

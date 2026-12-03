@@ -1,4 +1,5 @@
 import { serveMailClientAcmeChallenge } from "./mail-client/mail-client-tls";
+import { friendlyDuration } from "../../projects/ngx-ramblers/src/app/functions/durations";
 import { startMemberSessionWatcher } from "./auth/member-session-watcher";
 import { versionReleases } from "./release-notes/version-releases";
 import { registrationRoutes } from "./site-registration/registration-routes";
@@ -389,7 +390,7 @@ async function startServer() {
     server.timeout = 600000;
     server.keepAliveTimeout = 610000;
     server.headersTimeout = 620000;
-    debugLog(`⏱️ Server timeouts configured: timeout=${server.timeout}ms, keepAliveTimeout=${server.keepAliveTimeout}ms, headersTimeout=${server.headersTimeout}ms`);
+    debugLog(`⏱️ Server timeouts configured: timeout=${friendlyDuration(server.timeout)}, keepAliveTimeout=${friendlyDuration(server.keepAliveTimeout)}, headersTimeout=${friendlyDuration(server.headersTimeout)}`);
 
     const workerUrl = envConfig.value(Environment.INTEGRATION_WORKER_URL);
     if (workerUrl) {

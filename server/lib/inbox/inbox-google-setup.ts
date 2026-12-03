@@ -1,4 +1,5 @@
 import debug from "debug";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { OAuth2Client } from "google-auth-library";
 import { envConfig } from "../env-config/env-config";
 import {
@@ -111,7 +112,7 @@ async function withApiPropagationRetry(run: () => Promise<ProvisioningStep>): Pr
     if (step.status !== ProvisioningStepStatus.FAILED || !isApiNotReadyText(step.detail)) {
       return step;
     }
-    debugLog(`step "${step.step}" hit an API-not-ready error; waiting ${delayMs}ms for the newly-enabled API to propagate, then retrying`);
+    debugLog(`step "${step.step}" hit an API-not-ready error; waiting ${friendlyDuration(delayMs)} for the newly-enabled API to propagate, then retrying`);
     await sleep(delayMs);
     step = await run();
   }
@@ -126,7 +127,7 @@ async function withApiNotReadyRetry<T>(operation: () => Promise<T>): Promise<T> 
       if (!isApiNotReadyText((error as Error).message)) {
         throw error;
       }
-      debugLog(`lookup hit an API-not-ready error; waiting ${delayMs}ms for the newly-enabled API to propagate, then retrying`);
+      debugLog(`lookup hit an API-not-ready error; waiting ${friendlyDuration(delayMs)} for the newly-enabled API to propagate, then retrying`);
       await sleep(delayMs);
     }
   }

@@ -1,4 +1,5 @@
 import { AnswersQuestions, Question, UsesAbilities } from "@serenity-js/core";
+import { friendlyDuration } from "../../../../../../projects/ngx-ramblers/src/app/functions/durations";
 import { BrowseTheWeb } from "@serenity-js/web";
 import { isError } from "es-toolkit/compat";
 import debug from "debug";
@@ -109,7 +110,7 @@ export function walkEditSaveProgress(pathFragment: string, saveAction: WalkEditS
           } else {
             return state.submitted
               ? `${WALK_EDIT_SAVE_PENDING}: submitted, still on ${currentUrl}`
-              : `${WALK_EDIT_SAVE_PENDING}: awaiting form submit, ${elapsedMillis}ms elapsed`;
+              : `${WALK_EDIT_SAVE_PENDING}: awaiting form submit, ${friendlyDuration(elapsedMillis)} elapsed`;
           }
         }
       }

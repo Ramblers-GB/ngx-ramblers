@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { Request } from "express";
 import debug from "debug";
 import { envConfig } from "../env-config/env-config";
@@ -106,7 +107,7 @@ export async function handleContentMigrationScan(ws: WebSocket, data: any, authT
 
     const result = await scanForExternalContent(request);
 
-    const summary = `Scan complete: Found ${result.totalItems} items across ${result.totalPages} sources in ${result.scanDurationMs}ms`;
+    const summary = `Scan complete: Found ${result.totalItems} items across ${result.totalPages} sources in ${friendlyDuration(result.scanDurationMs)}`;
     debugLog("handleContentMigrationScan:completed:", summary);
 
     sendComplete(ws, summary, { scanResult: result });

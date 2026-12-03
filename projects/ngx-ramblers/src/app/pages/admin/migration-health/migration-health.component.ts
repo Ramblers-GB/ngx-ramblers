@@ -1,4 +1,5 @@
 import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
+import { friendlyDuration } from "../../../functions/durations";
 import { UiActionsService } from "../../../services/ui-actions.service";
 import { ChangeDetectorRef, Component, inject, OnInit, OnDestroy } from "@angular/core";
 import {
@@ -184,7 +185,7 @@ import {DisplayDateAndTimePipe} from "../../../pipes/display-date-and-time.pipe"
               }
             </ng-template>
             <ng-template appSortableTableCell="response" let-env>
-              <span class="response-time">{{ formatResponseTime(env.responseTimeMs) }}</span>
+              <span class="response-time">{{ friendlyDuration(env.responseTimeMs) }}</span>
             </ng-template>
             <ng-template appSortableTableCell="actions" let-env>
               <div class="btn-group" dropdown container="body" placement="bottom right">
@@ -393,6 +394,7 @@ import {DisplayDateAndTimePipe} from "../../../pipes/display-date-and-time.pipe"
   imports: [PageComponent, FontAwesomeModule, NgClass, DisplayDateAndTimePipe, SortableTableComponent, SortableTableCellDirective, TooltipDirective, BsDropdownDirective, BsDropdownToggleDirective, BsDropdownMenuDirective, RouterLink, FormsModule]
 })
 export class MigrationHealthComponent implements OnInit, OnDestroy {
+  protected readonly friendlyDuration = friendlyDuration;
   private logger: Logger = inject(LoggerFactory).createLogger(MigrationHealthComponent, NgxLoggerLevel.ERROR);
   private changeDetector = inject(ChangeDetectorRef);
   private crossEnvironmentHealthService = inject(CrossEnvironmentHealthService);
@@ -428,7 +430,7 @@ export class MigrationHealthComponent implements OnInit, OnDestroy {
     {key: "failed", label: "Failed", sortKey: HealthSortColumn.FAILED, align: SortableTableAlignment.CENTER, width: "5rem",
       filterText: env => env.healthResponse?.migrations ? (env.healthResponse.migrations.failed ? "Yes" : "No") : ""},
     {key: "response", label: "Response", sortKey: HealthSortColumn.RESPONSE, align: SortableTableAlignment.CENTER, width: "6rem",
-      filterText: env => this.formatResponseTime(env.responseTimeMs), filterSuggestions: false},
+      filterText: env => this.friendlyDuration(env.responseTimeMs), filterSuggestions: false},
     {key: "actions", label: "", align: SortableTableAlignment.RIGHT, width: "4rem"}
   ];
   trackEnvironment = (_index: number, environment: EnvironmentHealthRow): string => environment.environment;
@@ -590,11 +592,4 @@ export class MigrationHealthComponent implements OnInit, OnDestroy {
     }
   }
 
-  formatResponseTime(ms: number): string {
-    if (ms >= 1000) {
-      return `${(ms / 1000).toFixed(1)}s`;
-    } else {
-      return `${ms}ms`;
-    }
-  }
 }

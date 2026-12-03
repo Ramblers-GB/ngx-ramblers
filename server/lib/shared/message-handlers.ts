@@ -1,4 +1,5 @@
 import http from "http";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import https from "https";
 import isEmpty from "lodash/isEmpty";
 import querystring from "querystring";
@@ -99,7 +100,7 @@ export function httpRequest(options: MessageHandlerOptions) {
       });
     });
     request.setTimeout(options.timeoutMillis || DEFAULT_UPSTREAM_TIMEOUT_MILLIS, () => {
-      request.destroy(new Error(`upstream request to ${options.apiRequest?.hostname}${maskOAuthWireParameters(options.apiRequest?.path)} timed out after ${options.timeoutMillis || DEFAULT_UPSTREAM_TIMEOUT_MILLIS}ms`));
+      request.destroy(new Error(`upstream request to ${options.apiRequest?.hostname}${maskOAuthWireParameters(options.apiRequest?.path)} timed out after ${friendlyDuration(options.timeoutMillis || DEFAULT_UPSTREAM_TIMEOUT_MILLIS)}`));
     });
     request.on("error", error => {
       const detail = upstreamErrorDetail(error);

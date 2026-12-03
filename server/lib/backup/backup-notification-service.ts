@@ -1,4 +1,5 @@
 import debug from "debug";
+import { friendlyDurationBetween } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { envConfig } from "../env-config/env-config";
 import { sendAdminAlertEmail } from "../alerts/admin-alerts";
 import { BackupSession } from "../mongo/models/backup-session";
@@ -117,7 +118,7 @@ export class BackupNotificationService {
 
   private buildCompletedEmailHtml(session: BackupSession): string {
     const duration = session.endTime
-      ? this.formatDuration(dateTimeFromJsDate(session.startTime).toMillis(), dateTimeFromJsDate(session.endTime).toMillis())
+      ? friendlyDurationBetween(dateTimeFromJsDate(session.startTime).toMillis(), dateTimeFromJsDate(session.endTime).toMillis())
       : "Unknown";
 
     const locationInfo = session.s3Location
@@ -174,7 +175,7 @@ export class BackupNotificationService {
 
   private buildRestoreCompletedEmailHtml(session: BackupSession): string {
     const duration = session.endTime
-      ? this.formatDuration(dateTimeFromJsDate(session.startTime).toMillis(), dateTimeFromJsDate(session.endTime).toMillis())
+      ? friendlyDurationBetween(dateTimeFromJsDate(session.startTime).toMillis(), dateTimeFromJsDate(session.endTime).toMillis())
       : "Unknown";
 
     return `
@@ -219,14 +220,6 @@ export class BackupNotificationService {
         </body>
       </html>
     `;
-  }
-
-  private formatDuration(startMs: number, endMs: number): string {
-    const durationMs = endMs - startMs;
-    const seconds = Math.floor(durationMs / 1000);
-    const minutes = Math.floor(seconds / 60);
-    const remainingSeconds = seconds % 60;
-    return minutes > 0 ? `${minutes}m ${remainingSeconds}s` : `${seconds}s`;
   }
 
   private formatBytes(bytes: number): string {

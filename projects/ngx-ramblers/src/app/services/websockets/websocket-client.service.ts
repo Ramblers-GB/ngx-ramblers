@@ -1,4 +1,5 @@
 import { inject, Injectable, NgZone } from "@angular/core";
+import { friendlyDuration } from "../../functions/durations";
 import { Observable, Subject } from "rxjs";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Logger, LoggerFactory } from "../logger-factory.service";
@@ -139,7 +140,7 @@ export class WebSocketClientService {
       return;
     }
     const delay = this.reconnectDelayMs;
-    this.logger.info(`scheduling websocket reconnect in ${delay}ms`);
+    this.logger.info(`scheduling websocket reconnect in ${friendlyDuration(delay)}`);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, this.maxReconnectDelayMs);

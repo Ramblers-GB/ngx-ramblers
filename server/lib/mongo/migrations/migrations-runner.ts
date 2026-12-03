@@ -1,4 +1,5 @@
 import debug from "debug";
+import { friendlyDuration } from "../../../../projects/ngx-ramblers/src/app/functions/durations";
 import { isFunction, isNumber, isString } from "es-toolkit/compat";
 import { envConfig } from "../../env-config/env-config";
 import { MongoClient } from "mongodb";
@@ -405,12 +406,12 @@ export class MigrationRunner {
       status.failed = files.some(f => f.status === MigrationFileStatus.FAILED);
 
       const fileLoopDoneMs = dateTimeNow().toMillis();
-      debugLog("migrationStatus timings(ms):",
-        "mongoClient=", clientReadyMs - startedAtMs,
-        "activeCollection=", collectionResolvedMs - clientReadyMs,
-        "changelogQuery=", changelogQueriedMs - collectionResolvedMs,
-        "fileLoop=", fileLoopDoneMs - changelogQueriedMs,
-        "total=", fileLoopDoneMs - startedAtMs,
+      debugLog("migrationStatus timings:",
+        "mongoClient=", friendlyDuration(clientReadyMs - startedAtMs),
+        "activeCollection=", friendlyDuration(collectionResolvedMs - clientReadyMs),
+        "changelogQuery=", friendlyDuration(changelogQueriedMs - collectionResolvedMs),
+        "fileLoop=", friendlyDuration(fileLoopDoneMs - changelogQueriedMs),
+        "total=", friendlyDuration(fileLoopDoneMs - startedAtMs),
         "files=", allFiles.length);
 
     } catch (error) {

@@ -1,4 +1,5 @@
 import { dateTimeNowAsValue } from "../shared/dates";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import path from "path";
 import debug from "debug";
 import { exec, execSync, spawn, ChildProcess } from "child_process";
@@ -59,7 +60,7 @@ export async function runCommandWithRetry(command: string, execute: ((command: s
         throw error;
       }
       const backoffMs = initialDelayMs * 2 ** (attempt - 1);
-      debugLog(`Attempt ${attempt}/${attempts} failed, retrying in ${backoffMs}ms: ${command}`);
+      debugLog(`Attempt ${attempt}/${attempts} failed, retrying in ${friendlyDuration(backoffMs)}: ${command}`);
       await sleep(backoffMs);
       return runAttempt(attempt + 1);
     }
@@ -101,10 +102,10 @@ export async function waitForImageAvailable(appName: string, image: string, time
       return true;
     }
     if (dateTimeNowAsValue() - start >= timeoutMs) {
-      debugLog(`waitForImageAvailable: timeout after ${timeoutMs}ms waiting for ${image} on ${appName}; attempting deploy anyway`);
+      debugLog(`waitForImageAvailable: timeout after ${friendlyDuration(timeoutMs)} waiting for ${image} on ${appName}; attempting deploy anyway`);
       return false;
     }
-    debugLog(`waitForImageAvailable: ${image} not yet available to Fly for ${appName} - polling again in ${pollIntervalMs}ms`);
+    debugLog(`waitForImageAvailable: ${image} not yet available to Fly for ${appName} - polling again in ${friendlyDuration(pollIntervalMs)}`);
     await sleep(pollIntervalMs);
     return poll();
   };

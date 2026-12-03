@@ -1,4 +1,5 @@
 import { fetchPublicSiteHtml } from "../site-registration/public-site-fetch";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { albumContentImages, contentImagesFromHtml, layoutImage, thumbnailImage, withoutLayoutImages } from "./image-filter";
 import { contentHtmlFromPage, withoutLeadingNavigationMarkdown } from "./content-root";
 import { withoutGalleryListing } from "../site-registration/registration-photos";
@@ -1569,7 +1570,7 @@ export async function migrateStaticSite(configInput: SiteMigrationConfig, browse
     assertSourceSiteResponding(ctx);
     if (config.publicHtmlOnly) {
       const requests = sourceSiteLimiter.summary(config.baseUrl);
-      progress(`Read ${pluraliseWithCount(requests.requests, "page")} from ${requests.host}, averaging ${requests.averageResponseMs}ms, with ${pluraliseWithCount(requests.retries, "retry", "retries")}`);
+      progress(`Read ${pluraliseWithCount(requests.requests, "page")} from ${requests.host}, averaging ${friendlyDuration(requests.averageResponseMs)}, with ${pluraliseWithCount(requests.retries, "retry", "retries")}`);
     }
     debugLog(`✅ ${config.siteIdentifier} migration complete!`);
     return {pageContents: collected.pages, contentTextItems, albums};

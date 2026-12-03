@@ -1,4 +1,5 @@
 import { accessibleRoutes, canEditImportedRoute, routeAdmin } from "./os-maps-route-access";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { OsMapsAccountScope, OsMapsImportContext, OsMapsRouteListFilter, OS_MAPS_ROUTE_PAGE_SIZE, RouteVisibility } from "../../../projects/ngx-ramblers/src/app/models/os-maps-export.model";
 import { routesWithWalkReferences } from "./os-maps-route-walks";
 import { pageOsMapsListedRoutes } from "./os-maps-route-listing-page";
@@ -34,9 +35,9 @@ export async function listOsMapsRoutes(req: Request, res: Response): Promise<voi
     const member = req.user as MemberCookie;
     const owner = accountOwner(req);
     const importedById = await importedRecordsByRouteId();
-    debugLog("list imported records", Number(process.hrtime.bigint() - started) / 1e6, "ms", keys(importedById).length);
+    debugLog("list imported records", friendlyDuration(Number(process.hrtime.bigint() - started) / 1e6), keys(importedById).length);
     const listing = await latestOsMapsRouteListing(owner, importedById);
-    debugLog("list listing", Number(process.hrtime.bigint() - started) / 1e6, "ms", listing.routes.length);
+    debugLog("list listing", friendlyDuration(Number(process.hrtime.bigint() - started) / 1e6), listing.routes.length);
     const importedSource = owner ? await latestOsMapsRouteListing(null, importedById) : listing;
     const imported = listedImportedFrom(importedSource, importedById);
     const listedIds = new Set(listing.routes.map(route => route.id));
@@ -46,7 +47,7 @@ export async function listOsMapsRoutes(req: Request, res: Response): Promise<voi
     const paged = pageOsMapsListedRoutes(accessible, listingPageQuery(req));
     const withPreviews = await withListingPreviewPoints(paged.page);
     const withWalks = await routesWithWalkReferences(withPreviews);
-    debugLog("list page", Number(process.hrtime.bigint() - started) / 1e6, "ms", withWalks.length, "of", paged.matchedCount);
+    debugLog("list page", friendlyDuration(Number(process.hrtime.bigint() - started) / 1e6), withWalks.length, "of", paged.matchedCount);
     res.json({
       listedAt: listing.listedAt,
       routes: withWalks,

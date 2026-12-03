@@ -1,4 +1,5 @@
 import {parseGridReference, visibleGridReference} from "../../../functions/grid-reference";
+import { friendlyDuration } from "../../../functions/durations";
 import {WalksConfigService} from "../../../services/system/walks-config.service";
 import { Component, HostListener, ViewChild, DoCheck, EventEmitter, inject, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, NgZone } from "@angular/core";
 import * as L from "leaflet";
@@ -1219,7 +1220,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
         });
 
         const processingTime = this.dateUtils.dateTimeNowAsValue() - startTime;
-        this.logger.info(`Processed ${parsedGpx.tracks.length} tracks in ${processingTime}ms for ${route.name}`);
+        this.logger.info(`Processed ${parsedGpx.tracks.length} tracks in ${friendlyDuration(processingTime)} for ${route.name}`);
 
         if (currentBounds && this.useViewportFiltering) {
           const inViewCount = tracksWithBounds.filter(twb => currentBounds.intersects(twb.bounds)).length;
@@ -1260,7 +1261,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
       );
       const queryTime = this.dateUtils.dateTimeNowAsValue() - startTime;
 
-      this.logger.info(`MongoDB query returned ${response.features.length} features in ${queryTime}ms for ${route.name}`);
+      this.logger.info(`MongoDB query returned ${response.features.length} features in ${friendlyDuration(queryTime)} for ${route.name}`);
 
       const tracksWithBounds: TrackWithBounds[] = response.features.map(feature => {
         let coordinates: number[][];

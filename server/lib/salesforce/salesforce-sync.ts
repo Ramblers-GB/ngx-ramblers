@@ -1,4 +1,6 @@
 import debug from "debug";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
+import { pluraliseWithCount } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 import {
   MemberBulkLoadAudit,
   RamblersMember,
@@ -157,13 +159,13 @@ export async function runSalesforceSync(options: SalesforceSyncOptions = {}): Pr
   const audit = emptyAudit(options.createdBy);
   const salesforceConfig = await configuredSalesforce();
   if (!salesforceConfig) {
-    logError(audit, "Salesforce integration is not configured.");
+    logError(audit, "Ramblers Team Emails is not set up on this site.");
     return { audit, config: null, status: 0, errorCode: "NOT_CONFIGURED", errorMessage: "Salesforce integration is not configured." };
   } else if (!salesforceConfig.enabled) {
-    logError(audit, "Salesforce integration is disabled in System Settings.");
+    logError(audit, "Ramblers Team Emails is switched off in System Settings.");
     return { audit, config: salesforceConfig, status: 0, errorCode: "DISABLED", errorMessage: "Salesforce integration is disabled." };
   } else if (!salesforceConfig.endpointBaseUrl) {
-    logError(audit, "Salesforce endpoint base URL is not configured.");
+    logError(audit, "Ramblers Team Emails is not fully set up: its web address is missing from System Settings.");
     return { audit, config: salesforceConfig, status: 0, errorCode: "NOT_CONFIGURED", errorMessage: "Salesforce endpoint base URL is not configured." };
   }
 
@@ -176,7 +178,8 @@ export async function runSalesforceSync(options: SalesforceSyncOptions = {}): Pr
 
   const queryByGroupCodes = salesforceConfig.areaQueryMode === SalesforceAreaQueryMode.GROUP_CODES && areaGroupCodes(systemConfig, groupCodes).length > 0;
   const teamCodes = queryByGroupCodes ? [...areaGroupCodes(systemConfig, groupCodes), ...groupCodes] : groupCodes;
-  logInfo(audit, `Starting Ramblers Team Emails supporter snapshot for ${teamCodes.join(", ")} via ${salesforceConfig.endpointBaseUrl}.`);
+  debugLog("runSalesforceSync: requesting", teamCodes, "from", salesforceConfig.endpointBaseUrl);
+  logInfo(audit, `Loading members from Ramblers Team Emails for ${teamCodes.join(", ")}.`);
   const startedAt = dateTimeNowAsValue();
   const statuses: number[] = [];
   const supporters: SalesforceMember[] = [];
@@ -185,14 +188,14 @@ export async function runSalesforceSync(options: SalesforceSyncOptions = {}): Pr
   for (const groupCode of teamCodes) {
     const result = await fetchSalesforceMembers(salesforceConfig, { groupCode });
     if (!result.data) {
-      const message = `Supporter snapshot failed for ${groupCode}: ${result.errorCode || "UNKNOWN"} - ${result.errorMessage || "no response body"} (status ${result.status}, ${result.latencyMs}ms).`;
-      logError(audit, message);
+      debugLog("runSalesforceSync: failed for", groupCode, "status", result.status, "code", result.errorCode, "message", result.errorMessage, "after", friendlyDuration(result.latencyMs));
+      logError(audit, `Ramblers Team Emails could not send the members for ${groupCode}${result.errorMessage ? `: ${result.errorMessage}` : ""}. Please try again later.`);
       return { audit, config: salesforceConfig, status: result.status, errorCode: result.errorCode, errorMessage: result.errorMessage };
     }
     statuses.push(result.status);
     supporters.push(...result.data);
     teamFetches.push({teamCode: groupCode, status: result.status, supporters: result.data});
-    logInfo(audit, `Ramblers Team Emails returned ${result.data.length} supporters for ${groupCode} in ${result.latencyMs}ms.`);
+    logInfo(audit, `Ramblers Team Emails sent ${pluraliseWithCount(result.data.length, "person", "people")} for ${groupCode} in ${friendlyDuration(result.latencyMs)}.`);
   }
 
   const groupCodesByIdentity = queryByGroupCodes ? groupCodesByIdentityFrom(teamFetches.filter(teamFetch => !groupCodes.includes(teamFetch.teamCode))) : null;
@@ -202,7 +205,7 @@ export async function runSalesforceSync(options: SalesforceSyncOptions = {}): Pr
   audit.members = reconciliation.members;
   logInfo(
     audit,
-    `Snapshot reconciliation: ${reconciliation.newCount} new, ${reconciliation.changedCount} changed, ${reconciliation.unchangedCount} unchanged and ${reconciliation.disappearedCount} no longer present in this snapshot (not prepared for apply).`,
+    `Compared with the last load: ${reconciliation.newCount} new, ${reconciliation.changedCount} changed, ${reconciliation.unchangedCount} unchanged, and ${reconciliation.disappearedCount} no longer listed by Ramblers, which are left as they are.`,
   );
 
   const updatedConfig: SalesforceConfig = {
@@ -210,7 +213,7 @@ export async function runSalesforceSync(options: SalesforceSyncOptions = {}): Pr
     lastSyncedAt: dateTimeNowAsValue(),
   };
   await persistSalesforceConfig(updatedConfig);
-  logComplete(audit, `Supporter snapshot complete: ${audit.members.length} records prepared in ${dateTimeNowAsValue() - startedAt}ms.`);
+  logComplete(audit, `Finished in ${friendlyDuration(dateTimeNowAsValue() - startedAt)}: ${pluraliseWithCount(audit.members.length, "person", "people")} ready to apply.`);
 
   return {
     audit,

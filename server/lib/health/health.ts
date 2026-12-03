@@ -1,4 +1,5 @@
 import debug from "debug";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { Request, Response } from "express";
 import { envConfig } from "../env-config/env-config";
 import { systemConfig } from "../config/system-config";
@@ -61,11 +62,11 @@ export async function systemStatus(req: Request, res: Response<Partial<HealthRes
 
     const migrationStatus = await migrationStatusCached();
     const migrationStatusMs = dateTimeNow().toMillis();
-    timingLog("systemStatus timings(ms):",
-      "queryAWSConfig=", awsConfigMs - startedAtMs,
-      "systemConfig=", systemConfigMs - awsConfigMs,
-      "migrationStatusCached=", migrationStatusMs - systemConfigMs,
-      "total=", migrationStatusMs - startedAtMs);
+    timingLog("systemStatus timings:",
+      "queryAWSConfig=", friendlyDuration(awsConfigMs - startedAtMs),
+      "systemConfig=", friendlyDuration(systemConfigMs - awsConfigMs),
+      "migrationStatusCached=", friendlyDuration(migrationStatusMs - systemConfigMs),
+      "total=", friendlyDuration(migrationStatusMs - startedAtMs));
 
     const automaticMigrations = migrationStatus.files.filter(f => !f.manual);
     const pending = automaticMigrations.filter(f => f.status === MigrationFileStatus.PENDING).length;

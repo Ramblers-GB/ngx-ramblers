@@ -1,4 +1,5 @@
 import {AccessLevel} from "../../../projects/ngx-ramblers/src/app/models/member-resource.model";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import {PageContent, PageContentRow, PageContentType} from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
 
 import {MigratedAlbum} from "../../../projects/ngx-ramblers/src/app/models/migration-scraping.model";
@@ -159,7 +160,7 @@ export async function migrateRegistrationAssets(registration: StoredSiteRegistra
   }
   const rewritten = rewriteRegistrationPageLinks(registration, pages, replacements);
   const requests = sourceSiteLimiter.summary(registration.website);
-  onProgress(`Downloaded ${pluraliseWithCount(requests.requests, "file")} from ${requests.host}, averaging ${requests.averageResponseMs}ms, with ${pluraliseWithCount(requests.retries, "retry", "retries")}`);
+  onProgress(`Downloaded ${pluraliseWithCount(requests.requests, "file")} from ${requests.host}, averaging ${friendlyDuration(requests.averageResponseMs)}, with ${pluraliseWithCount(requests.retries, "retry", "retries")}`);
   const albumsWithPhotos = albums.filter(album => (album.album.files || []).length > 0);
   return {pages: [...rewritten, ...documentPages], albums: albumsWithPhotos};
 }

@@ -1,4 +1,5 @@
 import debug from "debug";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { monitorEventLoopDelay } from "perf_hooks";
 import { getHeapStatistics } from "v8";
 import { readFileSync, writeFileSync } from "fs";
@@ -244,12 +245,12 @@ export function startMemoryWatchdog(): void {
     const loopLagMs = loopDelay.max / NANOS_PER_MS;
     loopDelay.reset();
     const machine = machineMemory();
-    const metrics = `machine ${machine ? machine.usedMb.toFixed(0) + "/" + machine.totalMb.toFixed(0) + "MB" : "n/a"}, heap ${heapUsedMb.toFixed(0)}/${heapLimitMb.toFixed(0)}MB, rss ${rssMb.toFixed(0)}MB, loopLag ${loopLagMs.toFixed(0)}ms`;
+    const metrics = `machine ${machine ? machine.usedMb.toFixed(0) + "/" + machine.totalMb.toFixed(0) + "MB" : "n/a"}, heap ${heapUsedMb.toFixed(0)}/${heapLimitMb.toFixed(0)}MB, rss ${rssMb.toFixed(0)}MB, loopLag ${friendlyDuration(loopLagMs)}`;
 
     const machineBreach = machine && machine.percent >= machinePercentLimit ? `machine ${machine.percent.toFixed(0)}% (${machine.usedMb.toFixed(0)}/${machine.totalMb.toFixed(0)}MB)` : null;
     const heapBreach = heapPercent >= heapPercentLimit ? `heap ${heapPercent.toFixed(0)}% (${heapUsedMb.toFixed(0)}/${heapLimitMb.toFixed(0)}MB)` : null;
     const rssBreach = rssMbLimit > 0 && rssMb >= rssMbLimit ? `rss ${rssMb.toFixed(0)}MB` : null;
-    const loopLagBreach = loopLagMs >= loopLagMsLimit ? `loopLag ${loopLagMs.toFixed(0)}ms` : null;
+    const loopLagBreach = loopLagMs >= loopLagMsLimit ? `loopLag ${friendlyDuration(loopLagMs)}` : null;
     const breaches = [machineBreach, heapBreach, rssBreach, loopLagBreach].filter((item): item is string => !!item);
     const fatalBreach = !!(heapBreach || rssBreach || loopLagBreach);
 
@@ -300,5 +301,5 @@ export function startMemoryWatchdog(): void {
     }
   }, intervalMs);
   timer.unref();
-  debugLog(`memory watchdog started: interval ${intervalMs}ms, machine>=${machinePercentLimit}%, heap>=${heapPercentLimit}%, rss>=${rssMbLimit > 0 ? rssMbLimit + "MB" : "off"}, loopLag>=${loopLagMsLimit}ms, trips=${consecutiveTrips}, grace=${graceMs}ms, maxRestarts=${maxRestarts}/${restartWindowMs}ms, heapLimit=${heapLimitMb.toFixed(0)}MB, machineTotal=${machineAtStart ? machineAtStart.totalMb.toFixed(0) + "MB" : "n/a"}`);
+  debugLog(`memory watchdog started: interval ${friendlyDuration(intervalMs)}, machine>=${machinePercentLimit}%, heap>=${heapPercentLimit}%, rss>=${rssMbLimit > 0 ? rssMbLimit + "MB" : "off"}, loopLag>=${friendlyDuration(loopLagMsLimit)}, trips=${consecutiveTrips}, grace=${friendlyDuration(graceMs)}, maxRestarts=${maxRestarts}/${friendlyDuration(restartWindowMs)}, heapLimit=${heapLimitMb.toFixed(0)}MB, machineTotal=${machineAtStart ? machineAtStart.totalMb.toFixed(0) + "MB" : "n/a"}`);
 }

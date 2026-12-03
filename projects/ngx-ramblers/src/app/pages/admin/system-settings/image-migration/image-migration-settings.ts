@@ -1,4 +1,5 @@
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
+import { friendlyDuration } from "../../../../functions/durations";
 import { faPlay, faSpinner, faCheck, faTimes, faBan, faCircleCheck } from "@fortawesome/free-solid-svg-icons";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subscription } from "rxjs";
@@ -158,7 +159,7 @@ import { AuthService } from "../../../../auth/auth.service";
                       <div>
                         <strong>Found {{ stringUtils.pluraliseWithCount(scanResult.totalItems, "item") }}</strong> across
                         {{ stringUtils.pluraliseWithCount(scanResult.totalPages, "source") }}
-                        <span class="text-muted">(scanned in {{ scanResult.scanDurationMs }}ms)</span>
+                        <span class="text-muted">(scanned in {{ friendlyDuration(scanResult.scanDurationMs) }})</span>
                       </div>
                       <div>
                         <app-badge-button [icon]="faCheck" (click)="selectAll()" caption="Select All"/>
@@ -319,6 +320,7 @@ import { AuthService } from "../../../../auth/auth.service";
   ]
 })
 export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
+  protected readonly friendlyDuration = friendlyDuration;
   private logger: Logger = inject(LoggerFactory).createLogger("ContentMigrationSettingsComponent", NgxLoggerLevel.ERROR);
   private notifierService = inject(NotifierService);
   private webSocketClientService = inject(WebSocketClientService);

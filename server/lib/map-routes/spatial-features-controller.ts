@@ -1,4 +1,5 @@
 import express from "express";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import * as authConfig from "../auth/auth-config";
 import {SpatialFeatureModel} from "../mongo/models/spatial-feature";
 import {envConfig} from "../env-config/env-config";
@@ -82,12 +83,12 @@ spatialFeaturesController.get("/api/spatial-features/autocomplete", authConfig.a
     }));
 
     const queryTime = dateTimeNowAsValue() - startTime;
-    debugLog(`✅ Autocomplete completed in ${queryTime}ms, returned ${suggestions.length} suggestions`);
+    debugLog(`✅ Autocomplete completed in ${friendlyDuration(queryTime)}, returned ${suggestions.length} suggestions`);
 
     return res.json(suggestions);
   } catch (error) {
     const queryTime = dateTimeNowAsValue() - startTime;
-    errorDebugLog(`autocomplete:error after ${queryTime}ms:`, error);
+    errorDebugLog(`autocomplete:error after ${friendlyDuration(queryTime)}:`, error);
     return res.status(500).json({error: "Failed to get autocomplete suggestions"});
   }
 });
@@ -128,7 +129,7 @@ spatialFeaturesController.post("/api/spatial-features/viewport", authConfig.auth
       .lean();
 
     const queryTime = dateTimeNowAsValue() - startTime;
-    debugLog(`✅ Viewport query completed in ${queryTime}ms, returned ${features.length} features (limit: ${queryLimit}, limited: ${features.length === queryLimit})`);
+    debugLog(`✅ Viewport query completed in ${friendlyDuration(queryTime)}, returned ${features.length} features (limit: ${queryLimit}, limited: ${features.length === queryLimit})`);
 
     return res.json({
       features,
@@ -137,7 +138,7 @@ spatialFeaturesController.post("/api/spatial-features/viewport", authConfig.auth
     });
   } catch (error) {
     const queryTime = dateTimeNowAsValue() - startTime;
-    errorDebugLog(`viewport:error after ${queryTime}ms:`, error);
+    errorDebugLog(`viewport:error after ${friendlyDuration(queryTime)}:`, error);
     return res.status(500).json({error: "Failed to query viewport features"});
   }
 });

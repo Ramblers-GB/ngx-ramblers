@@ -1,4 +1,5 @@
 import { Command } from "commander";
+import { friendlyDuration } from "../../../../projects/ngx-ramblers/src/app/functions/durations";
 import debug from "debug";
 import inquirer from "inquirer";
 import mongoose from "mongoose";
@@ -236,7 +237,7 @@ export async function s3Backup(
       log(`    Copied: ${result.copiedObjects}`);
       log(`    Skipped (unchanged): ${result.skippedObjects}`);
       log(`    Copied size: ${formatBytes(result.copiedSizeBytes)}`);
-      log(`    Duration: ${result.durationMs}ms`);
+      log(`    Duration: ${friendlyDuration(result.durationMs)}`);
       log("");
     });
 
@@ -304,7 +305,7 @@ export async function s3Restore(
       log(`  ${result.site}: ${result.status}`);
       log(`    Restored: ${result.copiedObjects}`);
       log(`    Skipped (unchanged): ${result.skippedObjects}`);
-      log(`    Duration: ${result.durationMs}ms`);
+      log(`    Duration: ${friendlyDuration(result.durationMs)}`);
       log("");
     });
 
@@ -331,7 +332,7 @@ export async function listS3Manifests(site?: string): Promise<void> {
         log(`    Status: ${m.status}`);
         log(`    Objects: ${m.totalObjects} total, ${m.copiedObjects} copied, ${m.skippedObjects} skipped`);
         log(`    Size: ${formatBytes(m.copiedSizeBytes)} copied of ${formatBytes(m.totalSizeBytes)} total`);
-        log(`    Duration: ${m.durationMs}ms`);
+        log(`    Duration: ${friendlyDuration(m.durationMs)}`);
         if (m.mongoTimestamp) {
           log(`    MongoDB timestamp: ${m.mongoTimestamp}`);
         }

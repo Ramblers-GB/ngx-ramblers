@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import debug from "debug";
 import https from "https";
 import { envConfig } from "../env-config/env-config";
@@ -51,7 +52,7 @@ export async function tileProxy(req: Request, res: Response) {
         });
         request.setTimeout(upstreamTimeoutMs, () => {
           timeout.fired = true;
-          request.destroy(new Error(`OS Maps tile request timed out after ${upstreamTimeoutMs}ms`));
+          request.destroy(new Error(`OS Maps tile request timed out after ${friendlyDuration(upstreamTimeoutMs)}`));
         });
         request.on("error", error => {
           debugLog("Tile proxy HTTPS request error:", error);

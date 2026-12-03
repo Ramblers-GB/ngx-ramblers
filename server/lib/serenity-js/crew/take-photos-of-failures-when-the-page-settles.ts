@@ -1,4 +1,5 @@
 import { LogicError, Stage } from "@serenity-js/core";
+import { friendlyDuration } from "../../../../projects/ngx-ramblers/src/app/functions/durations";
 import type { ActivityFinished, ActivityStarts, DomainEvent } from "@serenity-js/core/lib/events";
 import {
   ActivityRelatedArtifactGenerated,
@@ -43,7 +44,7 @@ export class TakePhotosOfFailuresWhenThePageSettles extends PhotoTakingStrategy 
         stage.announce(new AsyncOperationCompleted(id, stage.currentTime()));
       } else {
         stage.announce(new AsyncOperationFailed(
-          new Error(`No page settled enough to be photographed for '${photoName}' within ${SETTLING_WINDOW_MS}ms: ${attempt.lastError}`),
+          new Error(`No page settled enough to be photographed for '${photoName}' within ${friendlyDuration(SETTLING_WINDOW_MS)}: ${attempt.lastError}`),
           id, stage.currentTime()));
       }
     }

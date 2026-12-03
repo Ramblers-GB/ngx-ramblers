@@ -1,4 +1,5 @@
 import { BrevoError } from "@getbrevo/brevo";
+import { friendlyDuration } from "../../../../projects/ngx-ramblers/src/app/functions/durations";
 import debug from "debug";
 import { Request, Response } from "express";
 import { isNumber, isString } from "es-toolkit/compat";
@@ -171,8 +172,8 @@ async function maybeWriteSalesforceConsent(matched: MatchedMemberSubscriptions, 
     return;
   }
   const auditMessage = outcome.success
-    ? `Salesforce consent writeback succeeded after ${reason} (${email}, HTTP ${outcome.status}, ${outcome.latencyMs}ms)`
-    : `Salesforce consent writeback failed after ${reason} (${email}): ${outcome.errorCode || "UNKNOWN"} - ${outcome.errorMessage || "no detail"} (HTTP ${outcome.status || "n/a"}, ${outcome.latencyMs}ms)`;
+    ? `Salesforce consent writeback succeeded after ${reason} (${email}, HTTP ${outcome.status}, ${friendlyDuration(outcome.latencyMs)})`
+    : `Salesforce consent writeback failed after ${reason} (${email}): ${outcome.errorCode || "UNKNOWN"} - ${outcome.errorMessage || "no detail"} (HTTP ${outcome.status || "n/a"}, ${friendlyDuration(outcome.latencyMs)})`;
   try {
     await mailListAudit.create({
       memberId: matched.memberId,

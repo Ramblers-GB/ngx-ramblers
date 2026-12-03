@@ -1,4 +1,5 @@
 import * as cron from "node-cron";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { pluraliseWithCount } from "../shared/string-utils";
 import debug from "debug";
 import { BrevoError } from "@getbrevo/brevo";
@@ -577,5 +578,5 @@ export function startScheduledTaskWatchdog(): void {
     void runScheduledTaskWatchdog().catch(error => debugLog("Scheduled task watchdog failed:", error?.message || error));
   }, watchdogIntervalMs);
   watchdogState.timer.unref();
-  debugLog(`Scheduled task watchdog started (first check in ${watchdogInitialDelayMs}ms, then every ${watchdogIntervalMs}ms)`);
+  debugLog(`Scheduled task watchdog started (first check in ${friendlyDuration(watchdogInitialDelayMs)}, then every ${friendlyDuration(watchdogIntervalMs)})`);
 }

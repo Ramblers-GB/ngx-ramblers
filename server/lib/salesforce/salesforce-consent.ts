@@ -1,4 +1,5 @@
 import debug from "debug";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { ConsentWritebackContext, ConsentWritebackOutcome, ConsentWritebackSkipReason } from "../../../projects/ngx-ramblers/src/app/models/salesforce.model";
 import { envConfig } from "../env-config/env-config";
 import { activeGroupCodeWithToken, pushSalesforceConsent } from "./salesforce-client";
@@ -27,7 +28,7 @@ export async function notifySalesforceFullyOptedOut(context: ConsentWritebackCon
     memberRef: context.memberRef,
   }, groupCode);
   if (result.data) {
-    debugLog("notifySalesforceFullyOptedOut:success", context.memberRef, "in", result.latencyMs, "ms");
+    debugLog("notifySalesforceFullyOptedOut:success", context.memberRef, "in", friendlyDuration(result.latencyMs));
     return { attempted: true, success: true, status: result.status, latencyMs: result.latencyMs };
   }
   debugLog("notifySalesforceFullyOptedOut:failed", context.memberRef, result.errorCode, result.errorMessage);

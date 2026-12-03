@@ -1,4 +1,5 @@
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
+import { friendlyDuration } from "../../../../functions/durations";
 import { FormsModule } from "@angular/forms";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faCheckCircle, faExternalLinkAlt, faPlug, faTimesCircle } from "@fortawesome/free-solid-svg-icons";
@@ -104,7 +105,7 @@ import { stripTrailingSlash } from "../../../../functions/strings";
           @if (result.success) {
             <div class="alert alert-success">
               <fa-icon [icon]="faCheckCircle" class="me-2"/>
-              <strong>Connected.</strong> HTTP {{ result.status }} in {{ result.latencyMs }}ms.
+              <strong>Connected.</strong> HTTP {{ result.status }} in {{ friendlyDuration(result.latencyMs) }}.
               @if (result.message) { {{ result.message }} }
             </div>
           } @else {
@@ -117,7 +118,7 @@ import { stripTrailingSlash } from "../../../../functions/strings";
                 (HTTP {{ result.status }})
               }
               @if (result.latencyMs !== undefined && result.latencyMs > 0) {
-                in {{ result.latencyMs }}ms
+                in {{ friendlyDuration(result.latencyMs) }}
               }.
             </div>
           }
@@ -127,6 +128,7 @@ import { stripTrailingSlash } from "../../../../functions/strings";
   `
 })
 export class SalesforceSettings implements OnInit, OnDestroy {
+  protected readonly friendlyDuration = friendlyDuration;
 
   private logger: Logger = inject(LoggerFactory).createLogger("SalesforceSettings", NgxLoggerLevel.ERROR);
   private salesforceConfigService = inject(SalesforceConfigService);

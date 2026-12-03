@@ -1,4 +1,5 @@
 import Bottleneck from "bottleneck";
+import { friendlyDuration } from "../../../../projects/ngx-ramblers/src/app/functions/durations";
 import debug from "debug";
 import { envConfig } from "../../env-config/env-config";
 import { dateTimeNowAsValue } from "../../shared/dates";
@@ -90,7 +91,7 @@ export function createBottleneckWithRatePerSecond(ratePerSecond: number): Bottle
       return undefined;
     }
     const delay = retryDelayMs(jobInfo.retryCount, error);
-    debugLog("Brevo rate limit (429); retry", jobInfo.retryCount + 1, "of", MAX_RETRIES, "in", delay, "ms");
+    debugLog("Brevo rate limit (429); retry", jobInfo.retryCount + 1, "of", MAX_RETRIES, "in", friendlyDuration(delay));
     return delay;
   });
 

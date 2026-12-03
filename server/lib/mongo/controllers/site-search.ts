@@ -1,4 +1,5 @@
 import { accessLevelPermitted } from "../../../../projects/ngx-ramblers/src/app/functions/access-level";
+import { friendlyDuration } from "../../../../projects/ngx-ramblers/src/app/functions/durations";
 import { Environment } from "../../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { booleanOf } from "../../shared/string-utils";
 import { Request, Response } from "express";
@@ -124,10 +125,10 @@ async function timed<T>(label: string, action: () => Promise<T>): Promise<T> {
   const start = dateTimeNowAsValue();
   try {
     const result = await action();
-    searchLog("buildSearchIndex:", label, "completed in", dateTimeNowAsValue() - start, "ms");
+    searchLog("buildSearchIndex:", label, "completed in", friendlyDuration(dateTimeNowAsValue() - start));
     return result;
   } catch (error) {
-    errorDebugLog("buildSearchIndex:", label, "failed after", dateTimeNowAsValue() - start, "ms:", error);
+    errorDebugLog("buildSearchIndex:", label, "failed after", friendlyDuration(dateTimeNowAsValue() - start) + ":", error);
     throw error;
   }
 }
@@ -169,7 +170,7 @@ async function buildSearchIndex(): Promise<SearchIndex> {
   ]);
   const pageEntries: PageEntry[] = pageEntriesFrom(pages, albums);
   const eventEntries: EventEntry[] = events.map(event => toEventEntry(event, config?.group)).filter(entry => !!entry);
-  searchLog("buildSearchIndex: complete - loaded", pages.length, "page documents (", pageEntries.length, "indexed ),", events.length, "events (", eventEntries.length, "indexed ) - total", dateTimeNowAsValue() - startedAt, "ms");
+  searchLog("buildSearchIndex: complete - loaded", pages.length, "page documents (", pageEntries.length, "indexed ),", events.length, "events (", eventEntries.length, "indexed ) - total", friendlyDuration(dateTimeNowAsValue() - startedAt));
   return {pages: pageEntries, events: eventEntries, builtAt: dateTimeNowAsValue()};
 }
 
@@ -211,7 +212,7 @@ async function ensureSearchIndexReady(): Promise<SearchIndex | null> {
   if (!building) {
     return null;
   }
-  searchLog("ensureSearchIndexReady: index cold - awaiting in-flight build (up to", INDEX_BUILD_WAIT_MS, "ms)");
+  searchLog("ensureSearchIndexReady: index cold - awaiting in-flight build (up to", friendlyDuration(INDEX_BUILD_WAIT_MS), ")");
   return Promise.race([
     building,
     new Promise<SearchIndex | null>(resolve => setTimeout(() => resolve(null), INDEX_BUILD_WAIT_MS))
@@ -350,11 +351,11 @@ export async function search(req: Request, res: Response): Promise<void> {
       const scoped = scope ? combined.filter(result => result.path === scope || result.path.startsWith(`${scope}/`)) : combined;
       const ranked = dedupe(scoped.sort((left, right) => right.score - left.score || left.title.localeCompare(right.title)));
       const response = ranked.slice(0, MAX_RESULTS);
-      searchLog("search: query", JSON.stringify(rawQuery), "- matched", pageResults.length, "pages and", eventResults.length, "events, returning", response.length, "of", ranked.length, "total for levels", levels, "in", dateTimeNowAsValue() - startedAt, "ms");
+      searchLog("search: query", JSON.stringify(rawQuery), "- matched", pageResults.length, "pages and", eventResults.length, "events, returning", response.length, "of", ranked.length, "total for levels", levels, "in", friendlyDuration(dateTimeNowAsValue() - startedAt));
       res.status(200).json({action: ApiAction.QUERY, request: {query: rawQuery}, response, total: ranked.length, indexing: false});
     }
   } catch (error) {
-    errorDebugLog("search failed for query", rawQuery, "after", dateTimeNowAsValue() - startedAt, "ms - error:", error);
+    errorDebugLog("search failed for query", rawQuery, "after", friendlyDuration(dateTimeNowAsValue() - startedAt), "- error:", error);
     res.status(500).json({message: "Site search failed", request: {query: rawQuery}, error: error?.message || error});
   }
 }

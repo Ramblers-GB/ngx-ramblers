@@ -1,4 +1,5 @@
 import debug from "debug";
+import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { createErrorDebugLog } from "../shared/error-debug-log";
 import { envConfig } from "../env-config/env-config";
 import { inboxMailboxConnection as inboxMailboxConnectionModel } from "../mongo/models/inbox-mailbox-connection";
@@ -595,7 +596,7 @@ export function startInboxPolling(intervalMs: number = 30_000): void {
     debugLog("inbox polling already started; skipping duplicate start");
     return;
   }
-  debugLog(`inbox polling starting (every ${intervalMs}ms)`);
+  debugLog(`inbox polling starting (every ${friendlyDuration(intervalMs)})`);
   const run = () => {
     if (pollInProgress) {
       return;
