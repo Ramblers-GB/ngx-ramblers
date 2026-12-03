@@ -1,6 +1,6 @@
 import { DOCUMENTATION_SITE_PLACEHOLDER } from "../models/documentation-links.model";
 import { ENVIRONMENT_SUBDOMAIN_BASE } from "../models/environment-setup.model";
-import { isDocumentationContentPath } from "./application-content-paths";
+import { isApplicationContentPath } from "./application-content-paths";
 import { apexHost } from "./hosts";
 
 export function documentationSiteOrigin(value: string): string | null {
@@ -71,7 +71,7 @@ export function documentationFeaturePath(value: string, origins: string[] = [], 
     if (parts) {
       const known = origins.some(site => documentationSiteOrigin(site) === documentationSiteOrigin(parts.origin || ""));
       const local = !/^https?:/i.test(value) || (pageOrigin && parts.origin === documentationHrefParts(pageOrigin)?.origin) || known;
-      if (local && !isDocumentationContentPath(parts.pathname)) {
+      if (local && isApplicationContentPath(parts.pathname)) {
         result.path = `${parts.pathname}${parts.search}${parts.hash}`;
       }
     }

@@ -22,14 +22,9 @@ export function applicationContentPaths(): string[] {
   ];
 }
 
-export function isDocumentationContentPath(pathname: string): boolean {
-  const clean = (pathname || "").replace(/^\//, "");
-  return clean === "how-to" || clean.startsWith("how-to/");
-}
-
 export function isApplicationContentPath(pathname: string): boolean {
   const clean = (pathname || "").replace(/^\//, "").split(/[?#]/)[0];
   const blocked = clean.startsWith("admin/api") || clean.startsWith("admin/page-content") || clean.startsWith("admin/MIGRATIONS");
-  return !!clean && !isDocumentationContentPath(pathname) && !blocked
+  return !!clean && !blocked
     && applicationContentPaths().some(path => clean === path || clean.startsWith(`${path}/`));
 }

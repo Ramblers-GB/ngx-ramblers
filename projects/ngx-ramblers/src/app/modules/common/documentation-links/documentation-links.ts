@@ -26,11 +26,11 @@ import { MemberResourcesReferenceDataService } from "../../../services/member/me
   providers: [...DELAYED_TOOLTIP_PROVIDERS],
   template: `
     <ng-template #websiteAction>
-      @if (pickerEnabled && hasLinks && !editingWebsite) {
+      @if (pickerEnabled && !editingWebsite) {
         <button type="button" class="btn btn-quiet btn-icon flex-shrink-0" [attr.aria-label]="websiteButtonLabel()" [tooltip]="websiteButtonLabel()" (click)="editingWebsite = true"><fa-icon [icon]="faGear"/></button>
       }
     </ng-template>
-    @if (pickerEnabled && hasLinks && editingWebsite) {
+    @if (pickerEnabled && editingWebsite) {
       <div class="thumbnail-heading-frame thumbnail-heading-frame-compact mt-4 mb-3" [id]="selectorId">
         <div class="thumbnail-heading">Your website</div>
         <p>Search by group name, abbreviation or website address. Your choice is remembered, and feature links then open on that website.</p>
@@ -54,7 +54,7 @@ import { MemberResourcesReferenceDataService } from "../../../services/member/me
           </div>
         }
       </div>
-    } @else if (pickerEnabled && hasLinks && !page) {
+    } @else if (pickerEnabled && !page) {
       <div class="d-flex justify-content-end mb-1">
         <ng-container [ngTemplateOutlet]="websiteAction"/>
       </div>
@@ -90,7 +90,6 @@ export class DocumentationLinksComponent implements AfterViewInit, OnDestroy {
   items: EnvironmentInfo[] = [];
   selectedName: string | null = this.links.selection.value;
   error: string | null = null;
-  hasLinks = false;
   pickerEnabled = documentationWebsitePickerEnabled(this.document.defaultView?.location?.hostname || "", this.memberResources.platformAdminOn());
   suggestedName: string | null = null;
   editingWebsite = false;
@@ -179,7 +178,7 @@ export class DocumentationLinksComponent implements AfterViewInit, OnDestroy {
 
   @HostListener("document:keydown.escape")
   cancelWebsiteSelection(): void {
-    if (this.pickerEnabled && this.hasLinks) {
+    if (this.pickerEnabled) {
       this.editingWebsite = false;
     }
   }
@@ -215,7 +214,6 @@ export class DocumentationLinksComponent implements AfterViewInit, OnDestroy {
       const anchors = Array.from(this.content.nativeElement.querySelectorAll<HTMLAnchorElement>("a[href]"));
       const siteUrl = this.sites.find(site => site.name === this.selectedName)?.url || null;
       const origins = this.sites.map(site => site.url);
-      const count = {value: 0};
       anchors.forEach(anchor => {
         const current = anchor.getAttribute("href");
         if (current && !anchor.hasAttribute("data-documentation-original-href")) {
@@ -225,7 +223,6 @@ export class DocumentationLinksComponent implements AfterViewInit, OnDestroy {
         const original = anchor.getAttribute("data-documentation-original-href");
         const path = this.links.destinationPath(original, origins);
         if (path && this.siteLink(anchor, original)) {
-          count.value++;
           const url = siteUrl ? this.links.destinationUrl(original, siteUrl, origins) || this.links.destinationUrl(DOCUMENTATION_SITE_PLACEHOLDER + path, siteUrl) : original;
           if (url && current !== url) {
             anchor.setAttribute("href", url);
@@ -234,12 +231,10 @@ export class DocumentationLinksComponent implements AfterViewInit, OnDestroy {
         }
       });
       Array.from(this.linkTooltips.keys()).filter(anchor => !anchors.includes(anchor) || !anchor.hasAttribute("data-documentation-original-href")).forEach(anchor => this.setLinkTooltip(anchor, null));
-      this.hasLinks = count.value > 0;
-      if (this.hasLinks && !this.loaded && !this.loading) {
+      if (!this.loaded && !this.loading) {
         void this.loadSites();
       }
     } else {
-      this.hasLinks = false;
       this.content.nativeElement.querySelectorAll<HTMLAnchorElement>("a[href][title]").forEach(anchor => this.storeOriginalTitle(anchor));
     }
     this.changeDetector.markForCheck();
