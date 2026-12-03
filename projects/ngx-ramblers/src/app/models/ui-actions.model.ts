@@ -76,7 +76,7 @@ export enum StoredValue {
   BATCH_SEND_SORT = "batch-send-sort",
   BATCH_SEND_SORT_ORDER = "batch-send-sort-order",
   BRANDING = "branding",
-  BREVO_SECTION = "brevo-section",
+  AUDIT_SUB_TAB = "audit-sub-tab",
   CALENDAR_APP = "calendar-app",
   CALENDAR_COLOUR_BY = "calendar-colour-by",
   CALENDAR_DATE = "calendar-date",

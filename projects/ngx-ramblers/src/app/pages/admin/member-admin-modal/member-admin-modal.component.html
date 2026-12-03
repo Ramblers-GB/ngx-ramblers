@@ -1,3 +1,28 @@
+<ng-template #memberFlagFrames let-groups>
+  @let wide = groups.length === 1;
+  <div class="row">
+    @for (group of groups; track group.title) {
+      <div class="d-flex" [class.col-lg-6]="!wide" [class.col-12]="wide">
+        <div class="thumbnail-heading-frame d-flex flex-column flex-grow-1 mt-3 mb-0">
+          <div class="thumbnail-heading">{{ group.title }}<app-member-field-origin-badge [origin]="MemberFieldOrigin.TEAM_EMAILS_ONLY"/></div>
+          <div [class.row]="wide" [class.gy-2]="wide">
+          @for (flag of group.flags; track flag.label) {
+            <div class="d-flex justify-content-between align-items-start gap-3" [class.mb-2]="!wide && !$last" [class.col-md-6]="wide" [class.col-lg-4]="wide">
+              <div>
+                <div>{{ flag.label }}@if (flag.origin) {<app-member-field-origin-badge [origin]="flag.origin"/>}</div>
+                @if (flag.updated) {
+                  <div class="small text-muted">Updated {{ flag.updated | displayDate }}</div>
+                }
+              </div>
+              <app-switch-icon [on]="flag.on"/>
+            </div>
+          }
+          </div>
+        </div>
+      </div>
+    }
+  </div>
+</ng-template>
 <div class="modal-content">
   <div class="modal-header">
     <h4 class="modal-title">{{editMode}} <em>Member</em> Details
@@ -59,12 +84,12 @@
               </div>
               <div class="col-sm-2">
                 <form class="form-group">
-                  <label for="name-alias">Alias<app-member-field-origin-badge [origin]="MemberFieldOrigin.LOCAL_ONLY"/></label>
+                  <label for="name-alias" tooltip="Tells apart members with the same name">Alias<app-member-field-origin-badge [origin]="MemberFieldOrigin.LOCAL_ONLY"/></label>
                   <input autocomplete="new-password" name="nameAlias" [disabled]="!allowEdits"
                          [(ngModel)]="member.nameAlias"
                          type="text"
                          class="form-control input-sm" id="name-alias"
-                         placeholder="Enter additional name alias here to ensure name uniqueness">
+                         placeholder="e.g. a middle initial">
                 </form>
               </div>
             </div>
@@ -443,35 +468,9 @@
             </div>
           </div>
           }
-          @if (showMembershipSection(RamblersMembershipSubTab.EMAIL_CONSENT)) {
-          <div class="row thumbnail-heading-frame">
-            <div class="thumbnail-heading">Email marketing consent<app-member-field-origin-badge [origin]="MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS"/></div>
-            <div class="col-sm-12">
-              @if (consentGiven()) {
-                <p class="mb-2">Email Marketing Consent was provided
-                  by {{ member | fullNameWithAlias }} @if (member.emailPermissionLastUpdated) {
-                  <span>via <a href="https://www.ramblers.org.uk/my-account">The Ramblers Website</a> on {{ member.emailPermissionLastUpdated | displayDate }}</span>
-                  }.</p>
-              }
-              @if (consentWithheld()) {
-                <p class="mb-2">Email Marketing Consent has been withheld by {{ member | fullNameWithAlias }}, so they are excluded from any send that respects Head Office consent.
-                  @if (member.emailPermissionLastUpdated) {
-                    <span> This was last updated via <a href="https://www.ramblers.org.uk/my-account">The Ramblers Website</a> on {{ member.emailPermissionLastUpdated | displayDate }}.</span>
-                  }</p>
-              }
-              @if (consentNotRecorded()) {
-                <div class="alert alert-warning small mb-2">
-                  <fa-icon [icon]="faTriangleExclamation" class="me-2"></fa-icon>
-                  <strong>No Email Marketing Consent value recorded.</strong>
-                  Ramblers has not supplied a consent value for {{ member | fullNameWithAlias }}, so there is no recorded objection to email. They are treated as emailable and are included in a send even when it respects Head Office consent.
-                </div>
-              }
-            </div>
-          </div>
-          }
-          @if (hasHeadOfficeSupporterData() && showMembershipSection(RamblersMembershipSubTab.HEAD_OFFICE_DATA)) {
+          @if (hasHeadOfficeSupporterData() && showMembershipSection(RamblersMembershipSubTab.TEAM_AND_VOLUNTEER_ROLES)) {
             <div class="row thumbnail-heading-frame">
-              <div class="thumbnail-heading">Head office supporter data<app-member-field-origin-badge [origin]="MemberFieldOrigin.TEAM_EMAILS_ONLY"/></div>
+              <div class="thumbnail-heading">Team and volunteer roles<app-member-field-origin-badge [origin]="MemberFieldOrigin.TEAM_EMAILS_ONLY"/></div>
               <div class="col-sm-12">
                 <p>The fields below come directly from Ramblers head office via Ramblers Team Emails. They are
                   read-only here and are refreshed on each supporter sync.</p>
@@ -518,63 +517,17 @@
                 </div>
               </div>
             </div>
+            <ng-container *ngTemplateOutlet="memberFlagFrames; context: {$implicit: walkingFlagGroups()}"/>
           }
-          @if (hasHeadOfficeSupporterData() && showMembershipSection(RamblersMembershipSubTab.SENDING_PERMISSIONS)) {
-          <div class="row thumbnail-heading-frame">
-            <div class="thumbnail-heading">Sending permissions and preferences<app-member-field-origin-badge [origin]="MemberFieldOrigin.TEAM_EMAILS_ONLY"/></div>
-            <div class="col-sm-12">
-              <div class="row">
-                <div class="col-sm-6">
-                  <dl class="dl-horizontal input-sm">
-                    <dt>Walk Leader</dt>
-                    <dd><app-switch-icon [on]="member.walkLeader"/></dd>
-                  </dl>
-                  <dl class="dl-horizontal input-sm">
-                    <dt>Wellbeing Walker</dt>
-                    <dd><app-switch-icon [on]="member.wellbeingWalker"/></dd>
-                  </dl>
-                  <dl class="dl-horizontal input-sm">
-                    <dt>Post Consent
-                      @if (member.postConsentLastUpdated) {
-                        <div class="small text-muted fw-normal">Updated {{ member.postConsentLastUpdated | displayDate }}</div>
-                      }
-                    </dt>
-                    <dd><app-switch-icon [on]="member.postConsent"/></dd>
-                  </dl>
-                  <dl class="dl-horizontal input-sm">
-                    <dt>Phone Consent
-                      @if (member.phoneConsentLastUpdated) {
-                        <div class="small text-muted fw-normal">Updated {{ member.phoneConsentLastUpdated | displayDate }}</div>
-                      }
-                    </dt>
-                    <dd><app-switch-icon [on]="member.phoneConsent"/></dd>
-                  </dl>
-                </div>
-                <div class="col-sm-6">
-                  <dl class="dl-horizontal input-sm">
-                    <dt>Do Not Email</dt>
-                    <dd><app-switch-icon [on]="member.doNotEmail"/></dd>
-                  </dl>
-                  <dl class="dl-horizontal input-sm">
-                    <dt>No Walk Programme</dt>
-                    <dd><app-switch-icon [on]="member.noWalkProgram"/></dd>
-                  </dl>
-                  <dl class="dl-horizontal input-sm">
-                    <dt>No Campaigning</dt>
-                    <dd><app-switch-icon [on]="member.noCampaigning"/></dd>
-                  </dl>
-                  <dl class="dl-horizontal input-sm">
-                    <dt>No Surveys</dt>
-                    <dd><app-switch-icon [on]="member.noSurveys"/></dd>
-                  </dl>
-                  <dl class="dl-horizontal input-sm">
-                    <dt>Wellbeing Walks Email Consent</dt>
-                    <dd><app-switch-icon [on]="member.emailConsentWellbeingWalks"/></dd>
-                  </dl>
-                </div>
+          @if (showMembershipSection(RamblersMembershipSubTab.CONSENT_AND_OPT_OUTS)) {
+            <ng-container *ngTemplateOutlet="memberFlagFrames; context: {$implicit: consentFlagGroups()}"/>
+            @if (consentNotRecorded()) {
+              <div class="alert alert-warning small mt-3 mb-2">
+                <fa-icon [icon]="faTriangleExclamation" class="me-2"></fa-icon>
+                <strong>No Email Marketing Consent recorded.</strong>
+                Ramblers has not sent one for {{ member | fullNameWithAlias }}, so they will still receive emails.
               </div>
-            </div>
-          </div>
+            }
           }
           @if (showMembershipSection(RamblersMembershipSubTab.WALKS_MANAGER)) {
           <div class="row thumbnail-heading-frame">
@@ -609,17 +562,23 @@
           />
         }
         @if (systemConfig?.mailDefaults?.mailProvider === MailProvider.BREVO) {
-          <tab app-mail-subscription-settings heading="Email &amp; subscriptions" [member]="member" [members]="members"
+          <tab app-mail-subscription-settings heading="Subscriptions" [member]="member"
                [active]="tabActive(MemberAdminModalTab.BREVO)" (selectTab)="selectTab(MemberAdminModalTab.BREVO)"
                [mailMessagingConfig]="mailMessagingConfig" [systemConfig]="systemConfig"
-               [mailListAudits]="mailListAudits"
                [allowEdits]="allowEdits"
-               (refreshRequested)="refreshSubscriptionAudit()"
+               (refreshRequested)="refreshEmailAudits()"
                (viewConsentRequested)="selectTab(MemberAdminModalTab.RAMBLERS_MEMBERSHIP)"
           />
         }
         <tab [active]="tabActive(MemberAdminModalTab.AUDIT)" (selectTab)="selectTab(MemberAdminModalTab.AUDIT)" heading="Audit">
           <div class="img-thumbnail thumbnail-admin-edit">
+            <app-section-toggle
+              [tabs]="auditSubTabs()"
+              [(selectedTab)]="auditSubTab"
+              [queryParamKey]="StoredValue.AUDIT_SUB_TAB"
+              [fullWidth]="false"/>
+            <div class="mt-3">
+            @if (auditSubTab === MemberAuditSubTab.MEMBER_CHANGES) {
             <div class="row">
               <div class="col-sm-6">
                 <dl class="dl-horizontal input-sm">
@@ -662,10 +621,18 @@
                 <app-member-audit-history [audits]="memberUpdateAudits" [members]="members"/>
               </div>
             </div>
-          </div>
-        </tab>
-        <tab [active]="tabActive(MemberAdminModalTab.MEMBER_RAW_DATA)" (selectTab)="selectTab(MemberAdminModalTab.MEMBER_RAW_DATA)" heading="Member Raw Data">
-          <div class="img-thumbnail thumbnail-admin-edit">
+            }
+            @if (auditSubTab === MemberAuditSubTab.EMAIL_ACTIVITY && member?.email) {
+              <app-brevo-contact-view
+                [contactId]="member?.mail?.id ?? null"
+                [contactEmail]="member.email"
+                [mailMessagingConfig]="mailMessagingConfig"
+                (refreshed)="refreshSubscriptionAudit()"/>
+            }
+            @if (auditSubTab === MemberAuditSubTab.SUBSCRIPTION_CHANGES) {
+              <app-member-subscription-audit [member]="member" [members]="members" [mailListAudits]="mailListAudits"/>
+            }
+            @if (auditSubTab === MemberAuditSubTab.RAW_DATA) {
             <div class="d-flex align-items-center mb-2">
               <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap"
                       (click)="rawMemberDataVisible = !rawMemberDataVisible">
@@ -692,6 +659,8 @@
                 <pre class="raw-data-json mb-0">{{ member | json }}</pre>
               </div>
             }
+            }
+            </div>
           </div>
         </tab>
       </tabset>

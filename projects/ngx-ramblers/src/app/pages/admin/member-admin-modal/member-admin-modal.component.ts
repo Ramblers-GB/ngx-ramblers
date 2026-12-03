@@ -1,5 +1,5 @@
 import { booleanOf } from "../../../functions/strings";
-import { Component, inject, OnDestroy, OnInit } from "@angular/core";
+import { Component, inject, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { ActivatedRoute, Router } from "@angular/router";
 import { faCopy, faEye, faEyeSlash, faPaste, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { omit, values } from "es-toolkit/compat";
@@ -39,9 +39,12 @@ import {
   MailListAudit,
   MailMessagingConfig,
   MemberAdminModalTab,
+  MemberAuditSubTab,
   MemberFieldOrigin,
-  RamblersMembershipSubTab
+  RamblersMembershipSubTab,
+  MemberFlagGroup
 } from "../../../models/mail.model";
+import { NgTemplateOutlet } from "@angular/common";
 import { SectionToggle } from "../../../shared/components/section-toggle";
 import { MemberFieldOriginBadge } from "./member-field-origin-badge";
 import { MemberFieldOriginLegend } from "./member-field-origin-legend";
@@ -56,6 +59,9 @@ import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { MailChimpSubscriptionSettingsComponent } from "./mailchimp-subscription-settings";
 import { MailSubscriptionSettingsComponent } from "./mail-subscription-settings";
+import { MemberSubscriptionAuditComponent } from "./member-subscription-audit";
+import { legacyMemberAuditQueryParams } from "../../../functions/member-audit-links";
+import { BrevoContactViewComponent } from "./brevo-contact-view";
 import { SwitchIconComponent } from "../system-settings/committee/switch-icon";
 import { SecretInputComponent } from "../../../modules/common/secret-input/secret-input.component";
 import { JsonPipe } from "@angular/common";
@@ -78,7 +84,7 @@ import { PhotoVideoOptOutComponent } from "../profile/photo-video-opt-out";
   providers: [FormatAuditPipe],
   imports: [TabsetComponent, TabDirective, FormsModule, DatePicker, ContentTextEditor, TooltipDirective,
     FontAwesomeModule, MailChimpSubscriptionSettingsComponent, MailSubscriptionSettingsComponent, SwitchIconComponent,
-    SecretInputComponent, JsonPipe, CreatedAuditPipe, DisplayDateAndTimePipe, DisplayDatePipe, FullNamePipe, FullNameWithAliasPipe, LastConfirmedDateDisplayed, UpdatedAuditPipe, MemberAuditHistoryComponent, LowercaseInputDirective, PhotoVideoOptOutComponent, SectionToggle, MemberFieldOriginBadge, MemberFieldOriginLegend]
+    SecretInputComponent, JsonPipe, CreatedAuditPipe, DisplayDateAndTimePipe, DisplayDatePipe, FullNamePipe, FullNameWithAliasPipe, LastConfirmedDateDisplayed, UpdatedAuditPipe, MemberAuditHistoryComponent, LowercaseInputDirective, PhotoVideoOptOutComponent, SectionToggle, MemberFieldOriginBadge, MemberFieldOriginLegend, MemberSubscriptionAuditComponent, BrevoContactViewComponent, NgTemplateOutlet]
 })
 export class MemberAdminModalComponent implements OnInit, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("MemberAdminModalComponent", NgxLoggerLevel.ERROR);
@@ -108,19 +114,21 @@ export class MemberAdminModalComponent implements OnInit, OnDestroy {
   protected activeTabKey: MemberAdminModalTab = MemberAdminModalTab.CONTACT;
   protected readonly MemberAdminModalTab = MemberAdminModalTab;
   protected readonly RamblersMembershipSubTab = RamblersMembershipSubTab;
+  protected readonly MemberAuditSubTab = MemberAuditSubTab;
+  protected auditSubTab: MemberAuditSubTab = MemberAuditSubTab.MEMBER_CHANGES;
+  @ViewChild(BrevoContactViewComponent) private emailActivity: BrevoContactViewComponent;
   protected readonly MemberFieldOrigin = MemberFieldOrigin;
   protected readonly StoredValue = StoredValue;
   protected ramblersMembershipSubTab: RamblersMembershipSubTab = RamblersMembershipSubTab.MEMBERSHIP;
   private readonly membershipSubTabsWithHeadOfficeData: SectionToggleTab[] = [
     {value: RamblersMembershipSubTab.MEMBERSHIP, label: "Membership"},
-    {value: RamblersMembershipSubTab.EMAIL_CONSENT, label: "Email consent"},
-    {value: RamblersMembershipSubTab.HEAD_OFFICE_DATA, label: "Head office data"},
-    {value: RamblersMembershipSubTab.SENDING_PERMISSIONS, label: "Sending permissions"},
+    {value: RamblersMembershipSubTab.TEAM_AND_VOLUNTEER_ROLES, label: "Team and volunteer roles", aliases: ["head-office-data"]},
+    {value: RamblersMembershipSubTab.CONSENT_AND_OPT_OUTS, label: "Consent and opt-outs", aliases: ["sending-permissions"]},
     {value: RamblersMembershipSubTab.WALKS_MANAGER, label: "Walks Manager"},
     {value: RamblersMembershipSubTab.ALL, label: "All"}
   ];
   private readonly membershipSubTabsWithoutHeadOfficeData: SectionToggleTab[] = this.membershipSubTabsWithHeadOfficeData
-    .filter(tab => tab.value !== RamblersMembershipSubTab.HEAD_OFFICE_DATA && tab.value !== RamblersMembershipSubTab.SENDING_PERMISSIONS);
+    .filter(tab => tab.value !== RamblersMembershipSubTab.TEAM_AND_VOLUNTEER_ROLES);
   public systemConfig: SystemConfig;
   public salesforceConfig: SalesforceConfig;
   public mailMessagingConfig: MailMessagingConfig;
@@ -170,6 +178,7 @@ export class MemberAdminModalComponent implements OnInit, OnDestroy {
     if (initialTab && values(MemberAdminModalTab).includes(initialTab)) {
       this.activeTabKey = initialTab as MemberAdminModalTab;
     }
+    this.redirectLegacyAuditLink();
     this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
       const paramValue = params[StoredValue.MODAL_TAB];
       if (paramValue && values(MemberAdminModalTab).includes(paramValue)) {
@@ -232,6 +241,32 @@ export class MemberAdminModalComponent implements OnInit, OnDestroy {
       this.auditsLoaded = true;
       this.findLastLoginTimeForMember();
     });
+  }
+
+  private redirectLegacyAuditLink(): void {
+    const legacyParams = legacyMemberAuditQueryParams(this.activatedRoute.snapshot.queryParams);
+    if (legacyParams?.[StoredValue.AUDIT_SUB_TAB]) {
+      this.activeTabKey = MemberAdminModalTab.AUDIT;
+      this.auditSubTab = legacyParams[StoredValue.AUDIT_SUB_TAB];
+    }
+    if (legacyParams) {
+      this.router.navigate([], {queryParams: legacyParams, queryParamsHandling: "merge", replaceUrl: true});
+    }
+  }
+
+  auditSubTabs(): SectionToggleTab[] {
+    const brevo = this.systemConfig?.mailDefaults?.mailProvider === MailProvider.BREVO;
+    return [
+      {value: MemberAuditSubTab.MEMBER_CHANGES, label: "Member changes"},
+      ...(brevo && this.member?.email ? [{value: MemberAuditSubTab.EMAIL_ACTIVITY, label: "Email activity"}] : []),
+      ...(brevo ? [{value: MemberAuditSubTab.SUBSCRIPTION_CHANGES, label: "Subscription changes"}] : []),
+      {value: MemberAuditSubTab.RAW_DATA, label: "Member raw data"}
+    ];
+  }
+
+  refreshEmailAudits(): void {
+    this.refreshSubscriptionAudit();
+    this.emailActivity?.refresh();
   }
 
   refreshSubscriptionAudit(): void {
@@ -447,8 +482,34 @@ export class MemberAdminModalComponent implements OnInit, OnDestroy {
     return booleanOf(this.member?.emailMarketingConsent);
   }
 
-  consentWithheld(): boolean {
-    return this.member?.emailMarketingConsent === false;
+  consentFlagGroups(): MemberFlagGroup[] {
+    const member = this.member;
+    const emailConsent = {label: "Email Marketing Consent", on: this.consentGiven(), updated: member?.emailPermissionLastUpdated, origin: MemberFieldOrigin.INSIGHT_HUB_AND_TEAM_EMAILS};
+    if (!this.hasHeadOfficeSupporterData()) {
+      return [{title: "Consent", flags: [emailConsent]}];
+    } else {
+      return [
+        {title: "Consent", flags: [
+          emailConsent,
+          {label: "Wellbeing Walks Email Consent", on: member.emailConsentWellbeingWalks},
+          {label: "Post Consent", on: member.postConsent, updated: member.postConsentLastUpdated},
+          {label: "Phone Consent", on: member.phoneConsent, updated: member.phoneConsentLastUpdated}
+        ]},
+        {title: "Opt-outs", flags: [
+          {label: "Do Not Email", on: member.doNotEmail},
+          {label: "No Walk Programme", on: member.noWalkProgram},
+          {label: "No Campaigning", on: member.noCampaigning},
+          {label: "No Surveys", on: member.noSurveys}
+        ]}
+      ];
+    }
+  }
+
+  walkingFlagGroups(): MemberFlagGroup[] {
+    return [{title: "Walking", flags: [
+      {label: "Walk Leader", on: this.member?.walkLeader},
+      {label: "Wellbeing Walker", on: this.member?.wellbeingWalker}
+    ]}];
   }
 
   consentNotRecorded(): boolean {

@@ -1429,23 +1429,42 @@ export enum MemberAdminModalTab {
   RAMBLERS_MEMBERSHIP = "ramblers-membership",
   MAILCHIMP = "mailchimp",
   BREVO = "brevo",
-  AUDIT = "audit",
-  MEMBER_RAW_DATA = "member-raw-data"
+  AUDIT = "audit"
+}
+
+export interface MemberFlag {
+  label: string;
+  on: boolean;
+  updated?: number;
+  origin?: MemberFieldOrigin;
+}
+
+export interface MemberFlagGroup {
+  title: string;
+  flags: MemberFlag[];
 }
 
 export enum RamblersMembershipSubTab {
   MEMBERSHIP = "membership",
-  EMAIL_CONSENT = "email-consent",
-  HEAD_OFFICE_DATA = "head-office-data",
-  SENDING_PERMISSIONS = "sending-permissions",
+  TEAM_AND_VOLUNTEER_ROLES = "team-and-volunteer-roles",
+  CONSENT_AND_OPT_OUTS = "consent-and-opt-outs",
   WALKS_MANAGER = "walks-manager",
   ALL = "all"
 }
 
-export enum BrevoTabSubTab {
-  AUDIT_LOG = "audit-log",
-  ACTIVITY = "brevo-activity"
+export enum MemberAuditSubTab {
+  MEMBER_CHANGES = "member-changes",
+  EMAIL_ACTIVITY = "email-activity",
+  SUBSCRIPTION_CHANGES = "subscription-changes",
+  RAW_DATA = "raw-data"
 }
+
+export const LEGACY_BREVO_SECTION_QUERY_PARAM = "brevo-section";
+export const LEGACY_MEMBER_RAW_DATA_TAB = "member-raw-data";
+export const LEGACY_BREVO_SECTION_AUDIT_SUB_TABS: Record<string, MemberAuditSubTab> = {
+  "brevo-activity": MemberAuditSubTab.EMAIL_ACTIVITY,
+  "audit-log": MemberAuditSubTab.SUBSCRIPTION_CHANGES
+};
 
 export const BREVO_EVENT_LABELS: Record<string, string> = {
   [BrevoEventType.REQUESTS]: "Sent",

@@ -150,6 +150,31 @@ body.app-shell-active .tooltip,
 .follow-app .tooltip
   z-index: 4000
 
+.tooltip
+  --bs-tooltip-max-width: 360px
+
+.tooltip.bs-tooltip-top
+  padding-bottom: var(--bs-tooltip-arrow-height)
+  .tooltip-arrow
+    bottom: 0
+
+.tooltip.bs-tooltip-bottom
+  padding-top: var(--bs-tooltip-arrow-height)
+  .tooltip-arrow
+    top: 0
+
+.tooltip.bs-tooltip-start,
+.tooltip.bs-tooltip-left
+  padding-right: var(--bs-tooltip-arrow-height)
+  .tooltip-arrow
+    right: 0
+
+.tooltip.bs-tooltip-end,
+.tooltip.bs-tooltip-right
+  padding-left: var(--bs-tooltip-arrow-height)
+  .tooltip-arrow
+    left: 0
+
 bs-dropdown-container
   z-index: 1065 !important
 

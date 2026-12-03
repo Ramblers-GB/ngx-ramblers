@@ -1,40 +1,29 @@
 import { booleanOf } from "../../../functions/strings";
-import { Component, EventEmitter, inject, Input, OnInit, Output, ViewChild } from "@angular/core";
+import { Component, EventEmitter, inject, Input, OnInit, Output } from "@angular/core";
 import { faBan, faCircleCheck, faCircleExclamation, faEnvelope, faTriangleExclamation, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
-import { StringUtilsService } from "../../../services/string-utils.service";
 import { DateUtilsService } from "../../../services/date-utils.service";
 import { Member, MemberEmailBlock } from "../../../models/member.model";
 import {
   BLOCKED_CONTACT_REASON_LABELS,
-  BrevoTabSubTab,
   ListInfo,
+  MailSettingsTab,
   ListSetting,
-  MailListAudit,
-  MailListAuditSource,
   MailMessagingConfig,
   MailSubscription
 } from "../../../models/mail.model";
 import { MailService } from "../../../services/mail/mail.service";
 import { MemberService } from "../../../services/member/member.service";
-import { MailLinkService } from "../../../services/mail/mail-link.service";
-import { cloneDeep } from "es-toolkit/compat";
+import { cloneDeep, kebabCase } from "es-toolkit/compat";
 import { SystemConfig } from "../../../models/system.model";
 import { MailMessagingService } from "../../../services/mail/mail-messaging.service";
 import { MailSubscriptionSettingComponent } from "./mail-subscription-setting";
-import { BrevoButtonComponent } from "../../../modules/common/third-parties/brevo-button";
-import { BrevoContactViewComponent } from "./brevo-contact-view";
-import { DisplayDateAndTimePipe } from "../../../pipes/display-date-and-time.pipe";
-import { MemberIdToFullNamePipe } from "../../../pipes/member-id-to-full-name.pipe";
-import { SectionToggle } from "../../../shared/components/section-toggle";
-import { SectionToggleTab } from "../../../models/section-toggle.model";
-import { SortableTableComponent } from "../../../modules/common/sortable-table/sortable-table.component";
-import { SortableTableCellDirective } from "../../../modules/common/sortable-table/sortable-table-cell.directive";
-import { SortableTableColumn } from "../../../modules/common/sortable-table/sortable-table.model";
+import { RouterLink } from "@angular/router";
+import { FullNameWithAliasPipe } from "../../../pipes/full-name-with-alias.pipe";
+import { AdminPath, AdminProfilePath } from "../../../models/admin-route-paths.model";
 import { StoredValue } from "../../../models/ui-actions.model";
-import { DESCENDING } from "../../../models/table-filtering.model";
 
 @Component({
     selector: "[app-mail-subscription-settings]",
@@ -96,6 +85,9 @@ import { DESCENDING } from "../../../models/table-filtering.model";
         <div class="row thumbnail-heading-frame">
           <div class="thumbnail-heading">Subscriptions</div>
           <div class="col-sm-12">
+          <p class="mt-2 mb-2">These are the group's email lists. {{ member | fullNameWithAlias }} receives emails sent to the ticked ones.
+            Members change their own on the <a [routerLink]="'/' + emailSubscriptionsPath" target="_blank" rel="noopener">Email subscriptions</a> page of their profile.
+            A member administrator can set up the lists and change who is on them in bulk under <a [routerLink]="'/' + mailSettingsPath" [queryParams]="listSettingsParams" target="_blank" rel="noopener">Lists in Mail settings</a>.</p>
           @if (member?.mail?.subscriptions && mailMessagingConfig) {
             <div class="row">
               @for (subscription of member.mail.subscriptions; track subscription.id) {
@@ -122,59 +114,16 @@ import { DESCENDING } from "../../../models/table-filtering.model";
           </div>
         </div>
       }
-        <div class="row mt-3">
-          <div class="col col-sm-12 d-flex align-items-center justify-content-between flex-wrap gap-2">
-            <app-section-toggle
-              [tabs]="subTabs"
-              [selectedTab]="activeSubTab"
-              (selectedTabChange)="onSubTabChange($event)"
-              [queryParamKey]="subTabQueryParam"
-              [fullWidth]="false"/>
-            @if (activeSubTab === BrevoTabSubTab.AUDIT_LOG && mailLinkService.canNavigateToBrevo) {
-              <app-brevo-button button [disabled]="!member?.mail?.id"
-                (click)="viewBrevoContact(member?.mail?.id)"
-                [title]="linkTitle()"/>
-            }
-          </div>
-        </div>
-        <div class="row mt-3">
-          <div class="col col-sm-12">
-            <div [class.d-none]="activeSubTab !== BrevoTabSubTab.AUDIT_LOG">
-              <app-sortable-table
-                [columns]="auditColumns"
-                [rows]="mailListAudits || []"
-                [defaultSortKey]="'timestamp'"
-                [defaultSortDirection]="DESCENDING"
-                emptyMessage="No mail list audit entries">
-                <ng-template appSortableTableCell="time" let-row>{{ row.timestamp | displayDateAndTime }}</ng-template>
-                <ng-template appSortableTableCell="createdBy" let-row>{{ auditSourceLabels[row.createdBy] ?? (row.createdBy | memberIdToFullName : members) }}</ng-template>
-                <ng-template appSortableTableCell="audit" let-row>{{ stringUtils.stringifyObject(row.audit) }}</ng-template>
-              </app-sortable-table>
-            </div>
-            @if (member?.email) {
-              <div [class.d-none]="activeSubTab !== BrevoTabSubTab.ACTIVITY">
-                <app-brevo-contact-view
-                  [contactId]="member?.mail?.id ?? null"
-                  [contactEmail]="member.email"
-                  [mailMessagingConfig]="mailMessagingConfig"
-                  (refreshed)="refreshRequested.emit()"/>
-              </div>
-            }
-          </div>
-        </div>
       </div>`,
-    imports: [MailSubscriptionSettingComponent, BrevoButtonComponent, BrevoContactViewComponent, DisplayDateAndTimePipe, MemberIdToFullNamePipe, FontAwesomeModule, SectionToggle, SortableTableComponent, SortableTableCellDirective]
+    imports: [MailSubscriptionSettingComponent, FontAwesomeModule, RouterLink, FullNameWithAliasPipe]
 })
 export class MailSubscriptionSettingsComponent implements OnInit {
 
   private logger: Logger = inject(LoggerFactory).createLogger("MailSubscriptionSettingsComponent", NgxLoggerLevel.ERROR);
-  stringUtils = inject(StringUtilsService);
-  mailLinkService = inject(MailLinkService);
   protected mailMessagingService = inject(MailMessagingService);
   protected dateUtils = inject(DateUtilsService);
   private mailService = inject(MailService);
   private memberService = inject(MemberService);
-  @ViewChild(BrevoContactViewComponent) private brevoActivity: BrevoContactViewComponent;
   @Input() allowEdits = false;
   protected confirmingEmailEnable = false;
   protected enablingEmail = false;
@@ -185,6 +134,9 @@ export class MailSubscriptionSettingsComponent implements OnInit {
   protected readonly faXmark = faXmark;
   protected readonly faCircleCheck = faCircleCheck;
   protected readonly faCircleExclamation = faCircleExclamation;
+  protected readonly emailSubscriptionsPath = AdminProfilePath.EMAIL_SUBSCRIPTIONS;
+  protected readonly mailSettingsPath = AdminPath.MAIL_SETTINGS;
+  protected readonly listSettingsParams = {[StoredValue.TAB]: kebabCase(MailSettingsTab.MAIL_LIST_SETTINGS)};
   @Output() refreshRequested = new EventEmitter<void>();
   @Output() viewConsentRequested = new EventEmitter<void>();
   public member: Member;
@@ -204,29 +156,6 @@ export class MailSubscriptionSettingsComponent implements OnInit {
     this.member = member;
   }
 
-  @Input() public mailListAudits: MailListAudit[];
-  @Input() public members: Member[];
-
-  protected activeSubTab: BrevoTabSubTab = BrevoTabSubTab.ACTIVITY;
-  protected readonly subTabQueryParam: StoredValue = StoredValue.BREVO_SECTION;
-  protected readonly subTabs: SectionToggleTab[] = [
-    { value: BrevoTabSubTab.ACTIVITY, label: "Brevo activity" },
-    { value: BrevoTabSubTab.AUDIT_LOG, label: "Subscription audit" }
-  ];
-  protected readonly auditSourceLabels: Record<MailListAuditSource, string> = {
-    [MailListAuditSource.BRANDED_UNSUBSCRIBE]: "Email unsubscribe link",
-    [MailListAuditSource.BRANDED_UNSUBSCRIBE_FEEDBACK]: "Email unsubscribe feedback",
-    [MailListAuditSource.BREVO_UNSUBSCRIBES_SYNC]: "Brevo sync",
-    [MailListAuditSource.BREVO_EVENTS_WEBHOOK]: "Brevo webhook",
-    [MailListAuditSource.BREVO_EMAIL_DENIED_SYNC]: "Brevo sync"
-  };
-  protected readonly auditColumns: SortableTableColumn<MailListAudit>[] = [
-    { key: "time", label: "Time", sortKey: "timestamp" },
-    { key: "createdBy", label: "Created By", sortKey: "createdBy" },
-    { key: "audit", label: "Audit Message" }
-  ];
-  protected readonly BrevoTabSubTab = BrevoTabSubTab;
-  protected readonly DESCENDING = DESCENDING;
   protected readonly faBan = faBan;
   protected readonly faTriangleExclamation = faTriangleExclamation;
 
@@ -258,19 +187,8 @@ export class MailSubscriptionSettingsComponent implements OnInit {
     this.viewConsentRequested.emit();
   }
 
-  onSubTabChange(value: BrevoTabSubTab): void {
-    this.activeSubTab = value;
-  }
-
   ngOnInit() {
-    this.activeSubTab = this.member?.mail?.id ? BrevoTabSubTab.ACTIVITY : BrevoTabSubTab.AUDIT_LOG;
     this.initialiseSubscriptions();
-  }
-
-  viewBrevoContact(id: number) {
-    if (id) {
-      this.mailLinkService.openUrl(this.mailLinkService.contactView(id));
-    }
   }
 
   blockReasonLabel(block: MemberEmailBlock): string {
@@ -317,11 +235,7 @@ export class MailSubscriptionSettingsComponent implements OnInit {
             this.emailEnabled = !editedMember.emailBlock;
             this.confirmingEmailEnable = false;
             if (this.emailEnabled) {
-              if (this.brevoActivity) {
-                this.brevoActivity.refresh();
-              } else {
-                this.refreshRequested.emit();
-              }
+              this.refreshRequested.emit();
             } else {
               this.emailEnableError = "Brevo accepted the request, but the member still has an email block. Try again.";
             }
@@ -341,10 +255,6 @@ export class MailSubscriptionSettingsComponent implements OnInit {
   formatBlockDate(timestamp: number | undefined): string {
     if (!timestamp) return "unknown date";
     return this.dateUtils.displayDateAbbreviatedTime(timestamp) || "unknown date";
-  }
-
-  linkTitle() {
-    return this.member?.mail?.id ? "View contact details In Brevo" : "Contact not yet created in Brevo";
   }
 
   private listSetting(list: ListInfo): ListSetting {
