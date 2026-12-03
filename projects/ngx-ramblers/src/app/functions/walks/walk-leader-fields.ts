@@ -1,7 +1,7 @@
 import { EventSource, ExtendedGroupEvent, GroupEvent, InputSource } from "../../models/group-event.model";
 import { Contact, RamblersEventType } from "../../models/ramblers-walks-manager.model";
 import { isArray } from "es-toolkit/compat";
-import { jointWalkLeaderNames, normalisedWalkLeaderName } from "./joint-walk-leaders";
+import { firstWalkLeaderName, isJointWalkLeaderName, jointWalkLeaderNames, normalisedWalkLeaderName, walkLeaderNameMatches } from "./joint-walk-leaders";
 
 export type WebsiteWalkLeaderDisplayName = string;
 export type WalksManagerContactNameForCsv = string;
@@ -81,5 +81,16 @@ export function remoteWalksManagerContactNameForCompare(
   listedFromWalksManager: WalksManagerListedWalkLeaderName,
   priorFromHistory: WalksManagerContactNameForCsv
 ): WalksManagerContactNameForCsv {
-  return listedFromWalksManager || priorFromHistory || "";
+  if (listedOnlyFirstOfPublishedJointLeaders(listedFromWalksManager, priorFromHistory)) {
+    return priorFromHistory;
+  } else {
+    return listedFromWalksManager || priorFromHistory || "";
+  }
+}
+
+function listedOnlyFirstOfPublishedJointLeaders(listedFromWalksManager: WalksManagerListedWalkLeaderName, priorFromHistory: WalksManagerContactNameForCsv): boolean {
+  return !!listedFromWalksManager
+    && !isJointWalkLeaderName(listedFromWalksManager)
+    && isJointWalkLeaderName(priorFromHistory)
+    && walkLeaderNameMatches(firstWalkLeaderName(priorFromHistory), listedFromWalksManager);
 }

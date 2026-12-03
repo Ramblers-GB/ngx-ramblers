@@ -89,4 +89,10 @@ describe("walk leader field accessors", () => {
     expect(remoteWalksManagerContactNameForCompare("", "Deborah Kellond")).toBe("Deborah Kellond");
     expect(remoteWalksManagerContactNameForCompare("", "")).toBe("");
   });
+
+  it("uses the published joint leaders when Walks Manager lists only the first of them", () => {
+    expect(remoteWalksManagerContactNameForCompare("Tom G.", "Tom Gamble; Sarah Mitchell")).toBe("Tom Gamble; Sarah Mitchell");
+    expect(remoteWalksManagerContactNameForCompare("Diana L.", "Tom Gamble; Sarah Mitchell")).toBe("Diana L.");
+    expect(remoteWalksManagerContactNameForCompare("Tom G.", "Tom Gamble")).toBe("Tom G.");
+  });
 });
