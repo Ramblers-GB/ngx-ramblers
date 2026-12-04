@@ -1,13 +1,12 @@
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
-import { MailMessagingConfig, NotificationConfig } from "../../../../models/mail.model";
+import { MailMessagingConfig } from "../../../../models/mail.model";
 import { Logger, LoggerFactory } from "../../../../services/logger-factory.service";
 import { NgxLoggerLevel } from "ngx-logger";
 import { MailMessagingService } from "../../../../services/mail/mail-messaging.service";
 import { Subscription } from "rxjs";
-import { KEY_NULL_VALUE_NONE } from "../../../../functions/enums";
 import { ContentTextEditor } from "../../../../modules/common/tiptap-editor/content-text-editor";
-import { FormsModule } from "@angular/forms";
 import { SystemConfigService } from "../../../../services/system/system-config.service";
+import { NotificationConfigSelectComponent } from "./notification-config-select";
 import { volunteerManagementEnabled } from "../../../../functions/volunteer-management";
 
 @Component({
@@ -22,156 +21,68 @@ import { volunteerManagementEnabled } from "../../../../functions/volunteer-mana
         <div class="col-sm-12">
           <div class="form-group">
             <label for="process-mapping-contact-us">Contact Us Process Uses Email Configuration</label>
-            <select [(ngModel)]="mailMessagingConfig.mailConfig.contactUsNotificationConfigId"
-              id="process-mapping-contact-us"
-              class="form-control input-sm">
-              @for (mapping of notificationConfigsPlusNone; track mapping.id) {
-                <option
-                  [ngValue]="mapping.id">{{ mapping?.subject?.text || '(no subject)' }}
-                </option>
-              }
-            </select>
+            <app-notification-config-select none inputId="process-mapping-contact-us" [(value)]="mailMessagingConfig.mailConfig.contactUsNotificationConfigId"/>
           </div>
         </div>
         <div class="col-sm-12">
           <div class="form-group">
             <label for="process-mapping-forgot-password">Forgot Password Process Uses Email Configuration</label>
-            <select [(ngModel)]="mailMessagingConfig.mailConfig.forgotPasswordNotificationConfigId"
-              id="process-mapping-forgot-password"
-              class="form-control input-sm">
-              @for (mapping of notificationConfigsPlusNone; track mapping.id) {
-                <option
-                  [ngValue]="mapping.id">{{ mapping?.subject?.text || '(no subject)' }}
-                </option>
-              }
-            </select>
+            <app-notification-config-select none inputId="process-mapping-forgot-password" [(value)]="mailMessagingConfig.mailConfig.forgotPasswordNotificationConfigId"/>
           </div>
         </div>
         <div class="col-sm-12">
           <div class="form-group">
             <label for="process-mapping-walk-notification">Walk Changes Notifications Uses Email Configuration</label>
-            <select [(ngModel)]="mailMessagingConfig.mailConfig.walkNotificationConfigId"
-              id="process-mapping-walk-notification"
-              class="form-control input-sm">
-              @for (mapping of notificationConfigsPlusNone; track mapping.id) {
-                <option
-                  [ngValue]="mapping.id">{{ mapping?.subject?.text || '(no subject)' }}
-                </option>
-              }
-            </select>
+            <app-notification-config-select none inputId="process-mapping-walk-notification" [(value)]="mailMessagingConfig.mailConfig.walkNotificationConfigId"/>
           </div>
         </div>
         <div class="col-sm-12">
           <div class="form-group">
             <label for="process-mapping-expense-notification">Expense Notifications Use Email Configuration</label>
-            <select [(ngModel)]="mailMessagingConfig.mailConfig.expenseNotificationConfigId"
-              id="process-mapping-expense-notification"
-              class="form-control input-sm">
-              @for (mapping of notificationConfigsPlusNone; track mapping.id) {
-                <option
-                  [ngValue]="mapping.id">{{ mapping?.subject?.text || '(no subject)' }}
-                </option>
-              }
-            </select>
+            <app-notification-config-select none inputId="process-mapping-expense-notification" [(value)]="mailMessagingConfig.mailConfig.expenseNotificationConfigId"/>
           </div>
         </div>
         <div class="col-sm-12">
           <div class="form-group">
             <label for="process-mapping-booking-notification">Booking Notifications Use Email Configuration</label>
-            <select [(ngModel)]="mailMessagingConfig.mailConfig.bookingNotificationConfigId"
-              id="process-mapping-booking-notification"
-              class="form-control input-sm">
-              @for (mapping of notificationConfigsPlusNone; track mapping.id) {
-                <option
-                  [ngValue]="mapping.id">{{ mapping?.subject?.text || '(no subject)' }}
-                </option>
-              }
-            </select>
+            <app-notification-config-select none inputId="process-mapping-booking-notification" [(value)]="mailMessagingConfig.mailConfig.bookingNotificationConfigId"/>
           </div>
         </div>
         <div class="col-sm-12">
           <div class="form-group">
             <label for="process-mapping-member-sync-notification">Member Sync Notifications Use Email Configuration</label>
-            <select [(ngModel)]="mailMessagingConfig.mailConfig.memberSyncNotificationConfigId"
-              id="process-mapping-member-sync-notification"
-              class="form-control input-sm">
-              @for (mapping of notificationConfigsPlusNone; track mapping.id) {
-                <option
-                  [ngValue]="mapping.id">{{ mapping?.subject?.text || '(no subject)' }}
-                </option>
-              }
-            </select>
+            <app-notification-config-select none inputId="process-mapping-member-sync-notification" [(value)]="mailMessagingConfig.mailConfig.memberSyncNotificationConfigId"/>
           </div>
         </div>
         <div class="col-sm-12">
           <div class="form-group">
             <label for="process-mapping-bulk-load-digest">Member Bulk Load Committee Summary Uses Email Configuration</label>
-            <select [(ngModel)]="mailMessagingConfig.mailConfig.memberBulkLoadDigestConfigId"
-              id="process-mapping-bulk-load-digest"
-              class="form-control input-sm">
-              @for (mapping of notificationConfigsPlusNone; track mapping.id) {
-                <option
-                  [ngValue]="mapping.id">{{ mapping?.subject?.text || '(no subject)' }}
-                </option>
-              }
-            </select>
+            <app-notification-config-select none inputId="process-mapping-bulk-load-digest" [(value)]="mailMessagingConfig.mailConfig.memberBulkLoadDigestConfigId"/>
           </div>
         </div>
         <div class="col-sm-12">
           <div class="form-group">
             <label for="process-mapping-meeting-minutes">Meeting Minutes Ready Uses Email Configuration</label>
-            <select [(ngModel)]="mailMessagingConfig.mailConfig.meetingMinutesNotificationConfigId"
-              id="process-mapping-meeting-minutes"
-              class="form-control input-sm">
-              @for (mapping of notificationConfigsPlusNone; track mapping.id) {
-                <option
-                  [ngValue]="mapping.id">{{ mapping?.subject?.text || '(no subject)' }}
-                </option>
-              }
-            </select>
+            <app-notification-config-select none inputId="process-mapping-meeting-minutes" [(value)]="mailMessagingConfig.mailConfig.meetingMinutesNotificationConfigId"/>
           </div>
         </div>
         <div class="col-sm-12">
           <div class="form-group">
             <label for="process-mapping-meeting-invite">Video Meeting Invite Uses Email Configuration</label>
-            <select [(ngModel)]="mailMessagingConfig.mailConfig.meetingInviteNotificationConfigId"
-              id="process-mapping-meeting-invite"
-              class="form-control input-sm">
-              @for (mapping of notificationConfigsPlusNone; track mapping.id) {
-                <option
-                  [ngValue]="mapping.id">{{ mapping?.subject?.text || '(no subject)' }}
-                </option>
-              }
-            </select>
+            <app-notification-config-select none inputId="process-mapping-meeting-invite" [(value)]="mailMessagingConfig.mailConfig.meetingInviteNotificationConfigId"/>
           </div>
         </div>
         <div class="col-sm-12">
           <div class="form-group">
             <label for="process-mapping-photo-upload-notification">Walk Photos Added By Members Uses Email Configuration</label>
-            <select [(ngModel)]="mailMessagingConfig.mailConfig.photoUploadNotificationConfigId"
-              id="process-mapping-photo-upload-notification"
-              class="form-control input-sm">
-              @for (mapping of notificationConfigsPlusNone; track mapping.id) {
-                <option
-                  [ngValue]="mapping.id">{{ mapping?.subject?.text || '(no subject)' }}
-                </option>
-              }
-            </select>
+            <app-notification-config-select none inputId="process-mapping-photo-upload-notification" [(value)]="mailMessagingConfig.mailConfig.photoUploadNotificationConfigId"/>
           </div>
         </div>
         @if (volunteerManagementEnabled) {
           <div class="col-sm-12">
             <div class="form-group">
               <label for="process-mapping-volunteer-notification">Rights of Way Volunteer Correspondence Uses Email Configuration</label>
-              <select [(ngModel)]="mailMessagingConfig.mailConfig.volunteerNotificationConfigId"
-                id="process-mapping-volunteer-notification"
-                class="form-control input-sm">
-                @for (mapping of notificationConfigsPlusNone; track mapping.id) {
-                  <option
-                    [ngValue]="mapping.id">{{ mapping?.subject?.text || '(no subject)' }}
-                  </option>
-                }
-              </select>
+              <app-notification-config-select none inputId="process-mapping-volunteer-notification" [(value)]="mailMessagingConfig.mailConfig.volunteerNotificationConfigId"/>
             </div>
           </div>
         }
@@ -180,11 +91,7 @@ import { volunteerManagementEnabled } from "../../../../functions/volunteer-mana
             <div class="col-sm-12">
               <div class="form-group">
                 <label [for]="'process-mapping-' + process.key">{{process.label}} Uses Email Configuration</label>
-                <select [(ngModel)]="mailMessagingConfig.mailConfig[process.key]" [id]="'process-mapping-' + process.key" class="form-control input-sm">
-                  @for (mapping of notificationConfigsPlusNone; track mapping.id) {
-                    <option [ngValue]="mapping.id">{{ mapping?.subject?.text || '(no subject)' }}</option>
-                  }
-                </select>
+                <app-notification-config-select none [inputId]="'process-mapping-' + process.key" [(value)]="mailMessagingConfig.mailConfig[process.key]"/>
               </div>
             </div>
           }
@@ -192,14 +99,13 @@ import { volunteerManagementEnabled } from "../../../../functions/volunteer-mana
       </div>
     }
     `,
-    imports: [ContentTextEditor, FormsModule]
+    imports: [ContentTextEditor, NotificationConfigSelectComponent]
 })
 
 export class NotificationConfigToProcessMappingComponent implements OnInit, OnDestroy {
 
   private loggerFactory: LoggerFactory = inject(LoggerFactory);
   private subscriptions: Subscription[] = [];
-  public notificationConfigsPlusNone: NotificationConfig[];
   private logger: Logger = this.loggerFactory.createLogger("NotificationConfigToProcessMappingComponent", NgxLoggerLevel.ERROR);
   public mailMessagingService: MailMessagingService = inject(MailMessagingService);
   public mailMessagingConfig: MailMessagingConfig;
@@ -216,7 +122,7 @@ export class NotificationConfigToProcessMappingComponent implements OnInit, OnDe
     this.subscriptions.push(this.mailMessagingService.events().subscribe(mailMessagingConfig => {
       this.mailMessagingConfig = mailMessagingConfig;
       this.refreshNotificationConfigOptions();
-      this.logger.info("mailMessagingConfig:", mailMessagingConfig, "notificationConfigsPlusNone:", this.notificationConfigsPlusNone);
+      this.logger.info("mailMessagingConfig:", mailMessagingConfig);
     }));
     this.subscriptions.push(this.systemConfigService.events().subscribe(config => {
       this.volunteerManagementEnabled = volunteerManagementEnabled(config);
@@ -228,14 +134,6 @@ export class NotificationConfigToProcessMappingComponent implements OnInit, OnDe
   private refreshNotificationConfigOptions() {
     const flags = this.mailMessagingService.notificationConfigFlags();
     this.platformMailConfigsVisible = flags.platformMailConfigsVisible;
-    if (!this.mailMessagingConfig) {
-      this.notificationConfigsPlusNone = [];
-    } else {
-      this.notificationConfigsPlusNone = [{
-        id: KEY_NULL_VALUE_NONE.key,
-        subject: {text: KEY_NULL_VALUE_NONE.value}
-      } as NotificationConfig].concat(this.mailMessagingService.visibleNotificationConfigs(this.mailMessagingConfig.notificationConfigs));
-    }
   }
 
   ngOnDestroy(): void {

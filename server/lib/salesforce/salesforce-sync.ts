@@ -151,7 +151,7 @@ export function groupCodesByIdentityFrom(groupFetches: SalesforceTeamFetch[]): M
 }
 
 async function previousBulkLoadMembers(): Promise<RamblersMember[]> {
-  const latestAudit = await memberBulkLoadAudit.findOne().sort({ createdDate: -1 }).lean().exec();
+  const latestAudit = await memberBulkLoadAudit.findOne({"members.0": {$exists: true}}).sort({ createdDate: -1 }).lean().exec();
   return latestAudit?.members ?? [];
 }
 
@@ -219,5 +219,6 @@ export async function runSalesforceSync(options: SalesforceSyncOptions = {}): Pr
     audit,
     config: updatedConfig,
     status: statuses[statuses.length - 1] ?? 0,
+    teamCounts: teamFetches.reduce((counts, teamFetch) => ({...counts, [teamFetch.teamCode]: teamFetch.supporters?.length ?? 0}), {} as Record<string, number>),
   };
 }

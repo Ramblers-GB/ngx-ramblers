@@ -1,3 +1,4 @@
+import { notificationConfigLabel } from "../../../../functions/notification-config-chain";
 import { AdminSettingsPath } from "../../../../models/admin-route-paths.model";
 import { values, keys } from "es-toolkit/compat";
 import { Component, EventEmitter, inject, OnDestroy, OnInit, Output, ViewChild } from "@angular/core";
@@ -963,7 +964,7 @@ export class MailNotificationTemplateEditor implements OnInit, OnDestroy {
   }
 
   configLabel(config: NotificationConfig): string {
-    const text = config?.subject?.text || "(no subject)";
+    const text = notificationConfigLabel(config, this.mailMessagingConfig?.notificationConfigs ?? []);
     const issueCount = this.configIssues(config).length;
     return issueCount > 0 ? `${text} (${issueCount} issue${issueCount > 1 ? "s" : ""})` : text;
   }

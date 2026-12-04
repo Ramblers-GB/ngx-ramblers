@@ -35,7 +35,7 @@ import {
 import { MEMBER_SEND_BLOCK_REASON_DESCRIPTIONS, MemberSendBlockReason } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
 import { emailComposerAllowed, memberSendBlockReason } from "../../../../projects/ngx-ramblers/src/app/functions/member-send-eligibility";
 import { BrandingMode, PostSendActionsResult, SendPurpose, WorkflowAction } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
-import { recordMemberEmailSends } from "../../mongo/controllers/member-email-send";
+import { recordMemberEmailSends, releaseMemberEmailSends, saveMemberEmailSends } from "../../mongo/controllers/member-email-send";
 import { Member, MemberCookie, MemberEmailBlock } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
 import { applyPostSendActionsToMembers } from "../../mongo/controllers/member-bulk-delete";
 import { CommitteeConfig, CommitteeMember, committeeRoleMatchingEmail, roleEmailAddresses, roleRecipientMemberIds } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
@@ -85,6 +85,7 @@ import { unbrandedRecipientListsAllowed } from "./unbranded-recipient-lists";
 import { protectedEmailSendError } from "../../salesforce/salesforce-permissions";
 import { batchSharesRecipientHeaders, sharedRecipientHeaders } from "./shared-recipient-headers";
 import { createErrorDebugLog } from "../../shared/error-debug-log";
+import { siteBaseUrl } from "../../config/site-base-url";
 
 interface AuthenticatedRequest extends Request {
   user?: { memberId?: string; userName?: string };
@@ -1021,21 +1022,7 @@ async function startValidatedBatchTransactionalSend(req: Request, res: Response)
         }
       }
       const jobId = randomUUID();
-      const progress: BatchSendProgress = {
-        ccRecipients: request.ccRecipients ?? [],
-        bccRecipients: request.bccRecipients ?? [],
-        requestedBy: currentMemberIdForValidation,
-        jobId,
-        status: BatchSendStatus.RUNNING,
-        totalRecipients,
-        sentCount: 0,
-        failedCount: 0,
-        skippedCount: 0,
-        startedAt: dateTimeNow().toMillis(),
-        entries: []
-      };
-      pruneCompletedJobs();
-      jobs.set(jobId, progress);
+      registerBatchJob(jobId, request, totalRecipients, currentMemberIdForValidation);
       const baseUrl = `${req.protocol}://${req.get("host")}`;
       const currentMemberId = (req as AuthenticatedRequest).user?.memberId ?? null;
       void processBatch(jobId, routing.request, routing.shareTo, baseUrl, currentMemberId);
@@ -1044,6 +1031,61 @@ async function startValidatedBatchTransactionalSend(req: Request, res: Response)
     }
   } catch (error) {
     handleError(req, res, messageType, debugLog, error);
+  }
+}
+
+function registerBatchJob(jobId: string, request: BatchTransactionalSendRequest, totalRecipients: number, requestedBy: string | null): BatchSendProgress {
+  const progress: BatchSendProgress = {
+    ccRecipients: request.ccRecipients ?? [],
+    bccRecipients: request.bccRecipients ?? [],
+    requestedBy,
+    jobId,
+    status: BatchSendStatus.RUNNING,
+    totalRecipients,
+    sentCount: 0,
+    failedCount: 0,
+    skippedCount: 0,
+    startedAt: dateTimeNow().toMillis(),
+    entries: []
+  };
+  pruneCompletedJobs();
+  jobs.set(jobId, progress);
+  return progress;
+}
+
+export async function sendNotificationToMembersUnattended(notifConfig: NotificationConfig, memberIds: string[]): Promise<BatchSendProgress> {
+  const committeeConfigDoc = await config.queryKey(ConfigKey.COMMITTEE);
+  const committeeRoles: CommitteeMember[] = committeeConfigDoc?.value?.roles ?? [];
+  const senderError = validateSenderRole(notifConfig.senderRole, committeeRoles, `Email type "${notifConfig.subject?.text ?? notifConfig.id}"`);
+  if (senderError) {
+    throw new Error(senderError);
+  } else {
+    const request: BatchTransactionalSendRequest = {
+      notificationConfigId: notifConfig.id,
+      bannerId: notifConfig.bannerId ?? null,
+      subject: notifConfig.subject?.text ?? "",
+      addresseeType: AddresseeType.FIRST_NAME,
+      signoffRoles: notifConfig.signOffRoles ?? [],
+      htmlBody: "",
+      memberIds,
+      brandingMode: BrandingMode.BRANDED
+    };
+    await assertSendAllowed(SendPurpose.BATCH, {subject: request.subject, recipientCount: memberIds.length, requestedBy: null});
+    const jobId = randomUUID();
+    await saveMemberEmailSends({
+      jobId,
+      notificationConfigId: notifConfig.id,
+      subject: request.subject,
+      sentBy: null,
+      entries: memberIds.map(memberId => ({memberId, email: "", sentAt: dateTimeNow().toMillis()}))
+    });
+    const progress = registerBatchJob(jobId, request, memberIds.length, null);
+    await processBatch(jobId, request, false, await siteBaseUrl(), null);
+    const attemptedMemberIds = new Set(progress.entries
+      .filter(entry => entry.status === BatchSendEntryStatus.Sent || entry.status === BatchSendEntryStatus.Failed)
+      .map(entry => entry.memberId));
+    await releaseMemberEmailSends(jobId, memberIds.filter(memberId => !attemptedMemberIds.has(memberId)));
+    return progress;
   }
 }
 

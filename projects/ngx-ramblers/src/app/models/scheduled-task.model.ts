@@ -17,6 +17,7 @@ export enum ScheduledTaskScheduleFrequency {
 export enum ScheduledTaskId {
   BOOKING_REMINDERS = "booking-reminders",
   WALKS_MANAGER_SYNC = "walks-manager-sync",
+  TEAM_EMAILS_MEMBER_SYNC = "team-emails-member-sync",
   INBOX_MESSAGE_DIGEST = "inbox-message-digest",
   INBOX_TOKEN_HEALTH_CHECK = "inbox-token-health-check",
   INBOX_DELETED_PURGE = "inbox-deleted-purge",
@@ -29,6 +30,7 @@ export enum ScheduledTaskId {
 }
 
 export enum ScheduledTaskSubTab {
+  MEMBERS = "members",
   WALKS_AND_EVENTS = "walks-and-events",
   INBOX = "inbox",
   BREVO = "brevo",
@@ -59,6 +61,9 @@ export const DEFAULT_BACKUPS_TASK_SETTINGS: BackupsTaskSettings = {
 };
 
 export const SCHEDULED_TASK_SUB_TAB_GROUPS: Record<Exclude<ScheduledTaskSubTab, ScheduledTaskSubTab.ALL>, ScheduledTaskId[]> = {
+  [ScheduledTaskSubTab.MEMBERS]: [
+    ScheduledTaskId.TEAM_EMAILS_MEMBER_SYNC
+  ],
   [ScheduledTaskSubTab.WALKS_AND_EVENTS]: [
     ScheduledTaskId.WALKS_MANAGER_SYNC,
     ScheduledTaskId.BOOKING_REMINDERS

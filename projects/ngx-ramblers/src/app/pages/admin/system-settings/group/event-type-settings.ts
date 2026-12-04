@@ -9,7 +9,8 @@ import { defaultPhotoAlbumBasePath } from "../../../../functions/walks/walk-albu
 import { PageService } from "../../../../services/page.service";
 import { EventLeaderContactMethod, EventPopulation, Organisation, SystemConfig } from "../../../../models/system.model";
 import { StringUtilsService } from "../../../../services/string-utils.service";
-import { enumKeyValues, enumValues, KEY_NULL_VALUE_NONE, KeyValue } from "../../../../functions/enums";
+import { enumKeyValues, enumValues, KeyValue } from "../../../../functions/enums";
+import { NotificationConfigSelectComponent } from "../mail/notification-config-select";
 import { RamblersEventType } from "../../../../models/ramblers-walks-manager.model";
 import { CommitteeConfigService } from "../../../../services/committee/commitee-config.service";
 import { CommitteeMember } from "../../../../models/committee.model";
@@ -89,12 +90,9 @@ const FIELD_MAPPINGS: Record<string, EventTypeFieldMapping> = {
     </div>
     <div class="form-group">
       <label [for]="idFor('notification-config')">{{ eventTypeTitle }} Send Notification Uses Email Configuration</label>
-      <select [(ngModel)]="group[fields.notificationConfigId]"
-              class="form-control input-sm" [id]="idFor('notification-config')">
-        @for (notificationConfig of notificationConfigsPlusNone; track notificationConfig.id) {
-          <option [ngValue]="notificationConfig.id">{{ notificationConfig?.subject?.text || '(no subject)' }}</option>
-        }
-      </select>
+      <app-notification-config-select none [inputId]="idFor('notification-config')"
+                                      [configs]="notificationConfigChoices"
+                                      [(value)]="group[fields.notificationConfigId]"/>
       <small class="form-text text-muted d-block">
         The email type that Send Notification on a {{ eventTypeTitle.toLowerCase() }} opens with. The email is sent from that type's committee role address to its default mailing list.
       </small>
@@ -211,7 +209,7 @@ const FIELD_MAPPINGS: Record<string, EventTypeFieldMapping> = {
         }
       </small>
     </div>`,
-  imports: [FormsModule]
+  imports: [FormsModule, NotificationConfigSelectComponent]
 })
 export class EventTypeSettingsComponent implements OnInit, OnDestroy {
 
@@ -220,7 +218,7 @@ export class EventTypeSettingsComponent implements OnInit, OnDestroy {
   private pageService = inject(PageService);
   private subscriptions: Subscription[] = [];
   stringUtils = inject(StringUtilsService);
-  notificationConfigsPlusNone: NotificationConfig[] = [];
+  notificationConfigChoices: NotificationConfig[] = [];
   populationMethods: KeyValue<string>[] = enumKeyValues(EventPopulation);
   eventLeaderContactMethods: KeyValue<string>[] = enumKeyValues(EventLeaderContactMethod);
   contactUsValue = EventLeaderContactMethod.CONTACT_US;
@@ -249,10 +247,7 @@ export class EventTypeSettingsComponent implements OnInit, OnDestroy {
       this.committeeRoles = uniqueCommitteeMembersByType(data.committeeMembers());
     }));
     this.subscriptions.push(this.mailMessagingService.events().subscribe(mailMessagingConfig => {
-      this.notificationConfigsPlusNone = [{
-        id: KEY_NULL_VALUE_NONE.key,
-        subject: {text: KEY_NULL_VALUE_NONE.value}
-      } as NotificationConfig].concat(this.mailMessagingService.notificationConfigs({mailMessagingConfig, includeWorkflowRelatedConfigs: false}));
+      this.notificationConfigChoices = this.mailMessagingService.notificationConfigs({mailMessagingConfig, includeWorkflowRelatedConfigs: false});
     }));
   }
 

@@ -107,6 +107,7 @@ import { spatialFeaturesController } from "./map-routes/spatial-features-control
 import { scheduleWalksManagerSync } from "./cron/walks-manager-sync-job";
 import { scheduleBookingReminders } from "./cron/booking-reminder-job";
 import { scheduleBrevoUnsubscribesSync } from "./cron/brevo-unsubscribes-sync-job";
+import { scheduleTeamEmailsMemberSync } from "./cron/team-emails-member-sync-job";
 import { scheduleBrevoCampaignRelease } from "./cron/brevo-campaign-release-job";
 import { scheduleBrevoSmtpKeepalive } from "./cron/brevo-smtp-keepalive-job";
 import { scheduleInboxTokenHealthCheck } from "./cron/inbox-token-health-check-job";
@@ -444,6 +445,10 @@ async function startServer() {
 
       scheduleBrevoUnsubscribesSync().catch(error => {
         debugLog("❌ Failed to schedule Brevo unsubscribes sync:", error);
+      });
+
+      scheduleTeamEmailsMemberSync().catch(error => {
+        debugLog("❌ Failed to schedule Ramblers Team Emails member sync:", error);
       });
 
       scheduleBrevoCampaignRelease().catch(error => {

@@ -40,6 +40,11 @@ export interface NotificationSubject {
   placeholder?: boolean;
 }
 
+export interface NotificationConfigOption {
+  id: string;
+  label: string;
+}
+
 export interface NotificationConfigListing {
   mailMessagingConfig: MailMessagingConfig;
   includeWorkflowRelatedConfigs?: boolean;

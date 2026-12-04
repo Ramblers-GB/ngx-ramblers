@@ -13,7 +13,7 @@ import { ScheduledTaskService } from "../../../../services/scheduled-task.servic
   selector: "app-backups-task-settings",
   imports: [FormsModule, FontAwesomeModule],
   template: `
-    <div class="border-top pt-3">
+    <div>
       <h5>Backup worker pool</h5>
       <div class="row g-3 align-items-end">
         <div class="col-md-3">

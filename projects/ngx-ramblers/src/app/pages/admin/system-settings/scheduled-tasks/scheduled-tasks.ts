@@ -1,4 +1,4 @@
-import { Component, inject, OnDestroy, OnInit, Type } from "@angular/core";
+import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { Subscription } from "rxjs";
 import { NgComponentOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
@@ -23,8 +23,8 @@ import { Logger, LoggerFactory } from "../../../../services/logger-factory.servi
 import { NgxLoggerLevel } from "ngx-logger";
 import { SectionToggle } from "../../../../shared/components/section-toggle";
 import { SectionToggleTab } from "../../../../models/section-toggle.model";
-import { MailCampaignQueueComponent } from "../mail/mail-campaign-queue";
-import { BackupsTaskSettingsComponent } from "./backups-task-settings";
+import { SCHEDULED_TASK_CONTENT } from "./scheduled-task-content";
+import { ScheduledTaskContent } from "../../../../models/scheduled-task-content.model";
 import { AdminAlertEmailsComponent } from "./admin-alert-emails";
 import { StoredValue } from "../../../../models/ui-actions.model";
 
@@ -183,9 +183,12 @@ import { StoredValue } from "../../../../models/ui-actions.model";
                   </table>
                 </details>
               }
-              @if (taskChildComponent(task); as childComponent) {
-                <div class="mt-3">
-                  <ng-container *ngComponentOutlet="childComponent; inputs: taskChildInputs(task)"></ng-container>
+              @if (taskContent(task); as content) {
+                <div class="row thumbnail-heading-frame mt-3 mx-0">
+                  <div class="thumbnail-heading">{{ content.title }}</div>
+                  <div class="col-sm-12">
+                    <ng-container *ngComponentOutlet="content.component; inputs: content.inputs(task)"></ng-container>
+                  </div>
                 </div>
               }
             </div>
@@ -218,6 +221,7 @@ export class ScheduledTasksComponent implements OnInit, OnDestroy {
   protected readonly ScheduledTaskScheduleFrequency = ScheduledTaskScheduleFrequency;
   protected scheduledTaskSubTab = ScheduledTaskSubTab.ALL;
   protected readonly scheduledTaskSubTabs: SectionToggleTab[] = [
+    {value: ScheduledTaskSubTab.MEMBERS, label: "Members"},
     {value: ScheduledTaskSubTab.WALKS_AND_EVENTS, label: "Walks and events"},
     {value: ScheduledTaskSubTab.INBOX, label: "Inbox"},
     {value: ScheduledTaskSubTab.BREVO, label: "Brevo"},
@@ -475,24 +479,8 @@ export class ScheduledTasksComponent implements OnInit, OnDestroy {
       : "In progress";
   }
 
-  protected taskChildComponent(task: ScheduledTaskSummary): Type<unknown> | null {
-    if (task.id === ScheduledTaskId.BREVO_CAMPAIGN_RELEASE) {
-      return MailCampaignQueueComponent;
-    } else if (task.id === ScheduledTaskId.BACKUPS) {
-      return BackupsTaskSettingsComponent;
-    } else {
-      return null;
-    }
-  }
-
-  protected taskChildInputs(task: ScheduledTaskSummary): Record<string, unknown> {
-    if (task.id === ScheduledTaskId.BREVO_CAMPAIGN_RELEASE) {
-      return {embedded: true};
-    } else if (task.id === ScheduledTaskId.BACKUPS) {
-      return {taskValue: task};
-    } else {
-      return {};
-    }
+  protected taskContent(task: ScheduledTaskSummary): ScheduledTaskContent | null {
+    return SCHEDULED_TASK_CONTENT[task.id as ScheduledTaskId] ?? null;
   }
 
   private timeParts(value: string): string[] {

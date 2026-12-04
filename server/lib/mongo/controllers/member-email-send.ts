@@ -3,7 +3,7 @@ import debug from "debug";
 import { createErrorDebugLog } from "../../shared/error-debug-log";
 import { isString } from "es-toolkit/compat";
 import { envConfig } from "../../env-config/env-config";
-import { memberEmailSend, MemberEmailSendDocument } from "../models/member-email-send";
+import { memberEmailSend, MemberEmailSendDocument, MemberEmailSendRecord } from "../models/member-email-send";
 import { ApiAction } from "../../../../projects/ngx-ramblers/src/app/models/api-response.model";
 import * as transforms from "./transforms";
 
@@ -26,16 +26,7 @@ export async function list(req: Request, res: Response): Promise<void> {
   }
 }
 
-export async function recordMemberEmailSends(input: {
-  jobId: string;
-  notificationConfigId: string | null;
-  subject: string;
-  sentBy: string | null;
-  entries: { memberId: string; email: string; fullName?: string; membershipNumber?: string; sentAt: number }[];
-}): Promise<void> {
-  if (input.entries.length === 0) {
-    return;
-  }
+export async function saveMemberEmailSends(input: MemberEmailSendRecord): Promise<void> {
   const documents: MemberEmailSendDocument[] = input.entries.map(entry => ({
     memberId: entry.memberId,
     email: entry.email || undefined,
@@ -47,9 +38,23 @@ export async function recordMemberEmailSends(input: {
     sentAt: entry.sentAt,
     sentBy: input.sentBy || undefined
   }));
+  if (documents.length > 0) {
+    await memberEmailSend.bulkWrite(documents.map(document => ({
+      updateOne: {filter: {jobId: document.jobId, memberId: document.memberId}, update: {$set: document}, upsert: true}
+    })), { ordered: false });
+  }
+}
+
+export async function recordMemberEmailSends(input: MemberEmailSendRecord): Promise<void> {
   try {
-    await memberEmailSend.insertMany(documents, { ordered: false });
+    await saveMemberEmailSends(input);
   } catch (error) {
     errorDebugLog("recordMemberEmailSends failed for job", input.jobId, error);
+  }
+}
+
+export async function releaseMemberEmailSends(jobId: string, memberIds: string[]): Promise<void> {
+  if (memberIds.length > 0) {
+    await memberEmailSend.deleteMany({jobId, memberId: {$in: memberIds}}).exec();
   }
 }

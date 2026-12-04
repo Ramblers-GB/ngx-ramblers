@@ -182,38 +182,39 @@ async function priorSendDates(notificationConfigId: string | null | undefined): 
   return new Map(sends.map(send => [send._id, send.sentAt]));
 }
 
+export async function filterSelectionFor(request: ComposerFilterSelectionRequest): Promise<ComposerFilterSelection> {
+  const notification = await notificationFor(request.notificationConfigId);
+  const exclusionApplies = priorSendExclusionApplies(notification, request.preFilterKey ?? null);
+  const [bulkLoadDateMap, rules, sentDates] = await Promise.all([
+    bulkLoadDateMapFor(request.preFilterKey),
+    sendRules(request, notification),
+    exclusionApplies ? priorSendDates(request.notificationConfigId) : Promise.resolve(new Map<string, number>())
+  ]);
+  const {candidates, available, matching} = filterSelectionQueries(request, notification, rules, selectionWindow(notification), bulkLoadDateMap);
+  const sentIds = validIds([...sentDates.keys()]);
+  const keepIds = validIds(request.keepMemberIds);
+  const [candidateCount, memberIds, alreadySent, keptMemberIds] = await Promise.all([
+    member.countDocuments(candidates).exec(),
+    memberIdsMatching(matching),
+    sentIds.length ? member.find({$and: [matching, {_id: {$in: sentIds}}]}, NAME_FIELDS).lean<MemberDocument[]>().exec() : Promise.resolve([] as MemberDocument[]),
+    keepIds.length ? memberIdsMatching({$and: [available, {_id: {$in: keepIds}}]}) : Promise.resolve([] as string[])
+  ]);
+  const priorSendExclusions = alreadySent.map(withId)
+    .map(item => ({memberId: item.id, name: memberDisambiguatedLabel(item), sentAt: sentDates.get(item.id) ?? 0}))
+    .filter(exclusion => exclusion.sentAt > 0)
+    .sort((first, second) => second.sentAt - first.sentAt);
+  const excluded = new Set(priorSendExclusions.map(exclusion => exclusion.memberId));
+  const kept = new Set(keptMemberIds);
+  return {
+    candidateCount,
+    memberIds: request.includeAlreadySent ? memberIds : memberIds.filter(id => !excluded.has(id)),
+    keptMemberIds: keepIds.filter(id => kept.has(id)),
+    priorSendExclusions
+  };
+}
+
 export async function filterSelection(req: Request, res: Response): Promise<void> {
-  await respond(res, "filterSelection", async (): Promise<ComposerFilterSelection> => {
-    const request = req.body as ComposerFilterSelectionRequest;
-    const notification = await notificationFor(request.notificationConfigId);
-    const exclusionApplies = priorSendExclusionApplies(notification, request.preFilterKey ?? null);
-    const [bulkLoadDateMap, rules, sentDates] = await Promise.all([
-      bulkLoadDateMapFor(request.preFilterKey),
-      sendRules(request, notification),
-      exclusionApplies ? priorSendDates(request.notificationConfigId) : Promise.resolve(new Map<string, number>())
-    ]);
-    const {candidates, available, matching} = filterSelectionQueries(request, notification, rules, selectionWindow(notification), bulkLoadDateMap);
-    const sentIds = validIds([...sentDates.keys()]);
-    const keepIds = validIds(request.keepMemberIds);
-    const [candidateCount, memberIds, alreadySent, keptMemberIds] = await Promise.all([
-      member.countDocuments(candidates).exec(),
-      memberIdsMatching(matching),
-      sentIds.length ? member.find({$and: [matching, {_id: {$in: sentIds}}]}, NAME_FIELDS).lean<MemberDocument[]>().exec() : Promise.resolve([] as MemberDocument[]),
-      keepIds.length ? memberIdsMatching({$and: [available, {_id: {$in: keepIds}}]}) : Promise.resolve([] as string[])
-    ]);
-    const priorSendExclusions = alreadySent.map(withId)
-      .map(item => ({memberId: item.id, name: memberDisambiguatedLabel(item), sentAt: sentDates.get(item.id) ?? 0}))
-      .filter(exclusion => exclusion.sentAt > 0)
-      .sort((first, second) => second.sentAt - first.sentAt);
-    const excluded = new Set(priorSendExclusions.map(exclusion => exclusion.memberId));
-    const kept = new Set(keptMemberIds);
-    return {
-      candidateCount,
-      memberIds: request.includeAlreadySent ? memberIds : memberIds.filter(id => !excluded.has(id)),
-      keptMemberIds: keepIds.filter(id => kept.has(id)),
-      priorSendExclusions
-    };
-  });
+  await respond(res, "filterSelection", () => filterSelectionFor(req.body as ComposerFilterSelectionRequest));
 }
 
 export async function memberSearch(req: Request, res: Response): Promise<void> {

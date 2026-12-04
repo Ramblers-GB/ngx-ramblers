@@ -14,6 +14,14 @@ export interface MemberEmailSendDocument {
   sentBy?: string;
 }
 
+export interface MemberEmailSendRecord {
+  jobId: string;
+  notificationConfigId: string | null;
+  subject: string;
+  sentBy: string | null;
+  entries: { memberId: string; email: string; fullName?: string; membershipNumber?: string; sentAt: number }[];
+}
+
 const memberEmailSendSchema = new mongoose.Schema({
   memberId: { type: String, required: true, index: true },
   email: { type: String },
@@ -27,5 +35,6 @@ const memberEmailSendSchema = new mongoose.Schema({
 }, { collection: "memberEmailSends" });
 
 memberEmailSendSchema.index({ memberId: 1, notificationConfigId: 1 });
+memberEmailSendSchema.index({ jobId: 1, memberId: 1 });
 
 export const memberEmailSend: mongoose.Model<MemberEmailSendDocument> = ensureModel<MemberEmailSendDocument>("member-email-send", memberEmailSendSchema);

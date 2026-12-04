@@ -18,6 +18,7 @@ import { FormsModule } from "@angular/forms";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { MarkdownComponent } from "ngx-markdown";
 import { ButtonWrapper } from "../../../../modules/common/third-parties/button-wrapper";
+import { notificationConfigLabel, selectableNotificationConfigs } from "../../../../functions/notification-config-chain";
 
 @Component({
     selector: "app-notification-config-selector",
@@ -36,11 +37,11 @@ import { ButtonWrapper } from "../../../../modules/common/third-parties/button-w
                 @if (!notificationConfig) {
                   <option [ngValue]="null" disabled>Choose an email type</option>
                 }
-                @for (emailConfig of mailMessagingService.notificationConfigs(notificationConfigListing); track emailConfig.id) {
+                @for (emailConfig of selectableConfigs(); track emailConfig.id) {
                   <option
                     [ngValue]="emailConfig"
                     class="form-control"
-                    id="contact-member">{{ emailConfig?.subject?.text }}
+                    id="contact-member">{{ configLabel(emailConfig) }}
                   </option>
                 }
               </select>
@@ -161,6 +162,15 @@ export class NotificationConfigSelectorComponent implements OnInit {
 
   ngOnInit() {
     this.logger.info("constructed notificationConfig", this.notificationConfig, "notificationConfigListing:", this.notificationConfigListing);
+  }
+
+  selectableConfigs(): NotificationConfig[] {
+    const allConfigs = this.notificationConfigListing?.mailMessagingConfig?.notificationConfigs ?? [];
+    return selectableNotificationConfigs(this.mailMessagingService.notificationConfigs(this.notificationConfigListing), allConfigs, [this.notificationConfig?.id].filter(id => !!id));
+  }
+
+  configLabel(config: NotificationConfig): string {
+    return notificationConfigLabel(config, this.notificationConfigListing?.mailMessagingConfig?.notificationConfigs ?? []);
   }
 
   notificationTypeConfigComparer(item1: NotificationConfig, item2: NotificationConfig): boolean {

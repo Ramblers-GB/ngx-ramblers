@@ -28,6 +28,7 @@ export interface SalesforceSyncOutcome {
   status: number;
   errorCode?: string;
   errorMessage?: string;
+  teamCounts?: Record<string, number>;
 }
 
 export interface SalesforceTeamFetch {
