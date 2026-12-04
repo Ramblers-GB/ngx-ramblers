@@ -211,7 +211,7 @@ export async function handleInboundInbox(req: Request, res: Response): Promise<v
           privateInboxRoleTypes(),
           junkReadableOnSite()
         ]);
-        const verdict = await inboundJunkVerdict(defaultTenantSlug(), message, authenticationHeaderValues(parsed), internalEmails, internalDomains);
+        const verdict = await inboundJunkVerdict(defaultTenantSlug(), message, authenticationHeaderValues(parsed), internalEmails, internalDomains, !roleMatched);
         const filed = aliases.map(alias => ({alias, folder: inboundJunkFolder(verdict, alias.roleType, privateRoleTypes, junkReadable)}));
         await Promise.all(filed.map(({alias, folder}) => storeInboundMessage(alias, folder === InboxThreadFolder.JUNK ? {...message, junkReasons: verdict.reasons} : message, folder, internalEmails)));
         debugLog("Stored inbound message %s under %s: %o", message.messageId, pluraliseWithCount(aliases.length, "role"), filed.map(({alias, folder}) => `${alias.roleType} in ${folder}`));

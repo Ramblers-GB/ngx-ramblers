@@ -22,6 +22,7 @@ function signals(overrides: Partial<InboxJunkSignals> = {}): InboxJunkSignals {
     domainDenied: false,
     trustedSender: false,
     blindCopy: false,
+    catchAllRecipient: false,
     authenticationFailed: false,
     domainListed: false,
     ...overrides
@@ -60,6 +61,18 @@ describe("inbox junk filter", () => {
 
     it("keeps an unknown sender's blind copy in the inbox when nothing else is wrong", () => {
       expect(junkVerdict(signals({blindCopy: true}))).toEqual({junk: false, reasons: []});
+    });
+
+    it("treats a blind copy to a catch-all address from an unknown sender as junk", () => {
+      expect(junkVerdict(signals({blindCopy: true, catchAllRecipient: true}))).toEqual({junk: true, reasons: [InboxJunkReason.BLIND_COPY, InboxJunkReason.CATCH_ALL_RECIPIENT]});
+    });
+
+    it("keeps mail openly addressed to a catch-all address", () => {
+      expect(junkVerdict(signals({catchAllRecipient: true}))).toEqual({junk: false, reasons: []});
+    });
+
+    it("keeps a blind copy to a catch-all address from a sender the group knows", () => {
+      expect(junkVerdict(signals({blindCopy: true, catchAllRecipient: true, trustedSender: true}))).toEqual({junk: false, reasons: []});
     });
 
     it("adds blind copy as a reason when another signal files the message as junk", () => {

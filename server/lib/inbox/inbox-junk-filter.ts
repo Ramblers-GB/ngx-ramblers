@@ -83,6 +83,8 @@ export function junkVerdict(signals: InboxJunkSignals): InboxJunkVerdict {
       signals.domainListed ? InboxJunkReason.DOMAIN_LISTED : null
     ].filter(reason => reason !== null);
     return {junk: true, reasons};
+  } else if (signals.blindCopy && signals.catchAllRecipient) {
+    return {junk: true, reasons: [InboxJunkReason.BLIND_COPY, InboxJunkReason.CATCH_ALL_RECIPIENT]};
   } else {
     return {junk: false, reasons: []};
   }
@@ -204,7 +206,7 @@ async function trustedSender(message: InboxMessage, sender: string, internalEmai
   }
 }
 
-export async function inboundJunkVerdict(tenantSlug: string, message: InboxMessage, authenticationHeaderValues: string[], internalEmails: Set<string>, internalDomains: Set<string>): Promise<InboxJunkVerdict> {
+export async function inboundJunkVerdict(tenantSlug: string, message: InboxMessage, authenticationHeaderValues: string[], internalEmails: Set<string>, internalDomains: Set<string>, catchAllRecipient: boolean): Promise<InboxJunkVerdict> {
   const sender = normaliseEmail(message.from?.email ?? "");
   const domain = emailDomain(sender);
   const authenticationFailed = authenticationFailedFromHeaderValues(authenticationHeaderValues);
@@ -218,6 +220,7 @@ export async function inboundJunkVerdict(tenantSlug: string, message: InboxMessa
     domainDenied: rules.domainDenied,
     trustedSender: trusted,
     blindCopy: isBlindCopy(message, internalEmails, internalDomains),
+    catchAllRecipient,
     authenticationFailed,
     domainListed: settled ? false : await domainListed(domain)
   };

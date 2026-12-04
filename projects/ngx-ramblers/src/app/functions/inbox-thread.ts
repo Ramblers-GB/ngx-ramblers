@@ -440,7 +440,8 @@ const INBOX_JUNK_REASON_LABELS: Record<InboxJunkReason, string> = {
   [InboxJunkReason.DENIED_DOMAIN]: "the sender's domain was marked as junk before",
   [InboxJunkReason.BLIND_COPY]: "it was sent as a blind copy, not addressed to this group",
   [InboxJunkReason.AUTHENTICATION_FAILED]: "the sender's domain does not vouch for it",
-  [InboxJunkReason.DOMAIN_LISTED]: "the sender's domain is on a public spam list"
+  [InboxJunkReason.DOMAIN_LISTED]: "the sender's domain is on a public spam list",
+  [InboxJunkReason.CATCH_ALL_RECIPIENT]: "it was sent to an address with no committee role, from a sender this group has not dealt with"
 };
 
 export function inboxJunkSweepSenderSummary(senders: InboxJunkSweepSenderCount[]): string {

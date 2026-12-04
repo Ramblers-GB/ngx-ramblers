@@ -566,7 +566,8 @@ export enum InboxJunkReason {
   DENIED_DOMAIN = "denied-domain",
   BLIND_COPY = "blind-copy",
   AUTHENTICATION_FAILED = "authentication-failed",
-  DOMAIN_LISTED = "domain-listed"
+  DOMAIN_LISTED = "domain-listed",
+  CATCH_ALL_RECIPIENT = "catch-all-recipient"
 }
 
 export enum InboxSenderRuleScope {
@@ -593,6 +594,7 @@ export interface InboxJunkSignals {
   domainDenied: boolean;
   trustedSender: boolean;
   blindCopy: boolean;
+  catchAllRecipient: boolean;
   authenticationFailed: boolean;
   domainListed: boolean;
 }

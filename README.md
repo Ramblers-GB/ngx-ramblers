@@ -93,7 +93,7 @@ None of this needs technical knowledge. See [Getting your group started](#gettin
 
 ### Committee inbox and mail clients
 
-- A shared committee inbox for role addresses (chair@, secretary@ and so on), delivered from [Gmail](https://workspace.google.com/products/gmail/) or directly through [Cloudflare Email Routing](https://developers.cloudflare.com/email-routing/), with per-role privacy, notifications, folders, drag-to-file, junk filtering, full mailbox search and attachment previews for Word, Excel, PowerPoint and calendar files.
+- A built-in committee inbox for role addresses (chair@, secretary@ and so on), with everything a committee needs: per-role privacy, notifications, folders, drag-to-file, junk filtering, full mailbox search and attachment previews for Word, Excel, PowerPoint and calendar files.
 - SMTP and IMAP access, so committee members can use [Apple Mail](https://support.apple.com/mail), [Outlook](https://www.microsoft.com/microsoft-365/outlook) or [Thunderbird](https://www.thunderbird.net/), plus import of a whole mailbox from another mail provider.
 - [Contact Us](https://ngx-ramblers.org.uk/contact-us) pages that route enquiries to the right committee role without exposing personal email addresses.
 
@@ -124,7 +124,7 @@ None of this needs technical knowledge. See [Getting your group started](#gettin
 - [OS Maps](https://osdatahub.os.uk/) and [OpenStreetMap](https://www.openstreetmap.org/): map views, route editing, GPX authoring and OS basemaps. OS Maps needs an API key.
 - [Google Maps](https://developers.google.com/maps): driving distances for expenses. Needs an API key.
 - [Valhalla](https://valhalla.github.io/valhalla/) and [OSRM](https://project-osrm.org/), via the public [FOSSGIS](https://www.fossgis.de/) servers: turn-by-turn route directions, snapping to paths in the app, and driving distances when there is no Google Maps key. No API keys required.
-- [Gmail](https://workspace.google.com/products/gmail/) and [Cloudflare Email Routing](https://developers.cloudflare.com/email-routing/): the committee inbox.
+- [Cloudflare Email Routing](https://developers.cloudflare.com/email-routing/): delivering mail to the committee inbox.
 - [Jitsi](https://jitsi.org/): video meetings.
 - Any [OpenAI-compatible](https://platform.openai.com/docs/api-reference) AI provider: drafting newsletter overviews, walk write-ups, album titles and meeting minutes. Optional.
 
