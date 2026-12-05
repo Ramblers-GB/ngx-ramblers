@@ -140,7 +140,7 @@
         "serve": {
           "builder": "@angular/build:dev-server",
           "options": {
-            "proxyConfig": "projects/ngx-ramblers/proxy.config.json"
+            "proxyConfig": "projects/ngx-ramblers/proxy.config.mjs"
           },
           "configurations": {
             "production": {
