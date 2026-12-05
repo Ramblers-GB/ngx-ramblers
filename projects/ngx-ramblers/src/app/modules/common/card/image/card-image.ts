@@ -31,7 +31,7 @@ const FIXED_CARD_IMAGE_HEIGHT = 200;
         <a class="card-image-link"
            [href]="externalImageLink()"
            [attr.target]="documentationImageLink() ? null : '_blank'"
-           [attr.data-documentation-link]="documentationImageLink() ? imageLink : null"
+           [attr.data-documentation-site-link]="documentationImageLink() ? 1 : null"
            rel="noopener noreferrer">
           <ng-container [ngTemplateOutlet]="imageContent"/>
         </a>
@@ -219,7 +219,7 @@ export class CardImageComponent implements OnInit {
   }
 
   externalImageLink(): string {
-    return this.imageLink && (this.documentationImageLink() || this.urlService.isRemoteUrl(this.imageLink)) ? this.imageLink : null;
+    return documentationLinkPath(this.imageLink) || (this.urlService.isRemoteUrl(this.imageLink) ? this.imageLink : null);
   }
 
   ngOnInit() {

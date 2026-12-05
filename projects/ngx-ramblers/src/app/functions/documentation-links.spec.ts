@@ -1,8 +1,18 @@
 import { ENVIRONMENT_SUBDOMAIN_BASE } from "../models/environment-setup.model";
 import { firstLinkHref } from "./strings";
-import { documentationFeaturePath, documentationFeatureUrl, documentationLinkPath, documentationLinkTitle, documentationLinkUrl, documentationSiteMarked, documentationSiteOrigin, documentationWebsitePickerEnabled } from "./documentation-links";
+import { documentationFeaturePath, documentationFeatureUrl, documentationLinkPath, documentationLinkTitle, documentationLinkUrl, documentationSiteMarked, documentationSiteOrigin, documentationWebsitePickerEnabled, linkOnChosenSite, linkWithoutChosenSite } from "./documentation-links";
 
 describe("documentation links", () => {
+  it("marks an image link to open on the chosen website, and shows it without the marker", () => {
+    expect(linkOnChosenSite("/admin/mail-settings?tab=lists", true)).toBe("{{siteUrl}}/admin/mail-settings?tab=lists");
+    expect(linkOnChosenSite("admin/mail-settings?tab=lists", true)).toBe("{{siteUrl}}/admin/mail-settings?tab=lists");
+    expect(linkWithoutChosenSite("{{siteUrl}}/admin/mail-settings?tab=lists")).toBe("/admin/mail-settings?tab=lists");
+    expect(linkOnChosenSite("{{siteUrl}}/admin/mail-settings?tab=lists", false)).toBe("/admin/mail-settings?tab=lists");
+    expect(linkOnChosenSite("", true)).toBe("");
+    expect(linkWithoutChosenSite("https://example.org.uk/page")).toBe("https://example.org.uk/page");
+    expect(linkOnChosenSite("https://example.org.uk/page", true)).toBe("https://example.org.uk/page");
+  });
+
   it("preserves queries and fragments on the chosen website", () => {
     expect(documentationLinkUrl("{{siteUrl}}/admin/mail-settings?tab=lists#subscriptions", "https://group.example.org.uk/"))
       .toBe("https://group.example.org.uk/admin/mail-settings?tab=lists#subscriptions");

@@ -26,6 +26,21 @@ export function documentationLinkPath(value: string): string | null {
   return path && /^\/(?!\/)/.test(path) && !/[\\\s]/.test(path) && !path.split("").some(character => character.charCodeAt(0) < 32) ? path : null;
 }
 
+export function linkWithoutChosenSite(value: string): string {
+  return documentationLinkPath(value) ?? value;
+}
+
+export function linkOnChosenSite(value: string, chosenSite: boolean): string {
+  const link = linkWithoutChosenSite(value)?.trim();
+  if (!link) {
+    return link;
+  } else if (chosenSite && !/^[a-z][a-z0-9+.-]*:|^\/\/|^#/i.test(link)) {
+    return `${DOCUMENTATION_SITE_PLACEHOLDER}/${link.replace(/^\/+/, "")}`;
+  } else {
+    return link;
+  }
+}
+
 export function documentationLinkUrl(value: string, siteUrl: string): string | null {
   const path = documentationLinkPath(value);
   const origin = documentationSiteOrigin(siteUrl);

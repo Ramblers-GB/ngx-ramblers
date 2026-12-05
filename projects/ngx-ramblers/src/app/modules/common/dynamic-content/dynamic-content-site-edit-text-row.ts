@@ -59,6 +59,7 @@ import { AlertComponent } from "ngx-bootstrap/alert";
 import { ALERT_WARNING } from "../../../models/alert-target.model";
 import { YoutubeEmbed } from "../youtube-embed/youtube-embed";
 import { YoutubeInputComponent } from "../youtube-input/youtube-input";
+import { documentationLinkPath, linkOnChosenSite, linkWithoutChosenSite } from "../../../functions/documentation-links";
 import { ResizerComponent, ResizerMode, ResizerOrientation, ResizerVariant } from "../resizer/resizer";
 import { ColumnImageDisplaySettingsComponent } from "../column-image-display-settings/column-image-display-settings";
 import { ClipboardService } from "../../../services/clipboard.service";
@@ -308,13 +309,24 @@ import { ClipboardService } from "../../../services/clipboard.service";
                       <ng-template #imageLinkControl>
                         <label [for]="actions.rowColumnIdentifierFor(rowIndex,columnIndex,'image-link')">
                           Link when clicked</label>
-                        <input [(ngModel)]="column.href"
+                        <input [ngModel]="imageLinkWithoutChosenSite(column)"
+                               (ngModelChange)="column.href = imageLinkOnChosenSite($event, imageLinkOpensOnChosenSite(column))"
                                [id]="actions.rowColumnIdentifierFor(rowIndex,columnIndex,'image-link')"
                                type="text" class="form-control"
                                placeholder="e.g. publications/the-wealdway or https://...">
                         <small class="form-text text-muted">
                           Makes the image clickable. Leave the text box empty for an image-only link.
                         </small>
+                        <div class="form-check mt-1">
+                          <input class="form-check-input" type="checkbox"
+                                 [id]="actions.rowColumnIdentifierFor(rowIndex,columnIndex,'image-link-chosen-site')"
+                                 [ngModel]="imageLinkOpensOnChosenSite(column)"
+                                 (ngModelChange)="column.href = imageLinkOnChosenSite(column.href, $event)">
+                          <label class="form-check-label"
+                                 [for]="actions.rowColumnIdentifierFor(rowIndex,columnIndex,'image-link-chosen-site')">
+                            Opens on the website chosen with the gear at the top of the page
+                          </label>
+                        </div>
                       </ng-template>
                       <ng-template #imageBorderRadiusControl let-styleAttr="style">
                         <label [for]="actions.rowColumnIdentifierFor(rowIndex,columnIndex,'image-border-radius')">
@@ -846,6 +858,15 @@ export class DynamicContentSiteEditTextRowComponent implements OnInit {
   protected readonly ResizerOrientation = ResizerOrientation;
   protected readonly ResizerVariant = ResizerVariant;
   protected readonly ResizerMode = ResizerMode;
+  protected readonly imageLinkOnChosenSite = linkOnChosenSite;
+
+  protected imageLinkWithoutChosenSite(column: PageContentColumn): string {
+    return linkWithoutChosenSite(column.href);
+  }
+
+  protected imageLinkOpensOnChosenSite(column: PageContentColumn): boolean {
+    return !!documentationLinkPath(column.href);
+  }
 
 
   private logger: Logger = inject(LoggerFactory).createLogger("DynamicContentSiteEditTextRowComponent", NgxLoggerLevel.ERROR);

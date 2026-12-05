@@ -48,4 +48,15 @@ describe("CardImageComponent focal point frame", () => {
     expect(wrapper.style.borderRadius).toBe("");
     expect(wrapper.classList.contains("card-img-top")).toBe(true);
   });
+
+  it("links an image set to open on the chosen website to the page on this site until a website is chosen", () => {
+    const fixture = TestBed.createComponent(CardImageComponent);
+    fixture.componentInstance.imageSource = "https://example.com/lists.png";
+    fixture.componentInstance.imageLink = "{{siteUrl}}/admin/mail-settings?tab=lists";
+    fixture.detectChanges();
+    const link = fixture.nativeElement.querySelector("a.card-image-link") as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe("/admin/mail-settings?tab=lists");
+    expect(link.hasAttribute("data-documentation-site-link")).toBe(true);
+    expect(link.getAttribute("target")).toBeNull();
+  });
 });
