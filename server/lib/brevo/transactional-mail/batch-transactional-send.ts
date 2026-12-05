@@ -44,6 +44,7 @@ import { batchSendRecipientSplit, composerContentHasPersonalisation, composerRec
 import { joinNotificationSubject } from "../../../../projects/ngx-ramblers/src/app/functions/notification-subject";
 import { resolveAccentColor } from "../../../../projects/ngx-ramblers/src/app/models/email-accent-palette.model";
 import { BannerConfig } from "../../../../projects/ngx-ramblers/src/app/models/banner-configuration.model";
+import { bannerImageSource } from "./send-member-bulk-load-digest-email";
 import { ADMIN_SET_PASSWORD_PATH, SystemConfig } from "../../../../projects/ngx-ramblers/src/app/models/system.model";
 import { ConfigKey } from "../../../../projects/ngx-ramblers/src/app/models/config.model";
 import * as transforms from "../../mongo/controllers/transforms";
@@ -158,13 +159,6 @@ function emailAddressesForRoles(roles: CommitteeMember[], roleNames: string[]): 
   return (roleNames || [])
     .map(role => emailAddressForRole(roles, role))
     .filter(address => !!address.email);
-}
-
-function bannerSourceFor(banners: BannerConfig[], bannerId: string | null, groupHref: string): string {
-  if (!bannerId) return "";
-  const found = banners?.find(item => item.id === bannerId);
-  if (!found?.fileNameData) return "";
-  return `${groupHref}/api/aws/s3/${found.fileNameData.rootFolder}/${found.fileNameData.awsFileName}`;
 }
 
 function addressLineFor(addresseeType: AddresseeType): string {
@@ -646,7 +640,7 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
     }
     const { sender, replyTo, bcc, senderRoleType } = addresses;
     const useCommitteeRoleAddresses = request.useCommitteeRoleAddresses === true;
-    const bannerImageSrc = bannerSourceFor(allBanners, request.bannerId, groupHref);
+    const bannerImageSrc = bannerImageSource(allBanners, request.bannerId, groupHref);
     const accountFields = ramblersAccountMergeFields();
     const volunteerSource = await volunteerMergeFieldSource(request);
     const externalRecipients = resolvedRecipients.externalRecipients.filter(item => !!item?.email?.trim());

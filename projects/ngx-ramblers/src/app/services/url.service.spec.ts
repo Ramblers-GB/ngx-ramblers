@@ -355,6 +355,27 @@ describe("UrlService", () => {
             }
         });
 
+        it("gives one public address for a stored file when running in the app", () => {
+            const nativeWindow = window as NativeWalkingWindow;
+            const previousSite = nativeWindow.ngxNativeSiteUrl;
+            const platform = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+            nativeWindow.ngxNativeSiteUrl = "https://www.example.org.uk";
+            try {
+                const service: UrlService = TestBed.inject(UrlService);
+                systemConfigEvents.next({ group: { href: "https://www.example.org.uk" } });
+                expect(service.absolutePathForAWSFileName("banner-photos/banner.jpeg", service.publicBaseUrl())).toBe("https://www.example.org.uk/api/aws/s3/banner-photos/banner.jpeg");
+            } finally {
+                nativeWindow.ngxNativeSiteUrl = previousSite;
+                platform.mockRestore();
+            }
+        });
+
+        it("gives one public address for a stored file when running in a browser", () => {
+            const service: UrlService = TestBed.inject(UrlService);
+            systemConfigEvents.next({ group: { href: "https://www.example.org.uk" } });
+            expect(service.absolutePathForAWSFileName("banner-photos/banner.jpeg", service.publicBaseUrl())).toBe("https://www.example.org.uk/api/aws/s3/banner-photos/banner.jpeg");
+        });
+
         it("should return a path to an aws file name", () => {
             const service: UrlService = TestBed.inject(UrlService);
             expect(service.absolutePathForAWSFileName("file.pdf")).toBe("https://www.example.co.uk/api/aws/s3/file.pdf");

@@ -283,7 +283,6 @@ import { campaignOverflowNotice } from "../../functions/brevo-campaigns";
 import { CampaignOverflowNotice, NGX_BREVO_CAMPAIGN_TAG } from "../../models/brevo-campaign-queue.model";
 import { ScheduledTaskId } from "../../models/scheduled-task.model";
 import { ScheduledTaskService } from "../../services/scheduled-task.service";
-import { stripTrailingSlash } from "../../functions/strings";
 import { personaliseGuestMeetingLinksInHtml } from "../../functions/video-meeting-invite";
 import { joinNotificationSubject } from "../../functions/notification-subject";
 import { StickyControlsDirective } from "../../modules/common/tiptap-editor/sticky-controls.directive";
@@ -2686,7 +2685,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       .filter(attachment => this.attachmentExtensionSupported(attachment.filename))
       .map(attachment => ({
         name: attachment.filename,
-        url: `${stripTrailingSlash(this.urlService.publicBaseUrl())}/${this.urlService.resourceRelativePathForAWSFileName(attachment.s3Key)}`,
+        url: this.urlService.absolutePathForAWSFileName(attachment.s3Key, this.urlService.publicBaseUrl()),
         sizeBytes: attachment.sizeBytes
       }))
       .filter(attachment => !existingUrls.has(attachment.url));

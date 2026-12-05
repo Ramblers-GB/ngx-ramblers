@@ -13,7 +13,7 @@ import {
 } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { resolveAccentColor } from "../../../../projects/ngx-ramblers/src/app/models/email-accent-palette.model";
 import { CommitteeConfig } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
-import {emailAddressForRole, emailAddressesForRoles} from "./send-member-bulk-load-digest-email";
+import {bannerImageSource, emailAddressForRole, emailAddressesForRoles} from "./send-member-bulk-load-digest-email";
 import { joinNotificationSubject } from "../../../../projects/ngx-ramblers/src/app/functions/notification-subject";
 
 import { SystemConfig } from "../../../../projects/ngx-ramblers/src/app/models/system.model";
@@ -143,14 +143,6 @@ export async function buildBookingEmailRequest(
 const messageType = "brevo:send-booking-email";
 const debugLog: debug.Debugger = debug(envConfig.logNamespace(messageType));
 debugLog.enabled = true;
-
-function bannerImageSource(banners: BannerConfig[], bannerId: string, groupHref: string): string {
-  const selectedBanner = banners?.find(item => item.id === bannerId);
-  if (selectedBanner?.fileNameData) {
-    return `${groupHref}/api/aws/s3/${selectedBanner.fileNameData.rootFolder}/${selectedBanner.fileNameData.awsFileName}`;
-  }
-  return "";
-}
 
 function buildSubject(notifConfig: NotificationConfig, subjectText: string, params: any): string {
   const prefix = notifConfig.subject?.prefixParameter

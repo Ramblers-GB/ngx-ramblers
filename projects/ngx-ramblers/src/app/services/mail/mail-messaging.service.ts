@@ -593,9 +593,9 @@ export class MailMessagingService {
 
   bannerImageSource(notificationConfig: NotificationConfig, absolute: boolean) {
     const selectedBanner = this.mailMessagingConfig?.banners?.find(item => item.id === notificationConfig?.bannerId);
-    const relativePath = this.urlService.imageSource(`${selectedBanner?.fileNameData.rootFolder}/${selectedBanner?.fileNameData.awsFileName}`, false);
+    const fileName = `${selectedBanner?.fileNameData.rootFolder}/${selectedBanner?.fileNameData.awsFileName}`;
     const publicBase = stripTrailingSlash(this.urlService.publicBaseUrl());
-    let bannerSource = absolute && relativePath ? `${publicBase}/${relativePath.replace(/^\/+/, "")}` : relativePath;
+    let bannerSource = absolute ? this.urlService.absolutePathForAWSFileName(fileName, publicBase) : this.urlService.imageSource(fileName, false);
     if (bannerSource && this.urlService.isDevHostUrl(bannerSource) && publicBase && !this.urlService.isDevHostUrl(publicBase)) {
       bannerSource = `${publicBase}/${this.urlService.stripDevHostPrefix(bannerSource)}`;
     }

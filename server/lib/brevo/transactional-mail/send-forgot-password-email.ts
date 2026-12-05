@@ -34,7 +34,7 @@ import { assertSendAllowed } from "../send-permission";
 import { ramblersAccountMergeFields } from "../../../../projects/ngx-ramblers/src/app/models/ramblers-legal.model";
 import { emailLocalPart, stripTrailingSlash, validEmail } from "../../../../projects/ngx-ramblers/src/app/functions/strings";
 import { joinNotificationSubject } from "../../../../projects/ngx-ramblers/src/app/functions/notification-subject";
-import {emailAddressForRole} from "./send-member-bulk-load-digest-email";
+import {bannerImageSource, emailAddressForRole} from "./send-member-bulk-load-digest-email";
 import {separateReplyToAddress} from "../../../../projects/ngx-ramblers/src/app/functions/email-addresses";
 import * as inboxAliases from "../../inbox/inbox-aliases";
 
@@ -60,14 +60,6 @@ function membershipDetailsMatch(foundMember: Member, body: ForgotPasswordEmailRe
   return Boolean(membershipNumber) && Boolean(postcode)
     && membershipNumber === memberMembershipNumber
     && postcode === memberPostcode;
-}
-
-function bannerImageSource(banners: BannerConfig[], bannerId: string, groupHref: string): string {
-  const selectedBanner = banners?.find(item => item.id === bannerId);
-  if (selectedBanner?.fileNameData) {
-    return `${groupHref}/api/aws/s3/${selectedBanner.fileNameData.rootFolder}/${selectedBanner.fileNameData.awsFileName}`;
-  }
-  return "";
 }
 
 export function forgotPasswordMemberCriteria(body: ForgotPasswordEmailRequest): object {

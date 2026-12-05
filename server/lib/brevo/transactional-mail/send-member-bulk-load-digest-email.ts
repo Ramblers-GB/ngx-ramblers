@@ -8,6 +8,7 @@ import { resolveAccentColor } from "../../../../projects/ngx-ramblers/src/app/mo
 import { CommitteeConfig, CommitteeMember } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
 import { SystemConfig } from "../../../../projects/ngx-ramblers/src/app/models/system.model";
 import { BannerConfig } from "../../../../projects/ngx-ramblers/src/app/models/banner-configuration.model";
+import { awsImageResourcePath } from "../../../../projects/ngx-ramblers/src/app/functions/aws-image-paths";
 import { banner } from "../../mongo/models/banner";
 import { MemberBulkLoadDigest, MemberBulkLoadDigestEmail, MemberBulkLoadDigestPreview } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
 import { memberBulkLoadDigestHtml } from "../../../../projects/ngx-ramblers/src/app/functions/member-bulk-load-digest";
@@ -33,7 +34,7 @@ const TEMPLATE_NAME = EmailTemplateName.MEMBER_SYNC_NOTIFICATION;
 export function bannerImageSource(banners: BannerConfig[], bannerId: string, groupHref: string): string {
   const selectedBanner = banners?.find(item => item.id === bannerId);
   if (selectedBanner?.fileNameData) {
-    return `${groupHref}/api/aws/s3/${selectedBanner.fileNameData.rootFolder}/${selectedBanner.fileNameData.awsFileName}`;
+    return `${groupHref}${awsImageResourcePath(`${selectedBanner.fileNameData.rootFolder}/${selectedBanner.fileNameData.awsFileName}`, true)}`;
   } else {
     return "";
   }

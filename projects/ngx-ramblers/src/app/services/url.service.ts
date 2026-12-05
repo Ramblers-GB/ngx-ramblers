@@ -407,7 +407,7 @@ export class UrlService {
     if (this.isUrlWithId(linkConfig)) {
       return this.publicResourceUrl(linkConfig.area, linkConfig.subArea, linkConfig.id, linkConfig.relative);
     } else {
-      return new URL(this.resourceRelativePathForAWSFileName(linkConfig.name), `${this.publicBaseUrl()}/`).href;
+      return this.absolutePathForAWSFileName(linkConfig.name, this.publicBaseUrl());
     }
   }
 
@@ -489,8 +489,8 @@ export class UrlService {
     return !isUndefined((linkConfig as LinkConfig).id);
   }
 
-  absolutePathForAWSFileName(fileName: string): string {
-    return this.absoluteUrlFor(this.resourceRelativePathForAWSFileName(fileName));
+  absolutePathForAWSFileName(fileName: string, baseUrl: string = this.baseUrl()): string {
+    return this.absoluteUrlFor(this.resourceRelativePathForAWSFileName(fileName), baseUrl);
   }
 
   absoluteUrlFor(url: string, baseUrl: string = this.baseUrl()): string {
