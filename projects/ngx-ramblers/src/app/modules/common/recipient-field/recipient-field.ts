@@ -1199,9 +1199,9 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
     if (role) {
       return {...role, name: parsed.name || role.name};
     } else if (matched) {
-      return {email: matched.email, name: name || undefined, existingId: matched.id, saveForReuse: false};
+      return {email: matched.email, name: name || undefined, existingId: matched.id, saveForReuse: false, exactAddress: true};
     } else {
-      return {email, name: name || undefined, saveForReuse: member ? false : this.reuseNewAddresses()};
+      return {email, name: name || undefined, saveForReuse: member ? false : this.reuseNewAddresses(), exactAddress: true};
     }
   }
 

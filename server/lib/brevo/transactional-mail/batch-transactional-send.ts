@@ -40,7 +40,7 @@ import { Member, MemberCookie, MemberEmailBlock } from "../../../../projects/ngx
 import { applyPostSendActionsToMembers } from "../../mongo/controllers/member-bulk-delete";
 import { CommitteeConfig, CommitteeMember, committeeRoleMatchingEmail, roleEmailAddresses, roleRecipientMemberIds } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
 import { outboundEmailForMember } from "../../../../projects/ngx-ramblers/src/app/functions/committee-members";
-import { batchSendRecipientSplit, composerContentHasPersonalisation, composerRecipientKeepsRoleMailbox, composerRecipientIsExpandableSet } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer";
+import { batchSendRecipientSplit, composerContentHasPersonalisation, composerRecipientKeepsOwnAddress, composerRecipientIsExpandableSet } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer";
 import { joinNotificationSubject } from "../../../../projects/ngx-ramblers/src/app/functions/notification-subject";
 import { resolveAccentColor } from "../../../../projects/ngx-ramblers/src/app/models/email-accent-palette.model";
 import { BannerConfig } from "../../../../projects/ngx-ramblers/src/app/models/banner-configuration.model";
@@ -567,7 +567,7 @@ async function resolveMembersForBatchSend(request: BatchTransactionalSendRequest
   const memberIds = uniq([...(request.memberIds ?? []), ...idsFromHeaders].filter(Boolean));
   const emailsToMatch = request.brandingMode === BrandingMode.UNBRANDED
     ? []
-    : suppliedExternal.filter(item => !item.memberId && !composerRecipientKeepsRoleMailbox(item)).map(item => item.email.trim());
+    : suppliedExternal.filter(item => !item.memberId && !composerRecipientKeepsOwnAddress(item)).map(item => item.email.trim());
   const [byId, byEmail] = await Promise.all([
     memberRecordsForBatch(memberIds),
     emailsToMatch.length ? memberModel.find({email: {$in: emailsToMatch}}).lean() : Promise.resolve([])
@@ -576,7 +576,7 @@ async function resolveMembersForBatchSend(request: BatchTransactionalSendRequest
   const matchedIds = new Set(members.map(member => member.id).filter(Boolean));
   const matchedEmails = new Set(members.map(member => (member.email || "").trim().toLowerCase()).filter(Boolean));
   const externalRecipients = suppliedExternal.filter(item => {
-    if (composerRecipientKeepsRoleMailbox(item)) {
+    if (composerRecipientKeepsOwnAddress(item)) {
       return true;
     } else if (item.memberId && matchedIds.has(item.memberId)) {
       return false;

@@ -590,6 +590,7 @@ export interface ComposerExternalRecipient {
   memberId?: string;
   committeeRoleType?: string;
   committeeRoleLabel?: string;
+  exactAddress?: boolean;
   saveForReuse?: boolean;
   listId?: number;
   listCount?: number;

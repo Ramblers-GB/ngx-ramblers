@@ -719,12 +719,11 @@ export function composerRecipientFromMember(member: Member): ComposerExternalRec
   }
 }
 
-export function composerRecipientIsSamePerson(left: {email: string; memberId?: string; committeeRoleType?: string}, right: {email: string; memberId?: string; committeeRoleType?: string}): boolean {
-  if (left.memberId && right.memberId && !left.committeeRoleType && !right.committeeRoleType) {
-    return left.memberId === right.memberId;
-  } else {
-    return (left.email || "").toLowerCase() === (right.email || "").toLowerCase();
-  }
+export function composerRecipientIsSamePerson(left: ComposerExternalRecipient, right: ComposerExternalRecipient): boolean {
+  const sameEmail = !!left.email && (left.email || "").trim().toLowerCase() === (right.email || "").trim().toLowerCase();
+  const sameMember = !!left.memberId && left.memberId === right.memberId
+    && !composerRecipientKeepsOwnAddress(left) && !composerRecipientKeepsOwnAddress(right);
+  return sameEmail || sameMember;
 }
 
 export function composerRecipientMatchesQuery(item: {email: string; name?: string; searchText?: string; committeeRoleLabel?: string}, query: string): boolean {
@@ -872,8 +871,8 @@ export function composerRecipientsForAddressMode(
   mode: RecipientAddressMode
 ): ComposerExternalRecipient[] {
   const byId = new Map((members ?? []).filter(member => member.id).map(member => [member.id as string, member]));
-  return (recipients ?? []).map(recipient => {
-    if (recipient.committeeRoleType || composerRecipientIsExpandableSet(recipient)) {
+  const mapped = (recipients ?? []).map(recipient => {
+    if (composerRecipientKeepsOwnAddress(recipient) || composerRecipientIsExpandableSet(recipient)) {
       return recipient;
     } else {
       const member = composerMemberForRecipient(recipient, members, roles)
@@ -896,17 +895,22 @@ export function composerRecipientsForAddressMode(
       }
     }
   });
+  const withoutDuplicates = mapped.filter((recipient, index) => !recipient.email
+    || !mapped.slice(0, index).some(earlier => composerRecipientIsSamePerson(earlier, recipient)));
+  return withoutDuplicates.length === mapped.length && mapped.every((recipient, index) => recipient === (recipients ?? [])[index])
+    ? recipients
+    : withoutDuplicates;
 }
 
-export function composerRecipientKeepsRoleMailbox(recipient: ComposerExternalRecipient): boolean {
-  return !!recipient.committeeRoleType;
+export function composerRecipientKeepsOwnAddress(recipient: ComposerExternalRecipient): boolean {
+  return !!recipient.committeeRoleType || !!recipient.exactAddress;
 }
 
 export function batchSendRecipientSplit(toRecipients: ComposerExternalRecipient[]): {memberIds: string[]; externalRecipients: ComposerExternalRecipient[]} {
   const rows = toRecipients ?? [];
   return {
-    memberIds: uniq(rows.filter(recipient => recipient.memberId && !composerRecipientKeepsRoleMailbox(recipient)).map(recipient => recipient.memberId).filter((id): id is string => !!id)),
-    externalRecipients: rows.filter(recipient => !recipient.memberId || composerRecipientKeepsRoleMailbox(recipient))
+    memberIds: uniq(rows.filter(recipient => recipient.memberId && !composerRecipientKeepsOwnAddress(recipient)).map(recipient => recipient.memberId).filter((id): id is string => !!id)),
+    externalRecipients: rows.filter(recipient => !recipient.memberId || composerRecipientKeepsOwnAddress(recipient))
   };
 }
 
@@ -936,7 +940,7 @@ export function composerCommitteeRecipientForEmail(email: string, committeeAddre
 
 export function composerRecipientKeepingTypedRoleAddress(recipient: ComposerExternalRecipient, committeeAddresses: ComposerExternalRecipient[]): ComposerExternalRecipient {
   const role = recipient.committeeRoleType ? null : composerCommitteeRecipientForEmail(recipient.email, committeeAddresses);
-  return role ? {...role, name: recipient.name || role.name} : recipient;
+  return role ? {...role, name: recipient.name || role.name} : {...recipient, exactAddress: true};
 }
 
 export function appendUniqueRecipients(list: ComposerExternalRecipient[], additions: ComposerExternalRecipient[]): ComposerExternalRecipient[] {
@@ -962,6 +966,7 @@ export function composerRecipientForStorage(recipient: ComposerExternalRecipient
     ...(recipient.memberId ? {memberId: recipient.memberId} : {}),
     ...(recipient.committeeRoleType ? {committeeRoleType: recipient.committeeRoleType} : {}),
     ...(recipient.committeeRoleLabel ? {committeeRoleLabel: recipient.committeeRoleLabel} : {}),
+    ...(recipient.exactAddress ? {exactAddress: true} : {}),
     ...(recipient.saveForReuse !== undefined ? {saveForReuse: recipient.saveForReuse} : {}),
     ...(isNumber(recipient.listId) ? {listId: recipient.listId} : {}),
     ...(isNumber(recipient.listCount) ? {listCount: recipient.listCount} : {}),

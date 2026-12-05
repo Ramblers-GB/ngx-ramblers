@@ -843,10 +843,37 @@ describe("typed committee role addresses", () => {
   it("turns a pasted role address into a role chip", () => {
     expect(composerRecipientKeepingTypedRoleAddress({email: "chair@group.example.org.uk", name: "Tom typed", saveForReuse: true}, [chair]))
       .toEqual({...chair, name: "Tom typed"});
+    expect(composerRecipientKeepingTypedRoleAddress({email: "tom@example.com", name: "Tom", saveForReuse: true}, [chair]))
+      .toEqual({email: "tom@example.com", name: "Tom", saveForReuse: true, exactAddress: true});
   });
 
   it("does not treat a role chip and the holder's personal chip as the same person", () => {
     expect(composerRecipientIsSamePerson(chair, personal)).toEqual(false);
     expect(appendUniqueRecipients([chair], [personal]).length).toEqual(2);
+  });
+});
+
+describe("typed addresses", () => {
+  const member = {id: "m1", firstName: "Alex", lastName: "Reed", email: "alex@home.example"} as Member;
+  const roles = [{type: "chair", description: "Chair", fullName: "Alex Reed", email: "chair@group.org", memberId: "m1", roleType: RoleType.COMMITTEE_MEMBER}];
+  const typedPersonal = {email: "alex@home.example", name: "Alex", saveForReuse: false, exactAddress: true};
+  const typedRoleMailbox = {email: "chair@group.org", name: "Alex", saveForReuse: false, exactAddress: true};
+
+  it("keeps a typed address whichever way role addresses are set", () => {
+    expect(composerRecipientsForAddressMode([typedPersonal], [member], roles, RecipientAddressMode.COMMITTEE_ROLE)).toEqual([typedPersonal]);
+    expect(composerRecipientsForAddressMode([typedRoleMailbox], [member], roles, RecipientAddressMode.PERSONAL)).toEqual([typedRoleMailbox]);
+  });
+
+  it("drops a member chip that turns into an address already typed", () => {
+    const memberChip = {email: "alex@home.example", name: "Alex Reed", memberId: "m1", saveForReuse: false};
+    expect(composerRecipientsForAddressMode([typedRoleMailbox, memberChip], [member], roles, RecipientAddressMode.COMMITTEE_ROLE)).toEqual([typedRoleMailbox]);
+  });
+
+  it("treats the same address as a duplicate however it was added", () => {
+    expect(appendUniqueRecipients([typedPersonal], [{email: "ALEX@home.example", name: "Alex Reed", memberId: "m1", saveForReuse: false}]).length).toEqual(1);
+  });
+
+  it("sends a typed address as typed, not through the member record", () => {
+    expect(batchSendRecipientSplit([{...typedPersonal, memberId: "m1"}])).toEqual({memberIds: [], externalRecipients: [{...typedPersonal, memberId: "m1"}]});
   });
 });

@@ -91,7 +91,7 @@ describe("composer reply paste", () => {
     expect(event.consume).toHaveBeenCalled();
     expect(context.session.state.subject).toBe("Weekend plans");
     expect(context.session.state.externalRecipients).toEqual([
-      {name: "Alex Reed", email: "alex.reed@example.com", saveForReuse: true}
+      {name: "Alex Reed", email: "alex.reed@example.com", saveForReuse: true, exactAddress: true}
     ]);
     expect(context.session.state.ccRecipients).toEqual([]);
     expect(context.session.state.introMarkdown).toContain("Thanks for the details.");
@@ -144,10 +144,10 @@ describe("composer reply paste", () => {
     expect(event.consume).toHaveBeenCalled();
     expect(context.session.state.subject).toBe("Re: Would you help me test the walking app?");
     expect(context.session.state.externalRecipients).toEqual([
-      {name: "Casey Green", email: "casey.green@example.com", saveForReuse: true}
+      {name: "Casey Green", email: "casey.green@example.com", saveForReuse: true, exactAddress: true}
     ]);
     expect(context.session.state.ccRecipients).toEqual([
-      {name: "Jordan Lane", email: "jordan.lane@example.com", saveForReuse: true}
+      {name: "Jordan Lane", email: "jordan.lane@example.com", saveForReuse: true, exactAddress: true}
     ]);
     expect(context.session.state.introMarkdown).toContain("Dear Casey,");
     expect(context.session.state.introMarkdown).toContain("Please contact Jordan instead.");
