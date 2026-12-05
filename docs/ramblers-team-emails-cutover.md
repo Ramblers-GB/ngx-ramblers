@@ -1,48 +1,40 @@
-# Ramblers Team Emails 1.0.2 cutover
+# Running Ramblers Team Emails
 
-## Preconditions
+## What it depends on
 
-- The published API still matches the pinned contract checked by [`@ramblers/sf-contract`](https://github.com/Ramblers-GB/ramblers-salesforce-contract) (v1.0.3 mirrors Head office 1.0.2).
-- The [live mock](https://github.com/nbarrett/ramblers-salesforce-mock) passes its API, fixture and writeback tests.
-- Head Office has supplied a base URL, API key and confirmed team code for the target environment.
-- Unsubscribe writeback remains disabled until Head Office confirms which preference it changes and whether that change is team-specific or organisation-wide.
+- [`@ramblers/sf-contract` v1.0.4](https://github.com/Ramblers-GB/ramblers-salesforce-contract/releases/tag/v1.0.4) mirrors Head office's published Ramblers Team Emails 1.0.2. Its CI fails if the SwaggerHub document changes, so an unannounced spec edit shows up there first.
+- The contract also accepts known places where the live feed breaks the published spec, such as `null` for `canViewMemberData` and `canViewVolunteerData`. Without that, one bad record rejects the whole supporter response.
+- Each site needs Head office's base URL, an API key for each group code, and the site's team code.
+- Unsubscribe writeback has its own `unsubscribeWritebackEnabled` switch. It is off by default and has no control in System Settings. Leave it off until Head office confirms what an unsubscribe changes ([Ramblers-GB/head-office-requests#8](https://github.com/Ramblers-GB/head-office-requests/issues/8), [Ramblers-GB/head-office-requests#9](https://github.com/Ramblers-GB/head-office-requests/issues/9)).
 
-## Rehearsal
+## Turning it on for a site
 
-1. Keep Ramblers Team Emails disabled in NGX.
-2. Import and retain the latest Insight Hub export as the rollback baseline.
-3. Configure the live mock URL, a mock API key and the site team code.
-4. Enable the integration and test the connection.
-5. Run a full supporter snapshot and review the bulk-load audit.
-6. Confirm members, affiliated members, volunteers, Wellbeing Walkers and supporters without membership numbers reconcile correctly.
-7. Confirm a repeated snapshot is idempotent and that a supporter missing from a later snapshot is retained for review.
-8. Confirm protected email audiences fail closed when the signed-in supporter is unmatched or lacks the relevant permission.
-9. Trigger hard and soft bounce events and inspect their Ramblers writeback result in the member subscription audit.
-10. Disable the integration and prove that the retained Insight Hub workflow remains usable.
+1. Record the current member count and keep the latest Insight Hub import and audit.
+2. Enter the base URL and API keys in System Settings → External Systems → Ramblers Team Emails, without copying credentials into source control, logs or support documents.
+3. Confirm the team code with Head office.
+4. Test the connection before enabling the integration.
+5. Enable Ramblers Team Emails and run the first full load.
+6. Review new, changed, unchanged and missing-supporter counts before applying them.
+7. Check the signed-in administrators' `canViewMemberData`, `canViewVolunteerData` and audience permissions before sending email.
 
-## Production cutover
+## Keeping an eye on it
 
-1. Record the current member count and preserve the latest Insight Hub import and audit.
-2. Enter the production base URL and API key without copying credentials into source control, logs or support documents.
-3. Confirm the configured team code with Head Office.
-4. Test the connection before enabling synchronisation.
-5. Enable Ramblers Team Emails and run the initial full snapshot.
-6. Review new, changed, unchanged and missing-supporter counts before applying the prepared records.
-7. Verify the signed-in administrators' `canViewMemberData`, `canViewVolunteerData` and audience permissions before sending email.
-8. Monitor synchronisation and bounce writeback audit records after cutover.
+- Review the member bulk-load audit after each load.
+- Check bounce writeback results in the member subscription audit.
+- If a load or the connection test fails with a validation error, the live feed has sent something the published spec does not allow. Accept it in the contract with a new patch version, move NGX to that version, and raise it with Head office on the [Head office requests board](https://github.com/Ramblers-GB/head-office-requests/issues).
 
-## Rollback
+## Rolling back
 
 1. Disable Ramblers Team Emails in System Settings.
-2. Leave unsubscribe writeback disabled.
+2. Leave unsubscribe writeback off.
 3. Re-import the retained Insight Hub export if member data must be restored.
 4. Review the member bulk-load audit before applying any deletion or account-disable workflow.
-5. Preserve failed writeback audit records for later retry; do not infer consent or membership state from an API failure.
+5. Keep failed writeback audit records for a later retry. Do not infer consent or membership from an API failure.
 
-## Known Phase One limits
+## Known limits
 
-- The API returns full snapshots rather than incremental changes.
-- A supporter disappearing from a snapshot has no published removal meaning, so NGX retains the previous record for review.
+- The API returns full snapshots, not incremental changes.
+- A supporter missing from a later snapshot has no published meaning, so NGX keeps the previous record for review.
+- When the site's team code is an area code, NGX calls each group in the area in turn. Area-wide responses do not say which group a supporter belongs to ([Ramblers-GB/head-office-requests#32](https://github.com/Ramblers-GB/head-office-requests/issues/32)).
 - Granular group and area consent is not included.
-- The scope of `/unsubscribe`, area access, pagination and several identifier/date semantics still require confirmation from Head Office.
-- Additional supporter fields required to retire Insight Hub exports remain tracked separately as Phase Two work.
+- Supporter fields still needed to retire Insight Hub exports are tracked in [Ramblers-GB/ngx-ramblers#334](https://github.com/Ramblers-GB/ngx-ramblers/issues/334).
