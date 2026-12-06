@@ -1,13 +1,14 @@
 import { ALL_MEMBERS_FILTER_TITLE, IGNORED_MEMBERS_FILTER_TITLE, WALK_LEADER_FILTER_TITLE } from "../../../models/table-filtering.model";
-import { Member } from "../../../models/member.model";
+import { Member, WalkLeaderSource } from "../../../models/member.model";
 import { MemberAdminComponent } from "./member-admin.component";
 
-describe("Member Admin walk leader filter", () => {
+describe("Member Admin walk leader filter from the walks programme", () => {
   it("reports a failed lookup and clears the failure on retry", async () => {
     const component = Object.create(MemberAdminComponent.prototype) as MemberAdminComponent;
     component.memberFilter = {selectedFilter: {title: WALK_LEADER_FILTER_TITLE}} as typeof component.memberFilter;
+    component["walkLeaderSource"] = WalkLeaderSource.WALKS_PROGRAMME;
     component["walksAndEventsService"] = {
-      queryWalkLeaders: vi.fn().mockRejectedValueOnce(new Error("Request failed")).mockResolvedValueOnce(["member-one"])
+      queryWalkLeaders: vi.fn().mockRejectedValueOnce(new Error("Request failed")).mockResolvedValueOnce(["member-one", "Sam H"])
     } as unknown as typeof component["walksAndEventsService"];
     component["logger"] = {error: vi.fn()} as unknown as typeof component["logger"];
     component.applyFilterToMembers = vi.fn();
@@ -25,7 +26,22 @@ describe("Member Admin walk leader filter", () => {
 
     expect(component.walkLeadersLoading()).toBe(false);
     expect(component.isWalkLeader({id: "member-one", firstName: "Alex", lastName: "Reed"})).toBe(true);
+    expect(component.isWalkLeader({id: "member-two", firstName: "Sam", lastName: "Hale", displayName: "Sam H"})).toBe(true);
+    expect(component.isWalkLeader({id: "member-three", firstName: "Ana", lastName: "Wren", walkLeader: true})).toBe(false);
     expect(component.applyFilterToMembers).toHaveBeenCalledOnce();
+  });
+
+  it("does not search the walks programme in Salesforce mode", () => {
+    const component = Object.create(MemberAdminComponent.prototype) as MemberAdminComponent;
+    component.memberFilter = {selectedFilter: {title: WALK_LEADER_FILTER_TITLE}} as typeof component.memberFilter;
+    component["walkLeaderSource"] = WalkLeaderSource.HEAD_OFFICE;
+    const queryWalkLeaders = vi.fn();
+    component["walksAndEventsService"] = {queryWalkLeaders} as unknown as typeof component["walksAndEventsService"];
+
+    component["loadWalkLeadersIfFiltering"]();
+
+    expect(queryWalkLeaders).not.toHaveBeenCalled();
+    expect(component.walkLeadersLoading()).toBe(false);
   });
 });
 
@@ -61,6 +77,19 @@ describe("Member Admin ignored members filter", () => {
   function resultIds(component: MemberAdminComponent): string[] {
     return component.memberFilter.results.map(member => member.id).sort();
   }
+
+  it("lists walk leaders from the Head office walk leader flag or a Walk Leader volunteer role in Salesforce mode", () => {
+    const component = componentWith(true);
+    component["walkLeaderSource"] = WalkLeaderSource.HEAD_OFFICE;
+    component.members = [
+      {id: "flagged", firstName: "Ana", lastName: "Wren", walkLeader: true},
+      {id: "role", firstName: "Ben", lastName: "Holt", ramblersVolunteerRoles: [{roleName: "Walk Leader"}]},
+      {id: "other-role", firstName: "Cat", lastName: "Lowe", walkLeader: false, ramblersVolunteerRoles: [{roleName: "Path Inspector"}]},
+      activeMember
+    ];
+    select(component, WALK_LEADER_FILTER_TITLE);
+    expect(resultIds(component)).toEqual(["flagged", "role"]);
+  });
 
   it("offers an ignored members option in the filter list", () => {
     const component = componentWith(false);

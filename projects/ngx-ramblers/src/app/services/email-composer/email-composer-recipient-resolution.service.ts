@@ -154,6 +154,8 @@ export class EmailComposerRecipientResolutionService {
       return noSuffix ? "Expired" : `Expired (${window} past expiry)`;
     } else if (key === MemberSelection.MISSING_FROM_BULK_LOAD_MEMBERS) {
       return noSuffix ? "Missing from bulk load" : `Missing from bulk load (${window} or more)`;
+    } else if (key === MemberSelection.NOT_LOGGED_IN_RECENTLY) {
+      return noSuffix ? "Not logged in recently" : `Not logged in for ${window}`;
     } else {
       return RECIPIENT_PRE_FILTERS.find(filter => filter.key === key)?.label ?? key;
     }

@@ -43,7 +43,10 @@ import { MemberService } from "../../../services/member/member.service";
 import { AlertInstance, NotifierService } from "../../../services/notifier.service";
 import { MemberAdminModalComponent } from "../member-admin-modal/member-admin-modal.component";
 import { ProfileService } from "../profile/profile.service";
+import { memberInWalksProgramme, memberLeadsWalks, walkLeaderSource } from "../../../functions/member-walk-leading";
 import { WalksAndEventsService } from "../../../services/walks-and-events/walks-and-events.service";
+import { SalesforceConfigService } from "../../../services/salesforce/salesforce-config.service";
+import { SalesforceConfig } from "../../../models/salesforce.model";
 import { SystemConfigService } from "../../../services/system/system-config.service";
 import { MailProvider, SystemConfig, UNCATEGORISED_VOLUNTEER_ROLES_HEADING } from "../../../models/system.model";
 import { ListInfo, MailMessagingConfig, MemberAdminModalTab, UnsubscribeHistoryEntry } from "../../../models/mail.model";
@@ -81,7 +84,7 @@ import { ActivatedRoute, Router } from "@angular/router";
 import { UrlService } from "../../../services/url.service";
 import { PathSegment } from "../../../models/content-text.model";
 import { UiActionsService } from "../../../services/ui-actions.service";
-import { MemberTerm } from "../../../models/member.model";
+import { MemberTerm, WalkLeaderSource } from "../../../models/member.model";
 import { siteMemberLabel } from "../../../functions/site-membership";
 import { volunteerRoleGroups, volunteerRoleList, volunteerWithoutRole } from "../../../functions/volunteer-roles";
 import { MessageType, ProgressResponse } from "../../../models/websocket.model";
@@ -114,9 +117,14 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
   private systemConfigService = inject(SystemConfigService);
   private memberBulkLoadAuditService = inject(MemberBulkLoadAuditService);
   private memberAuthAuditService = inject(MemberAuthAuditService);
-  private walksAndEventsService = inject(WalksAndEventsService);
   private dateUtils = inject(DateUtilsService);
   private memberDefaultsService = inject(MemberDefaultsService);
+  private walksAndEventsService = inject(WalksAndEventsService);
+  private salesforceConfigService = inject(SalesforceConfigService);
+  private walkLeaderSource = WalkLeaderSource.WALKS_PROGRAMME;
+  private walkLeaders: Set<string> | null = null;
+  private walkLeadersLoad: Promise<void> | null = null;
+  private walkLeadersLoadFailed = false;
   private profileService = inject(ProfileService);
   private memberLoginService = inject(MemberLoginService);
   private webSocketClientService = inject(WebSocketClientService);
@@ -146,9 +154,6 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
   filters: any;
   private subscriptions: Subscription[] = [];
   public confirm = new Confirm();
-  private walkLeaders: Set<string> | null = null;
-  private walkLeadersLoad: Promise<void> | null = null;
-  private walkLeadersLoadFailed = false;
   public systemConfig: SystemConfig;
   protected readonly MailProvider = MailProvider;
   protected readonly faUserXmark = faUserXmark;
@@ -216,6 +221,11 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
       this.logger.debug("retrieved systemConfig", systemConfig);
       this.generateFilters();
     }));
+    this.subscriptions.push(this.salesforceConfigService.events().subscribe((salesforceConfig: SalesforceConfig) => {
+      this.walkLeaderSource = walkLeaderSource(salesforceConfig?.enabled);
+      this.applyFilterToMembers();
+    }));
+    void this.salesforceConfigService.refresh();
     this.subscriptions.push(this.profileService.subscribeToLogout(this.logger));
     this.logger.off("ngOnInit");
     this.notify.setBusy();
@@ -320,6 +330,11 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
         filter: (member: Member) => !member.emailMarketingConsent && this.mailListUpdaterService.memberSubscribedToAnyList(member)
       },
       {
+        title: WALK_LEADER_FILTER_TITLE,
+        group: "From Ramblers Supplied Data",
+        filter: (member: Member) => this.isWalkLeader(member)
+      },
+      {
         title: "Blocked from receiving email",
         group: "From Ramblers Supplied Data",
         filter: (member: Member) => !!member.emailBlock
@@ -393,9 +408,6 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
       },
       {
         title: "Not Committee Member", group: "Administrators", filter: (member: Member) => !member.committee
-      },
-      {
-        title: WALK_LEADER_FILTER_TITLE, group: "Administrators", filter: (member: Member) => this.isWalkLeader(member)
       }
     ];
     const previousResults = this.memberFilter?.results || [];
@@ -438,11 +450,15 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
   }
 
   isWalkLeader(member: Member): boolean {
-    return !!this.walkLeaders && (this.walkLeaders.has(member.id) || this.walkLeaders.has(member.displayName));
+    return this.walkLeaderSource === WalkLeaderSource.HEAD_OFFICE ? memberLeadsWalks(member) : memberInWalksProgramme(member, this.walkLeaders);
+  }
+
+  private walkLeaderFilterSelected(): boolean {
+    return this.memberFilter?.selectedFilter?.title === WALK_LEADER_FILTER_TITLE && this.walkLeaderSource === WalkLeaderSource.WALKS_PROGRAMME;
   }
 
   private loadWalkLeadersIfFiltering(): void {
-    if (this.memberFilter?.selectedFilter?.title === WALK_LEADER_FILTER_TITLE && !this.walkLeaders && !this.walkLeadersLoad) {
+    if (this.walkLeaderFilterSelected() && !this.walkLeaders && !this.walkLeadersLoad) {
       this.walkLeadersLoadFailed = false;
       this.walkLeadersLoad = this.walksAndEventsService.queryWalkLeaders()
         .then(walkLeaders => {
@@ -455,6 +471,14 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
         })
         .finally(() => this.walkLeadersLoad = null);
     }
+  }
+
+  walkLeadersLoading(): boolean {
+    return this.walkLeaderFilterSelected() && !!this.walkLeadersLoad;
+  }
+
+  walkLeadersUnavailable(): boolean {
+    return this.walkLeaderFilterSelected() && this.walkLeadersLoadFailed;
   }
 
   private async refreshUnsubscribeHistory(): Promise<void> {
@@ -607,14 +631,6 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
     } else {
       return cloneDeep(member);
     }
-  }
-
-  walkLeadersLoading(): boolean {
-    return this.memberFilter?.selectedFilter?.title === WALK_LEADER_FILTER_TITLE && !!this.walkLeadersLoad;
-  }
-
-  walkLeadersUnavailable(): boolean {
-    return this.memberFilter?.selectedFilter?.title === WALK_LEADER_FILTER_TITLE && this.walkLeadersLoadFailed;
   }
 
   showSendEmailsDialog() {

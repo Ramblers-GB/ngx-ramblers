@@ -16,8 +16,9 @@ import { MailMessagingService } from "./mail-messaging.service";
 import { MailListAuditService } from "./mail-list-audit.service";
 import { MailService } from "./mail.service";
 import { WebSocketClientService } from "../websockets/websocket-client.service";
+import { EmailComposerAudienceService } from "../email-composer/email-composer-audience.service";
 import { ListSubscriptionOutcome, ListSubscriptionRow } from "../../models/mail-list-subscription.model";
-import { ListInfo, ListSetting, MailSubscription } from "../../models/mail.model";
+import { ListInfo, ListSetting, MailSubscription, MemberSelection } from "../../models/mail.model";
 import { MailSettings, Member } from "../../models/member.model";
 
 describe("MailListUpdaterService", () => {
@@ -25,6 +26,7 @@ describe("MailListUpdaterService", () => {
     let mailMessagingServiceSpy: { events: ReturnType<typeof vi.fn>, subscribed: ReturnType<typeof vi.fn>, toMemberMergeVariables: ReturnType<typeof vi.fn> };
     let memberServiceSpy: { createOrUpdateAll: ReturnType<typeof vi.fn> };
     let broadcastServiceSpy: { broadcast: ReturnType<typeof vi.fn>; on: ReturnType<typeof vi.fn> };
+    let audienceServiceSpy: { listSelectionMemberIds: ReturnType<typeof vi.fn> };
 
     const UNSUBSCRIBED_NOW = 1700000000000;
     const UNSUBSCRIBED_EARLIER = 1600000000000;
@@ -80,6 +82,7 @@ describe("MailListUpdaterService", () => {
             broadcast: vi.fn().mockName("BroadcastService.broadcast"),
             on: vi.fn().mockName("BroadcastService.on")
         };
+        audienceServiceSpy = {listSelectionMemberIds: vi.fn().mockName("EmailComposerAudienceService.listSelectionMemberIds").mockResolvedValue([])};
 
         TestBed.configureTestingModule({
             providers: [
@@ -95,6 +98,7 @@ describe("MailListUpdaterService", () => {
                 {provide: MemberService, useValue: memberServiceSpy},
                 {provide: SalesforceConfigService, useValue: {cached: vi.fn().mockReturnValue({})}},
                 {provide: BroadcastService, useValue: broadcastServiceSpy},
+                {provide: EmailComposerAudienceService, useValue: audienceServiceSpy},
                 {
                     provide: WebSocketClientService,
                     useValue: {
@@ -509,6 +513,106 @@ describe("MailListUpdaterService", () => {
             const summary = service.applyRows([row({listName: "Nope"}), row({email: "nobody@example.com"})], after, lists);
 
             expect(service.changeCountsByList(summary.results, before, after, lists)).toEqual([]);
+        });
+    });
+
+    describe("lists kept up to date from a member selection", () => {
+        const walkLeadersSetting: ListSetting = {id: 4, name: "Friday Email", memberSelection: MemberSelection.WALK_LEADERS} as ListSetting;
+
+        function useConfig(respectHeadOfficeConsent: boolean, listSettings: ListSetting[] = [walkLeadersSetting]) {
+            service.mailMessagingConfig = {brevo: {lists: {lists}}, mailConfig: {respectHeadOfficeConsent, listSettings}} as any;
+        }
+
+        it("subscribes members in the selection and unsubscribes those who have left it, without recording an unsubscribe", () => {
+            useConfig(true);
+            const joining = member({id: "joining"});
+            const leaving = member({id: "leaving", mail: mailWith({id: 4, subscribed: true})});
+            const staying = member({id: "staying", mail: mailWith({id: 4, subscribed: true})});
+            const outside = member({id: "outside"});
+
+            const preview = service.listSelectionPreview(fridayEmail, [joining, leaving, staying, outside], ["joining", "staying"]);
+            const changed = service.applyListSelection(preview);
+
+            expect(preview.subscribingCount).toBe(1);
+            expect(preview.unsubscribingCount).toBe(1);
+            expect(changed).toEqual([joining, leaving]);
+            expect(service.subscriptionFor(joining, 4)).toEqual({id: 4, subscribed: true});
+            expect(service.subscriptionFor(leaving, 4)).toEqual({id: 4, subscribed: false});
+            expect(service.listUnsubscribedAt(leaving, 4)).toBeNull();
+        });
+
+        it("never subscribes a member with an unsubscribe on record, an email block or withheld consent", () => {
+            useConfig(true);
+            const optedOut = member({id: "opted-out", mail: mailWith({id: 4, subscribed: false, unsubscribedAt: UNSUBSCRIBED_EARLIER})});
+            const blocked = member({id: "blocked", emailBlock: {reasonCode: "hardBounce"} as any});
+            const noConsent = member({id: "no-consent", emailMarketingConsent: false});
+
+            const preview = service.listSelectionPreview(fridayEmail, [optedOut, blocked, noConsent], ["opted-out", "blocked", "no-consent"]);
+
+            expect(preview.changes).toEqual([]);
+            expect(preview.keptUnsubscribedCount).toBe(1);
+        });
+
+        it("never subscribes a member who unsubscribed from every other list", () => {
+            useConfig(true);
+            const unsubscribedFromAll = member({id: "unsubscribed-from-all", mail: mailWith({id: 2, subscribed: false, unsubscribedAt: UNSUBSCRIBED_EARLIER})});
+
+            const preview = service.listSelectionPreview(fridayEmail, [unsubscribedFromAll], ["unsubscribed-from-all"]);
+
+            expect(preview.changes).toEqual([]);
+            expect(preview.keptUnsubscribedCount).toBe(1);
+        });
+
+        it("adds a member with withheld consent when the site does not respect Head office consent", () => {
+            useConfig(false);
+            const noConsent = member({id: "no-consent", emailMarketingConsent: false});
+
+            const preview = service.listSelectionPreview(fridayEmail, [noConsent], ["no-consent"]);
+
+            expect(preview.subscribingCount).toBe(1);
+        });
+
+        it("only keeps up to date lists that still exist and have a selection that can be used", () => {
+            useConfig(true, [walkLeadersSetting, {id: 2, memberSelection: MemberSelection.OPTED_OUT_ON_MAILING_LIST} as ListSetting, {id: 9, memberSelection: MemberSelection.WALK_LEADERS} as ListSetting, {id: 2} as ListSetting]);
+
+            expect(service.selectionListSettings()).toEqual([walkLeadersSetting]);
+        });
+
+        it("asks the server who is in the selection for each list", async () => {
+            useConfig(true);
+            audienceServiceSpy.listSelectionMemberIds.mockResolvedValue(["joining"]);
+            const joining = member({id: "joining"});
+
+            const preview = await service.listSelectionPreviewFor(walkLeadersSetting, [joining]);
+
+            expect(audienceServiceSpy.listSelectionMemberIds).toHaveBeenCalledWith(MemberSelection.WALK_LEADERS);
+            expect(preview.listId).toBe(4);
+            expect(preview.changes).toEqual([{member: joining, subscribed: true}]);
+        });
+
+        it("brings selection lists up to date and saves the members before Brevo is updated", async () => {
+            useConfig(true);
+            service.mailMessagingConfig.mailConfig.allowSendCampaign = true;
+            audienceServiceSpy.listSelectionMemberIds.mockResolvedValue(["joining"]);
+            const joining = member({id: "joining"});
+            const queryContacts = TestBed.inject(MailService).queryContacts as ReturnType<typeof vi.fn>;
+            queryContacts.mockRejectedValue(new Error("stop after selection"));
+            const notify = {setBusy: vi.fn(), progress: vi.fn(), success: vi.fn(), clearBusy: vi.fn(), warning: vi.fn()} as any;
+
+            await expect(service.updateMailLists(notify, [joining])).rejects.toThrow("stop after selection");
+
+            expect(service.subscribedToList(joining, 4)).toBe(true);
+            expect(memberServiceSpy.createOrUpdateAll).toHaveBeenCalledWith([joining]);
+            expect(memberServiceSpy.createOrUpdateAll.mock.invocationCallOrder[0]).toBeLessThan(queryContacts.mock.invocationCallOrder[0]);
+        });
+
+        it("does not subscribe new members by default to a list kept up to date from a selection", () => {
+            useConfig(false, [{...walkLeadersSetting, autoSubscribeNewMembers: true} as ListSetting]);
+            const newMember = member({id: "new", mail: mailWith()});
+
+            service.applyAutoSubscribeDefaults(newMember, service.mailMessagingConfig);
+
+            expect(service.subscribedToList(newMember, 4)).toBe(false);
         });
     });
 

@@ -1,15 +1,17 @@
 import mongoose, { FilterQuery } from "mongoose";
-import { isNumber, keys, values } from "es-toolkit/compat";
-import { Member, MemberBulkLoadDateMap, MemberTerm } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
+import { escapeRegExp, isNumber, keys, toPairs, values } from "es-toolkit/compat";
+import { Member, MemberBulkLoadDateMap, MemberTerm, WALK_LEADER_VOLUNTEER_ROLE, WalkLeaderSource } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
 import { MemberSelection } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import {
   ComposerAudienceDefinition,
   ComposerAudienceScope,
   ComposerFilterSelectionRequest,
   ComposerFilterSelectionSettings,
+  MemberSelectionContext,
   MemberSelectionWindow,
   MemberSendBlockReason,
-  MemberSendRules
+  MemberSendRules,
+  WalkLeaderSelection
 } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
 import { deliverabilityOptional, workflowRemovesRecipients } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer-audience";
 
@@ -50,7 +52,22 @@ function bulkLoadMembershipNumbers(bulkLoadDateMap: MemberBulkLoadDateMap | null
   return keys(dateMap).filter(membershipNumber => !!membershipNumber && !!dateMap[membershipNumber] && matches(dateMap[membershipNumber]));
 }
 
-export function memberSelectionQuery(key: MemberSelection, window: MemberSelectionWindow, bulkLoadDateMap: MemberBulkLoadDateMap | null): FilterQuery<Member> {
+function loggedInMemberIds(lastLoginTimes: Record<string, number> | null, matches: (loginTime: number) => boolean): string[] {
+  return toPairs(lastLoginTimes ?? {}).filter(([, loginTime]) => matches(loginTime)).map(([memberId]) => memberId);
+}
+
+function walkLeaderQuery(walkLeaders: WalkLeaderSelection | null): FilterQuery<Member> {
+  if (walkLeaders?.source === WalkLeaderSource.HEAD_OFFICE) {
+    return {$or: [{walkLeader: true}, {"ramblersVolunteerRoles.roleName": new RegExp(`^${escapeRegExp(WALK_LEADER_VOLUNTEER_ROLE)}$`, "i")}]};
+  } else if (walkLeaders?.source === WalkLeaderSource.WALKS_PROGRAMME && walkLeaders.ids.length > 0) {
+    return {$or: [memberIdsIn(walkLeaders.ids), {displayName: {$in: walkLeaders.ids}}]};
+  } else {
+    return NOTHING;
+  }
+}
+
+export function memberSelectionQuery(key: MemberSelection, window: MemberSelectionWindow, context: MemberSelectionContext): FilterQuery<Member> {
+  const bulkLoadDateMap = context.bulkLoadDateMap;
   if (key === MemberSelection.RECENTLY_ADDED) {
     return all({groupMember: true}, {createdDate: window.noDateFilter ? {$gt: 0} : {$gt: 0, $gte: window.windowStart}});
   } else if (key === MemberSelection.EXPIRED_MEMBERS) {
@@ -63,6 +80,19 @@ export function memberSelectionQuery(key: MemberSelection, window: MemberSelecti
     return latest
       ? all({groupMember: true}, {membershipNumber: {$in: bulkLoadMembershipNumbers(bulkLoadDateMap, date => date === latest)}}, {createdDate: {$gte: latest}})
       : NOTHING;
+  } else if (key === MemberSelection.OPTED_OUT_ON_MAILING_LIST) {
+    return all({groupMember: true}, {emailMarketingConsent: false}, {"mail.subscriptions": {$elemMatch: {subscribed: true}}});
+  } else if (key === MemberSelection.NOT_ON_ANY_MAILING_LIST) {
+    return all({groupMember: true}, {"mail.subscriptions": {$not: {$elemMatch: {subscribed: true}}}});
+  } else if (key === MemberSelection.NEVER_LOGGED_IN) {
+    return context.lastLoginTimes ? all({groupMember: true}, {$nor: [memberIdsIn(loggedInMemberIds(context.lastLoginTimes, () => true))]}) : NOTHING;
+  } else if (key === MemberSelection.NOT_LOGGED_IN_RECENTLY) {
+    const cutOff = window.noDateFilter ? window.today : window.windowStart;
+    return all({groupMember: true}, memberIdsIn(loggedInMemberIds(context.lastLoginTimes, loginTime => loginTime < cutOff)));
+  } else if (key === MemberSelection.PROFILE_NOT_CONFIRMED) {
+    return all({groupMember: true}, {profileSettingsConfirmed: {$ne: true}});
+  } else if (key === MemberSelection.WALK_LEADERS) {
+    return all({groupMember: true}, walkLeaderQuery(context.walkLeaders));
   } else {
     return NOTHING;
   }
@@ -101,27 +131,27 @@ export function sendableQuery(rules: MemberSendRules): FilterQuery<Member> {
   return blocking.length ? {$nor: blocking} : {};
 }
 
-function scopeQuery(definition: ComposerAudienceDefinition, window: MemberSelectionWindow, bulkLoadDateMap: MemberBulkLoadDateMap | null): FilterQuery<Member> {
+function scopeQuery(definition: ComposerAudienceDefinition, window: MemberSelectionWindow, context: MemberSelectionContext): FilterQuery<Member> {
   if (definition.scope === ComposerAudienceScope.EVERYONE) {
     return emailableGroupMemberQuery();
   } else if (definition.scope === ComposerAudienceScope.MAILING_LIST) {
     return isNumber(definition.listId) ? listSubscriberQuery(definition.listId) : NOTHING;
   } else if (definition.scope === ComposerAudienceScope.MEMBER_FILTER) {
-    return all(emailableGroupMemberQuery(), definition.preFilterKey ? memberSelectionQuery(definition.preFilterKey, window, bulkLoadDateMap) : {});
+    return all(emailableGroupMemberQuery(), definition.preFilterKey ? memberSelectionQuery(definition.preFilterKey, window, context) : {});
   } else {
     return NOTHING;
   }
 }
 
-export function audienceQuery(definition: ComposerAudienceDefinition, window: MemberSelectionWindow, bulkLoadDateMap: MemberBulkLoadDateMap | null): FilterQuery<Member> {
-  const narrowed = all(scopeQuery(definition, window, bulkLoadDateMap), isNumber(definition.narrowListId) ? listSubscriberQuery(definition.narrowListId) : {});
+export function audienceQuery(definition: ComposerAudienceDefinition, window: MemberSelectionWindow, context: MemberSelectionContext): FilterQuery<Member> {
+  const narrowed = all(scopeQuery(definition, window, context), isNumber(definition.narrowListId) ? listSubscriberQuery(definition.narrowListId) : {});
   const named = (definition.memberIds ?? []).length > 0 ? [memberIdsIn(definition.memberIds)] : [];
   const excluded = (definition.excludedMemberIds ?? []).length > 0 ? {$nor: [memberIdsIn(definition.excludedMemberIds)]} : {};
   return all({$or: [narrowed, ...named]}, excluded);
 }
 
 export function filterSelectionQueries(request: ComposerFilterSelectionRequest, settings: ComposerFilterSelectionSettings | null, rules: MemberSendRules,
-                                       window: MemberSelectionWindow, bulkLoadDateMap: MemberBulkLoadDateMap | null): {candidates: FilterQuery<Member>; available: FilterQuery<Member>; matching: FilterQuery<Member>} {
+                                       window: MemberSelectionWindow, context: MemberSelectionContext): {candidates: FilterQuery<Member>; available: FilterQuery<Member>; matching: FilterQuery<Member>} {
   const preFilterKey = request.preFilterKey ?? null;
   const candidates = all(
     workflowRemovesRecipients(settings) ? {} : {groupMember: true},
@@ -131,5 +161,5 @@ export function filterSelectionQueries(request: ComposerFilterSelectionRequest, 
     candidates,
     deliverabilityOptional(settings, preFilterKey) ? {} : all(HAS_EMAIL, sendableQuery(rules))
   );
-  return {candidates, available, matching: all(available, preFilterKey ? memberSelectionQuery(preFilterKey, window, bulkLoadDateMap) : {})};
+  return {candidates, available, matching: all(available, preFilterKey ? memberSelectionQuery(preFilterKey, window, context) : {})};
 }

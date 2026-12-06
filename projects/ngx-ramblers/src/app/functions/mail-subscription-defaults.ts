@@ -8,7 +8,7 @@ export function subscribedByDefault(listSetting: ListSetting, member: Member): b
   if (member?.emailBlock) {
     return false;
   } else {
-    return listSetting?.autoSubscribeNewMembers && (listSetting?.requiresMemberEmailMarketingConsent ? member?.emailMarketingConsent : true) && !!(member.email);
+    return !listSetting?.memberSelection && listSetting?.autoSubscribeNewMembers && (listSetting?.requiresMemberEmailMarketingConsent ? member?.emailMarketingConsent : true) && !!(member.email);
   }
 }
 
@@ -49,6 +49,21 @@ export function setSubscription(member: Member, listId: number, subscribed: bool
   }
   if (!existing) {
     member.mail.subscriptions.push(subscription);
+  }
+}
+
+export function setSelectionSubscription(member: Member, listId: number, subscribed: boolean): void {
+  if (!member.mail) {
+    member.mail = {subscriptions: [], email: member.email, id: null};
+  }
+  if (!member.mail.subscriptions) {
+    member.mail.subscriptions = [];
+  }
+  const existing: MailSubscription = subscriptionFor(member, listId);
+  if (existing) {
+    existing.subscribed = subscribed;
+  } else {
+    member.mail.subscriptions.push({id: listId, subscribed});
   }
 }
 

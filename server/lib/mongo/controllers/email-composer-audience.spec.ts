@@ -1,6 +1,8 @@
 import expect from "expect";
 import sinon from "sinon";
-import { filterSelection, listCounts, membersByReference, memberSearch, requireEmailComposer, summary } from "./email-composer-audience";
+import { filterSelection, listCounts, listSelectionMemberIds, membersByReference, memberSearch, requireEmailComposer, requireListSelectionAccess, summary } from "./email-composer-audience";
+import * as extendedGroupEvents from "./extended-group-event";
+import * as salesforceConfig from "../../salesforce/salesforce-config";
 import { member } from "../models/member";
 import { memberEmailSend } from "../models/member-email-send";
 import { notificationConfig } from "../models/notification-config";
@@ -30,6 +32,47 @@ describe("Email composer audience API", () => {
     expect(next.called).toBe(false);
     requireEmailComposer({user: {memberId: "m2", committee: true}} as any, response() as any, next);
     expect(next.calledOnce).toBe(true);
+  });
+
+  it("lets member admins and email composer users ask which members a mailing list should hold", () => {
+    const next = sandbox.spy();
+    const refused = response();
+    requireListSelectionAccess({user: {memberId: "m1", contentAdmin: true}} as any, refused as any, next);
+    expect(refused.status.calledWith(403)).toBe(true);
+    expect(next.called).toBe(false);
+    requireListSelectionAccess({user: {memberId: "m2", memberAdmin: true}} as any, response() as any, next);
+    requireListSelectionAccess({user: {memberId: "m3", walkAdmin: true}} as any, response() as any, next);
+    expect(next.calledTwice).toBe(true);
+  });
+
+  it("finds walk leaders for a mailing list from the walks programme when Salesforce is off", async () => {
+    sandbox.stub(salesforceConfig, "configuredSalesforce").resolves({enabled: false} as any);
+    sandbox.stub(config, "queryKey").resolves({value: {}} as any);
+    const walkLeaderList = sandbox.stub(extendedGroupEvents, "walkLeaderList").resolves([{id: "64b000000000000000000004", label: "Al"}, {id: "Bea W", label: "Bea W"}]);
+    const find = sandbox.stub(member, "find").returns(leanChain([{_id: "64b000000000000000000004"}]));
+    const res = response();
+    await listSelectionMemberIds({body: {selection: MemberSelection.WALK_LEADERS}} as any, res as any);
+    expect(walkLeaderList.calledOnceWith({})).toBe(true);
+    expect(JSON.stringify(find.firstCall.args[0])).toContain(`"displayName":{"$in":["64b000000000000000000004","Bea W"]}`);
+    expect(res.json.firstCall.args[0]).toEqual({response: ["64b000000000000000000004"]});
+  });
+
+  it("finds walk leaders for a mailing list from Head office walk leading fields when Salesforce is on", async () => {
+    sandbox.stub(salesforceConfig, "configuredSalesforce").resolves({enabled: true} as any);
+    sandbox.stub(config, "queryKey").resolves({value: {}} as any);
+    const walkLeaderList = sandbox.stub(extendedGroupEvents, "walkLeaderList").resolves([]);
+    const find = sandbox.stub(member, "find").returns(leanChain([]));
+    await listSelectionMemberIds({body: {selection: MemberSelection.WALK_LEADERS}} as any, response() as any);
+    expect(walkLeaderList.called).toBe(false);
+    expect(JSON.stringify(find.firstCall.args[0])).toContain(`{"walkLeader":true}`);
+  });
+
+  it("refuses a selection that cannot keep a mailing list up to date", async () => {
+    const find = sandbox.stub(member, "find");
+    const res = response();
+    await listSelectionMemberIds({body: {selection: MemberSelection.OPTED_OUT_ON_MAILING_LIST}} as any, res as any);
+    expect(res.status.calledWith(500)).toBe(true);
+    expect(find.called).toBe(false);
   });
 
   it("counts subscribers for each list asked for in the database, flagging lists only committee members are on", async () => {

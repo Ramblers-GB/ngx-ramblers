@@ -629,6 +629,13 @@ export const NONE = "(none)";
 
 export const NO_CHANGES_OR_DIFFERENCES = "No changes or differences found";
 
+export const WALK_LEADER_VOLUNTEER_ROLE = "Walk Leader";
+
+export enum WalkLeaderSource {
+  HEAD_OFFICE = "head-office",
+  WALKS_PROGRAMME = "walks-programme"
+}
+
 export interface RamblersVolunteerRole {
   roleName: string;
   displayName?: string | null;

@@ -5,7 +5,8 @@ import { NamedEvent, NamedEventType } from "../../../../models/broadcast.model";
 import { BroadcastService } from "../../../../services/broadcast-service";
 import { Logger, LoggerFactory } from "../../../../services/logger-factory.service";
 import { AlertInstance } from "../../../../services/notifier.service";
-import { ListInfo, ListSetting, ListUpdateRequest, MailMessagingConfig } from "../../../../models/mail.model";
+import { LIST_MEMBER_SELECTIONS, ListInfo, ListSetting, ListUpdateRequest, MailMessagingConfig, MemberSelection } from "../../../../models/mail.model";
+import { RECIPIENT_PRE_FILTERS, RecipientPreFilter } from "../../../../models/email-composer.model";
 import { MailLinkService } from "../../../../services/mail/mail-link.service";
 import { MailService } from "projects/ngx-ramblers/src/app/services/mail/mail.service";
 import { MailListEditorComponent } from "./list-editor";
@@ -81,6 +82,7 @@ import { booleanOf } from "../../../../functions/strings";
             <div class="form-check">
               <input [checked]="autoSubscribeNewMembers()"
                      (change)="autoSubscribeNewMembersChange()"
+                     [disabled]="!!memberSelection()"
                      type="checkbox" class="form-check-input" id="auto-subscribe-new-members-{{list.id}}"> <label
               class="custom-control-label"
               for="auto-subscribe-new-members-{{list.id}}">Auto-subscribe new members
@@ -105,9 +107,26 @@ import { booleanOf } from "../../../../functions/strings";
             <div class="form-check">
               <input [checked]="memberSubscribable()"
                      (change)="memberSubscribableChange()"
+                     [disabled]="!!memberSelection()"
                      type="checkbox" class="form-check-input" id="self-subscribable-{{list.id}}">
               <label class="form-check-label" for="self-subscribable-{{list.id}}">Member-subscribable</label>
             </div>
+          </div>
+        </div>
+        <div class="row mt-3">
+          <div class="col-md-6">
+            <label class="form-label" for="member-selection-{{list.id}}">Members on this list</label>
+            <select class="form-select" id="member-selection-{{list.id}}"
+                    [disabled]="notReady() || retrospectiveBusy"
+                    (change)="memberSelectionChange($any($event.target).value)">
+              <option value="" [selected]="!memberSelection()">Chosen by members and admins</option>
+              @for (option of listMemberSelections; track option.key) {
+                <option [value]="option.key" [selected]="option.key === memberSelection()">{{ option.label }}</option>
+              }
+            </select>
+            @if (memberSelection()) {
+              <div class="form-text">Updated every time the Brevo mailing lists are updated.</div>
+            }
           </div>
         </div>
         @if (retrospectivePending) {
@@ -140,7 +159,7 @@ import { booleanOf } from "../../../../functions/strings";
                 @if (retrospectivePreview.changes.length > 0) {
                   <app-brevo-button button [title]="retrospectiveApplyTitle()" [loading]="retrospectiveBusy"
                                     [disabled]="retrospectiveBusy" (click)="applyToExistingMembers()"/>
-                  <app-brevo-button class="ms-2" button title="New members only" [disabled]="retrospectiveBusy"
+                  <app-brevo-button class="ms-2" button [title]="selectionPreview ? 'Later' : 'New members only'" [disabled]="retrospectiveBusy"
                                     (click)="declineRetrospectiveApply()"/>
                 } @else {
                   <app-brevo-button button title="Understood" [disabled]="retrospectiveBusy"
@@ -190,6 +209,8 @@ export class MailListSettingsComponent implements OnInit, OnChanges {
   public retrospectivePreview: RetrospectiveApplyPreview;
   public retrospectiveBusy = false;
   public retrospectivePending = false;
+  public selectionPreview = false;
+  protected readonly listMemberSelections: RecipientPreFilter[] = RECIPIENT_PRE_FILTERS.filter(option => LIST_MEMBER_SELECTIONS.includes(option.key));
 
   ngOnInit() {
     this.logger.info("constructed with list", this.list);
@@ -352,13 +373,19 @@ export class MailListSettingsComponent implements OnInit, OnChanges {
   }
 
   retrospectiveHeading(): string {
-    return this.nothingToApply() ? "No existing members can be changed" : "Apply this setting to existing members?";
+    if (this.selectionPreview) {
+      return this.nothingToApply() ? "List already up to date" : "Update this list now?";
+    } else {
+      return this.nothingToApply() ? "No existing members can be changed" : "Apply this setting to existing members?";
+    }
   }
 
   retrospectiveMessage(): string {
     const subscribing = this.retrospectivePreview?.subscribingCount || 0;
     const unsubscribing = this.retrospectivePreview?.unsubscribingCount || 0;
-    if (this.nothingToApply()) {
+    if (this.selectionPreview) {
+      return this.selectionMessage(subscribing, unsubscribing);
+    } else if (this.nothingToApply()) {
       return `The ${this.list?.name} setting is saved and applies to new members from now on. No existing member can be changed by it, as every one of them has an unsubscribe on record.`;
     } else {
       const wording = [
@@ -366,6 +393,45 @@ export class MailListSettingsComponent implements OnInit, OnChanges {
         unsubscribing > 0 ? `unsubscribe ${this.stringUtilsService.pluraliseWithCount(unsubscribing, "existing member")}` : null
       ].filter(item => !!item).join(" and ");
       return `The ${this.list?.name} setting is saved. It applies to new members from now on. Apply it to existing members too? This would ${wording}.`;
+    }
+  }
+
+  private selectionMessage(subscribing: number, unsubscribing: number): string {
+    const selection = this.memberSelectionLabel();
+    if (this.nothingToApply()) {
+      return `${this.list?.name} already holds every member in ${selection} who can be subscribed.`;
+    } else {
+      const wording = [
+        subscribing > 0 ? `subscribe ${this.stringUtilsService.pluraliseWithCount(subscribing, "member")}` : null,
+        unsubscribing > 0 ? `unsubscribe ${this.stringUtilsService.pluraliseWithCount(unsubscribing, "member")}` : null
+      ].filter(item => !!item).join(" and ");
+      return `${this.list?.name} now holds ${selection}. Update it now? This would ${wording}. Otherwise it is updated the next time the Brevo mailing lists are updated.`;
+    }
+  }
+
+  memberSelectionLabel(): string {
+    return this.listMemberSelections.find(option => option.key === this.memberSelection())?.label?.toLowerCase() || "the chosen members";
+  }
+
+  memberSelection(): MemberSelection | null {
+    return this.listSetting()?.memberSelection || null;
+  }
+
+  async memberSelectionChange(value: string): Promise<void> {
+    const selection = LIST_MEMBER_SELECTIONS.find(item => item === value) || null;
+    const listSetting = this.listSetting();
+    listSetting.memberSelection = selection;
+    if (selection) {
+      listSetting.autoSubscribeNewMembers = false;
+      listSetting.requiresMemberEmailMarketingConsent = false;
+      listSetting.memberSubscribable = false;
+    }
+    this.persistListSettings();
+    this.retrospectivePreview = null;
+    this.retrospectivePending = false;
+    this.selectionPreview = false;
+    if (selection) {
+      this.offerRetrospectiveApply();
     }
   }
 
@@ -381,15 +447,22 @@ export class MailListSettingsComponent implements OnInit, OnChanges {
   }
 
   retrospectiveApplyTitle(): string {
-    const members = this.stringUtilsService.pluraliseWithCount(this.retrospectivePreview?.changes?.length, "existing member");
-    return this.retrospectiveBusy ? `Applying to ${members}` : `Apply to ${members}`;
+    if (this.selectionPreview) {
+      const changing = this.stringUtilsService.pluraliseWithCount(this.retrospectivePreview?.changes?.length, "member");
+      return this.retrospectiveBusy ? `Updating ${changing}` : `Update ${changing}`;
+    } else {
+      const members = this.stringUtilsService.pluraliseWithCount(this.retrospectivePreview?.changes?.length, "existing member");
+      return this.retrospectiveBusy ? `Applying to ${members}` : `Apply to ${members}`;
+    }
   }
 
   async applyToExistingMembers(): Promise<void> {
     this.retrospectiveBusy = true;
     this.notify.hide();
     try {
-      const changedMembers = this.mailListUpdaterService.applyRetrospective(this.retrospectivePreview);
+      const changedMembers = this.selectionPreview
+        ? this.mailListUpdaterService.applyListSelection(this.retrospectivePreview)
+        : this.mailListUpdaterService.applyRetrospective(this.retrospectivePreview);
       await this.mailListUpdaterService.saveAndSyncChanges(this.notify, changedMembers, this.members);
       this.notify.success({
         title: "List subscriptions",
@@ -407,7 +480,9 @@ export class MailListSettingsComponent implements OnInit, OnChanges {
   declineRetrospectiveApply(): void {
     this.notify.success({
       title: "List subscriptions",
-      message: `${this.list?.name} setting saved. Existing members were left unchanged.`
+      message: this.selectionPreview
+        ? `${this.list?.name} setting saved. The list is updated the next time the Brevo mailing lists are updated.`
+        : `${this.list?.name} setting saved. Existing members were left unchanged.`
     });
     this.retrospectivePreview = null;
   }
@@ -416,12 +491,33 @@ export class MailListSettingsComponent implements OnInit, OnChanges {
     if (!this.membersLoaded) {
       this.retrospectivePreview = null;
       this.retrospectivePending = true;
+    } else if (this.memberSelection()) {
+      void this.offerListSelectionApply();
     } else {
+      this.selectionPreview = false;
       const preview = this.mailListUpdaterService.retrospectivePreview(this.list, this.listSetting(), this.members);
       const worthReporting = preview.changes.length > 0 || preview.keptUnsubscribedCount > 0;
       this.retrospectivePreview = worthReporting ? preview : null;
       this.logger.info("offerRetrospectiveApply for", this.list?.name, "changes:", preview.changes.length,
         "kept unsubscribed:", preview.keptUnsubscribedCount);
+    }
+  }
+
+  private async offerListSelectionApply(): Promise<void> {
+    const selection = this.memberSelection();
+    this.retrospectiveBusy = true;
+    try {
+      const preview = await this.mailListUpdaterService.listSelectionPreviewFor(this.listSetting(), this.members);
+      if (selection === this.memberSelection()) {
+        this.selectionPreview = true;
+        this.retrospectivePreview = preview;
+        this.logger.info("offerListSelectionApply for", this.list?.name, "changes:", preview.changes.length, "kept unsubscribed:", preview.keptUnsubscribedCount);
+      }
+    } catch (error) {
+      this.logger.error("offerListSelectionApply failed", error);
+      this.notify.error({title: "List subscriptions", message: error});
+    } finally {
+      this.retrospectiveBusy = false;
     }
   }
 

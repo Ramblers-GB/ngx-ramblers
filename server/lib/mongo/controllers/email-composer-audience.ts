@@ -9,15 +9,20 @@ import { notificationConfig } from "../models/notification-config";
 import { memberEmailSend } from "../models/member-email-send";
 import * as config from "./config";
 import { memberBulkLoadDateMapValue } from "./member-bulk-load-audit";
+import { latestLogins } from "./member-auth-audit";
+import { walkLeaderList } from "./extended-group-event";
+import { configuredSalesforce } from "../../salesforce/salesforce-config";
+import { walkLeaderSource } from "../../../../projects/ngx-ramblers/src/app/functions/member-walk-leading";
 import { audienceQuery, emailableGroupMemberQuery, filterSelectionQueries, sendBlockReasonQuery } from "./email-composer-audience-queries";
 import { ConfigKey } from "../../../../projects/ngx-ramblers/src/app/models/config.model";
-import { Member, MemberBulkLoadDateMap, MemberCookie } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
-import { BULK_LOAD_MEMBER_SELECTIONS, MemberSelection, NotificationConfig } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
+import { Member, MemberBulkLoadDateMap, MemberCookie, WalkLeaderSource } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
+import { BULK_LOAD_MEMBER_SELECTIONS, LIST_MEMBER_SELECTIONS, LOGIN_MEMBER_SELECTIONS, MemberSelection, NotificationConfig } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import {
   COMPOSER_AUDIENCE_MAX_PAGE_SIZE,
   COMPOSER_MEMBER_FIELDS,
   COMPOSER_MEMBER_LOOKUP_LIMIT,
   COMPOSER_MEMBER_SEARCH_LIMIT,
+  ComposerAudienceScope,
   ComposerAudienceDefinition,
   ComposerAudiencePageRequest,
   ComposerAudienceSortField,
@@ -26,6 +31,8 @@ import {
   ComposerListCount,
   ComposerMemberLookupRequest,
   ComposerMemberSearchResult,
+  MemberSelectionContext,
+  WalkLeaderSelection,
   MemberSelectionWindow,
   MemberSendBlockReason,
   MemberSendRules,
@@ -34,6 +41,7 @@ import {
 import { audienceRow, memberSelectionWindow, priorSendExclusionApplies } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer-audience";
 import { emailComposerAllowed } from "../../../../projects/ngx-ramblers/src/app/functions/member-send-eligibility";
 import { memberDisambiguatedLabel, memberFullName } from "../../../../projects/ngx-ramblers/src/app/functions/member-names";
+import { lastLoginIndex, lastLoginTimeFor } from "../../../../projects/ngx-ramblers/src/app/functions/member-latest-login";
 
 const debugLog: debug.Debugger = debug(envConfig.logNamespace("email-composer-audience"));
 
@@ -94,6 +102,38 @@ async function bulkLoadDateMapFor(preFilterKey: MemberSelection | null | undefin
   return BULK_LOAD_MEMBER_SELECTIONS.includes(preFilterKey) ? memberBulkLoadDateMapValue() : null;
 }
 
+async function lastLoginTimesFor(preFilterKey: MemberSelection | null | undefined): Promise<Record<string, number> | null> {
+  if (LOGIN_MEMBER_SELECTIONS.includes(preFilterKey)) {
+    const [logins, members] = await Promise.all([
+      latestLogins(),
+      member.find({groupMember: true}, {_id: 1, userName: 1}).lean<{_id: unknown; userName?: string}[]>().exec()
+    ]);
+    const index = lastLoginIndex(logins);
+    return members.reduce((times, document) => {
+      const loginTime = lastLoginTimeFor({id: String(document._id), userName: document.userName}, index);
+      return isNumber(loginTime) ? {...times, [String(document._id)]: loginTime} : times;
+    }, {} as Record<string, number>);
+  } else {
+    return null;
+  }
+}
+
+async function walkLeadersFor(preFilterKey: MemberSelection | null | undefined): Promise<WalkLeaderSelection | null> {
+  if (preFilterKey === MemberSelection.WALK_LEADERS) {
+    const salesforce = await configuredSalesforce();
+    const source = walkLeaderSource(salesforce?.enabled);
+    const ids = source === WalkLeaderSource.WALKS_PROGRAMME ? (await walkLeaderList({})).map(leader => leader.id) : [];
+    return {source, ids};
+  } else {
+    return null;
+  }
+}
+
+async function selectionContextFor(preFilterKey: MemberSelection | null | undefined): Promise<MemberSelectionContext> {
+  const [bulkLoadDateMap, lastLoginTimes, walkLeaders] = await Promise.all([bulkLoadDateMapFor(preFilterKey), lastLoginTimesFor(preFilterKey), walkLeadersFor(preFilterKey)]);
+  return {bulkLoadDateMap, lastLoginTimes, walkLeaders};
+}
+
 async function memberIdsMatching(query: object): Promise<string[]> {
   const documents = await member.find(query, {_id: 1}).sort(NAME_SORT).lean<{_id: unknown}[]>().exec();
   return documents.map(document => String(document._id));
@@ -101,8 +141,8 @@ async function memberIdsMatching(query: object): Promise<string[]> {
 
 async function audienceContext(definition: ComposerAudienceDefinition): Promise<{query: object; rules: MemberSendRules}> {
   const notification = await notificationFor(definition.notificationConfigId);
-  const [bulkLoadDateMap, rules] = await Promise.all([bulkLoadDateMapFor(definition.preFilterKey), sendRules(definition, notification)]);
-  return {query: audienceQuery(definition, selectionWindow(notification), bulkLoadDateMap), rules};
+  const [selectionContext, rules] = await Promise.all([selectionContextFor(definition.preFilterKey), sendRules(definition, notification)]);
+  return {query: audienceQuery(definition, selectionWindow(notification), selectionContext), rules};
 }
 
 export async function summary(req: Request, res: Response): Promise<void> {
@@ -149,6 +189,26 @@ export async function memberIdsForAudience(definition: ComposerAudienceDefinitio
   return memberIdsMatching(query);
 }
 
+export function requireListSelectionAccess(req: Request, res: Response, next: NextFunction): void {
+  const user = req.user as MemberCookie;
+  if (emailComposerAllowed(user) || user?.memberAdmin) {
+    next();
+  } else {
+    res.status(403).json({error: "Member admin access required"});
+  }
+}
+
+export async function listSelectionMemberIds(req: Request, res: Response): Promise<void> {
+  await respond(res, "listSelectionMemberIds", async () => {
+    const selection = req.body.selection as MemberSelection;
+    if (LIST_MEMBER_SELECTIONS.includes(selection)) {
+      return memberIdsForAudience({scope: ComposerAudienceScope.MEMBER_FILTER, recipientMode: RecipientMode.SELECTED_MEMBERS, preFilterKey: selection});
+    } else {
+      throw new Error(`${selection} cannot be used to keep a mailing list up to date`);
+    }
+  });
+}
+
 export async function audienceMemberIds(req: Request, res: Response): Promise<void> {
   await respond(res, "audienceMemberIds", async () => {
     return memberIdsForAudience(req.body.definition as ComposerAudienceDefinition);
@@ -185,12 +245,12 @@ async function priorSendDates(notificationConfigId: string | null | undefined): 
 export async function filterSelectionFor(request: ComposerFilterSelectionRequest): Promise<ComposerFilterSelection> {
   const notification = await notificationFor(request.notificationConfigId);
   const exclusionApplies = priorSendExclusionApplies(notification, request.preFilterKey ?? null);
-  const [bulkLoadDateMap, rules, sentDates] = await Promise.all([
-    bulkLoadDateMapFor(request.preFilterKey),
+  const [selectionContext, rules, sentDates] = await Promise.all([
+    selectionContextFor(request.preFilterKey),
     sendRules(request, notification),
     exclusionApplies ? priorSendDates(request.notificationConfigId) : Promise.resolve(new Map<string, number>())
   ]);
-  const {candidates, available, matching} = filterSelectionQueries(request, notification, rules, selectionWindow(notification), bulkLoadDateMap);
+  const {candidates, available, matching} = filterSelectionQueries(request, notification, rules, selectionWindow(notification), selectionContext);
   const sentIds = validIds([...sentDates.keys()]);
   const keepIds = validIds(request.keepMemberIds);
   const [candidateCount, memberIds, alreadySent, keptMemberIds] = await Promise.all([

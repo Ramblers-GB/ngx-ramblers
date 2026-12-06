@@ -1,5 +1,5 @@
 import { inject, Injectable } from "@angular/core";
-import { applyAutoSubscribeDefaults, initialiseSubscriptionsFromLists, mailContextFrom, marketingConsentBlocksSubscribeToList, setSubscription, subscriptionFor, unsubscribeFromAllLists } from "../../functions/mail-subscription-defaults";
+import { applyAutoSubscribeDefaults, initialiseSubscriptionsFromLists, mailContextFrom, marketingConsentBlocksSubscribeToList, setSelectionSubscription, setSubscription, subscriptionFor, unsubscribeFromAllLists } from "../../functions/mail-subscription-defaults";
 import { MemberApplyMailContext } from "../../models/member-bulk-apply.model";
 import { fullyUnsubscribedAt, listUnsubscribedAt, memberSubscribedToAnyList, memberSubscribedToList } from "../../functions/member-send-eligibility";
 import { HttpClient } from "@angular/common/http";
@@ -37,6 +37,7 @@ import {
   CreateContactRequest,
   CreateContactRequestWithAttributes,
   CreateContactRequestWithObjectAttributes,
+  LIST_MEMBER_SELECTIONS,
   ListInfo,
   ListSetting,
   MailListAudit,
@@ -62,6 +63,7 @@ import { BroadcastService } from "../broadcast-service";
 import { NamedEvent, NamedEventType } from "../../models/broadcast.model";
 import { MessageType, ProgressResponse } from "../../models/websocket.model";
 import { WebSocketClientService } from "../websockets/websocket-client.service";
+import { EmailComposerAudienceService } from "../email-composer/email-composer-audience.service";
 import { Subscription } from "rxjs";
 
 
@@ -87,6 +89,7 @@ export class MailListUpdaterService {
   private mailListAuditService: MailListAuditService = inject(MailListAuditService);
   private stringUtils: StringUtilsService = inject(StringUtilsService);
   private webSocketClientService = inject(WebSocketClientService);
+  private emailComposerAudienceService = inject(EmailComposerAudienceService);
   loggerFactory: LoggerFactory = inject(LoggerFactory);
   private logger = this.loggerFactory.createLogger("MailListUpdaterService", NgxLoggerLevel.ERROR);
 
@@ -102,6 +105,7 @@ export class MailListUpdaterService {
     this.pendingMailListAudits = [];
     this.logger.info("updateMailLists:members:", members);
     if (this.mailMessagingConfig?.mailConfig?.allowSendCampaign) {
+      await this.bringSelectionListsUpToDate(notify, members);
       const membersRequiringSync: Member[] = members.filter(member => this.memberRequiresBrevoSync(member));
       this.logger.info("updateMailLists:", this.stringUtils.pluraliseWithCount(membersRequiringSync.length, "member"), "with changed local data; reconciling Brevo against the NGX database");
       notify.progress({
@@ -719,6 +723,59 @@ export class MailListUpdaterService {
       unsubscribingCount: changes.filter(change => !change.subscribed).length,
       keptUnsubscribedCount: wanted.length - changes.length
     };
+  }
+
+  public selectionListSettings(): ListSetting[] {
+    const brevoListIds: number[] = (this.mailMessagingConfig?.brevo?.lists?.lists ?? []).map(list => list.id);
+    return (this.mailMessagingConfig?.mailConfig?.listSettings ?? [])
+      .filter(listSetting => LIST_MEMBER_SELECTIONS.includes(listSetting?.memberSelection) && brevoListIds.includes(listSetting.id));
+  }
+
+  public listSelectionPreview(list: ListInfo, members: Member[], matchingMemberIds: string[]): RetrospectiveApplyPreview {
+    const matching = new Set(matchingMemberIds);
+    const wanted: RetrospectiveApplyChange[] = members
+      .filter(member => matching.has(member.id) !== this.subscribedToList(member, list?.id))
+      .map(member => ({member, subscribed: matching.has(member.id)}));
+    const kept: RetrospectiveApplyChange[] = wanted.filter(change => this.keptUnsubscribed(change, list) || (change.subscribed && isNumber(fullyUnsubscribedAt(change.member))));
+    const changes: RetrospectiveApplyChange[] = wanted
+      .filter(change => !kept.includes(change))
+      .filter(change => !change.subscribed || (!change.member.emailBlock && !this.marketingConsentBlocksSubscribeToList(change.member, list?.id)));
+    this.logger.info("listSelectionPreview for list", list?.name, "produced", changes.length, "changes and kept", kept.length, "members unsubscribed");
+    return {
+      listId: list?.id,
+      listName: list?.name,
+      changes,
+      subscribingCount: changes.filter(change => change.subscribed).length,
+      unsubscribingCount: changes.filter(change => !change.subscribed).length,
+      keptUnsubscribedCount: kept.length
+    };
+  }
+
+  public applyListSelection(preview: RetrospectiveApplyPreview): Member[] {
+    return preview.changes.map(change => {
+      setSelectionSubscription(change.member, preview.listId, change.subscribed);
+      return change.member;
+    });
+  }
+
+  public async listSelectionPreviewFor(listSetting: ListSetting, members: Member[]): Promise<RetrospectiveApplyPreview> {
+    const matchingMemberIds: string[] = await this.emailComposerAudienceService.listSelectionMemberIds(listSetting.memberSelection);
+    return this.listSelectionPreview({id: listSetting.id, name: listSetting.name} as ListInfo, members, matchingMemberIds);
+  }
+
+  private async bringSelectionListsUpToDate(notify: AlertInstance, members: Member[]): Promise<void> {
+    const listSettings: ListSetting[] = this.selectionListSettings();
+    const changedMembers: Member[] = await listSettings.reduce<Promise<Member[]>>(async (previous, listSetting) => {
+      const changedSoFar = await previous;
+      notify.progress({title: "Brevo updates", message: `Finding members for ${listSetting.name || "list " + listSetting.id}`}, true);
+      const preview = await this.listSelectionPreviewFor(listSetting, members);
+      return [...changedSoFar, ...this.applyListSelection(preview)];
+    }, Promise.resolve([]));
+    const uniqueChangedMembers: Member[] = Array.from(new Set(changedMembers));
+    if (uniqueChangedMembers.length > 0) {
+      notify.progress({title: "Brevo updates", message: `Saving list changes for ${this.stringUtils.pluraliseWithCount(uniqueChangedMembers.length, "member")}`}, true);
+      await this.memberService.createOrUpdateAll(uniqueChangedMembers);
+    }
   }
 
   private keptUnsubscribed(change: RetrospectiveApplyChange, list: ListInfo): boolean {

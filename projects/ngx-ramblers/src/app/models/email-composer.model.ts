@@ -1,4 +1,4 @@
-import { Member, MemberFilterSelection } from "./member.model";
+import { Member, MemberBulkLoadDateMap, MemberFilterSelection, WalkLeaderSource } from "./member.model";
 import {
   BrandingMode,
   EmailAddress,
@@ -381,7 +381,13 @@ export const RECIPIENT_PRE_FILTERS: RecipientPreFilter[] = [
   { key: MemberSelection.RECENTLY_ADDED, label: "Recently added" },
   { key: MemberSelection.ADDED_IN_LAST_BULK_LOAD_MEMBERS, label: "Added in last bulk load" },
   { key: MemberSelection.MISSING_FROM_BULK_LOAD_MEMBERS, label: "Missing from bulk load" },
-  { key: MemberSelection.EXPIRED_MEMBERS, label: "Expired members" }
+  { key: MemberSelection.EXPIRED_MEMBERS, label: "Expired members" },
+  { key: MemberSelection.OPTED_OUT_ON_MAILING_LIST, label: "Opted out but on a mailing list" },
+  { key: MemberSelection.NOT_ON_ANY_MAILING_LIST, label: "Not on any mailing list" },
+  { key: MemberSelection.NEVER_LOGGED_IN, label: "Never logged in" },
+  { key: MemberSelection.NOT_LOGGED_IN_RECENTLY, label: "Not logged in recently" },
+  { key: MemberSelection.PROFILE_NOT_CONFIRMED, label: "Profile not confirmed" },
+  { key: MemberSelection.WALK_LEADERS, label: "Walk leaders" }
 ];
 
 export interface ArticleBlockImage {
@@ -1106,6 +1112,17 @@ export interface MemberSelectionWindow {
   noDateFilter: boolean;
   windowStart: number;
   today: number;
+}
+
+export interface WalkLeaderSelection {
+  source: WalkLeaderSource;
+  ids: string[];
+}
+
+export interface MemberSelectionContext {
+  bulkLoadDateMap: MemberBulkLoadDateMap | null;
+  lastLoginTimes: Record<string, number> | null;
+  walkLeaders: WalkLeaderSelection | null;
 }
 
 export enum ComposerAudienceScope {

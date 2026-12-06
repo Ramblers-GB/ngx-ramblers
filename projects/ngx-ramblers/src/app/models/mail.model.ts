@@ -162,9 +162,21 @@ export enum MemberSelection {
   MISSING_FROM_BULK_LOAD_MEMBERS = "missing-from-bulk-load-members",
   EXPIRED_MEMBERS = "expired-members",
   MAILING_LIST = "mailing-list",
+  OPTED_OUT_ON_MAILING_LIST = "opted-out-but-on-a-mailing-list",
+  NOT_ON_ANY_MAILING_LIST = "not-on-any-mailing-list",
+  NEVER_LOGGED_IN = "never-logged-in",
+  NOT_LOGGED_IN_RECENTLY = "not-logged-in-recently",
+  PROFILE_NOT_CONFIRMED = "profile-not-confirmed",
+  WALK_LEADERS = "walk-leaders",
 }
 
 export const BULK_LOAD_MEMBER_SELECTIONS: MemberSelection[] = [MemberSelection.ADDED_IN_LAST_BULK_LOAD_MEMBERS, MemberSelection.MISSING_FROM_BULK_LOAD_MEMBERS];
+
+export const LOGIN_MEMBER_SELECTIONS: MemberSelection[] = [MemberSelection.NEVER_LOGGED_IN, MemberSelection.NOT_LOGGED_IN_RECENTLY];
+
+export const LIST_MEMBER_SELECTIONS: MemberSelection[] = [MemberSelection.WALK_LEADERS, MemberSelection.NEVER_LOGGED_IN, MemberSelection.PROFILE_NOT_CONFIRMED];
+
+export const WINDOWED_MEMBER_SELECTIONS: MemberSelection[] = [MemberSelection.RECENTLY_ADDED, MemberSelection.EXPIRED_MEMBERS, MemberSelection.MISSING_FROM_BULK_LOAD_MEMBERS, MemberSelection.NOT_LOGGED_IN_RECENTLY];
 
 export enum WorkflowAction {
   GENERATE_GROUP_MEMBER_PASSWORD_RESET_ID = "generate-group-member-password-reset-id",
@@ -1671,6 +1683,7 @@ export interface ListSetting {
   memberSubscribable: boolean;
   autoSubscribeNewMembers: boolean;
   requiresMemberEmailMarketingConsent: boolean;
+  memberSelection?: MemberSelection | null;
   id: number;
   name?: string;
 }

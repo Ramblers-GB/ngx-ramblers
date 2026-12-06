@@ -1,6 +1,6 @@
 import express from "express";
 import * as authConfig from "../../auth/auth-config";
-import { audienceMemberIds, filterSelection, listCounts, membersByReference, memberSearch, page, requireEmailComposer, summary } from "../controllers/email-composer-audience";
+import { audienceMemberIds, filterSelection, listCounts, listSelectionMemberIds, membersByReference, memberSearch, page, requireEmailComposer, requireListSelectionAccess, summary } from "../controllers/email-composer-audience";
 
 const router = express.Router();
 
@@ -11,5 +11,6 @@ router.get("/list-counts", authConfig.authenticate(), requireEmailComposer, list
 router.post("/selection", authConfig.authenticate(), requireEmailComposer, filterSelection);
 router.post("/member-ids", authConfig.authenticate(), requireEmailComposer, audienceMemberIds);
 router.post("/members", authConfig.authenticate(), requireEmailComposer, membersByReference);
+router.post("/list-selection-member-ids", authConfig.authenticate(), requireListSelectionAccess, listSelectionMemberIds);
 
 export const emailComposerAudienceRoutes = router;

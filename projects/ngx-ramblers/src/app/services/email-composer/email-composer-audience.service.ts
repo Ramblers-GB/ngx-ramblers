@@ -17,6 +17,7 @@ import {
   ComposerMemberSearchResponse,
   ComposerMemberSearchResult
 } from "../../models/email-composer.model";
+import { MemberSelection } from "../../models/mail.model";
 import { Member } from "../../models/member.model";
 import { CommonDataService } from "../common-data-service";
 import { Logger, LoggerFactory } from "../logger-factory.service";
@@ -47,6 +48,11 @@ export class EmailComposerAudienceService {
 
   async memberIds(definition: ComposerAudienceDefinition): Promise<string[]> {
     const apiResponse = await this.commonDataService.responseFrom(this.logger, this.http.post<ComposerMemberIdsResponse>(`${this.BASE_URL}/member-ids`, {definition}));
+    return apiResponse.response ?? [];
+  }
+
+  async listSelectionMemberIds(selection: MemberSelection): Promise<string[]> {
+    const apiResponse = await this.commonDataService.responseFrom(this.logger, this.http.post<ComposerMemberIdsResponse>(`${this.BASE_URL}/list-selection-member-ids`, {selection}));
     return apiResponse.response ?? [];
   }
 

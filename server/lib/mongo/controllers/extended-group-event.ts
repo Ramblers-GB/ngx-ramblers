@@ -10,7 +10,9 @@ import { ApiAction } from "../../../../projects/ngx-ramblers/src/app/models/api-
 import {
   DocumentField,
   EventField,
-  GroupEventField
+  GroupEventField,
+  WalkLeaderLabelRecord,
+  WalkLeaderRange
 } from "../../../../projects/ngx-ramblers/src/app/models/walk.model";
 import { isMongoIdString, parseError } from "./transforms";
 import { convertTitleToSlug, toKebabCase } from "../../../../projects/ngx-ramblers/src/app/functions/strings";
@@ -98,191 +100,196 @@ export async function count(req: Request, res: Response) {
   }
 }
 
+export async function walkLeaderList(range: WalkLeaderRange): Promise<WalkLeaderLabelRecord[]> {
+  const filters: any[] = [
+    {
+      $or: [
+        {
+          [EventField.CONTACT_DETAILS_MEMBER_ID]: { $exists: true, $ne: null }
+        },
+        {
+          [GroupEventField.WALK_LEADER_ID]: { $exists: true, $ne: null }
+        },
+        {
+          [GroupEventField.WALK_LEADER_NAME]: { $exists: true, $nin: [null, ""] }
+        }
+      ]
+    },
+    LOCAL_ACTIVE_FILTER
+  ];
+  const parseDateValue = (value: string): string | undefined => {
+    if (isEmpty(value)) {
+      return undefined;
+    }
+    try {
+      return dateTimeFromIso(value).toISO();
+    } catch (error) {
+      controller.errorDebugLog("queryWalkLeaders: failed to parse date:", value, error);
+      return undefined;
+    }
+  };
+  const dateFrom = parseDateValue(range.dateFrom);
+  const dateTo = parseDateValue(range.dateTo);
+  if (dateFrom) {
+    filters.push({
+      [GroupEventField.START_DATE]: {$gte: dateFrom}
+    });
+  }
+  if (dateTo) {
+    filters.push({
+      [GroupEventField.START_DATE]: {$lte: dateTo}
+    });
+  }
+  const matchStage = filters.length === 1 ? filters[0] : { $and: filters };
+
+
+  function isValidMemberId(id: string, source: string): boolean {
+    const hasValue = !isEmpty(id) && isString(id);
+    const isLocalMongoId = isMongoIdString(id);
+    const isPurelyNumeric = /^\d+$/.test(id);
+
+    if (source === EventSource.LOCAL) {
+      return hasValue && isLocalMongoId;
+    } else {
+      return hasValue && !isPurelyNumeric;
+    }
+  }
+
+  const grouped = await extendedGroupEvent.aggregate([
+    { $match: matchStage },
+    {
+      $project: {
+        source: `$${DocumentField.SOURCE}`,
+        groupCode: `$${GroupEventField.GROUP_CODE}`,
+        groupName: `$${GroupEventField.GROUP_NAME}`,
+        contactMemberId: `$${EventField.CONTACT_DETAILS_MEMBER_ID}`,
+        contactDisplayName: `$${EventField.CONTACT_DETAILS_DISPLAY_NAME}`,
+        contactId: `$${EventField.CONTACT_DETAILS_CONTACT_ID}`,
+        walkLeaderId: `$${GroupEventField.WALK_LEADER_ID}`,
+        walkLeaderName: `$${GroupEventField.WALK_LEADER_NAME}`,
+        walkLeaderTelephone: "$groupEvent.walk_leader.telephone"
+      }
+    },
+    {
+      $group: {
+        _id: null,
+        contacts: {
+          $push: {
+            $cond: [
+              { $and: [
+                  {$ne: ["$contactMemberId", null]},
+                  {$ne: ["$contactMemberId", ""]}
+              ]},
+              {
+                id: "$contactMemberId",
+                displayName: "$contactDisplayName",
+                source: "$source"
+              },
+              null
+            ]
+          }
+        },
+        walkLeaders: {
+          $push: {
+            $cond: [
+              { $and: [
+                  {$ne: ["$source", EventSource.LOCAL]},
+                  { $or: [
+                      { $and: [{$ne: ["$walkLeaderId", null]}, {$ne: ["$walkLeaderId", ""]}] },
+                      { $and: [{$ne: ["$walkLeaderName", null]}, {$ne: ["$walkLeaderName", ""]}] }
+                  ]}
+              ]},
+              {
+                id: {
+                  $concat: [
+                    { $ifNull: ["$groupCode", ""] },
+                    "-",
+                    {
+                      $ifNull: [
+                        { $cond: [{ $and: [{$ne: ["$walkLeaderId", null]}, {$ne: ["$walkLeaderId", ""]}] }, "$walkLeaderId", null] },
+                        { $cond: [{ $and: [{$ne: ["$walkLeaderTelephone", null]}, {$ne: ["$walkLeaderTelephone", ""]}] }, "$walkLeaderTelephone", "$walkLeaderName"] }
+                      ]
+                    }
+                  ]
+                },
+                displayName: "$walkLeaderName",
+                groupCode: "$groupCode",
+                groupName: "$groupName",
+                source: "$source"
+              },
+              null
+            ]
+          }
+        }
+      }
+    },
+    { $project: { allLeaders: { $concatArrays: ["$contacts", "$walkLeaders"] } } },
+    { $unwind: "$allLeaders" },
+    { $match: { "allLeaders.id": { $ne: null } } },
+    {
+      $group: {
+        _id: "$allLeaders.id",
+        displayNames: { $addToSet: "$allLeaders.displayName" },
+        id: {$first: "$allLeaders.id"},
+        source: {$first: "$allLeaders.source"},
+        groupCode: {$first: "$allLeaders.groupCode"},
+        groupName: {$first: "$allLeaders.groupName"}
+      }
+    }
+  ]);
+  debugLog("queryWalkLeaders: aggregation returned", grouped?.length || 0, "results");
+  const filteredItems = (grouped || [])
+    .filter(item => !isEmpty(item?._id) && isValidMemberId(item._id, item.source));
+
+  const config = await systemConfig();
+  const configuredGroupCode = config?.group?.groupCode || "";
+  const isAreaMode = configuredGroupCode.length === 2;
+  const hasMultipleGroups = configuredGroupCode.includes(",");
+  const showGroupName = isAreaMode || hasMultipleGroups;
+  debugLog("queryWalkLeaders: configuredGroupCode:", configuredGroupCode, "isAreaMode:", isAreaMode, "hasMultipleGroups:", hasMultipleGroups, "showGroupName:", showGroupName);
+
+  function removeTrailingDot(name: string): string {
+    return name.replace(/\.$/, "");
+  }
+
+  const leaderMap = new Map<string, { label: string; allLabels: string[]; source: string }>();
+  filteredItems.forEach(item => {
+    const labels = (item.displayNames || [])
+      .map((name: string) => removeTrailingDot((name || "").trim()))
+      .filter((name: string) => name.length > 0);
+
+    if (labels.length === 0) {
+      labels.push(item._id);
+    }
+
+    const sortedLabels: string[] = labels.sort((a: string, b: string) => b.length - a.length);
+    let bestLabel = sortedLabels[0];
+    const uniqueLabels: string[] = [...new Set(sortedLabels)];
+    const finalId = isMongoIdString(item._id) ? item._id : toKebabCase(item._id);
+
+    if (showGroupName && item.source !== EventSource.LOCAL && item.groupName) {
+      bestLabel = `${bestLabel} (${item.groupName})`;
+    }
+
+    leaderMap.set(finalId, {
+      label: bestLabel,
+      allLabels: uniqueLabels,
+      source: item.source
+    });
+  });
+
+  const leaders = Array.from(leaderMap.entries()).map(([id, data]) => ({
+    id,
+    label: data.label,
+    allLabels: data.allLabels
+  }));
+  return leaders;
+}
+
 export async function queryWalkLeaders(req: Request, res: Response) {
   try {
     debugLog("queryWalkLeaders: query params:", req.query);
-    const filters: any[] = [
-      {
-        $or: [
-          {
-            [EventField.CONTACT_DETAILS_MEMBER_ID]: { $exists: true, $ne: null }
-          },
-          {
-            [GroupEventField.WALK_LEADER_ID]: { $exists: true, $ne: null }
-          },
-          {
-            [GroupEventField.WALK_LEADER_NAME]: { $exists: true, $nin: [null, ""] }
-          }
-        ]
-      },
-      LOCAL_ACTIVE_FILTER
-    ];
-    const parseDateValue = (value: string): string | undefined => {
-      if (isEmpty(value)) {
-        return undefined;
-      }
-      try {
-        return dateTimeFromIso(value).toISO();
-      } catch (error) {
-        controller.errorDebugLog("queryWalkLeaders: failed to parse date:", value, error);
-        return undefined;
-      }
-    };
-    const dateFrom = parseDateValue(req.query.dateFrom as string);
-    const dateTo = parseDateValue(req.query.dateTo as string);
-    if (dateFrom) {
-      filters.push({
-        [GroupEventField.START_DATE]: {$gte: dateFrom}
-      });
-    }
-    if (dateTo) {
-      filters.push({
-        [GroupEventField.START_DATE]: {$lte: dateTo}
-      });
-    }
-    const matchStage = filters.length === 1 ? filters[0] : { $and: filters };
-
-
-    function isValidMemberId(id: string, source: string): boolean {
-      const hasValue = !isEmpty(id) && isString(id);
-      const isLocalMongoId = isMongoIdString(id);
-      const isPurelyNumeric = /^\d+$/.test(id);
-
-      if (source === EventSource.LOCAL) {
-        return hasValue && isLocalMongoId;
-      } else {
-        return hasValue && !isPurelyNumeric;
-      }
-    }
-
-    const grouped = await extendedGroupEvent.aggregate([
-      { $match: matchStage },
-      {
-        $project: {
-          source: `$${DocumentField.SOURCE}`,
-          groupCode: `$${GroupEventField.GROUP_CODE}`,
-          groupName: `$${GroupEventField.GROUP_NAME}`,
-          contactMemberId: `$${EventField.CONTACT_DETAILS_MEMBER_ID}`,
-          contactDisplayName: `$${EventField.CONTACT_DETAILS_DISPLAY_NAME}`,
-          contactId: `$${EventField.CONTACT_DETAILS_CONTACT_ID}`,
-          walkLeaderId: `$${GroupEventField.WALK_LEADER_ID}`,
-          walkLeaderName: `$${GroupEventField.WALK_LEADER_NAME}`,
-          walkLeaderTelephone: "$groupEvent.walk_leader.telephone"
-        }
-      },
-      {
-        $group: {
-          _id: null,
-          contacts: {
-            $push: {
-              $cond: [
-                { $and: [
-                    {$ne: ["$contactMemberId", null]},
-                    {$ne: ["$contactMemberId", ""]}
-                ]},
-                {
-                  id: "$contactMemberId",
-                  displayName: "$contactDisplayName",
-                  source: "$source"
-                },
-                null
-              ]
-            }
-          },
-          walkLeaders: {
-            $push: {
-              $cond: [
-                { $and: [
-                    {$ne: ["$source", EventSource.LOCAL]},
-                    { $or: [
-                        { $and: [{$ne: ["$walkLeaderId", null]}, {$ne: ["$walkLeaderId", ""]}] },
-                        { $and: [{$ne: ["$walkLeaderName", null]}, {$ne: ["$walkLeaderName", ""]}] }
-                    ]}
-                ]},
-                {
-                  id: {
-                    $concat: [
-                      { $ifNull: ["$groupCode", ""] },
-                      "-",
-                      {
-                        $ifNull: [
-                          { $cond: [{ $and: [{$ne: ["$walkLeaderId", null]}, {$ne: ["$walkLeaderId", ""]}] }, "$walkLeaderId", null] },
-                          { $cond: [{ $and: [{$ne: ["$walkLeaderTelephone", null]}, {$ne: ["$walkLeaderTelephone", ""]}] }, "$walkLeaderTelephone", "$walkLeaderName"] }
-                        ]
-                      }
-                    ]
-                  },
-                  displayName: "$walkLeaderName",
-                  groupCode: "$groupCode",
-                  groupName: "$groupName",
-                  source: "$source"
-                },
-                null
-              ]
-            }
-          }
-        }
-      },
-      { $project: { allLeaders: { $concatArrays: ["$contacts", "$walkLeaders"] } } },
-      { $unwind: "$allLeaders" },
-      { $match: { "allLeaders.id": { $ne: null } } },
-      {
-        $group: {
-          _id: "$allLeaders.id",
-          displayNames: { $addToSet: "$allLeaders.displayName" },
-          id: {$first: "$allLeaders.id"},
-          source: {$first: "$allLeaders.source"},
-          groupCode: {$first: "$allLeaders.groupCode"},
-          groupName: {$first: "$allLeaders.groupName"}
-        }
-      }
-    ]);
-    debugLog("queryWalkLeaders: aggregation returned", grouped?.length || 0, "results");
-    const filteredItems = (grouped || [])
-      .filter(item => !isEmpty(item?._id) && isValidMemberId(item._id, item.source));
-
-    const config = await systemConfig();
-    const configuredGroupCode = config?.group?.groupCode || "";
-    const isAreaMode = configuredGroupCode.length === 2;
-    const hasMultipleGroups = configuredGroupCode.includes(",");
-    const showGroupName = isAreaMode || hasMultipleGroups;
-    debugLog("queryWalkLeaders: configuredGroupCode:", configuredGroupCode, "isAreaMode:", isAreaMode, "hasMultipleGroups:", hasMultipleGroups, "showGroupName:", showGroupName);
-
-    function removeTrailingDot(name: string): string {
-      return name.replace(/\.$/, "");
-    }
-
-    const leaderMap = new Map<string, { label: string; allLabels: string[]; source: string }>();
-    filteredItems.forEach(item => {
-      const labels = (item.displayNames || [])
-        .map((name: string) => removeTrailingDot((name || "").trim()))
-        .filter((name: string) => name.length > 0);
-
-      if (labels.length === 0) {
-        labels.push(item._id);
-      }
-
-      const sortedLabels: string[] = labels.sort((a: string, b: string) => b.length - a.length);
-      let bestLabel = sortedLabels[0];
-      const uniqueLabels: string[] = [...new Set(sortedLabels)];
-      const finalId = isMongoIdString(item._id) ? item._id : toKebabCase(item._id);
-
-      if (showGroupName && item.source !== EventSource.LOCAL && item.groupName) {
-        bestLabel = `${bestLabel} (${item.groupName})`;
-      }
-
-      leaderMap.set(finalId, {
-        label: bestLabel,
-        allLabels: uniqueLabels,
-        source: item.source
-      });
-    });
-
-    const leaders = Array.from(leaderMap.entries()).map(([id, data]) => ({
-      id,
-      label: data.label,
-      allLabels: data.allLabels
-    }));
+    const leaders = await walkLeaderList({dateFrom: req.query.dateFrom as string, dateTo: req.query.dateTo as string});
     const leaderIds = leaders.map(item => item.id);
     debugLog("queryWalkLeaders: returning", leaderIds.length, "leader IDs:", leaderIds);
     return res.status(200).json({

@@ -229,6 +229,11 @@ export interface WalkLeaderLabelRecord {
   allLabels?: string[];
 }
 
+export interface WalkLeaderRange {
+  dateFrom?: string;
+  dateTo?: string;
+}
+
 export interface WalkLeadersApiResponse extends ApiResponse {
   request: any;
   response?: WalkLeaderContact[];

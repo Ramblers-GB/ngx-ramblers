@@ -13,6 +13,7 @@ import {
   MemberSelection,
   NotificationConfig,
   OverrideEditorMode,
+  WINDOWED_MEMBER_SELECTIONS,
   overrideKeyToLabel,
   SendSmtpEmailParams,
   TemplateOverrideState,
@@ -441,7 +442,7 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                       </div>
                     </div>
                     <div class="col-sm-6">
-                      @if (notificationConfig.defaultMemberSelection !== MemberSelection.MAILING_LIST && notificationConfig.defaultMemberSelection !== MemberSelection.ADDED_IN_LAST_BULK_LOAD_MEMBERS) {
+                      @if (WINDOWED_MEMBER_SELECTIONS.includes(notificationConfig.defaultMemberSelection)) {
                         <app-duration-picker [(amount)]="notificationConfig.monthsInPast"
                                              [unit]="notificationConfig.timeUnit"
                                              (unitChange)="notificationConfig.timeUnit = $any($event)"
@@ -601,6 +602,7 @@ export class MailNotificationTemplateEditor implements OnInit, OnDestroy {
   protected readonly missingEmailContentIssue = MISSING_EMAIL_CONTENT_ISSUE;
 
   protected readonly MemberSelection = MemberSelection;
+  protected readonly WINDOWED_MEMBER_SELECTIONS = WINDOWED_MEMBER_SELECTIONS;
 
   protected readonly MailSettingsTab = MailSettingsTab;
 
