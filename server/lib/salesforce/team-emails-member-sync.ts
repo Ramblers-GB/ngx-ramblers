@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import debug from "debug";
 import { uniq, uniqBy } from "es-toolkit/compat";
 import { envConfig } from "../env-config/env-config";
@@ -9,6 +10,7 @@ import { filterSelectionFor } from "../mongo/controllers/email-composer-audience
 import { sendNotificationToMembersUnattended } from "../brevo/transactional-mail/batch-transactional-send";
 import { member } from "../mongo/models/member";
 import { memberBulkLoadAudit } from "../mongo/models/member-bulk-load-audit";
+import { memberUpdateAudit } from "../mongo/models/member-update-audit";
 import { teamEmailsSyncRun } from "../mongo/models/team-emails-sync-run";
 import { notificationConfig as notificationConfigModel } from "../mongo/models/notification-config";
 import * as transforms from "../mongo/controllers/transforms";
@@ -17,7 +19,7 @@ import { memberBulkLoadSessionDigest, recordMemberBulkLoadSummarySent } from "..
 import { memberBulkLoadDigestEmailMapped, sendMemberBulkLoadDigestEmailToUsualRecipients } from "../brevo/transactional-mail/send-member-bulk-load-digest-email";
 import { assertSendAllowed } from "../brevo/send-permission";
 import { memberBulkLoadDigestHasChanges } from "../../../projects/ngx-ramblers/src/app/functions/member-bulk-load-digest";
-import { MemberBulkLoadAudit, StatusMessage, SYSTEM_MEMBER_ID } from "../../../projects/ngx-ramblers/src/app/models/member.model";
+import { MemberAction, MemberBulkLoadAudit, StatusMessage, SYSTEM_MEMBER_ID } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { BatchSendEntryStatus, BatchSendStatus, RecipientMode } from "../../../projects/ngx-ramblers/src/app/models/email-composer.model";
 import {
   AUTOMATIC_REMOVAL_PROTECTING_PRIVILEGES,
@@ -111,8 +113,17 @@ function configSteps(configIds: string[], configs: NotificationConfig[]): TeamEm
   return uniqBy(chained, config => config.id).map(config => ({config, removesMembers: workflowRemovesRecipients(config)}));
 }
 
+async function memberIdsCreatedByMemberLoads(): Promise<mongoose.Types.ObjectId[]> {
+  const memberIds: string[] = await memberUpdateAudit.distinct("memberId", {memberAction: MemberAction.created}).exec();
+  return memberIds.filter(memberId => mongoose.isValidObjectId(memberId)).map(memberId => new mongoose.Types.ObjectId(memberId));
+}
+
 async function protectedMemberIds(): Promise<Set<string>> {
-  const documents: any[] = await member.find({$or: AUTOMATIC_REMOVAL_PROTECTING_PRIVILEGES.map(privilege => ({[privilege]: true}))}, {_id: 1}).lean().exec();
+  const createdByMemberLoads = await memberIdsCreatedByMemberLoads();
+  const documents: any[] = await member.find({$or: [
+    ...AUTOMATIC_REMOVAL_PROTECTING_PRIVILEGES.map(privilege => ({[privilege]: true})),
+    {_id: {$nin: createdByMemberLoads}}
+  ]}, {_id: 1}).lean().exec();
   return new Set(documents.map(document => document._id.toString()));
 }
 

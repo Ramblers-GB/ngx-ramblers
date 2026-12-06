@@ -49,7 +49,7 @@ import { AdminAlertEmailsComponent } from "./admin-alert-emails";
               <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
               <div>
                 <strong>Members will be removed automatically</strong>
-                <div>{{ removingConfigLabels().join(", ") }} removes members after sending. Members with admin or committee access are never removed automatically.</div>
+                <div>{{ removingConfigLabels().join(", ") }} removes members after sending. Members added by hand, and members with admin or committee access, are never removed automatically.</div>
               </div>
             </div>
           }
