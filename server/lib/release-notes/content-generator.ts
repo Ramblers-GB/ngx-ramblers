@@ -63,7 +63,7 @@ const TYPE_SUMMARIES: Record<string, { singular: string; plural?: string }> = {
 
 const TITLE_MAX_LENGTH = 90;
 const CAMERA_SUFFIX = " 📸";
-const entryLineRegex = /^-\s*\[(.+?)\]\((.+?)\)(\s*📸)?\s*$/;
+export const ENTRY_LINE_REGEX = /^-\s*\[(.+?)\]\(([^()\s]+)\)(\s*📸)?[\s)]*$/;
 const INTERNAL_SCOPES = new Set(["build", "ci", "stats", "test"]);
 const SCOPE_TITLES: Record<string, string> = {
   albums: "Photo albums",
@@ -462,7 +462,7 @@ function parseIndexLine(line: string): IndexEntry | null {
     return null;
   }
 
-  const match = trimmed.match(entryLineRegex);
+  const match = trimmed.match(ENTRY_LINE_REGEX);
   if (!match) {
     return null;
   }
@@ -673,7 +673,7 @@ export function updateIndexPageContent(
   const column = textRow.columns[0];
   const currentContent = column.contentText || "";
   const lines = currentContent.split("\n");
-  const firstEntryIndex = lines.findIndex(line => entryLineRegex.test(line.trim()));
+  const firstEntryIndex = lines.findIndex(line => ENTRY_LINE_REGEX.test(line.trim()));
   const preambleLines = firstEntryIndex === -1 ? lines : lines.slice(0, firstEntryIndex);
   const entryLines = firstEntryIndex === -1 ? [] : lines.slice(firstEntryIndex);
 
@@ -731,7 +731,7 @@ export function refreshIndexPageContent(
   const column = textRow.columns[0];
   const currentContent = column.contentText || "";
   const lines = currentContent.split("\n");
-  const firstEntryIndex = lines.findIndex(line => entryLineRegex.test(line.trim()));
+  const firstEntryIndex = lines.findIndex(line => ENTRY_LINE_REGEX.test(line.trim()));
   const preambleLines = firstEntryIndex === -1 ? lines : lines.slice(0, firstEntryIndex);
   const entryLines = firstEntryIndex === -1 ? [] : lines.slice(firstEntryIndex);
 

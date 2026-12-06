@@ -4,6 +4,7 @@ import {
   albumIndexHasContent,
   carouselHasContent,
   columnHasImage,
+  fragmentPagesByIdFrom,
   pageHasImages,
   rowHasImage,
   textHasImage
@@ -198,6 +199,23 @@ describe("image-detection", () => {
         ]
       };
       expect(pageHasImages(page)).toBe(true);
+    });
+
+    it("returns true when a shared fragment on the page contains an image", () => {
+      const fragments = fragmentPagesByIdFrom([
+        { id: "fragment-1", rows: [{ type: "text", columns: [{ contentText: "![shot](site-content/shot.png)" }] }] }
+      ]);
+      const page = { rows: [{ type: "shared-fragment", fragment: { pageContentId: "fragment-1" } }] };
+      expect(pageHasImages(page, fragments)).toBe(true);
+      expect(pageHasImages(page)).toBe(false);
+    });
+
+    it("stops when fragments refer to each other", () => {
+      const fragments = fragmentPagesByIdFrom([
+        { id: "a", rows: [{ fragment: { pageContentId: "b" } }] },
+        { id: "b", rows: [{ fragment: { pageContentId: "a" } }] }
+      ]);
+      expect(pageHasImages({ rows: [{ fragment: { pageContentId: "a" } }] }, fragments)).toBe(false);
     });
 
     it("returns false for a page with no rows", () => {

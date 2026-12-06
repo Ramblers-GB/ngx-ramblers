@@ -80,3 +80,5 @@ export interface PageToDelete {
 }
 
 export const DEFAULT_CMS_BASE_URL = "https://www.ngx-ramblers.org.uk";
+
+export type FragmentPagesById = Map<string, { rows?: unknown }>;

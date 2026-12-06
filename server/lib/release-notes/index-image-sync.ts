@@ -1,13 +1,12 @@
 import * as cms from "./cms-client.js";
 import type { PageContent } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
-import { imageStatusByPathFrom, pageHasImages } from "./image-detection.js";
-import { refreshIndexPageContent, updateIndexPageContent } from "./content-generator.js";
+import { fragmentPagesByIdFrom, imageStatusByPathFrom, pageHasImages } from "./image-detection.js";
+import { ENTRY_LINE_REGEX, refreshIndexPageContent, updateIndexPageContent } from "./content-generator.js";
 
 export const REGULAR_INDEX_PATH = "how-to/committee/release-notes";
 export const HUMANS_INDEX_PATH = "how-to/committee/release-notes-for-humans";
 export const SUB_PAGE_PREFIX = "how-to/committee/release-notes/";
-
-const ENTRY_LINE_REGEX = /^-\s*\[(.+?)\]\((.+?)\)(\s*📸)?\s*$/;
+export const FRAGMENTS_PREFIX = "fragments/";
 
 export interface IndexSyncStats {
   added: string[];
@@ -26,6 +25,7 @@ export interface IndexSyncOptions {
   dryRun?: boolean;
   log?: (message: string) => void;
   pages?: PageContent[];
+  fragments?: PageContent[];
 }
 
 interface IndexEntryFields {
@@ -44,7 +44,8 @@ export async function syncReleaseNotesIndexImages(
   const log = options.log || noopLog;
   const dryRun = Boolean(options.dryRun);
 
-  const imageStatusByPath = imageStatusByPathFrom(options.pages || await cms.fetchPagesUnder(auth, SUB_PAGE_PREFIX), SUB_PAGE_PREFIX, pageHasImages);
+  const fragmentsById = fragmentPagesByIdFrom(options.fragments || await cms.fetchPagesUnder(auth, FRAGMENTS_PREFIX));
+  const imageStatusByPath = imageStatusByPathFrom(options.pages || await cms.fetchPagesUnder(auth, SUB_PAGE_PREFIX), SUB_PAGE_PREFIX, page => pageHasImages(page, fragmentsById));
 
   const inspected = imageStatusByPath.size;
   const withImages = Array.from(imageStatusByPath.values()).filter(Boolean).length;

@@ -7,6 +7,7 @@
  */
 
 import { isArray, isObject, isString } from "es-toolkit/compat";
+import type { FragmentPagesById } from "./release-notes.model.js";
 
 const MARKDOWN_IMAGE_REGEX = /!\[[^\]]*]\([^)]+\)/;
 const HTML_IMAGE_REGEX = /<img\b[^>]*\bsrc\s*=\s*["'][^"']+["']/i;
@@ -46,29 +47,30 @@ export function albumIndexHasContent(albumIndex: any): boolean {
   return Boolean(a.name || a.id || (isArray(a.albums) && a.albums.length > 0));
 }
 
-export function columnHasImage(col: any): boolean {
-  if (!col) return false;
-  if (col.imageSource) return true;
-  if (col.icon) return true;
-  if (textHasImage(col.contentText)) return true;
-  if (isArray(col.rows)) {
-    for (const nestedRow of col.rows) {
-      if (rowHasImage(nestedRow)) return true;
-    }
-  }
-  return false;
+const NO_FRAGMENTS: FragmentPagesById = new Map();
+
+export function columnHasImage(col: any, fragmentsById: FragmentPagesById = NO_FRAGMENTS, visited: Set<string> = new Set()): boolean {
+  return Boolean(col) && (Boolean(col.imageSource)
+    || Boolean(col.icon)
+    || textHasImage(col.contentText)
+    || (isArray(col.rows) && col.rows.some((nestedRow: any) => rowHasImage(nestedRow, fragmentsById, visited))));
 }
 
-export function rowHasImage(row: any): boolean {
-  if (!row) return false;
-  if (carouselHasContent(row.carousel)) return true;
-  if (albumIndexHasContent(row.albumIndex)) return true;
-  if (isArray(row.columns)) {
-    for (const col of row.columns) {
-      if (columnHasImage(col)) return true;
-    }
-  }
-  return false;
+function fragmentHasImage(fragment: any, fragmentsById: FragmentPagesById, visited: Set<string>): boolean {
+  const id = fragment?.pageContentId;
+  const fragmentPage = isString(id) && !visited.has(id) ? fragmentsById.get(id) : undefined;
+  return Boolean(fragmentPage) && pageHasImages(fragmentPage, fragmentsById, new Set([...visited, id]));
+}
+
+export function rowHasImage(row: any, fragmentsById: FragmentPagesById = NO_FRAGMENTS, visited: Set<string> = new Set()): boolean {
+  return Boolean(row) && (carouselHasContent(row.carousel)
+    || albumIndexHasContent(row.albumIndex)
+    || fragmentHasImage(row.fragment, fragmentsById, visited)
+    || (isArray(row.columns) && row.columns.some((col: any) => columnHasImage(col, fragmentsById, visited))));
+}
+
+export function fragmentPagesByIdFrom(pages: { id?: string | null; rows?: unknown }[]): FragmentPagesById {
+  return new Map(pages.filter(page => isString(page?.id)).map(page => [page.id as string, page]));
 }
 
 export function imageStatusByPathFrom(pages: { path?: string | null; rows?: unknown }[], prefix: string, pageHasImage: (page: { path?: string | null; rows?: unknown }) => boolean): Map<string, boolean> {
@@ -82,10 +84,6 @@ export function imageStatusByPathFrom(pages: { path?: string | null; rows?: unkn
   }, new Map<string, boolean>());
 }
 
-export function pageHasImages(page: any): boolean {
-  if (!page?.rows) return false;
-  for (const row of page.rows) {
-    if (rowHasImage(row)) return true;
-  }
-  return false;
+export function pageHasImages(page: any, fragmentsById: FragmentPagesById = NO_FRAGMENTS, visited: Set<string> = new Set()): boolean {
+  return isArray(page?.rows) && page.rows.some((row: any) => rowHasImage(row, fragmentsById, visited));
 }

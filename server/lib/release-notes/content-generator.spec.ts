@@ -285,6 +285,20 @@ describe("content-generator updateIndexPageContent", () => {
     expect(content).toContain("](/how-to/committee/release-notes/2026-06-08-issue-273) 📸");
   });
 
+  it("refreshIndexPageContent repairs an entry with a stray bracket after its 📸", () => {
+    const existing = makeIndexPage(
+      [
+        "# Release Notes",
+        "",
+        "- [06-Mar-2024 — v84 Brevo Transactional Mail Roll-out Part 1](/how-to/committee/release-notes/2024-03-06) 📸)"
+      ].join("\n")
+    );
+    const imageStatusByPath = new Map<string, boolean>([["how-to/committee/release-notes/2024-03-06", true]]);
+    const content = extractContent(refreshIndexPageContent(existing, { imageStatusByPath }));
+    expect(content).toContain("](/how-to/committee/release-notes/2024-03-06) 📸");
+    expect(content).not.toContain("📸)");
+  });
+
   it("preserves 📸 across many entries when inserting in the middle", () => {
     const existing = makeIndexPage(
       [
