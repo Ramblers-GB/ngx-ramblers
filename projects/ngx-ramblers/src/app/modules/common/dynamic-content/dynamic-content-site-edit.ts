@@ -702,7 +702,7 @@ import { DateUtilsService } from "../../../services/date-utils.service";
                   <div class="alert alert-warning mb-0">
                     <fa-icon [icon]="faCircleExclamation"/>
                     <strong class="ms-2">Send photos to the committee</strong>
-                    <div>Visitors to this page can send photos to the committee. Who can use it and which role is notified are set in the Photo drop box section of the walks settings.</div>
+                    <div>Visitors to this page can send photos to the committee. Who can use it and which role is notified are set in System Settings → Photo drop box.</div>
                   </div>
                 }
                 @if (actions.isMigrationNote(row)) {
