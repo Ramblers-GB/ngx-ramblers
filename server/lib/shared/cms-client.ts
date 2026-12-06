@@ -1,7 +1,7 @@
 import debug from "debug";
 import { envConfig } from "../env-config/env-config";
 import type { PageContent, PageContentPatch } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
-import type { DataQueryOptions } from "../../../projects/ngx-ramblers/src/app/models/api-request.model";
+import type { DataQueryOptions, QueryPagination } from "../../../projects/ngx-ramblers/src/app/models/api-request.model";
 import type { AuthResponse } from "../../../projects/ngx-ramblers/src/app/models/auth-data.model";
 import { S3_BASE_URL } from "../../../projects/ngx-ramblers/src/app/models/content-metadata.model";
 import { escapeRegExp } from "es-toolkit/compat";
@@ -211,7 +211,14 @@ export async function deletePageContent(auth: CMSAuth, id: string): Promise<void
   debugLog(`Deleted page: ${id}`);
 }
 
-export async function queryPages(auth: CMSAuth, options: DataQueryOptions = {}): Promise<PageContent[]> {
+const PAGE_QUERY_BATCH_SIZE = 300;
+
+interface PageQueryResult {
+  pages: PageContent[];
+  pagination?: QueryPagination;
+}
+
+async function pageQuery(auth: CMSAuth, options: DataQueryOptions): Promise<PageQueryResult> {
   const parameters = new URLSearchParams(toPairs(options)
     .filter(([, value]) => value !== undefined && value !== null)
     .map(([key, value]) => [key, isString(value) || isNumber(value) ? String(value) : JSON.stringify(value)]));
@@ -223,9 +230,20 @@ export async function queryPages(auth: CMSAuth, options: DataQueryOptions = {}):
     throw new Error(`Failed to fetch pages: ${response.status} ${response.statusText} - ${await response.text()}`);
   }
   const data = await response.json();
-  const pages = data.response || data || [];
+  const pages: PageContent[] = data.response || data || [];
   debugLog(`Found ${pages.length} pages`);
-  return pages;
+  return {pages, pagination: data.pagination};
+}
+
+export async function queryPages(auth: CMSAuth, options: DataQueryOptions = {}): Promise<PageContent[]> {
+  return (await pageQuery(auth, options)).pages;
+}
+
+async function queryEveryPage(auth: CMSAuth, options: DataQueryOptions, page = 1, accumulated: PageContent[] = []): Promise<PageContent[]> {
+  const result = await pageQuery(auth, {sort: {path: 1}, ...options, page, limit: PAGE_QUERY_BATCH_SIZE});
+  const pages = accumulated.concat(result.pages);
+  const totalPages = result.pagination?.totalPages ?? page;
+  return page < totalPages && result.pages.length > 0 ? queryEveryPage(auth, options, page + 1, pages) : pages;
 }
 
 export function pathPrefixCriteria(pathPrefix: string): DataQueryOptions["criteria"] {
@@ -233,11 +251,12 @@ export function pathPrefixCriteria(pathPrefix: string): DataQueryOptions["criter
 }
 
 export async function fetchPagesUnder(auth: CMSAuth, pathPrefix: string, options: DataQueryOptions = {}): Promise<PageContent[]> {
-  return queryPages(auth, {...options, criteria: pathPrefixCriteria(pathPrefix)});
+  const prefixed = {...options, criteria: pathPrefixCriteria(pathPrefix)};
+  return isNumber(options.limit) ? queryPages(auth, prefixed) : queryEveryPage(auth, prefixed);
 }
 
 export async function fetchAllPages(auth: CMSAuth): Promise<PageContent[]> {
-  return queryPages(auth);
+  return queryEveryPage(auth, {});
 }
 
 export async function fetchAllWalks(baseUrl: string): Promise<any[]> {
