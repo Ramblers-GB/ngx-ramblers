@@ -3,6 +3,7 @@ import { FormsModule } from "@angular/forms";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subscription } from "rxjs";
 import { AUDIT_FIELDS } from "../../../../models/ramblers-insight-hub.model";
+import { WRITE_DATA_RULE_DESCRIPTIONS } from "../../../../models/member.model";
 import {
   DEFAULT_MEMBER_SYNC_POLICY,
   MemberSyncPolicy,
@@ -29,7 +30,7 @@ interface PolicyModeOption {
           when you click <em>Save</em>.
         </p>
         <ul class="form-text text-muted mb-3">
-          <li><strong>Use legacy rules</strong> — apply today's per-field write rule. May write or skip depending on the rule.</li>
+          <li><strong>Use data population rule</strong> — follow the field's data population rule shown in the table.</li>
           <li><strong>Always apply Head Office</strong> — write the incoming value unconditionally. The field becomes
             read-only on <code>/admin/profile/contact-details</code>.</li>
           <li><strong>Skip</strong> — on an existing member, ignore the incoming value and keep the local one. A new
@@ -52,7 +53,7 @@ interface PolicyModeOption {
           <thead>
             <tr>
               <th>Field</th>
-              <th>Today's legacy rule</th>
+              <th>Data population rule</th>
               <th>Mode</th>
             </tr>
           </thead>
@@ -60,7 +61,7 @@ interface PolicyModeOption {
             @for (field of auditFields; track field.fieldName) {
               <tr>
                 <td><code>{{ field.fieldName }}</code></td>
-                <td>{{ field.writeDataIf }}</td>
+                <td>{{ writeDataRuleDescriptions[field.writeDataIf] }}</td>
                 <td>
                   <select class="form-control input-sm"
                           [ngModel]="overrideFor(field.fieldName)"
@@ -85,9 +86,10 @@ export class MemberSyncPolicySettings implements OnInit, OnDestroy {
   private memberSyncPolicyService = inject(MemberSyncPolicyService);
 
   protected readonly auditFields = AUDIT_FIELDS;
+  protected readonly writeDataRuleDescriptions = WRITE_DATA_RULE_DESCRIPTIONS;
   policy: MemberSyncPolicy = {defaultMode: DEFAULT_MEMBER_SYNC_POLICY.defaultMode, overrides: {}};
   modeOptions: PolicyModeOption[] = [
-    {value: MemberSyncPolicyMode.USE_LEGACY_RULES, label: "Use legacy rules"},
+    {value: MemberSyncPolicyMode.USE_LEGACY_RULES, label: "Use data population rule"},
     {value: MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE, label: "Always apply Head Office"},
     {value: MemberSyncPolicyMode.SKIP, label: "Skip (keep local)"}
   ];

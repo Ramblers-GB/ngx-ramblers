@@ -404,6 +404,13 @@ export enum WriteDataRule {
   NOT_REVOKED = "not-revoked"
 }
 
+export const WRITE_DATA_RULE_DESCRIPTIONS: Record<WriteDataRule, string> = {
+  [WriteDataRule.CHANGED]: "Head Office value, unless it's blank",
+  [WriteDataRule.NO_OLD_VALUE]: "Our value, unless it's blank",
+  [WriteDataRule.TRANSITION_TO_TRUE_NEW_VALUE]: "Head Office can only turn it on",
+  [WriteDataRule.NOT_REVOKED]: "Head Office value, unless revoked"
+};
+
 export enum WriteDataType {
   DATE = "date",
   STRING = "string",
