@@ -63,8 +63,12 @@ const ALL_SENDERS = "all";
   styles: [`
     .mode-toggle-anchor
       position: absolute
-      top: 12px
+      top: 0
       right: 12px
+      margin: 0
+      transform: translateY(-50%)
+      background-color: white
+      padding: 0 6px
     .mode-toggle-anchor ::ng-deep .section-toggle
       margin-bottom: 0
     .table-container

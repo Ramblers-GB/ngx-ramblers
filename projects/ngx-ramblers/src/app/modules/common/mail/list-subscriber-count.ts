@@ -1,14 +1,18 @@
 import { Component, inject, Input } from "@angular/core";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
+import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
+import { faSpinner } from "@fortawesome/free-solid-svg-icons";
 import { ListInfo } from "../../../models/mail.model";
 import { Member } from "../../../models/member.model";
 import { ListSubscriberService } from "../../../services/mail/list-subscriber.service";
 
 @Component({
   selector: "app-list-subscriber-count",
-  imports: [TooltipDirective],
+  imports: [TooltipDirective, FontAwesomeModule],
   template: `
-    @if (listKey(); as id) {
+    @if (loading) {
+      <span class="list-subscriber-count-loading"><fa-icon [icon]="faSpinner" animation="spin" class="me-1"/>Counting subscribers</span>
+    } @else if (listKey(); as id) {
       <span class="list-subscriber-count"
             [tooltip]="listSubscriberService.subscriberNamesTooltip(members, id)"
             containerClass="list-subscriber-count-tooltip"
@@ -21,6 +25,9 @@ import { ListSubscriberService } from "../../../services/mail/list-subscriber.se
       text-decoration: underline dotted
       text-underline-offset: 2px
       cursor: default
+    .list-subscriber-count-loading
+      font-size: 0.85em
+      color: #6c757d
   `]
 })
 export class ListSubscriberCountComponent {
@@ -29,6 +36,8 @@ export class ListSubscriberCountComponent {
   @Input() list: ListInfo | null = null;
   @Input() listId: number | null = null;
   @Input() members: Member[] = [];
+  @Input() loading = false;
+  protected readonly faSpinner = faSpinner;
 
   protected listKey(): number | null {
     return this.list?.id ?? this.listId;

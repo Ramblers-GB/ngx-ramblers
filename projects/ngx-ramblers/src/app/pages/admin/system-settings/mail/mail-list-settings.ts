@@ -1,5 +1,5 @@
 import { Confirm } from "../../../../models/ui-actions.model";
-import { Component, inject, Input, OnInit } from "@angular/core";
+import { Component, inject, Input, OnChanges, OnInit } from "@angular/core";
 import { NgxLoggerLevel } from "ngx-logger";
 import { NamedEvent, NamedEventType } from "../../../../models/broadcast.model";
 import { BroadcastService } from "../../../../services/broadcast-service";
@@ -33,7 +33,7 @@ import { booleanOf } from "../../../../functions/strings";
             @if (!listUpdateRequest) {
               <h5>{{ mailMessagingConfig?.brevo?.lists?.lists.indexOf(list) + 1 }}: {{ list.name }}</h5>
               <div class="list-subscriber-summary">
-                <app-list-subscriber-count [list]="list" [members]="members"/>
+                <app-list-subscriber-count [list]="list" [members]="subscribers ?? []" [loading]="!subscribers"/>
                 @if (subscriberCountsDiffer()) {
                   <span class="ms-2 brevo-subscriber-count">Brevo: {{ list.uniqueSubscribers }}</span>
                   <fa-icon class="ms-2 list-sync-warning" [icon]="faTriangleExclamation"
@@ -110,6 +110,17 @@ import { booleanOf } from "../../../../functions/strings";
             </div>
           </div>
         </div>
+        @if (retrospectivePending) {
+          <div class="row mt-3">
+            <div class="col">
+              <div class="alert alert-warning">
+                <fa-icon [icon]="faSpinner" animation="spin" class="me-2"/>
+                <strong>Checking existing members</strong>
+                <p class="mt-2 mb-0">Members are still loading. Once they are in, you can choose whether to apply this setting to existing members.</p>
+              </div>
+            </div>
+          </div>
+        }
         @if (retrospectivePreview) {
           <div class="row mt-3">
             <div class="col">
@@ -155,7 +166,7 @@ import { booleanOf } from "../../../../functions/strings";
     `],
     imports: [MailListEditorComponent, BrevoButtonComponent, ListSubscriberCountComponent, FontAwesomeModule, TooltipDirective]
 })
-export class MailListSettingsComponent implements OnInit {
+export class MailListSettingsComponent implements OnInit, OnChanges {
 
   private logger: Logger = inject(LoggerFactory).createLogger("MailListSettingsComponent", NgxLoggerLevel.ERROR);
   private broadcastService = inject<BroadcastService<any>>(BroadcastService);
@@ -170,15 +181,25 @@ export class MailListSettingsComponent implements OnInit {
   @Input() mailMessagingConfig: MailMessagingConfig;
   @Input() list: ListInfo;
   @Input() members: Member[] = [];
+  @Input() membersLoaded = false;
+  @Input() subscribers: Member[] | null = null;
   @Input() notify: AlertInstance;
   @Input() notifyTarget: AlertTarget;
   public confirm: Confirm = new Confirm();
   public listUpdateRequest: ListUpdateRequest;
   public retrospectivePreview: RetrospectiveApplyPreview;
   public retrospectiveBusy = false;
+  public retrospectivePending = false;
 
   ngOnInit() {
     this.logger.info("constructed with list", this.list);
+  }
+
+  ngOnChanges() {
+    if (this.retrospectivePending && this.membersLoaded) {
+      this.retrospectivePending = false;
+      this.offerRetrospectiveApply();
+    }
   }
 
   notReady() {
@@ -186,11 +207,11 @@ export class MailListSettingsComponent implements OnInit {
   }
 
   subscriberCountsDiffer(): boolean {
-    return this.listSubscriberService.subscriberCount(this.members, this.list.id) !== (this.list.uniqueSubscribers ?? 0);
+    return !!this.subscribers && this.listSubscriberService.subscriberCount(this.subscribers, this.list.id) !== (this.list.uniqueSubscribers ?? 0);
   }
 
   syncTooltip(): string {
-    const local = this.listSubscriberService.subscriberCount(this.members, this.list.id);
+    const local = this.listSubscriberService.subscriberCount(this.subscribers ?? [], this.list.id);
     const brevo = this.list.uniqueSubscribers ?? 0;
     const gap = Math.abs(local - brevo);
     const siteCount = this.stringUtilsService.pluraliseWithCount(local, "subscriber");
@@ -392,11 +413,16 @@ export class MailListSettingsComponent implements OnInit {
   }
 
   private offerRetrospectiveApply(): void {
-    const preview = this.mailListUpdaterService.retrospectivePreview(this.list, this.listSetting(), this.members);
-    const worthReporting = preview.changes.length > 0 || preview.keptUnsubscribedCount > 0;
-    this.retrospectivePreview = worthReporting ? preview : null;
-    this.logger.info("offerRetrospectiveApply for", this.list?.name, "changes:", preview.changes.length,
-      "kept unsubscribed:", preview.keptUnsubscribedCount);
+    if (!this.membersLoaded) {
+      this.retrospectivePreview = null;
+      this.retrospectivePending = true;
+    } else {
+      const preview = this.mailListUpdaterService.retrospectivePreview(this.list, this.listSetting(), this.members);
+      const worthReporting = preview.changes.length > 0 || preview.keptUnsubscribedCount > 0;
+      this.retrospectivePreview = worthReporting ? preview : null;
+      this.logger.info("offerRetrospectiveApply for", this.list?.name, "changes:", preview.changes.length,
+        "kept unsubscribed:", preview.keptUnsubscribedCount);
+    }
   }
 
   memberSubscribableChange() {

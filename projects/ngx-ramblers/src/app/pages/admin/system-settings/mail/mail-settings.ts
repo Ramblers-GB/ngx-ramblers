@@ -144,7 +144,7 @@ import { ramblersRegisteredOfficeAddress } from "../../../../models/ramblers-leg
                             <div class="col-auto">
                               <div class="float-end d-flex gap-2">
                                 <app-brevo-button button [title]="updateListsTitle()"
-                                                  [disabled]="syncingLists" [loading]="syncingLists"
+                                                  [disabled]="syncingLists || !membersLoaded" [loading]="syncingLists"
                                                   (click)="updateLists()"/>
                                 <app-brevo-button button title="Create New List" [disabled]="createNewListDisabled()" (click)="createNewList()"/>
                               </div>
@@ -188,10 +188,10 @@ import { ramblersRegisteredOfficeAddress } from "../../../../models/ramblers-leg
                           </div>
                         }
                         @for (list of mailMessagingConfig?.brevo?.lists?.lists; track list.id) {
-                          <app-mail-list-settings [mailMessagingConfig]="mailMessagingConfig" [notify]="notify" [notifyTarget]="notifyTarget" [list]="list" [members]="members"></app-mail-list-settings>
+                          <app-mail-list-settings [mailMessagingConfig]="mailMessagingConfig" [notify]="notify" [notifyTarget]="notifyTarget" [list]="list" [members]="members" [membersLoaded]="membersLoaded" [subscribers]="listSubscribers"></app-mail-list-settings>
                         }
                         <app-list-subscription-import-export [mailMessagingConfig]="mailMessagingConfig"
-                                                             [members]="members" [notify]="notify"
+                                                             [members]="members" [membersLoaded]="membersLoaded" [notify]="notify"
                                                              [notifyTarget]="notifyTarget"/>
                       </div>
                     </div>
@@ -583,6 +583,9 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
   private memberService: MemberService = inject(MemberService);
   private memberDefaultsService: MemberDefaultsService = inject(MemberDefaultsService);
   protected members: Member[] = [];
+  protected membersLoaded = false;
+  protected listSubscribers: Member[] | null = null;
+  private memberLoad = 0;
   private activatedRoute: ActivatedRoute = inject(ActivatedRoute);
   private router: Router = inject(Router);
   loggerFactory: LoggerFactory = inject(LoggerFactory);
@@ -610,7 +613,7 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
     this.logger.debug("constructed");
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
     this.notify.setBusy();
-    this.refreshMembers();
+    this.refreshMembers().catch(error => this.broadcastService.broadcast(NamedEvent.withData(NamedEventType.ERROR, error)));
     this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
       const defaultValue = kebabCase(MailSettingsTab.EMAIL_CONFIGURATIONS);
       let tabParameter = params[StoredValue.TAB];
@@ -688,8 +691,24 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
     this.subscriptions.forEach(subscription => subscription.unsubscribe());
   }
 
-  private async refreshMembers(): Promise<void> {
-    this.members = await this.memberService.all();
+  private refreshMembers(): Promise<void> {
+    this.memberLoad += 1;
+    const load = this.memberLoad;
+    this.membersLoaded = false;
+    this.memberService.all()
+      .then(members => {
+        if (load === this.memberLoad) {
+          this.members = members;
+          this.membersLoaded = true;
+        }
+      })
+      .catch(error => this.broadcastService.broadcast(NamedEvent.withData(NamedEventType.ERROR, error)));
+    return this.memberService.all({criteria: {"mail.subscriptions.subscribed": true}})
+      .then(subscribers => {
+        if (load === this.memberLoad) {
+          this.listSubscribers = subscribers;
+        }
+      });
   }
 
   private async refreshMailListData(): Promise<void> {

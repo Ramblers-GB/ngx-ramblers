@@ -115,6 +115,7 @@ export class ListSubscriptionImportExportComponent {
   protected readonly faSpinner = faSpinner;
   @Input() mailMessagingConfig: MailMessagingConfig;
   @Input() members: Member[] = [];
+  @Input() membersLoaded = false;
   @Input() notify: AlertInstance;
   @Input() notifyTarget: AlertTarget;
   public importSummary: ListSubscriptionImportSummary;
@@ -140,7 +141,7 @@ export class ListSubscriptionImportExportComponent {
   }
 
   actionsDisabled(): boolean {
-    return this.busy() || !!this.importSummary || this.lists().length === 0;
+    return this.busy() || !!this.importSummary || this.lists().length === 0 || !this.membersLoaded;
   }
 
   applyDisabled(): boolean {
