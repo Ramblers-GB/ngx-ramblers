@@ -26,10 +26,15 @@ import { pluraliseWithCount } from "../../shared/string-utils";
 import * as transforms from "./transforms";
 import { dateTimeFromMillis, dateTimeNowAsValue } from "../../shared/dates";
 import {
-  expiryNotificationConfigIds,
   memberBulkLoadDigest,
-  memberBulkLoadDigestCountsLabel
+  memberBulkLoadDigestCountsLabel,
+  memberLoadEmailConfigIds
 } from "../../../../projects/ngx-ramblers/src/app/functions/member-bulk-load-digest";
+import { workflowRemovesRecipients } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer-audience";
+import { scheduledTaskSettings } from "../../cron/scheduled-task-registry";
+import { ScheduledTaskId } from "../../../../projects/ngx-ramblers/src/app/models/scheduled-task.model";
+import { DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS } from "../../../../projects/ngx-ramblers/src/app/models/team-emails-member-sync.model";
+import { EmailAddress } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { memberFullName } from "../../../../projects/ngx-ramblers/src/app/functions/member-names";
 import { previewMemberBulkLoadDigestEmail, sendMemberBulkLoadDigestEmail } from "../../brevo/transactional-mail/send-member-bulk-load-digest-email";
 import { assertSendAllowed, SendRefusedError } from "../../brevo/send-permission";
@@ -277,16 +282,17 @@ async function uploadedMembersByEmail(emails: string[]): Promise<Map<string, Ram
   }
 }
 
-async function expiryEmailSendsForSession(session: MemberBulkLoadAudit): Promise<MemberBulkLoadDigestEmailSends> {
+async function memberLoadEmailSendsForSession(session: MemberBulkLoadAudit): Promise<MemberBulkLoadDigestEmailSends> {
   const configs: NotificationConfig[] = await notificationConfig.find({}).lean().exec()
     .then(docs => docs.map(doc => transforms.toObjectWithId(doc) as NotificationConfig));
-  const {warningIds, expiryIds} = expiryNotificationConfigIds(configs);
+  const scheduled = await scheduledTaskSettings(ScheduledTaskId.TEAM_EMAILS_MEMBER_SYNC, DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS);
+  const configIds = memberLoadEmailConfigIds(configs, [scheduled.welcomeNotificationConfigId, scheduled.expiryNotificationConfigId].filter(configId => !!configId));
   const nextSession = await memberBulkLoadAudit.findOne({createdDate: {$gt: session.createdDate}}).sort({createdDate: 1}).lean().exec();
   const sentAt = nextSession
     ? {$gte: session.createdDate, $lt: nextSession.createdDate}
     : {$gte: session.createdDate};
   const sends: MemberEmailSendDocument[] = await memberEmailSend
-    .find({notificationConfigId: {$in: [...warningIds, ...expiryIds]}, sentAt})
+    .find({notificationConfigId: {$in: configIds}, sentAt})
     .sort({sentAt: 1}).lean().exec();
   const memberIds = [...new Set(sends.map(send => send.memberId))].filter(id => mongoose.isValidObjectId(id));
   const memberDocs = memberIds.length > 0 ? await member.find({_id: {$in: memberIds}}).lean().exec() : [];
@@ -306,13 +312,23 @@ async function expiryEmailSendsForSession(session: MemberBulkLoadAudit): Promise
       errorText: null
     };
   };
-  const membersSentOneOf = (configIds: string[]): MemberBulkLoadDigestMember[] => uniqBy(
-    sends.filter(send => configIds.includes(send.notificationConfigId)), send => send.memberId
-  ).map(digestMemberFor);
-  return {expiryWarnings: membersSentOneOf(warningIds), expiryNotices: membersSentOneOf(expiryIds)};
+  const sendsFor = (sentConfigIds: string[]): MemberEmailSendDocument[] => uniqBy(
+    sends.filter(send => sentConfigIds.includes(send.notificationConfigId)), send => send.memberId
+  );
+  const subjectFor = (configId: string): string => configs.find(config => config.id === configId)?.subject?.text
+    || sends.find(send => send.notificationConfigId === configId)?.subject
+    || "Email";
+  const emailsSent = configIds
+    .map(configId => ({subject: subjectFor(configId), members: sendsFor([configId]).map(digestMemberFor)}))
+    .filter(group => group.members.length > 0);
+  const removingConfigIds = configs.filter(config => configIds.includes(config.id) && workflowRemovesRecipients(config)).map(config => config.id);
+  const removed = sendsFor(removingConfigIds)
+    .filter(send => !members.some(item => item.id === send.memberId && item.groupMember))
+    .map(digestMemberFor);
+  return {emailsSent, removed};
 }
 
-async function committeeSummaryDigest(sessionId: string): Promise<MemberBulkLoadDigest | null> {
+export async function memberBulkLoadSessionDigest(sessionId: string): Promise<MemberBulkLoadDigest | null> {
   const sessionDoc = await memberBulkLoadAudit.findById(sessionId).lean().exec();
   if (!sessionDoc) {
     return null;
@@ -330,14 +346,26 @@ async function committeeSummaryDigest(sessionId: string): Promise<MemberBulkLoad
       : [];
     const members: Member[] = memberDocs.map(doc => transforms.toObjectWithId(doc));
     const uploadedBy = members.find(item => item.id === session.createdBy);
-    const emailSends = await expiryEmailSendsForSession(session);
+    const emailSends = await memberLoadEmailSendsForSession(session);
     return memberBulkLoadDigest(session, audits, members, memberFullName(uploadedBy, session.createdBy === "system" ? "System" : "Unknown member"), emailSends);
   }
 }
 
+export async function recordMemberBulkLoadSummarySent(digest: MemberBulkLoadDigest, sentBy: string, recipients: EmailAddress[]): Promise<void> {
+  await mailListAudit.create({
+    memberId: sentBy,
+    listId: 0,
+    createdBy: sentBy,
+    listType: "member-bulk-load-digest",
+    timestamp: dateTimeNowAsValue(),
+    status: AuditStatus.info,
+    audit: `Committee bulk load summary sent for session ${digest.sessionId} to ${recipients.map(recipient => recipient.email).join(", ")} (${memberBulkLoadDigestCountsLabel(digest)})`
+  });
+}
+
 export async function previewCommitteeSummary(req: Request, res: Response): Promise<void> {
   try {
-    const digest = await committeeSummaryDigest(req.params.id);
+    const digest = await memberBulkLoadSessionDigest(req.params.id);
     if (!digest) {
       res.status(404).json({message: "Upload session not found", id: req.params.id});
     } else {
@@ -358,7 +386,7 @@ export async function sendCommitteeSummary(req: Request, res: Response): Promise
   } else {
     try {
       await assertSendAllowed(SendPurpose.BULK_LOAD_DIGEST, {requestedBy: actingUser(req)});
-      const digest = await committeeSummaryDigest(sessionId);
+      const digest = await memberBulkLoadSessionDigest(sessionId);
       if (!digest) {
         res.status(404).json({message: "Upload session not found", id: sessionId});
       } else {
@@ -366,16 +394,7 @@ export async function sendCommitteeSummary(req: Request, res: Response): Promise
         if (!sendResult.sent) {
           res.status(500).json({message: `Committee summary was not sent. ${sendResult.problem || ""}`.trim()});
         } else {
-          const sentBy = actingUser(req);
-          await mailListAudit.create({
-            memberId: sentBy,
-            listId: 0,
-            createdBy: sentBy,
-            listType: "member-bulk-load-digest",
-            timestamp: dateTimeNowAsValue(),
-            status: AuditStatus.info,
-            audit: `Committee bulk load summary sent for session ${sessionId} to ${sendResult.recipients.map(recipient => recipient.email).join(", ")} (${memberBulkLoadDigestCountsLabel(digest)})`
-          });
+          await recordMemberBulkLoadSummarySent(digest, actingUser(req), sendResult.recipients);
           const result: MemberBulkLoadDigestSendResult = {
             sent: true,
             recipientCount: sendResult.recipients.length,

@@ -38,7 +38,8 @@ import {
   DESCENDING,
   MemberBulkLoadUploadedTableFilter,
   MEMBER_ADMIN_PAGE_SIZE,
-  MemberUpdateAuditTableFilter
+  MemberUpdateAuditTableFilter,
+  NOT_RECEIVED_IN_LAST_RAMBLERS_BULK_LOAD
 } from "../../../models/table-filtering.model";
 import { SortDirection } from "../../../models/sort.model";
 import { SortableTableColumn, SortableTableSortState } from "../../../modules/common/sortable-table/sortable-table.model";
@@ -65,7 +66,7 @@ import { SystemConfigService } from "../../../services/system/system-config.serv
 import { UrlService } from "../../../services/url.service";
 import { UiActionsService } from "../../../services/ui-actions.service";
 import { MemberAdminModalComponent } from "../member-admin-modal/member-admin-modal.component";
-import { SalesforceAreaQueryMode, SalesforceConfig, memberBulkLoadSourceLabel } from "../../../models/salesforce.model";
+import { SalesforceAreaQueryMode, SalesforceConfig, insightHubMemberImportTurnedOff, memberBulkLoadSourceLabel } from "../../../models/salesforce.model";
 import { SalesforceConfigService } from "../../../services/salesforce/salesforce-config.service";
 import { SalesforceSyncService } from "../../../services/salesforce/salesforce-sync.service";
 import { CommitteeConfigService } from "../../../services/committee/commitee-config.service";
@@ -132,7 +133,8 @@ export enum MemberBulkLoadSubTab {
         <div class="col-sm-12">
           <div class="form-group">
             <tabset class="custom-tabset">
-              <tab [heading]="MemberBulkLoadTab.INSIGHT_HUB_IMPORT"
+              @if (!insightHubMemberImportOff()) {
+              <tab [heading]="MemberBulkLoadTab.INSIGHT_HUB_IMPORT" [tabOrder]="0"
                    [active]="tabActive(MemberBulkLoadTab.INSIGHT_HUB_IMPORT)"
                    (selectTab)="selectTab(MemberBulkLoadTab.INSIGHT_HUB_IMPORT)">
                 <div class="admin-frame round-except-top-left">
@@ -242,6 +244,7 @@ export enum MemberBulkLoadSubTab {
                   </div>
                 </div>
               </tab>
+              }
               <tab [heading]="MemberBulkLoadTab.RAMBLERS_TEAM_EMAILS"
                    [active]="tabActive(MemberBulkLoadTab.RAMBLERS_TEAM_EMAILS)"
                    (selectTab)="selectTab(MemberBulkLoadTab.RAMBLERS_TEAM_EMAILS)">
@@ -264,7 +267,8 @@ export enum MemberBulkLoadSubTab {
                             </li>
                             <li>Matches supporters by member reference, contact ID, membership number and email.</li>
                             <li>Supports members, volunteers, Wellbeing Walkers and contacts without membership numbers.</li>
-                            <li>Keeps local-only fields the API does not return. Supporters missing from this snapshot are not prepared for apply (they still show as not received in the last bulk load).</li>
+                            <li>Keeps any details Ramblers Team Emails does not send.</li>
+                            <li>Leaves members who are not in the download unchanged. To see them, choose <b>{{ NOT_RECEIVED_IN_LAST_RAMBLERS_BULK_LOAD }}</b> in Member Admin.</li>
                             <li>Results are recorded in
                               <a href="#" (click)="$event.preventDefault(); selectTab(MemberBulkLoadTab.UPLOAD_HISTORY)">Upload History</a>
                               for inspection after the run.
@@ -835,6 +839,7 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   salesforceSyncAuditLog: StatusMessage[] = [];
   protected readonly MemberBulkLoadTab = MemberBulkLoadTab;
   protected readonly SalesforceAreaQueryMode = SalesforceAreaQueryMode;
+  protected readonly NOT_RECEIVED_IN_LAST_RAMBLERS_BULK_LOAD = NOT_RECEIVED_IN_LAST_RAMBLERS_BULK_LOAD;
   protected readonly MemberBulkLoadSubTab = MemberBulkLoadSubTab;
   protected readonly ALERT_WARNING = ALERT_WARNING;
   adminSettingsSystemSettingsPath = AdminSettingsPath.SYSTEM_SETTINGS;
@@ -884,6 +889,7 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
     this.subscriptions.push(this.salesforceConfigService.events().subscribe(salesforceConfig => {
       this.logger.info("subscribing to salesforceConfigService events:", salesforceConfig);
       this.salesforceConfig = salesforceConfig;
+      this.tab = kebabCase(this.availableTab(this.tab));
     }));
     this.salesforceConfigService.refresh();
     this.subscriptions.push(this.route.queryParams.subscribe(params => {
@@ -910,7 +916,11 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
       } else {
         const memberBulkLoadAuditApiResponse: MemberBulkLoadAuditApiResponse = JSON.parse(response);
         this.logger.info("received response", memberBulkLoadAuditApiResponse);
-        void this.applyUploadedFile(memberBulkLoadAuditApiResponse);
+        if (memberBulkLoadAuditApiResponse.response) {
+          void this.applyUploadedFile(memberBulkLoadAuditApiResponse);
+        } else {
+          this.notify.error({title: "Upload failed", message: memberBulkLoadAuditApiResponse.error});
+        }
       }
     }));
 
@@ -1683,9 +1693,19 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   private applyTabsFromQueryParams(tabParam: string | null | undefined, subTabParam: string | null | undefined): void {
     const resolvedTab = this.resolveMainTab(tabParam);
     const resolvedSubTab = this.uiActionsService.queryValueForAlias(subTabParam ?? null, values(MemberBulkLoadSubTab));
-    this.tab = kebabCase(resolvedTab);
+    this.tab = kebabCase(this.availableTab(resolvedTab));
     this.subTab = kebabCase(resolvedSubTab || MemberBulkLoadSubTab.MEMBERS_UPLOADED);
     this.logger.debug("applyTabsFromQueryParams:", {tabParam, subTabParam, tab: this.tab, subTab: this.subTab});
+  }
+
+  insightHubMemberImportOff(): boolean {
+    return insightHubMemberImportTurnedOff(this.salesforceConfig);
+  }
+
+  private availableTab(tab: string): string {
+    return this.insightHubMemberImportOff() && kebabCase(tab) === kebabCase(MemberBulkLoadTab.INSIGHT_HUB_IMPORT)
+      ? MemberBulkLoadTab.RAMBLERS_TEAM_EMAILS
+      : tab;
   }
 
   private resolveMainTab(tabParam: string | null | undefined): MemberBulkLoadTab {

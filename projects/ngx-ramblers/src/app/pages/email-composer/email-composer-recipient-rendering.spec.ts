@@ -67,7 +67,7 @@ describe("recipient picker rendering investigation", () => {
         {provide: EmailComposerRecipientSourcesService, useValue: pool},
         {provide: EmailComposerRecipientResolutionService, useValue: resolver},
         {provide: EmailComposerRecipientsService, useValue: recipients},
-        {provide: EmailComposerAudienceService, useValue: {searchMembers: vi.fn((search: string) => Promise.resolve(members
+        {provide: EmailComposerAudienceService, useValue: {searchRecipients: vi.fn((search: string) => Promise.resolve(members
           .filter(member => `${member.firstName} ${member.lastName} ${member.email}`.toLowerCase().includes(search.toLowerCase()))
           .slice(0, 20)
           .map(member => ({memberId: member.id, name: `${member.firstName} ${member.lastName}`, email: member.email}))))}},

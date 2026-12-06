@@ -1,10 +1,12 @@
-import { Member, MemberAction, MemberBulkLoadAudit, MemberUpdateAudit } from "../models/member.model";
+import { Member, MemberAction, MemberBulkLoadAudit, MemberFieldResolution, MemberUpdateAudit } from "../models/member.model";
 import { EmailTemplateName, MemberSelection, NotificationConfig, WorkflowAction } from "../models/mail.model";
 import {
   expiryNotificationConfigIds,
   memberBulkLoadDigest,
   memberBulkLoadDigestCountsLabel,
+  memberBulkLoadDigestHasChanges,
   memberBulkLoadDigestHtml,
+  memberLoadEmailConfigIds,
   summariseFieldChanges
 } from "./member-bulk-load-digest";
 
@@ -43,7 +45,7 @@ function auditFor(overrides: Partial<MemberUpdateAudit>): MemberUpdateAudit {
 }
 
 describe("member bulk load digest", () => {
-  it("groups created, skipped and failed members and counts updates without listing them", () => {
+  it("groups created, updated, skipped and failed members", () => {
     const digest = memberBulkLoadDigest(
       session,
       [
@@ -69,13 +71,13 @@ describe("member bulk load digest", () => {
     expect(digest.uploadedByName).toEqual("Tim Weston");
     expect(digest.dataFileName).toEqual("ExportAll (4).xlsx");
     expect(digest.created.map(member => member.name)).toEqual(["Elizabeth Shearman"]);
-    expect(digest.updatedCount).toEqual(1);
+    expect(digest.updated.map(member => member.name)).toEqual(["Nicholas Shearman"]);
     expect(digest.skippedCount).toEqual(1);
     expect(digest.errors[0].errorText).toEqual("email is required");
-    expect(memberBulkLoadDigestCountsLabel(digest)).toEqual("1 created, 1 updated, 1 skipped, 1 failed, 0 sent an expiry warning, 0 sent the expiry email");
+    expect(memberBulkLoadDigestCountsLabel(digest)).toEqual("1 created, 1 updated, 1 skipped, 1 failed, 0 emailed, 0 removed");
   });
 
-  it("lists new members and expiry emails but not skipped or updated members", () => {
+  it("lists new and updated members, each email sent and removed members, but not skipped members", () => {
     expect(summariseFieldChanges([])).toContain("No changes");
     const html = memberBulkLoadDigestHtml(
       memberBulkLoadDigest(
@@ -86,26 +88,33 @@ describe("member bulk load digest", () => {
           auditFor({
             memberAction: MemberAction.updated,
             memberId: "member-nicholas",
-            fieldChanges: [{fieldName: "email", from: "", to: "n@example.com", resolution: "Updated"}]
+            fieldChanges: [
+              {fieldName: "postcode", from: "CT1 1AA", to: "CT2 2BB", resolution: MemberFieldResolution.HEAD_OFFICE_OVERRIDE},
+              {fieldName: "mobileNumber", from: "07700 900000", to: "07700 900001", resolution: MemberFieldResolution.KEPT}
+            ]
           })
         ],
         [elizabeth, nicholas],
-        "Tim Weston",
+        "System",
         {
-          expiryWarnings: [{name: "Sam Warned", membershipNumber: "111", email: "sam@example.com", errorText: null}],
-          expiryNotices: [{name: "Jo Expired", membershipNumber: "222", email: "jo@example.com", errorText: null}]
+          emailsSent: [
+            {subject: "Expired Members Warning", members: [{name: "Sam Warned", membershipNumber: "111", email: "sam@example.com", errorText: null}]},
+            {subject: "Expired Membership", members: [{name: "Jo Expired", membershipNumber: "222", email: "jo@example.com", errorText: null}]}
+          ],
+          removed: [{name: "Jo Expired", membershipNumber: "222", email: "jo@example.com", errorText: null}]
         }
       ),
       "Sunday, 19 April 2026, 9:55:59 am",
       "https://example.org.uk/admin/member-bulk-load"
     );
     expect(html).toContain("Elizabeth Shearman");
-    expect(html).toContain("1 created, 1 updated, 1 skipped, 0 failed, 1 sent an expiry warning, 1 sent the expiry email");
-    expect(html).not.toContain("Nicholas Shearman");
-    expect(html).not.toContain("Email");
-    expect(html).toContain("Sent an expiry warning");
+    expect(html).toContain("1 created, 1 updated, 1 skipped, 0 failed, 2 emailed, 1 removed");
+    expect(html).toContain("Nicholas Shearman (4003068): Postcode</li>");
+    expect(html).not.toContain("Mobile Number");
+    expect(html).toContain("Sent &quot;Expired Members Warning&quot;");
     expect(html).toContain("Sam Warned (111)");
-    expect(html).toContain("Sent the expiry email and removed from the site");
+    expect(html).toContain("Sent &quot;Expired Membership&quot;");
+    expect(html).toContain("Removed from the site");
     expect(html).toContain("Jo Expired (222)");
     expect(html).toContain("Open upload history");
   });
@@ -127,5 +136,30 @@ describe("member bulk load digest", () => {
     ]);
     expect(ids.expiryIds).toEqual(["expiry"]);
     expect(ids.warningIds).toEqual(["warning", "second-warning"]);
+  });
+
+  it("only counts a load as changed when a member was created, updated, emailed, removed or failed", () => {
+    const quiet = memberBulkLoadDigest(session, [auditFor({memberAction: MemberAction.skipped, memberId: "member-elizabeth"})], [elizabeth], "System");
+    expect(memberBulkLoadDigestHasChanges(quiet)).toBe(false);
+    expect(memberBulkLoadDigestHasChanges({...quiet, emailsSent: [{subject: "Welcome", members: [{name: "New Walker", membershipNumber: "333", errorText: null}]}]})).toBe(true);
+    expect(memberBulkLoadDigestHasChanges({...quiet, removed: [{name: "Jo Expired", membershipNumber: "222", errorText: null}]})).toBe(true);
+  });
+
+  it("includes the scheduled welcome email and the emails it calls alongside the expiry emails", () => {
+    const config = (overrides: Partial<NotificationConfig>): NotificationConfig => ({
+      subject: {text: ""},
+      bannerId: null,
+      preSendActions: [],
+      postSendActions: [],
+      defaultMemberSelection: MemberSelection.RECENTLY_ADDED,
+      ...overrides
+    } as NotificationConfig);
+    const configs = [
+      config({id: "welcome", templateName: "welcome-to-the-group", nextNotificationConfigId: "welcome-follow-up"}),
+      config({id: "welcome-follow-up", templateName: "follow-up"}),
+      config({id: "newsletter", templateName: "newsletter"}),
+      config({id: "expiry", templateName: "anything", postSendActions: [WorkflowAction.BULK_DELETE_GROUP_MEMBER]})
+    ];
+    expect(memberLoadEmailConfigIds(configs, ["welcome"])).toEqual(["welcome", "welcome-follow-up", "expiry"]);
   });
 });

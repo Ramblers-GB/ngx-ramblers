@@ -1,4 +1,4 @@
-import { startCase, isString } from "es-toolkit/compat";
+import { startCase, isString, uniq } from "es-toolkit/compat";
 import {
   Member,
   MemberAction,
@@ -9,20 +9,30 @@ import {
   MemberBulkLoadDigestMember,
   MemberBulkLoadExpiryConfigIds,
   NO_CHANGES_OR_DIFFERENCES,
-  MemberUpdateAudit
+  MemberUpdateAudit,
+  UNAPPLIED_FIELD_RESOLUTIONS
 } from "../models/member.model";
 import { EmailTemplateName, NotificationConfig, WorkflowAction } from "../models/mail.model";
 import { memberForUpdateAudit, memberUpdateAuditRows } from "./member-bulk-load-rows";
 import { memberFullName } from "./member-names";
 import { escapeHtml } from "./strings";
+import { notificationConfigChain } from "./notification-config-chain";
+
+export function changedFieldNames(fieldChanges: MemberAuditFieldChange[]): string[] {
+  return (fieldChanges ?? []).map(change => startCase(change.fieldName));
+}
 
 export function summariseFieldChanges(fieldChanges: MemberAuditFieldChange[]): string {
   if (!fieldChanges?.length) {
     return NO_CHANGES_OR_DIFFERENCES;
   } else {
-    const fields = fieldChanges.map(change => startCase(change.fieldName));
+    const fields = changedFieldNames(fieldChanges);
     return `${fields.length === 1 ? "1 field" : `${fields.length} fields`}: ${fields.join(", ")}`;
   }
+}
+
+export function appliedFieldChanges(fieldChanges: MemberAuditFieldChange[]): MemberAuditFieldChange[] {
+  return (fieldChanges ?? []).filter(change => !UNAPPLIED_FIELD_RESOLUTIONS.includes(change.resolution));
 }
 
 export function memberBulkLoadDigestErrorText(audit: MemberUpdateAudit): string | null {
@@ -46,12 +56,16 @@ function digestMember(audit: MemberUpdateAudit, members: Member[]): MemberBulkLo
   };
 }
 
+function updatedDigestMember(audit: MemberUpdateAudit, members: Member[]): MemberBulkLoadDigestMember {
+  return {...digestMember(audit, members), changedFields: changedFieldNames(appliedFieldChanges(audit.fieldChanges)).join(", ")};
+}
+
 export function memberBulkLoadDigest(
   session: MemberBulkLoadAudit,
   audits: MemberUpdateAudit[],
   members: Member[],
   uploadedByName: string,
-  emailSends: MemberBulkLoadDigestEmailSends = {expiryWarnings: [], expiryNotices: []}
+  emailSends: MemberBulkLoadDigestEmailSends = {emailsSent: [], removed: []}
 ): MemberBulkLoadDigest {
   const rows = memberUpdateAuditRows(audits, members);
   return {
@@ -60,12 +74,12 @@ export function memberBulkLoadDigest(
     uploadedByName,
     dataFileName: session?.files?.data || "",
     created: rows.filter(row => row.memberAction === MemberAction.created).map(row => digestMember(row, members)),
-    updatedCount: rows.filter(row => row.memberAction === MemberAction.updated).length,
+    updated: rows.filter(row => row.memberAction === MemberAction.updated).map(row => updatedDigestMember(row, members)),
     errors: rows.filter(row => row.memberAction === MemberAction.error).map(row => digestMember(row, members)),
     skippedCount: rows.filter(row => row.memberAction === MemberAction.skipped).length,
     totalAudits: rows.length,
-    expiryWarnings: emailSends.expiryWarnings,
-    expiryNotices: emailSends.expiryNotices
+    emailsSent: emailSends.emailsSent,
+    removed: emailSends.removed
   };
 }
 
@@ -82,17 +96,34 @@ export function expiryNotificationConfigIds(configs: NotificationConfig[]): Memb
   return {warningIds, expiryIds};
 }
 
+export function memberLoadEmailConfigIds(configs: NotificationConfig[], scheduledConfigIds: string[]): string[] {
+  const {warningIds, expiryIds} = expiryNotificationConfigIds(configs);
+  const scheduled = scheduledConfigIds
+    .map(configId => configs.find(config => config.id === configId))
+    .filter(config => !!config)
+    .flatMap(config => notificationConfigChain(config, configs))
+    .map(config => config.id);
+  return uniq([...scheduled, ...warningIds, ...expiryIds]);
+}
+
+function emailedCount(digest: MemberBulkLoadDigest): number {
+  return digest.emailsSent.reduce((total, group) => total + group.members.length, 0);
+}
+
+export function memberBulkLoadDigestHasChanges(digest: MemberBulkLoadDigest): boolean {
+  return digest.created.length + digest.updated.length + digest.errors.length + digest.removed.length + emailedCount(digest) > 0;
+}
+
 export function memberBulkLoadDigestCountsLabel(digest: MemberBulkLoadDigest): string {
   return [
     `${digest.created.length} created`,
-    `${digest.updatedCount} updated`,
+    `${digest.updated.length} updated`,
     `${digest.skippedCount} skipped`,
     `${digest.errors.length} failed`,
-    `${digest.expiryWarnings.length} sent an expiry warning`,
-    `${digest.expiryNotices.length} sent the expiry email`
+    `${emailedCount(digest)} emailed`,
+    `${digest.removed.length} removed`
   ].join(", ");
 }
-
 
 function memberListHtml(title: string, members: MemberBulkLoadDigestMember[]): string {
   if (members.length === 0) {
@@ -101,7 +132,8 @@ function memberListHtml(title: string, members: MemberBulkLoadDigestMember[]): s
     const rows = members.map(member => {
       const name = escapeHtml(member.name);
       const number = member.membershipNumber ? ` (${escapeHtml(member.membershipNumber)})` : "";
-      const extra = member.errorText ? `: ${escapeHtml(member.errorText)}` : "";
+      const detail = member.errorText || member.changedFields;
+      const extra = detail ? `: ${escapeHtml(detail)}` : "";
       return `<li>${name}${number}${extra}</li>`;
     }).join("");
     return `<h3 style="margin:16px 0 8px;">${escapeHtml(title)}</h3><ul>${rows}</ul>`;
@@ -115,8 +147,9 @@ export function memberBulkLoadDigestHtml(digest: MemberBulkLoadDigest, uploadedO
     <p>Here is a summary of the member bulk load on ${escapeHtml(uploadedOnLabel)}${byLine}${fileLine}.</p>
     <p><strong>${escapeHtml(memberBulkLoadDigestCountsLabel(digest))}</strong> (${digest.totalAudits} member actions in total).</p>
     ${memberListHtml("New members", digest.created)}
-    ${memberListHtml("Sent an expiry warning", digest.expiryWarnings)}
-    ${memberListHtml("Sent the expiry email and removed from the site", digest.expiryNotices)}
+    ${memberListHtml("Updated members", digest.updated)}
+    ${digest.emailsSent.map(group => memberListHtml(`Sent "${group.subject}"`, group.members)).join("")}
+    ${memberListHtml("Removed from the site", digest.removed)}
     ${memberListHtml("Failed to save", digest.errors)}
     <p style="margin:18px 0;">
       <a href="${escapeHtml(historyUrl)}" style="display:inline-block;padding:10px 18px;background-color:#ec6a09;color:#ffffff;text-decoration:none;border-radius:4px;">Open upload history</a>

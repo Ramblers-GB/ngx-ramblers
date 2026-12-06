@@ -1,10 +1,15 @@
 import debug from "debug";
 import { Brevo } from "@getbrevo/brevo";
-import { isArray, isString, uniqBy } from "es-toolkit/compat";
+import { isArray, isString, uniqBy, values } from "es-toolkit/compat";
 import { escapeHtml, validEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 import { UIDateFormat } from "../../../projects/ngx-ramblers/src/app/models/date-format.model";
 import { dateTimeNow } from "../shared/dates";
-import { AdminAlertRecipient, AdminAlertsConfiguration } from "../../../projects/ngx-ramblers/src/app/models/admin-alerts.model";
+import {
+  ADMIN_ALERT_AUDIENCES,
+  AdminAlertAudience,
+  AdminAlertRecipient,
+  AdminAlertsConfiguration
+} from "../../../projects/ngx-ramblers/src/app/models/admin-alerts.model";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
 import { envConfig } from "../env-config/env-config";
 import { systemConfig } from "../config/system-config";
@@ -20,6 +25,7 @@ export interface AdminAlertEmailRequest {
   subject: string;
   htmlContent: string;
   category?: string;
+  audiences?: AdminAlertAudience[];
 }
 
 export interface AdminIncidentEmail {
@@ -72,11 +78,12 @@ export function buildAdminIncidentHtml(incident: AdminIncidentEmail): string {
   `;
 }
 
-export async function notifyAdminIncident(request: AdminIncidentEmail & { subject: string; category: string }): Promise<boolean> {
+export async function notifyAdminIncident(request: AdminIncidentEmail & { subject: string; category: string; audiences?: AdminAlertAudience[] }): Promise<boolean> {
   return sendAdminAlertEmail({
     subject: request.subject,
     htmlContent: buildAdminIncidentHtml(request),
-    category: request.category
+    category: request.category,
+    audiences: request.audiences
   });
 }
 
@@ -87,32 +94,56 @@ export function normalisedAlertRecipients(value: unknown): AdminAlertRecipient[]
     .filter(recipient => validEmail(recipient.email)), recipient => recipient.email.toLowerCase());
 }
 
-export async function configuredAdminAlertRecipients(): Promise<AdminAlertRecipient[]> {
+export function adminAlertAudience(value: unknown): AdminAlertAudience {
+  return values(AdminAlertAudience).find(audience => audience === value) || AdminAlertAudience.OPERATIONS;
+}
+
+async function adminAlertsConfiguration(): Promise<Partial<AdminAlertsConfiguration>> {
+  const document = await config.queryKey(ConfigKey.ADMIN_ALERTS);
+  return (document?.value as AdminAlertsConfiguration | null) || {};
+}
+
+export async function configuredAdminAlertRecipients(audience: AdminAlertAudience = AdminAlertAudience.OPERATIONS): Promise<AdminAlertRecipient[]> {
   try {
-    const document = await config.queryKey(ConfigKey.ADMIN_ALERTS);
-    const value = document?.value as AdminAlertsConfiguration | null;
-    return normalisedAlertRecipients(value?.recipients);
+    const value = await adminAlertsConfiguration();
+    return normalisedAlertRecipients(value[ADMIN_ALERT_AUDIENCES[audience].field]);
   } catch (error: any) {
-    debugLog("Failed to load admin alert recipients:", error?.message || error);
+    debugLog(`Failed to load ${audience} alert recipients:`, error?.message || error);
     return [];
   }
 }
 
-export async function setAdminAlertRecipients(value: unknown): Promise<AdminAlertRecipient[]> {
+export async function setAdminAlertRecipients(value: unknown, audience: AdminAlertAudience = AdminAlertAudience.OPERATIONS): Promise<AdminAlertRecipient[]> {
   const recipients = normalisedAlertRecipients(value);
-  await config.createOrUpdateKey(ConfigKey.ADMIN_ALERTS, {recipients} satisfies AdminAlertsConfiguration);
+  const existing = await adminAlertsConfiguration();
+  await config.createOrUpdateKey(ConfigKey.ADMIN_ALERTS, {
+    ...existing,
+    recipients: existing.recipients || [],
+    [ADMIN_ALERT_AUDIENCES[audience].field]: recipients
+  } satisfies AdminAlertsConfiguration);
   return recipients;
 }
 
-async function adminAlertRecipients(): Promise<Brevo.SendTransacEmailRequest["to"]> {
-  const recipients = await configuredAdminAlertRecipients();
+async function audienceRecipients(audience: AdminAlertAudience): Promise<AdminAlertRecipient[]> {
+  const recipients = await configuredAdminAlertRecipients(audience);
+  const fallback = ADMIN_ALERT_AUDIENCES[audience].fallback;
+  return recipients.length === 0 && fallback ? audienceRecipients(fallback) : recipients;
+}
+
+export async function alertRecipientsFor(audiences: AdminAlertAudience[]): Promise<AdminAlertRecipient[]> {
+  const recipients = await Promise.all(audiences.map(audience => audienceRecipients(audience)));
+  return uniqBy(recipients.flat(), recipient => recipient.email.toLowerCase());
+}
+
+async function adminAlertRecipients(audiences: AdminAlertAudience[]): Promise<Brevo.SendTransacEmailRequest["to"]> {
+  const recipients = await alertRecipientsFor(audiences);
   return recipients.map(recipient => recipient.name ? recipient : {email: recipient.email});
 }
 
 export async function sendAdminAlertEmail(request: AdminAlertEmailRequest): Promise<boolean> {
   const category = request.category || "general";
   try {
-    const recipients = await adminAlertRecipients();
+    const recipients = await adminAlertRecipients(request.audiences?.length ? request.audiences : [AdminAlertAudience.OPERATIONS]);
     if (!envConfig.production) {
       debugLog(`Skipping admin alert (${category}) - ${envConfig.env} server, alerts are only emailed from deployed environments: ${request.subject}`);
       return false;

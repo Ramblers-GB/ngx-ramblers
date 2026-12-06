@@ -16,12 +16,12 @@ import { workflowRemovesRecipients } from "../../../../functions/email-composer-
 import { ScheduledTaskService } from "../../../../services/scheduled-task.service";
 import { MailMessagingService } from "../../../../services/mail/mail-messaging.service";
 import { NotificationConfigSelectComponent } from "../mail/notification-config-select";
-import { AdminAlertsService } from "../../../../services/admin-alerts.service";
-import { AdminAlertRecipient } from "../../../../models/admin-alerts.model";
+import { AdminAlertAudience } from "../../../../models/admin-alerts.model";
+import { AdminAlertEmailsComponent } from "./admin-alert-emails";
 
 @Component({
   selector: "app-team-emails-member-sync-task-settings",
-  imports: [FormsModule, FontAwesomeModule, NotificationConfigSelectComponent],
+  imports: [FormsModule, FontAwesomeModule, NotificationConfigSelectComponent, AdminAlertEmailsComponent],
   template: `
     <div>
       <div class="row thumbnail-heading-frame mx-0 pt-3">
@@ -38,6 +38,12 @@ import { AdminAlertRecipient } from "../../../../models/admin-alerts.model";
             </div>
           </div>
           <div class="form-text">Who receives each email, when, and what happens after sending come from its email configuration.</div>
+          <div class="form-check mt-3">
+            <input id="team-emails-email-summary" class="form-check-input" type="checkbox"
+                   [(ngModel)]="settings.emailSummaryWhenChanged" [disabled]="busy">
+            <label class="form-check-label" for="team-emails-email-summary">Email a summary when something changes</label>
+          </div>
+          <div class="form-text">Lists new, updated and removed members, and who was sent which email. Recipients are set in Mail Settings → Built-in Processes.</div>
           @if (removingConfigLabels().length > 0) {
             <div class="alert alert-warning d-flex align-items-start mt-3 mb-0">
               <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
@@ -82,22 +88,6 @@ import { AdminAlertRecipient } from "../../../../models/admin-alerts.model";
           }
         </div>
       </div>
-      <div class="row thumbnail-heading-frame mx-0 pt-3">
-        <div class="thumbnail-heading">Alerts</div>
-        <div class="col-sm-12">
-          @if (alertRecipients.length > 0) {
-            <p class="mb-0">When a safeguard stops a load, an email goes to {{ alertRecipientNames() }}. Change who receives it in Admin alert emails at the top of this page.</p>
-          } @else {
-            <div class="alert alert-warning d-flex align-items-start mb-0">
-              <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
-              <div>
-                <strong>Nobody will be alerted</strong>
-                <div>Add recipients in Admin alert emails at the top of this page so someone hears when a safeguard stops a load.</div>
-              </div>
-            </div>
-          }
-        </div>
-      </div>
       <div class="d-flex align-items-center gap-3 mt-3">
         <button type="button" class="btn btn-primary" [disabled]="busy || !task" (click)="save()">
           <fa-icon [icon]="busy ? faSpinner : faSave" [animation]="busy ? 'spin' : null"/> Save member sync settings
@@ -109,14 +99,14 @@ import { AdminAlertRecipient } from "../../../../models/admin-alerts.model";
           <span class="text-danger">{{ error }}</span>
         }
       </div>
+      <app-admin-alert-emails class="d-block mt-3" [audience]="AdminAlertAudience.MEMBERSHIP"/>
     </div>
   `
 })
 export class TeamEmailsMemberSyncTaskSettingsComponent implements OnInit, OnDestroy {
   private service = inject(ScheduledTaskService);
   private mailMessagingService = inject(MailMessagingService);
-  private adminAlertsService = inject(AdminAlertsService);
-  protected alertRecipients: AdminAlertRecipient[] = [];
+  protected readonly AdminAlertAudience = AdminAlertAudience;
   private subscriptions: Subscription[] = [];
   protected readonly faSave = faSave;
   protected readonly faSpinner = faSpinner;
@@ -135,9 +125,6 @@ export class TeamEmailsMemberSyncTaskSettingsComponent implements OnInit, OnDest
   }
 
   ngOnInit(): void {
-    this.adminAlertsService.recipients()
-      .then(recipients => this.alertRecipients = recipients)
-      .catch(() => this.alertRecipients = []);
     this.subscriptions.push(this.mailMessagingService.events().subscribe(mailMessagingConfig => {
       this.notificationConfigs = mailMessagingConfig?.notificationConfigs ?? [];
     }));
@@ -145,10 +132,6 @@ export class TeamEmailsMemberSyncTaskSettingsComponent implements OnInit, OnDest
 
   ngOnDestroy(): void {
     this.subscriptions.forEach(subscription => subscription.unsubscribe());
-  }
-
-  protected alertRecipientNames(): string {
-    return this.alertRecipients.map(recipient => recipient.name || recipient.email).join(", ");
   }
 
   protected removingConfigLabels(): string[] {

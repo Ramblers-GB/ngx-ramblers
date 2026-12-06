@@ -195,7 +195,7 @@ export async function runSalesforceSync(options: SalesforceSyncOptions = {}): Pr
     statuses.push(result.status);
     supporters.push(...result.data);
     teamFetches.push({teamCode: groupCode, status: result.status, supporters: result.data});
-    logInfo(audit, `Ramblers Team Emails sent ${pluraliseWithCount(result.data.length, "person", "people")} for ${groupCode} in ${friendlyDuration(result.latencyMs)}.`);
+    logInfo(audit, `Ramblers Team Emails sent ${pluraliseWithCount(result.data.length, "volunteer")} for ${groupCode} in ${friendlyDuration(result.latencyMs)}.`);
   }
 
   const groupCodesByIdentity = queryByGroupCodes ? groupCodesByIdentityFrom(teamFetches.filter(teamFetch => !groupCodes.includes(teamFetch.teamCode))) : null;
@@ -213,7 +213,7 @@ export async function runSalesforceSync(options: SalesforceSyncOptions = {}): Pr
     lastSyncedAt: dateTimeNowAsValue(),
   };
   await persistSalesforceConfig(updatedConfig);
-  logComplete(audit, `Finished in ${friendlyDuration(dateTimeNowAsValue() - startedAt)}: ${pluraliseWithCount(audit.members.length, "person", "people")} ready to apply.`);
+  logComplete(audit, `Finished in ${friendlyDuration(dateTimeNowAsValue() - startedAt)}: ${pluraliseWithCount(audit.members.length, "volunteer")} received.`);
 
   return {
     audit,

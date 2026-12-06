@@ -4,6 +4,7 @@ import {
   Member,
   MemberAction,
   MemberAuditFieldChange,
+  MemberFieldResolution,
   MemberMatchResult,
   MemberTerm,
   NONE,
@@ -205,13 +206,13 @@ function recentlyLoaded(member: Member, dates: MemberApplyDates): boolean {
 
 function auditResolutionFor(effectiveMode: MemberSyncPolicyMode, performMemberUpdate: boolean): string {
   if (effectiveMode === MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE) {
-    return "Head Office override";
+    return MemberFieldResolution.HEAD_OFFICE_OVERRIDE;
   } else if (effectiveMode === MemberSyncPolicyMode.SKIP && !performMemberUpdate) {
-    return "Kept (admin policy)";
+    return MemberFieldResolution.KEPT;
   } else if (performMemberUpdate) {
-    return "Updated";
+    return MemberFieldResolution.UPDATED;
   } else {
-    return "Not overwritten";
+    return MemberFieldResolution.NOT_OVERWRITTEN;
   }
 }
 

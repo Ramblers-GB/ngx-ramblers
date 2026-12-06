@@ -25,7 +25,7 @@ import { stripTrailingSlash } from "../../../../functions/strings";
         <p class="form-text text-muted mb-3">
           Connection to the Ramblers Team Emails member and volunteer API. While the toggle is off, no outbound
           calls are made. Turning it on enables <em>Sync supporters now</em> on Member Bulk Load → Ramblers Team
-          Emails; the existing Insight Hub xlsx bulk-load route stays available either way.
+          Emails.
         </p>
         <div class="form-check mb-3">
           <input id="ramblers-team-emails-enabled"
@@ -34,6 +34,16 @@ import { stripTrailingSlash } from "../../../../functions/strings";
                  [(ngModel)]="config.enabled"
                  (ngModelChange)="pushLocal()">
           <label class="form-check-label" for="ramblers-team-emails-enabled">Enable Ramblers Team Emails</label>
+        </div>
+        <div class="form-check mb-3">
+          <input id="ramblers-team-emails-insight-hub-off"
+                 type="checkbox"
+                 class="form-check-input"
+                 [disabled]="!config.enabled"
+                 [(ngModel)]="config.insightHubMemberImportOff"
+                 (ngModelChange)="pushLocal()">
+          <label class="form-check-label" for="ramblers-team-emails-insight-hub-off">Turn off the Insight Hub member import</label>
+          <div class="form-text">Members then load only from Ramblers Team Emails.</div>
         </div>
         <div class="row">
           <div class="col-md-12">

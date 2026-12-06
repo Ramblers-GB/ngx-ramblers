@@ -24,7 +24,8 @@ export function normalisedTeamEmailsMemberSyncSettings(settings: Partial<TeamEma
     expiryNotificationConfigId: merged.expiryNotificationConfigId || null,
     maximumDropPercent: bounded(merged.maximumDropPercent, defaults.maximumDropPercent, limits.maximumDropPercent),
     maximumRemovalPercent: bounded(merged.maximumRemovalPercent, defaults.maximumRemovalPercent, limits.maximumRemovalPercent),
-    allowNextLargeChange: merged.allowNextLargeChange === true
+    allowNextLargeChange: merged.allowNextLargeChange === true,
+    emailSummaryWhenChanged: merged.emailSummaryWhenChanged !== false
   };
 }
 

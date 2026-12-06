@@ -12,7 +12,11 @@ import { memberBulkLoadAudit } from "../mongo/models/member-bulk-load-audit";
 import { teamEmailsSyncRun } from "../mongo/models/team-emails-sync-run";
 import { notificationConfig as notificationConfigModel } from "../mongo/models/notification-config";
 import * as transforms from "../mongo/controllers/transforms";
-import { NotificationConfig } from "../../../projects/ngx-ramblers/src/app/models/mail.model";
+import { NotificationConfig, SendPurpose } from "../../../projects/ngx-ramblers/src/app/models/mail.model";
+import { memberBulkLoadSessionDigest, recordMemberBulkLoadSummarySent } from "../mongo/controllers/member-bulk-load-audit";
+import { memberBulkLoadDigestEmailMapped, sendMemberBulkLoadDigestEmailToUsualRecipients } from "../brevo/transactional-mail/send-member-bulk-load-digest-email";
+import { assertSendAllowed } from "../brevo/send-permission";
+import { memberBulkLoadDigestHasChanges } from "../../../projects/ngx-ramblers/src/app/functions/member-bulk-load-digest";
 import { MemberBulkLoadAudit, StatusMessage, SYSTEM_MEMBER_ID } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { BatchSendEntryStatus, BatchSendStatus, RecipientMode } from "../../../projects/ngx-ramblers/src/app/models/email-composer.model";
 import {
@@ -187,6 +191,29 @@ async function removalTrip(steps: TeamEmailsConfigStep[], protectedIds: Set<stri
   return removalShareSafeguardTrip(uniq(selections.flat()).length, groupMemberCount, settings);
 }
 
+async function emailRunSummary(uploadSessionId: string): Promise<StatusMessage[]> {
+  try {
+    const digest = await memberBulkLoadSessionDigest(uploadSessionId);
+    if (!digest || !memberBulkLoadDigestHasChanges(digest)) {
+      return [info("Nothing changed, so no summary email was sent.")];
+    } else if (!await memberBulkLoadDigestEmailMapped()) {
+      return [info("No summary email is set up in Mail Settings → Built-in Processes, so no summary was sent.")];
+    } else {
+      await assertSendAllowed(SendPurpose.BULK_LOAD_DIGEST, {requestedBy: SYSTEM_MEMBER_ID});
+      const summary = await sendMemberBulkLoadDigestEmailToUsualRecipients(digest);
+      if (summary.sent) {
+        await recordMemberBulkLoadSummarySent(digest, SYSTEM_MEMBER_ID, summary.recipients);
+        return [info(`Summary emailed to ${summary.recipients.map(recipient => recipient.name || recipient.email).join(", ")}.`)];
+      } else {
+        return [error(`The summary email was not sent: ${summary.problem}`)];
+      }
+    }
+  } catch (summaryError: any) {
+    debugLog("emailRunSummary failed:", summaryError?.message ?? summaryError);
+    return [error(`The summary email was not sent: ${summaryError?.message ?? summaryError}`)];
+  }
+}
+
 export async function runTeamEmailsMemberSync(settings: TeamEmailsMemberSyncSettings): Promise<TeamEmailsMemberSyncResult> {
   const startedAt = dateTimeNowAsValue();
   const outcome = await runSalesforceSync({createdBy: SYSTEM_MEMBER_ID});
@@ -218,11 +245,12 @@ export async function runTeamEmailsMemberSync(settings: TeamEmailsMemberSyncSett
         ? {emailed: 0, removed: 0, emailedMemberIds: [], messages: [error(`Stopped by a safeguard: ${trip.reason} No members were removed or emailed.`)]}
         : await runSteps(steps, protectedIds);
       const messages: StatusMessage[] = [
-        info(`Applied automatically: ${applyResult.created} created, ${applyResult.updated} updated, ${applyResult.skipped} unchanged.`),
+        info(`Members loaded: ${applyResult.created} created, ${applyResult.updated} updated, ${applyResult.skipped} unchanged.`),
         ...(settings.welcomeNotificationConfigId && !previousScheduled ? [info("This is the first automatic load, so no welcome emails were sent; new members from the next load onwards will be welcomed.")] : []),
         ...stepOutcome.messages
       ];
-      await memberBulkLoadAudit.updateOne({_id: uploadSessionId}, {$push: {auditLog: {$each: messages}}}).exec();
+      const summaryMessages = settings.emailSummaryWhenChanged ? await emailRunSummary(uploadSessionId) : [];
+      await memberBulkLoadAudit.updateOne({_id: uploadSessionId}, {$push: {auditLog: {$each: [...messages, ...summaryMessages]}}}).exec();
       await recordRun({
         startedAt,
         completedAt: dateTimeNowAsValue(),
@@ -237,7 +265,8 @@ export async function runTeamEmailsMemberSync(settings: TeamEmailsMemberSyncSett
         removed: stepOutcome.removed
       });
       debugLog("runTeamEmailsMemberSync:", uploadSessionId, stepOutcome.emailed, "emailed", stepOutcome.removed, "removed", trip?.reason ?? "no safeguard tripped");
-      return {loaded: true, trip, messages: messages.map(message => message.message), errors: stepOutcome.messages.filter(message => message.status === "error").map(message => message.message)};
+      const reported = [...stepOutcome.messages, ...summaryMessages];
+      return {loaded: true, trip, messages: [...messages, ...summaryMessages].map(message => message.message), errors: reported.filter(message => message.status === "error").map(message => message.message)};
     }
   }
 }

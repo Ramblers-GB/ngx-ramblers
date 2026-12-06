@@ -10,7 +10,12 @@ import { SystemConfig } from "../../../../projects/ngx-ramblers/src/app/models/s
 import { BannerConfig } from "../../../../projects/ngx-ramblers/src/app/models/banner-configuration.model";
 import { awsImageResourcePath } from "../../../../projects/ngx-ramblers/src/app/functions/aws-image-paths";
 import { banner } from "../../mongo/models/banner";
-import { MemberBulkLoadDigest, MemberBulkLoadDigestEmail, MemberBulkLoadDigestPreview } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
+import {
+  MemberBulkLoadDigest,
+  MemberBulkLoadDigestEmail,
+  MemberBulkLoadDigestPreview,
+  MemberBulkLoadDigestSendOutcome
+} from "../../../../projects/ngx-ramblers/src/app/models/member.model";
 import { memberBulkLoadDigestHtml } from "../../../../projects/ngx-ramblers/src/app/functions/member-bulk-load-digest";
 import { joinNotificationSubject } from "../../../../projects/ngx-ramblers/src/app/functions/notification-subject";
 import { sendTransactionalEmailRequest } from "./send-transactional-mail";
@@ -57,6 +62,10 @@ export function buildSubject(notifConfig: NotificationConfig, params: Record<str
   const prefix = resolveParameter(notifConfig.subject?.prefixParameter);
   const suffix = resolveParameter(notifConfig.subject?.suffixParameter);
   return joinNotificationSubject([prefix, notifConfig.subject?.text, suffix]);
+}
+
+export async function memberBulkLoadDigestEmailMapped(): Promise<boolean> {
+  return !!(await configuredBrevo())?.memberBulkLoadDigestConfigId;
 }
 
 async function memberBulkLoadDigestEmailRequest(digest: MemberBulkLoadDigest): Promise<MemberBulkLoadDigestEmail> {
@@ -144,8 +153,7 @@ export async function previewMemberBulkLoadDigestEmail(digest: MemberBulkLoadDig
   }
 }
 
-export async function sendMemberBulkLoadDigestEmail(digest: MemberBulkLoadDigest, chosenRecipients: EmailAddress[]): Promise<{sent: boolean; recipients: EmailAddress[]; problem: string | null}> {
-  const email = await memberBulkLoadDigestEmailRequest(digest);
+async function sendDigestEmail(email: MemberBulkLoadDigestEmail, chosenRecipients: EmailAddress[]): Promise<MemberBulkLoadDigestSendOutcome> {
   const recipients = (chosenRecipients || []).filter(recipient => !!recipient?.email?.trim());
   if (!email.request) {
     debugLog("bulk load digest not sent:", email.problem);
@@ -164,4 +172,13 @@ export async function sendMemberBulkLoadDigestEmail(digest: MemberBulkLoadDigest
       return {sent: false, recipients, problem: error?.body?.message || error?.message || "Brevo refused the email."};
     }
   }
+}
+
+export async function sendMemberBulkLoadDigestEmail(digest: MemberBulkLoadDigest, chosenRecipients: EmailAddress[]): Promise<MemberBulkLoadDigestSendOutcome> {
+  return sendDigestEmail(await memberBulkLoadDigestEmailRequest(digest), chosenRecipients);
+}
+
+export async function sendMemberBulkLoadDigestEmailToUsualRecipients(digest: MemberBulkLoadDigest): Promise<MemberBulkLoadDigestSendOutcome> {
+  const email = await memberBulkLoadDigestEmailRequest(digest);
+  return sendDigestEmail(email, email.defaultRecipients);
 }

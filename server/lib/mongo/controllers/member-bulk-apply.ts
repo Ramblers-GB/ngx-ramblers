@@ -158,7 +158,7 @@ async function claimUploadSession(uploadSessionId: string): Promise<MemberBulkLo
   if (claimed) {
     return claimed;
   } else if (exists) {
-    throw applyError(`Upload session ${uploadSessionId} has already been applied or is being applied`, 409);
+    throw applyError("This member load has already been saved to Member Admin, or is being saved now", 409);
   } else {
     throw applyError(`Upload session ${uploadSessionId} was not found`, 404);
   }
@@ -221,7 +221,7 @@ async function applyClaimedSession(request: MemberBulkApplyRequest, bulkLoad: Me
 
 export async function applyMemberBulkLoad(request: MemberBulkApplyRequest, updatedBy: string): Promise<MemberBulkApplyResult> {
   if (activeApply.uploadSessionId) {
-    throw applyError(`Another member load (${activeApply.uploadSessionId}) is being applied; try again when it has finished`, 409);
+    throw applyError("Another member load is still running; try again when it has finished", 409);
   } else {
     activeApply.uploadSessionId = request.uploadSessionId;
     try {
@@ -245,6 +245,6 @@ export async function apply(req: Request, res: Response): Promise<void> {
     res.status(200).json({response: result});
   } catch (error: any) {
     debugLog("apply:error", error);
-    res.status(error?.status || 500).json({message: "Member bulk load could not be applied", error: error?.message ?? String(error)});
+    res.status(error?.status || 500).json({message: "Member bulk load could not be saved", error: error?.message ?? String(error)});
   }
 }

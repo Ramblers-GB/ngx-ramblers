@@ -5,6 +5,10 @@ import * as bulkApply from "../mongo/controllers/member-bulk-apply";
 import * as audience from "../mongo/controllers/email-composer-audience";
 import * as batchSend from "../brevo/transactional-mail/batch-transactional-send";
 import * as dates from "../shared/dates";
+import * as bulkLoadAudit from "../mongo/controllers/member-bulk-load-audit";
+import * as digestEmail from "../brevo/transactional-mail/send-member-bulk-load-digest-email";
+import * as sendPermission from "../brevo/send-permission";
+import { MemberBulkLoadDigest } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { member } from "../mongo/models/member";
 import { memberBulkLoadAudit } from "../mongo/models/member-bulk-load-audit";
 import { teamEmailsSyncRun } from "../mongo/models/team-emails-sync-run";
@@ -20,6 +24,14 @@ const EXISTING_MEMBER_ID = "64b000000000000000000001";
 const NEW_MEMBER_ID = "64b000000000000000000002";
 const WELCOME_ID = "64b000000000000000000003";
 const EXPIRY_ID = "64b000000000000000000004";
+
+function digestWith(overrides: Partial<MemberBulkLoadDigest>): MemberBulkLoadDigest {
+  return {
+    sessionId: "upload-1", uploadedOn: NOW, uploadedByName: "System", dataFileName: "",
+    created: [], updated: [], errors: [], skippedCount: 0, totalAudits: 0, emailsSent: [], removed: [],
+    ...overrides
+  };
+}
 
 function query(value: unknown): any {
   const chain: any = {exec: async () => value};
@@ -51,7 +63,13 @@ describe("automatic Team Emails member sync", () => {
       status: BatchSendStatus.COMPLETED, sentCount: ids.length, skippedCount: 0, failedCount: 0,
       entries: ids.map(memberId => ({memberId, status: BatchSendEntryStatus.Sent}))
     } as any));
-    return {record, configs, findMembers, select, send};
+    const digest = sandbox.stub(bulkLoadAudit, "memberBulkLoadSessionDigest").resolves(digestWith({}));
+    sandbox.stub(bulkLoadAudit, "recordMemberBulkLoadSummarySent").resolves();
+    sandbox.stub(sendPermission, "assertSendAllowed").resolves();
+    const summaryMapped = sandbox.stub(digestEmail, "memberBulkLoadDigestEmailMapped").resolves(true);
+    const summary = sandbox.stub(digestEmail, "sendMemberBulkLoadDigestEmailToUsualRecipients")
+      .resolves({sent: true, recipients: [{name: "Membership Secretary", email: "membership@example.org"}], problem: null});
+    return {record, configs, findMembers, select, send, digest, summary, summaryMapped};
   }
 
   it("stops before selecting, sending or removing anyone when a member update failed", async () => {
@@ -96,6 +114,48 @@ describe("automatic Team Emails member sync", () => {
     expect(result.errors).toEqual([]);
     expect(stubs.findMembers.callCount).toBe(1);
     expect(stubs.send.firstCall.args[1]).toEqual([EXISTING_MEMBER_ID, NEW_MEMBER_ID]);
+  });
+
+  it("emails a summary after a load that created a member", async () => {
+    const stubs = setup();
+    stubs.digest.resolves(digestWith({created: [{name: "New Walker", membershipNumber: "123456", errorText: null}]}));
+    const result = await runTeamEmailsMemberSync(DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS);
+    expect(stubs.summary.calledOnce).toBe(true);
+    expect(result.messages).toContain("Summary emailed to Membership Secretary.");
+    expect(result.errors).toEqual([]);
+  });
+
+  it("sends no summary when the load changed nothing", async () => {
+    const stubs = setup();
+    const result = await runTeamEmailsMemberSync(DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS);
+    expect(stubs.summary.called).toBe(false);
+    expect(result.messages).toContain("Nothing changed, so no summary email was sent.");
+  });
+
+  it("sends no summary when the summary is turned off", async () => {
+    const stubs = setup();
+    stubs.digest.resolves(digestWith({created: [{name: "New Walker", membershipNumber: "123456", errorText: null}]}));
+    await runTeamEmailsMemberSync({...DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS, emailSummaryWhenChanged: false});
+    expect(stubs.digest.called).toBe(false);
+    expect(stubs.summary.called).toBe(false);
+  });
+
+  it("reports a summary that could not be sent so admins are alerted", async () => {
+    const stubs = setup();
+    stubs.digest.resolves(digestWith({created: [{name: "New Walker", membershipNumber: "123456", errorText: null}]}));
+    stubs.summary.resolves({sent: false, recipients: [], problem: "Brevo refused the email."});
+    const result = await runTeamEmailsMemberSync(DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS);
+    expect(result.errors).toEqual(["The summary email was not sent: Brevo refused the email."]);
+  });
+
+  it("skips the summary without failing the load when no summary email is set up", async () => {
+    const stubs = setup();
+    stubs.digest.resolves(digestWith({created: [{name: "New Walker", membershipNumber: "123456", errorText: null}]}));
+    stubs.summaryMapped.resolves(false);
+    const result = await runTeamEmailsMemberSync(DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS);
+    expect(stubs.summary.called).toBe(false);
+    expect(result.errors).toEqual([]);
+    expect(result.messages).toContain("No summary email is set up in Mail Settings → Built-in Processes, so no summary was sent.");
   });
 
 });

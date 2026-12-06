@@ -1,6 +1,7 @@
 import debug from "debug";
 import { toPairs } from "es-toolkit/compat";
 import { AdminSettingsPath } from "../../../projects/ngx-ramblers/src/app/models/admin-route-paths.model";
+import { AdminAlertAudience } from "../../../projects/ngx-ramblers/src/app/models/admin-alerts.model";
 import {
   SCHEDULED_TASK_SUB_TAB_GROUPS,
   ScheduledTaskSubTab
@@ -48,6 +49,16 @@ export async function scheduledTasksAdminUrl(taskId: string): Promise<string | n
   return `${base}/${scheduledTasksAdminPath(taskId)}`;
 }
 
+export function scheduledTaskAlertAudiences(taskId: string, problem: ScheduledTaskProblem): AdminAlertAudience[] {
+  if (scheduledTaskSubTab(taskId) !== ScheduledTaskSubTab.MEMBERS) {
+    return [AdminAlertAudience.OPERATIONS];
+  } else if (problem === ScheduledTaskProblem.FAILED) {
+    return [AdminAlertAudience.MEMBERSHIP];
+  } else {
+    return [AdminAlertAudience.MEMBERSHIP, AdminAlertAudience.OPERATIONS];
+  }
+}
+
 function problemTitle(problem: ScheduledTaskProblem): string {
   if (problem === ScheduledTaskProblem.FAILED) {
     return "Scheduled task failed";
@@ -66,6 +77,7 @@ export async function notifyPlatformAdminsOfScheduledTaskProblem(alert: Schedule
   const sent = await notifyAdminIncident({
     subject: `[NGX ${envConfig.env}] ${title}: ${alert.taskName}`,
     category: `scheduled-task:${alert.problem}`,
+    audiences: scheduledTaskAlertAudiences(alert.taskId, alert.problem),
     title,
     intro: `A scheduled task problem was detected on ${envConfig.env}.`,
     items: [

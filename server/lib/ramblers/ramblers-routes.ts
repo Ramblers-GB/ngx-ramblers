@@ -7,6 +7,7 @@ import { walkLeaders } from "./list-walk-leaders";
 import { lookupLibraryRoute } from "./library-route-lookup";
 
 import { walksManagerUpdateRoutes } from "./walks-manager-update-routes";
+import { refuseWhenInsightHubMemberImportOff } from "../salesforce/salesforce-config";
 
 const router = express.Router();
 
@@ -17,6 +18,6 @@ router.post("/walks-manager/list-groups", groups.listGroups);
 router.post("/walks-manager/walk-leaders", authConfig.authenticate(), walkLeaders);
 router.post("/walks-manager/check-access", authConfig.authenticate(), authConfig.requireAdmin, startWalksManagerAccessCheckHandler);
 router.get("/walks-manager/check-access/:jobId", authConfig.authenticate(), authConfig.requireAdmin, walksManagerAccessHandler);
-router.post("/monthly-reports/upload", authConfig.authenticate(), receiveMonthlyReport, uploadRamblersData);
+router.post("/monthly-reports/upload", authConfig.authenticate(), refuseWhenInsightHubMemberImportOff, receiveMonthlyReport, uploadRamblersData);
 
 export const ramblersRoutes = router;

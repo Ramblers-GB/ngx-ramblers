@@ -189,7 +189,7 @@ export async function memberIdsForAudience(definition: ComposerAudienceDefinitio
   return memberIdsMatching(query);
 }
 
-export function requireListSelectionAccess(req: Request, res: Response, next: NextFunction): void {
+export function requireMemberLookupAccess(req: Request, res: Response, next: NextFunction): void {
   const user = req.user as MemberCookie;
   if (emailComposerAllowed(user) || user?.memberAdmin) {
     next();

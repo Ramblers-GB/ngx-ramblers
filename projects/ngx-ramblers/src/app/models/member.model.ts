@@ -450,6 +450,15 @@ export interface MemberAuditFieldChange {
   resolution: string;
 }
 
+export enum MemberFieldResolution {
+  HEAD_OFFICE_OVERRIDE = "Head Office override",
+  KEPT = "Kept (admin policy)",
+  UPDATED = "Updated",
+  NOT_OVERWRITTEN = "Not overwritten"
+}
+
+export const UNAPPLIED_FIELD_RESOLUTIONS: string[] = [MemberFieldResolution.KEPT, MemberFieldResolution.NOT_OVERWRITTEN];
+
 export interface UpdateAudit {
   fieldsChanged: number;
   fieldsSkipped: number;
@@ -485,11 +494,17 @@ export interface MemberBulkLoadDigestMember {
   membershipNumber: string;
   email?: string;
   errorText: string | null;
+  changedFields?: string;
+}
+
+export interface MemberBulkLoadDigestEmailGroup {
+  subject: string;
+  members: MemberBulkLoadDigestMember[];
 }
 
 export interface MemberBulkLoadDigestEmailSends {
-  expiryWarnings: MemberBulkLoadDigestMember[];
-  expiryNotices: MemberBulkLoadDigestMember[];
+  emailsSent: MemberBulkLoadDigestEmailGroup[];
+  removed: MemberBulkLoadDigestMember[];
 }
 
 export interface MemberBulkLoadExpiryConfigIds {
@@ -503,7 +518,7 @@ export interface MemberBulkLoadDigest extends MemberBulkLoadDigestEmailSends {
   uploadedByName: string;
   dataFileName: string;
   created: MemberBulkLoadDigestMember[];
-  updatedCount: number;
+  updated: MemberBulkLoadDigestMember[];
   errors: MemberBulkLoadDigestMember[];
   skippedCount: number;
   totalAudits: number;
@@ -513,6 +528,12 @@ export interface MemberBulkLoadDigestPreview {
   digest: MemberBulkLoadDigest;
   subject: string;
   htmlContent: string;
+  recipients: EmailAddress[];
+  problem: string | null;
+}
+
+export interface MemberBulkLoadDigestSendOutcome {
+  sent: boolean;
   recipients: EmailAddress[];
   problem: string | null;
 }

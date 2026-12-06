@@ -1,7 +1,7 @@
 import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { NgxLoggerLevel } from "ngx-logger";
-import { AdminAlertRecipient, AdminAlertsConfiguration } from "../models/admin-alerts.model";
+import { AdminAlertAudience, AdminAlertRecipient, AdminAlertsConfiguration } from "../models/admin-alerts.model";
 import { ApiResponse } from "../models/api-response.model";
 import { CommonDataService } from "./common-data-service";
 import { Logger, LoggerFactory } from "./logger-factory.service";
@@ -13,18 +13,22 @@ export class AdminAlertsService {
   private commonDataService = inject(CommonDataService);
   private baseUrl = "api/admin-alerts";
 
-  async recipients(): Promise<AdminAlertRecipient[]> {
+  private recipientsUrl(audience: AdminAlertAudience): string {
+    return `${this.baseUrl}/recipients?audience=${audience}`;
+  }
+
+  async recipients(audience: AdminAlertAudience = AdminAlertAudience.OPERATIONS): Promise<AdminAlertRecipient[]> {
     const config = (await this.commonDataService.responseFrom(
       this.logger,
-      this.http.get<ApiResponse>(`${this.baseUrl}/recipients`)
+      this.http.get<ApiResponse>(this.recipientsUrl(audience))
     )).response as AdminAlertsConfiguration;
     return config?.recipients || [];
   }
 
-  async setRecipients(recipients: AdminAlertRecipient[]): Promise<AdminAlertRecipient[]> {
+  async setRecipients(recipients: AdminAlertRecipient[], audience: AdminAlertAudience = AdminAlertAudience.OPERATIONS): Promise<AdminAlertRecipient[]> {
     const config = (await this.commonDataService.responseFrom(
       this.logger,
-      this.http.put<ApiResponse>(`${this.baseUrl}/recipients`, {recipients})
+      this.http.put<ApiResponse>(this.recipientsUrl(audience), {recipients})
     )).response as AdminAlertsConfiguration;
     return config?.recipients || [];
   }

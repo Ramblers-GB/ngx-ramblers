@@ -1,6 +1,6 @@
 import expect from "expect";
 import sinon from "sinon";
-import { filterSelection, listCounts, listSelectionMemberIds, membersByReference, memberSearch, requireEmailComposer, requireListSelectionAccess, summary } from "./email-composer-audience";
+import { filterSelection, listCounts, listSelectionMemberIds, membersByReference, memberSearch, requireEmailComposer, requireMemberLookupAccess, summary } from "./email-composer-audience";
 import * as extendedGroupEvents from "./extended-group-event";
 import * as salesforceConfig from "../../salesforce/salesforce-config";
 import { member } from "../models/member";
@@ -34,14 +34,14 @@ describe("Email composer audience API", () => {
     expect(next.calledOnce).toBe(true);
   });
 
-  it("lets member admins and email composer users ask which members a mailing list should hold", () => {
+  it("lets member admins and email composer users look up members", () => {
     const next = sandbox.spy();
     const refused = response();
-    requireListSelectionAccess({user: {memberId: "m1", contentAdmin: true}} as any, refused as any, next);
+    requireMemberLookupAccess({user: {memberId: "m1", contentAdmin: true}} as any, refused as any, next);
     expect(refused.status.calledWith(403)).toBe(true);
     expect(next.called).toBe(false);
-    requireListSelectionAccess({user: {memberId: "m2", memberAdmin: true}} as any, response() as any, next);
-    requireListSelectionAccess({user: {memberId: "m3", walkAdmin: true}} as any, response() as any, next);
+    requireMemberLookupAccess({user: {memberId: "m2", memberAdmin: true}} as any, response() as any, next);
+    requireMemberLookupAccess({user: {memberId: "m3", walkAdmin: true}} as any, response() as any, next);
     expect(next.calledTwice).toBe(true);
   });
 

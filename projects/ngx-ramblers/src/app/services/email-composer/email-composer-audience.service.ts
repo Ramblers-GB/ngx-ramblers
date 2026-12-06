@@ -12,6 +12,7 @@ import {
   ComposerListCount,
   ComposerListCountsResponse,
   ComposerMemberIdsResponse,
+  ComposerExternalRecipient,
   ComposerMemberLookupRequest,
   ComposerMembersResponse,
   ComposerMemberSearchResponse,
@@ -33,6 +34,11 @@ export class EmailComposerAudienceService {
     const params = new HttpParams().set("search", search);
     const apiResponse = await this.commonDataService.responseFrom(this.logger, this.http.get<ComposerMemberSearchResponse>(`${this.BASE_URL}/members`, {params}));
     return apiResponse.response ?? [];
+  }
+
+  async searchRecipients(search: string): Promise<ComposerExternalRecipient[]> {
+    const results = await this.searchMembers(search);
+    return results.map(result => ({email: result.email, name: result.name, memberId: result.memberId}));
   }
 
   async filterSelection(request: ComposerFilterSelectionRequest): Promise<ComposerFilterSelection> {

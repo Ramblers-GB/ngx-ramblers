@@ -8,6 +8,7 @@ export interface TeamEmailsMemberSyncSettings {
   maximumDropPercent: number;
   maximumRemovalPercent: number;
   allowNextLargeChange: boolean;
+  emailSummaryWhenChanged: boolean;
 }
 
 export const DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS: TeamEmailsMemberSyncSettings = {
@@ -15,7 +16,8 @@ export const DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS: TeamEmailsMemberSyncSetti
   expiryNotificationConfigId: null,
   maximumDropPercent: 10,
   maximumRemovalPercent: 5,
-  allowNextLargeChange: false
+  allowNextLargeChange: false,
+  emailSummaryWhenChanged: true
 };
 
 export const TEAM_EMAILS_MEMBER_SYNC_LIMITS = {

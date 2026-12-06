@@ -10,6 +10,7 @@ export interface SalesforceConfig {
   apiKeysByGroupCode: Record<string, string>;
   enabled: boolean;
   unsubscribeWritebackEnabled?: boolean;
+  insightHubMemberImportOff?: boolean;
   areaQueryMode?: SalesforceAreaQueryMode;
   lastSyncedAt?: number;
 }
@@ -59,6 +60,12 @@ export const RAMBLERS_TEAM_EMAILS_BULK_LOAD_SOURCES: string[] = [
 
 export function isRamblersTeamEmailsBulkLoadSource(source: string | null | undefined): boolean {
   return !!source && RAMBLERS_TEAM_EMAILS_BULK_LOAD_SOURCES.includes(source);
+}
+
+export const INSIGHT_HUB_MEMBER_IMPORT_OFF_MESSAGE = "The Insight Hub member import is turned off because members now load from Ramblers Team Emails.";
+
+export function insightHubMemberImportTurnedOff(config: SalesforceConfig | null | undefined): boolean {
+  return !!config?.enabled && !!config?.insightHubMemberImportOff;
 }
 
 export function memberBulkLoadSourceLabel(source: string | null | undefined): string {

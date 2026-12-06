@@ -192,8 +192,7 @@ import {EmailComposerAudienceService} from "../../services/email-composer/email-
 export class EmailComposerRecipientsComponent implements OnInit {
   protected session = inject(EmailComposerSessionService);
   private audienceService = inject(EmailComposerAudienceService);
-  protected readonly memberSearch = (search: string): Promise<ComposerExternalRecipient[]> => this.audienceService.searchMembers(search)
-    .then(results => results.map(result => ({email: result.email, name: result.name, memberId: result.memberId})));
+  protected readonly memberSearch = (search: string): Promise<ComposerExternalRecipient[]> => this.audienceService.searchRecipients(search);
 
   protected everyoneOnSiteLabel(): string {
     return everyoneOnSiteLabel(this.session.systemConfig);
