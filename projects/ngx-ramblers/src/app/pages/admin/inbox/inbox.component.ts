@@ -535,7 +535,7 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
         <app-thumbnail-heading-frame class="inbox-pane" [heading]="conversationCountCaption" [fill]="true" [compact]="true" [class.inbox-list-flush]="layout.mobile">
           <div class="inbox-pane-body">
           <div class="p-2">
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2" [class.flex-wrap]="layout.mobile">
               <app-section-toggle small class="inbox-grouping-mode flex-shrink-0"
                 [tabs]="groupingTabs"
                 [selectedTab]="layout.groupingMode"
@@ -550,7 +550,7 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
                                      (itemSelect)="runSelectionAction($event)"/>
               }
               @if (threadListTotalCount > 0 || conversationSearchTerm) {
-                <app-search-input class="flex-grow-1 min-w-0" [small]="true"
+                <app-search-input class="flex-grow-1 min-w-0" [class.w-100]="layout.mobile" [small]="true"
                                   [value]="conversationSearchTerm"
                                   (valueChange)="onConversationSearchChange($event)"
                                   [disabled]="selectingAllConversations"
