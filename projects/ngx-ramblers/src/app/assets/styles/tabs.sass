@@ -19,6 +19,16 @@
     @media (min-width: 1200px)
       min-width: calc(100% / 7 + 1px)
 
+  &.tabset-even-rows .nav-tabs:has(> li:nth-child(9)):not(:has(> li:nth-child(11))) > li
+    @media (min-width: 1200px)
+      min-width: calc(100% / 6 + 1px)
+
+  &.tabset-even-rows .nav-tabs:has(> li:nth-child(13)) > li
+    @media (min-width: 1200px) and (max-width: 1399.98px)
+      min-width: calc(100% / 6 + 1px)
+    @media (min-width: 1400px)
+      min-width: calc(100% / 8 + 1px)
+
   &.tabset-even-rows .nav-tabs > li > a
     display: block
     text-align: center

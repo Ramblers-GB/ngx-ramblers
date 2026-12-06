@@ -64,7 +64,7 @@ import { ramblersRegisteredOfficeAddress } from "../../../../models/ramblers-leg
     <app-page autoTitle>
       <div class="row">
         <div class="col-sm-12">
-            <tabset class="custom-tabset">
+            <tabset class="custom-tabset tabset-even-rows">
               <tab [active]="tabActive(MailSettingsTab.EMAIL_CONFIGURATIONS)"
                 (selectTab)="selectTab(MailSettingsTab.EMAIL_CONFIGURATIONS)"
                 [heading]="MailSettingsTab.EMAIL_CONFIGURATIONS">
