@@ -26,6 +26,39 @@ describe("documentation link sweep", () => {
       .toEqual("Turn on public registration under [**Site registrations**](/admin/platform-admin/registrations \"{{siteUrl}}\").");
   });
 
+  it("links a trail only when each step sits under the step before it", () => {
+    expect(rewriteDocumentationMarkdown("Open **Walks → Admin → Config**.", context))
+      .toEqual("Open [**Walks → Admin → Config**](/walks/admin/config \"{{siteUrl}}\").");
+    expect(rewriteDocumentationMarkdown("Open Admin → Profile → External Email Setup.", context))
+      .toEqual("Open [Admin → Profile → External Email Setup](/admin/profile/external-email-setup \"{{siteUrl}}\").");
+    expect(rewriteDocumentationMarkdown("Open Admin → System Settings → Photo drop box.", context))
+      .toEqual("Open [Admin → System Settings → Photo drop box](/admin/settings/system-settings?tab=photo-drop-box \"{{siteUrl}}\").");
+  });
+
+  it("links a scheduled task sub-tab and an external systems sub-tab to the exact tab", () => {
+    expect(rewriteDocumentationMarkdown("It is under Admin → System Settings → Scheduled Tasks → Members and is off.", context))
+      .toEqual("It is under [Admin → System Settings → Scheduled Tasks → Members](/admin/settings/system-settings?tab=scheduled-tasks&task-sub-tab=members \"{{siteUrl}}\") and is off.");
+    expect(rewriteDocumentationMarkdown("Test it in **System Settings → External Systems → Ramblers Team Emails**.", context))
+      .toEqual("Test it in [**System Settings → External Systems → Ramblers Team Emails**](/admin/settings/system-settings?tab=external-systems&sub-tab=ramblers-team-emails \"{{siteUrl}}\").");
+    expect(rewriteDocumentationMarkdown("Open System Settings → External Systems → Social Media to connect.", context))
+      .toEqual("Open [System Settings → External Systems → Social Media](/admin/settings/system-settings?tab=external-systems&sub-tab=social \"{{siteUrl}}\") to connect.");
+    expect(rewriteDocumentationMarkdown("Open System Settings → External → Social Media to connect.", context))
+      .toEqual("Open System Settings → External → Social Media to connect.");
+  });
+
+  it("leaves a menu trail unlinked rather than linking only part of it", () => {
+    expect(rewriteDocumentationMarkdown("The role chosen in Walk settings → Photo drop box gets the email.", context))
+      .toEqual("The role chosen in Walk settings → Photo drop box gets the email.");
+    expect(rewriteDocumentationMarkdown("Open **System Settings → Scheduled Tasks → Nowhere**.", context))
+      .toEqual("Open **System Settings → Scheduled Tasks → Nowhere**.");
+    expect(rewriteDocumentationMarkdown("Open Admin > Members > Nowhere today.", context))
+      .toEqual("Open Admin > Members > Nowhere today.");
+    expect(rewriteDocumentationMarkdown("Open **Admin → Nowhere → Members**.", context))
+      .toEqual("Open **Admin → Nowhere → Members**.");
+    expect(rewriteDocumentationMarkdown("Open Admin → Profile → Member Bulk Load.", context))
+      .toEqual("Open Admin → Profile → Member Bulk Load.");
+  });
+
   it("protects external consoles, platform operations, images, code fences and configuration examples", () => {
     const markdown = "**Facebook Login for Business → Settings**\n[Console](https://external.example.com/admin/inbox)\n![Screenshot](/admin/inbox)\n```ts\nconst path = '/admin/member-admin';\n```\nOAuth redirect URI: `https://group.example.org.uk/admin/settings/system-settings`";
     expect(rewriteDocumentationMarkdown(markdown, context)).toEqual(markdown);

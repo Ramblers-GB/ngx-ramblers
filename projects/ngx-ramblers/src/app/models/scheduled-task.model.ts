@@ -1,3 +1,5 @@
+import { SectionToggleTab } from "./section-toggle.model";
+
 export enum ScheduledTaskRunStatus {
   RUNNING = "running",
   SUCCEEDED = "succeeded",
@@ -37,6 +39,15 @@ export enum ScheduledTaskSubTab {
   PLATFORM = "platform",
   ALL = "all"
 }
+
+export const SCHEDULED_TASK_SUB_TABS: SectionToggleTab[] = [
+  {value: ScheduledTaskSubTab.MEMBERS, label: "Members"},
+  {value: ScheduledTaskSubTab.WALKS_AND_EVENTS, label: "Walks and events"},
+  {value: ScheduledTaskSubTab.INBOX, label: "Inbox"},
+  {value: ScheduledTaskSubTab.BREVO, label: "Brevo"},
+  {value: ScheduledTaskSubTab.PLATFORM, label: "Platform"},
+  {value: ScheduledTaskSubTab.ALL, label: "All"}
+];
 
 export const BACKUPS_TASK_NAME = "All-environments backup";
 

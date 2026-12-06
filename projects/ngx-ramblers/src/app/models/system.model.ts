@@ -11,6 +11,7 @@ import { Tag } from "./tag.model";
 import { SocialFeedStyle } from "./social-feed.model";
 import { FacebookPostStyle } from "./social-publish.model";
 import { VideoMeetingsConfig } from "./video-meeting.model";
+import { SectionToggleTab } from "./section-toggle.model";
 
 export { GoogleMapsConfig };
 
@@ -61,6 +62,17 @@ export enum LegacyExternalSystemsSubTab {
 export const RAMBLERS_TEAM_EMAILS_SUB_TAB_ALIASES: string[] = [
   LegacyExternalSystemsSubTab.SALESFORCE,
   LegacyExternalSystemsSubTab.HEAD_OFFICE_SUPPORTER_IMPORT,
+];
+
+export const EXTERNAL_SYSTEMS_SUB_TABS: SectionToggleTab[] = [
+  {value: ExternalSystemsSubTab.ALL, label: "All"},
+  {value: ExternalSystemsSubTab.RAMBLERS, label: "Ramblers"},
+  {value: ExternalSystemsSubTab.SOCIAL, label: "Social Media"},
+  {value: ExternalSystemsSubTab.MAPS, label: "Maps"},
+  {value: ExternalSystemsSubTab.RAMBLERS_TEAM_EMAILS, label: "Ramblers Team Emails", aliases: RAMBLERS_TEAM_EMAILS_SUB_TAB_ALIASES},
+  {value: ExternalSystemsSubTab.MEMBER_SYNC_POLICY, label: "Member Sync Policy"},
+  {value: ExternalSystemsSubTab.CLOUDFLARE, label: "Cloudflare"},
+  {value: ExternalSystemsSubTab.SECURITY, label: "Security"}
 ];
 
 export enum EnvironmentSettingsSubTab {

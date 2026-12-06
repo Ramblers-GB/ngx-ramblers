@@ -3,8 +3,9 @@ import { ADMIN_PATH_REDIRECTS, LEGACY_PLATFORM_PATH_REDIRECTS, LegacyAdminPath, 
 import { PageContent, PageContentColumn } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import { DOCUMENTATION_SITE_PLACEHOLDER, DocumentationLinkChange, DocumentationMenuLink, DocumentationSweepContext, LegacyDocumentationTab } from "../../../projects/ngx-ramblers/src/app/models/documentation-links.model";
 import { MailSettingsTab, MAIL_SETTINGS_TAB_REDIRECTS } from "../../../projects/ngx-ramblers/src/app/models/mail.model";
-import { SystemSettingsTab, ExternalSystemsSubTab } from "../../../projects/ngx-ramblers/src/app/models/system.model";
-import { ScheduledTaskSubTab } from "../../../projects/ngx-ramblers/src/app/models/scheduled-task.model";
+import { EXTERNAL_SYSTEMS_SUB_TABS, SystemSettingsTab } from "../../../projects/ngx-ramblers/src/app/models/system.model";
+import { SCHEDULED_TASK_SUB_TABS, ScheduledTaskSubTab } from "../../../projects/ngx-ramblers/src/app/models/scheduled-task.model";
+import { SectionToggleTab } from "../../../projects/ngx-ramblers/src/app/models/section-toggle.model";
 import { StoredValue } from "../../../projects/ngx-ramblers/src/app/models/ui-actions.model";
 import { DEFAULT_WALKS_AREA, WalksAdminSegment, walksAdminPath } from "../../../projects/ngx-ramblers/src/app/models/walks-route-paths.model";
 import { apexHostFromUrl } from "../../../projects/ngx-ramblers/src/app/functions/hosts";
@@ -17,6 +18,12 @@ const platformMenuLinks: DocumentationMenuLink[] = [
   {label: "Platform Admin", path: `/${AdminPlatformPath.ROOT}`},
   {label: "Platform", path: `/${AdminPlatformPath.ROOT}`},
   {label: "Environment management", path: `/${AdminPlatformPath.ROOT}`}
+];
+const walksAdminRoot = `/${walksAdminPath(DEFAULT_WALKS_AREA)}`;
+const walksMenuRoots: DocumentationMenuLink[] = [
+  {label: DEFAULT_WALKS_AREA, path: `/${DEFAULT_WALKS_AREA}`},
+  {label: "admin", path: walksAdminRoot},
+  {label: "walks admin", path: walksAdminRoot}
 ];
 const proseFields = new Set(["contentText", "text", "introductoryText", "preAlbumText", "summary", "writtenDirections", "description"]);
 const protectedMarkdown = /(^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\2[^\n]*(?:\n|$)|$(?![\s\S]))|^ {4}(?![-*+]\s)[^\n]*(?:\n|$)|!?\[(?:\\.|[^\]\\])*\]\((?:\\.|[^)\\\n])*\)|<a\b[^>]*>[\s\S]*?<\/a>|<img\b[^>]*>|`+[^`\n]*`+|<[^>\n]+>)/gim;
@@ -89,32 +96,63 @@ export function documentationMarkdownLink(label: string, path: string, title: st
   return `[${label}](${path} "${markedTitle}")`;
 }
 
+function enumMatch<T extends string>(enumValues: T[], part: string): T | undefined {
+  return enumValues.find(value => kebabCase(value) === kebabCase(part));
+}
+
+function sectionTabMatch(tabs: SectionToggleTab[], part: string): string | undefined {
+  return tabs.find(tab => kebabCase(tab.label) === kebabCase(part))?.value;
+}
+
+function systemSettingsMenuPath(trail: string[]): string | null {
+  const [tabPart, subTabPart, ...extra] = trail;
+  const tab = tabPart ? enumMatch(values(SystemSettingsTab), tabPart) : undefined;
+  const base = `/${AdminSettingsPath.SYSTEM_SETTINGS}`;
+  const externalSubTab = subTabPart ? sectionTabMatch(EXTERNAL_SYSTEMS_SUB_TABS, subTabPart) : undefined;
+  const scheduledSubTab = subTabPart ? sectionTabMatch(SCHEDULED_TASK_SUB_TABS, subTabPart) : undefined;
+  if (!tabPart) {
+    return base;
+  } else if (!tab || extra.length > 0) {
+    return null;
+  } else if (!subTabPart) {
+    return `${base}?${StoredValue.TAB}=${kebabCase(tab)}`;
+  } else if (tab === SystemSettingsTab.EXTERNAL_SYSTEMS && externalSubTab) {
+    return `${base}?${StoredValue.TAB}=${kebabCase(tab)}&${StoredValue.SUB_TAB}=${externalSubTab}`;
+  } else if (tab === SystemSettingsTab.SCHEDULED_TASKS && scheduledSubTab) {
+    return `${base}?${StoredValue.TAB}=${kebabCase(tab)}&${StoredValue.TASK_SUB_TAB}=${scheduledSubTab}`;
+  } else {
+    return null;
+  }
+}
+
+function mailSettingsMenuPath(trail: string[]): string | null {
+  const [tabPart, ...extra] = trail;
+  const tab = tabPart ? enumMatch(values(MailSettingsTab), tabPart) : undefined;
+  if (!tabPart) {
+    return `/${AdminPath.MAIL_SETTINGS}`;
+  } else {
+    return tab && extra.length === 0 ? `/${AdminPath.MAIL_SETTINGS}?${StoredValue.TAB}=${kebabCase(tab)}` : null;
+  }
+}
+
 function menuPath(label: string, context: DocumentationSweepContext): string | null {
   const parts = label.replace(/\*\*/g, "").split(/\s*(?:→|>|»)\s*/).map(part => part.trim());
-  const matches = context.menuLinks.filter(link => kebabCase(link.label) === kebabCase(parts.at(-1)));
-  const paths = [...new Set(matches.map(link => link.path))];
-  const trusted = /^(admin|walks(?: admin)?|system settings|mail settings|profile|settings|members|content)$/i.test(parts[0])
-    || context.menuLinks.some(link => kebabCase(link.label) === kebabCase(parts[0]));
-  const admin = parts.some(part => kebabCase(part) === "admin");
-  const walks = parts.some(part => kebabCase(part) === "walks");
-  const preferred = paths.filter(path => walks ? path.startsWith("/walks/") : admin ? path.startsWith("/admin/") : true);
-  const systemTab = values(SystemSettingsTab).find(tab => kebabCase(tab) === kebabCase(parts.at(-1)));
-  const mailTab = values(MailSettingsTab).find(tab => kebabCase(tab) === kebabCase(parts.at(-1)));
-  if (!trusted) {
-    return null;
-  } else if (parts.some(part => kebabCase(part) === "system-settings") && systemTab) {
-    return `/${AdminSettingsPath.SYSTEM_SETTINGS}?${StoredValue.TAB}=${kebabCase(systemTab)}`;
-  } else if (parts.some(part => kebabCase(part) === "mail-settings") && mailTab) {
-    return `/${AdminPath.MAIL_SETTINGS}?${StoredValue.TAB}=${kebabCase(mailTab)}`;
-  } else if (parts.some(part => kebabCase(part) === "external-systems") && values(ExternalSystemsSubTab).includes(kebabCase(parts.at(-1)) as ExternalSystemsSubTab)) {
-    return `/${AdminSettingsPath.SYSTEM_SETTINGS}?${StoredValue.TAB}=${kebabCase(SystemSettingsTab.EXTERNAL_SYSTEMS)}&${StoredValue.SUB_TAB}=${kebabCase(parts.at(-1))}`;
-  } else {
-    if (preferred.length === 1) {
-      return preferred[0];
+  const resolve = (index: number, current: string[]): string[] => {
+    if (index >= parts.length) {
+      return current;
+    } else if (current.length === 1 && current[0] === `/${AdminSettingsPath.SYSTEM_SETTINGS}`) {
+      return [systemSettingsMenuPath(parts.slice(index))].filter(path => path);
+    } else if (current.length === 1 && current[0] === `/${AdminPath.MAIL_SETTINGS}`) {
+      return [mailSettingsMenuPath(parts.slice(index))].filter(path => path);
     } else {
-      return parts.length > 1 ? menuPath(parts.slice(0, -1).join(" → "), context) : null;
+      const step = kebabCase(parts[index]);
+      const candidates = [...new Set([...context.menuLinks, ...walksMenuRoots].filter(link => kebabCase(link.label) === step).map(link => link.path))];
+      const next = index === 0 ? candidates : candidates.filter(path => current.some(parent => path === parent || path.startsWith(`${parent}/`)));
+      return next.length ? resolve(index + 1, next) : [];
     }
-  }
+  };
+  const resolved = parts.length > 1 ? resolve(0, []) : [];
+  return resolved.length === 1 ? resolved[0] : null;
 }
 
 function rewriteProse(text: string, context: DocumentationSweepContext): string {
@@ -141,8 +179,8 @@ function rewriteProse(text: string, context: DocumentationSweepContext): string 
         return paths.length === 1 ? documentationMarkdownLink(`**${label}**`, paths[0]) : original;
       }
     });
-  const labels = [...new Set([...context.menuLinks.map(link => link.label), ...values(SystemSettingsTab), ...values(MailSettingsTab)])].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
-  const menu = new RegExp(`\\b(?:Admin|Walks|System Settings|Mail Settings|Profile|Settings|Members|Content)(?:\\s*(?:→|>|»)\\s*(?:${labels}))+(?![\\w-])`, "gi");
+  const labels = [...new Set([...context.menuLinks.map(link => link.label), ...values(SystemSettingsTab), ...values(MailSettingsTab), ...[...EXTERNAL_SYSTEMS_SUB_TABS, ...SCHEDULED_TASK_SUB_TABS].map(tab => tab.label)])].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
+  const menu = new RegExp(`\\b(?:Admin|Walks|System Settings|Mail Settings|Profile|Settings|Members|Content)(?:\\s*(?:→|>|»)\\s*(?:${labels}))+(?![\\w-])(?!\\s*(?:→|>|»))`, "gi");
   const cursor = {offset: 0};
   const pieces: string[] = [];
   for (const match of emphasised.matchAll(/!?\[[^\]]*\]\([^\n]*?\)/g)) {

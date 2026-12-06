@@ -12,6 +12,7 @@ import {
   ScheduledTaskScheduleFrequency,
   ScheduledTaskId,
   ScheduledTaskRun,
+  SCHEDULED_TASK_SUB_TABS,
   ScheduledTaskSubTab,
   ScheduledTaskSummary
 } from "../../../../models/scheduled-task.model";
@@ -220,14 +221,7 @@ export class ScheduledTasksComponent implements OnInit, OnDestroy {
   protected readonly faSpinner = faSpinner;
   protected readonly ScheduledTaskScheduleFrequency = ScheduledTaskScheduleFrequency;
   protected scheduledTaskSubTab = ScheduledTaskSubTab.ALL;
-  protected readonly scheduledTaskSubTabs: SectionToggleTab[] = [
-    {value: ScheduledTaskSubTab.MEMBERS, label: "Members"},
-    {value: ScheduledTaskSubTab.WALKS_AND_EVENTS, label: "Walks and events"},
-    {value: ScheduledTaskSubTab.INBOX, label: "Inbox"},
-    {value: ScheduledTaskSubTab.BREVO, label: "Brevo"},
-    {value: ScheduledTaskSubTab.PLATFORM, label: "Platform"},
-    {value: ScheduledTaskSubTab.ALL, label: "All"}
-  ];
+  protected readonly scheduledTaskSubTabs: SectionToggleTab[] = SCHEDULED_TASK_SUB_TABS;
   protected readonly scheduleFrequencyOptions = [
     {value: ScheduledTaskScheduleFrequency.CUSTOM, label: "Choose a schedule"},
     {value: ScheduledTaskScheduleFrequency.EVERY_MINUTES, label: "Every few minutes"},

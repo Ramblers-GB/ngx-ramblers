@@ -6,6 +6,7 @@ import { NamedEvent, NamedEventType } from "../../../models/broadcast.model";
 import {
   colourSelectors,
   colourSelectorsDarkLight,
+  EXTERNAL_SYSTEMS_SUB_TABS,
   ExternalSystemsSubTab,
   RAMBLERS_TEAM_EMAILS_SUB_TAB_ALIASES,
   MediaSubTab,
@@ -522,20 +523,7 @@ export class SystemSettingsComponent implements OnInit, OnDestroy {
     {value: MediaSubTab.LOGOS, label: "Logos"},
     {value: MediaSubTab.IMAGES, label: "Images"}
   ];
-  externalSystemSubTabs: SectionToggleTab[] = [
-    {value: ExternalSystemsSubTab.ALL, label: "All"},
-    {value: ExternalSystemsSubTab.RAMBLERS, label: "Ramblers"},
-    {value: ExternalSystemsSubTab.SOCIAL, label: "Social Media"},
-    {value: ExternalSystemsSubTab.MAPS, label: "Maps"},
-    {
-      value: ExternalSystemsSubTab.RAMBLERS_TEAM_EMAILS,
-      label: "Ramblers Team Emails",
-      aliases: RAMBLERS_TEAM_EMAILS_SUB_TAB_ALIASES
-    },
-    {value: ExternalSystemsSubTab.MEMBER_SYNC_POLICY, label: "Member Sync Policy"},
-    {value: ExternalSystemsSubTab.CLOUDFLARE, label: "Cloudflare"},
-    {value: ExternalSystemsSubTab.SECURITY, label: "Security"}
-  ];
+  externalSystemSubTabs: SectionToggleTab[] = EXTERNAL_SYSTEMS_SUB_TABS;
 
   ngOnInit() {
     this.logger.info("constructed");
