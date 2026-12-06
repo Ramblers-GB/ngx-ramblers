@@ -3,7 +3,7 @@ import { NgxLoggerLevel } from "ngx-logger";
 import { Observable, ReplaySubject } from "rxjs";
 import { committeeRoleChanges, committeeRolesWithChanges, ramblersCommitteeRoles } from "../../functions/committee-ramblers-roles";
 import { VolunteerSettingsConfig } from "../../models/system.model";
-import { applyCommitteeRoleDefaultSender, BuiltInRole, CommitteeConfig, CommitteeMember, CommitteeRoleChange, committeeMeetingTypesFromFileTypes, CONTACT_US_LABEL, CONTACT_US_TYPE, DEFAULT_COST_PER_MILE, reassignCommitteeRoleMember, RoleType, roleEmailAddresses, roleMailboxExtras, roleHasBuiltInRole, roleWithoutMailboxAddress } from "../../models/committee.model";
+import { applyCommitteeRoleDefaultSender, CommitteeConfig, CommitteeMember, CommitteeRoleChange, committeeMeetingTypesFromFileTypes, DEFAULT_COST_PER_MILE, reassignCommitteeRoleMember, RoleType, roleEmailAddresses, roleMailboxExtras, roleWithoutMailboxAddress } from "../../models/committee.model";
 import { committeeSenderDisplayName } from "../../functions/committee-senders";
 import { emailListed, normaliseEmail } from "../../functions/strings";
 import { memberFullName } from "../../functions/member-names";
@@ -15,6 +15,7 @@ import { MemberLoginService } from "../member/member-login.service";
 import { CommitteeReferenceData } from "./committee-reference-data";
 import { InboxService } from "../inbox/inbox.service";
 import { rolesWithReplacedRole } from "../../functions/committee-config-changes";
+import { rolesWithOneContactUs } from "../../functions/committee-members";
 import { map } from "es-toolkit/compat";
 
 @Injectable({
@@ -106,26 +107,7 @@ export class CommitteeConfigService {
     }
     return {
       ...config,
-      roles: config.roles.map(role => {
-        const normalised = this.normaliseContactUsSystemRole(role);
-        return {...normalised, nameAndDescription: this.nameAndDescriptionFrom(normalised)};
-      })
-    };
-  }
-
-  private normaliseContactUsSystemRole(role: CommitteeMember): CommitteeMember {
-    const isContactUs = roleHasBuiltInRole(role, BuiltInRole.CONTACT_US) || role.type === CONTACT_US_TYPE;
-    if (!isContactUs) {
-      return role;
-    }
-    return {
-      ...role,
-      type: CONTACT_US_TYPE,
-      builtInRoleMappings: [BuiltInRole.CONTACT_US],
-      roleType: RoleType.SYSTEM_ROLE,
-      description: CONTACT_US_LABEL,
-      fullName: CONTACT_US_LABEL,
-      vacant: false
+      roles: rolesWithOneContactUs(config.roles).map(role => ({...role, nameAndDescription: this.nameAndDescriptionFrom(role)}))
     };
   }
 

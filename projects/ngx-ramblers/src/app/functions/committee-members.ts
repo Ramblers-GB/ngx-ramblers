@@ -1,11 +1,16 @@
 import { kebabCase } from "es-toolkit/compat";
 import {
+  BuiltInRole,
   CommitteeAssignedEmail,
   CommitteeAssignedMailboxGroup,
   committeeMailboxAddresses,
   CommitteeMember,
   CommitteeMemberTab,
-  roleRecipientMemberIds
+  CONTACT_US_LABEL,
+  CONTACT_US_TYPE,
+  roleHasBuiltInRole,
+  roleRecipientMemberIds,
+  RoleType
 } from "../models/committee.model";
 import { KEY_NULL_VALUE_NONE } from "./enums";
 import { StoredValue } from "../models/ui-actions.model";
@@ -20,6 +25,32 @@ export function assignedMemberId(memberId: string | null | undefined): string | 
   } else {
     return value;
   }
+}
+
+export function contactUsSystemRoleIndex(roles: CommitteeMember[]): number {
+  const byType = (roles || []).findIndex(role => role?.type === CONTACT_US_TYPE);
+  return byType >= 0 ? byType : (roles || []).findIndex(role => roleHasBuiltInRole(role, BuiltInRole.CONTACT_US));
+}
+
+export function rolesWithOneContactUs(roles: CommitteeMember[]): CommitteeMember[] {
+  const contactUsIndex = contactUsSystemRoleIndex(roles);
+  return (roles || []).map((role, index) => {
+    if (index === contactUsIndex) {
+      return {
+        ...role,
+        type: CONTACT_US_TYPE,
+        builtInRoleMappings: [BuiltInRole.CONTACT_US],
+        roleType: RoleType.SYSTEM_ROLE,
+        description: CONTACT_US_LABEL,
+        fullName: CONTACT_US_LABEL,
+        vacant: false
+      };
+    } else if (roleHasBuiltInRole(role, BuiltInRole.CONTACT_US)) {
+      return {...role, builtInRoleMappings: (role.builtInRoleMappings || []).filter(mapping => mapping !== BuiltInRole.CONTACT_US)};
+    } else {
+      return role;
+    }
+  });
 }
 
 export function uniqueCommitteeMembersByType(members: CommitteeMember[]): CommitteeMember[] {

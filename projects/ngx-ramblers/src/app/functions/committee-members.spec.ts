@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   additionalEmailsFromMailboxList,
   applyCommitteeRoleDefaultSender,
+  BuiltInRole,
   CommitteeMailboxKind,
   CommitteeMember,
   committeeMailboxKind,
@@ -27,7 +28,8 @@ import {
   outboundEmailForRecipient,
   remapAddressEmailsToCommitteeRoles,
   uniqueCommitteeMembersByType,
-  assignedMemberId
+  assignedMemberId,
+  rolesWithOneContactUs
 } from "./committee-members";
 
 function member(type: string, fullName: string, memberId?: string) {
@@ -373,5 +375,22 @@ describe("committeeRoleMatchingEmail", () => {
 
   it("does not map an address that belongs to no role", () => {
     expect(committeeRoleMatchingEmail(roles, "nobody@ngx-ramblers.org.uk")).toEqual(null);
+  });
+});
+
+describe("rolesWithOneContactUs", () => {
+  const contactUs: CommitteeMember = {type: "contact-us", roleType: RoleType.SYSTEM_ROLE, description: "Contact Us", fullName: "Contact Us", email: "contact-us@example.org.uk", builtInRoleMappings: [BuiltInRole.CONTACT_US]} as CommitteeMember;
+  const membership: CommitteeMember = {type: "membership", roleType: RoleType.COMMITTEE_MEMBER, description: "Membership Secretary", fullName: "Pat Smith", email: "membership@example.org.uk", builtInRoleMappings: [BuiltInRole.CONTACT_US, BuiltInRole.TREASURER]} as CommitteeMember;
+
+  it("keeps a role mapped to Contact Us as itself and drops only that mapping when the site has a Contact Us role", () => {
+    const roles = rolesWithOneContactUs([contactUs, membership]);
+    expect(roles.map(role => role.type)).toEqual(["contact-us", "membership"]);
+    expect(roles[1]).toEqual({...membership, builtInRoleMappings: [BuiltInRole.TREASURER]});
+  });
+
+  it("makes the first role mapped to Contact Us the Contact Us role when the site has none", () => {
+    const roles = rolesWithOneContactUs([{...membership, builtInRoleMappings: [BuiltInRole.CONTACT_US]}, {...membership, type: "chair", builtInRoleMappings: [BuiltInRole.CONTACT_US]}]);
+    expect(roles.map(role => [role.type, role.roleType, role.fullName])).toEqual([["contact-us", RoleType.SYSTEM_ROLE, "Contact Us"], ["chair", RoleType.COMMITTEE_MEMBER, "Pat Smith"]]);
+    expect(roles.filter(role => role.builtInRoleMappings?.includes(BuiltInRole.CONTACT_US)).length).toEqual(1);
   });
 });

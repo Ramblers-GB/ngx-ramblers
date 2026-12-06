@@ -352,7 +352,7 @@ import { CommitteeRoleMailboxesComponent } from "../../../../shared/components/c
                 <div class="form-group">
                   <label for="built-in-role-{{index}}">Maps to Built-in Role</label>
                   <ng-select
-                    [items]="builtInRoleOptions"
+                    [items]="isContactUsSystemRole() ? allBuiltInRoleOptions : builtInRoleOptionsWithoutContactUs"
                     bindLabel="label"
                     bindValue="value"
                     [multiple]="true"
@@ -667,7 +667,8 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
   @Input() roles!: CommitteeMember[];
   @Input() index!: number;
   roleTypes: KeyValue<string>[] = enumKeyValues(RoleType);
-  builtInRoleOptions: BuiltInRoleOption[] = enumKeyValues(BuiltInRole).map(item => ({value: item.value as BuiltInRole, label: builtInRoleLabel(item.value)}));
+  private allBuiltInRoleOptions: BuiltInRoleOption[] = enumKeyValues(BuiltInRole).map(item => ({value: item.value as BuiltInRole, label: builtInRoleLabel(item.value)}));
+  private builtInRoleOptionsWithoutContactUs: BuiltInRoleOption[] = this.allBuiltInRoleOptions.filter(option => option.value !== BuiltInRole.CONTACT_US);
   protected readonly RoleType = RoleType;
   protected readonly ForwardEmailTarget = ForwardEmailTarget;
   protected readonly BuiltInRole = BuiltInRole;
