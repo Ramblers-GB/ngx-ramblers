@@ -267,6 +267,13 @@ import { extractErrorMessage } from "../../../functions/strings";
         align-items: stretch
         &:has(> :nth-child(6))
           grid-template-columns: repeat(3, minmax(0, 1fr))
+      :host(:not(.workflow-mode)) .album-sticky-bar
+        grid-template-columns: repeat(6, minmax(0, 1fr))
+        .btn
+          grid-column: span 2
+          white-space: nowrap
+        .btn:nth-last-child(-n+2)
+          grid-column: span 3
 
     :host.workflow-mode
       display: block
