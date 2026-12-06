@@ -46,13 +46,21 @@ describe("documentation link sweep", () => {
       .toEqual("Open System Settings → External → Social Media to connect.");
   });
 
+  it("links a trail ending in a field or heading to the screen that holds it", () => {
+    const rewritten = rewriteDocumentationMarkdown("- Mail Settings → Email Configurations → Member Selection offers more choices.", context);
+    expect(rewritten).toEqual("- [Mail Settings → Email Configurations → Member Selection](/admin/mail-settings?tab=email-configurations \"{{siteUrl}}\") offers more choices.");
+    expect(rewriteDocumentationMarkdown(rewritten, context)).toEqual(rewritten);
+    expect(rewriteDocumentationMarkdown("Open **System Settings → Scheduled Tasks → Nowhere**.", context))
+      .toEqual("Open [**System Settings → Scheduled Tasks → Nowhere**](/admin/settings/system-settings?tab=scheduled-tasks \"{{siteUrl}}\").");
+    expect(rewriteDocumentationMarkdown("Open Admin > Members > Nowhere today.", context))
+      .toEqual("Open [Admin > Members > Nowhere](/admin/members \"{{siteUrl}}\") today.");
+  });
+
   it("leaves a menu trail unlinked rather than linking only part of it", () => {
     expect(rewriteDocumentationMarkdown("The role chosen in Walk settings → Photo drop box gets the email.", context))
       .toEqual("The role chosen in Walk settings → Photo drop box gets the email.");
-    expect(rewriteDocumentationMarkdown("Open **System Settings → Scheduled Tasks → Nowhere**.", context))
-      .toEqual("Open **System Settings → Scheduled Tasks → Nowhere**.");
-    expect(rewriteDocumentationMarkdown("Open Admin > Members > Nowhere today.", context))
-      .toEqual("Open Admin > Members > Nowhere today.");
+    expect(rewriteDocumentationMarkdown("Open Mail Settings → Email Configurations → Member Selection → Extra.", context))
+      .toEqual("Open Mail Settings → Email Configurations → Member Selection → Extra.");
     expect(rewriteDocumentationMarkdown("Open **Admin → Nowhere → Members**.", context))
       .toEqual("Open **Admin → Nowhere → Members**.");
     expect(rewriteDocumentationMarkdown("Open Admin → Profile → Member Bulk Load.", context))

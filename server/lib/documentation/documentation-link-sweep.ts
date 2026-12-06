@@ -135,8 +135,18 @@ function mailSettingsMenuPath(trail: string[]): string | null {
   }
 }
 
+function menuLabels(context: DocumentationSweepContext): string[] {
+  return [...new Set([...context.menuLinks.map(link => link.label), ...walksMenuRoots.map(link => link.label), ...values(SystemSettingsTab), ...values(MailSettingsTab), ...[...EXTERNAL_SYSTEMS_SUB_TABS, ...SCHEDULED_TASK_SUB_TABS].map(tab => tab.label)])];
+}
+
 function menuPath(label: string, context: DocumentationSweepContext): string | null {
   const parts = label.replace(/\*\*/g, "").split(/\s*(?:→|>|»)\s*/).map(part => part.trim());
+  const lastStep = kebabCase(parts.at(-1));
+  const endsInHeading = parts.length > 2 && !menuLabels(context).some(known => kebabCase(known) === lastStep);
+  return screenPath(parts, context) || (endsInHeading ? screenPath(parts.slice(0, -1), context) : null);
+}
+
+function screenPath(parts: string[], context: DocumentationSweepContext): string | null {
   const resolve = (index: number, current: string[]): string[] => {
     if (index >= parts.length) {
       return current;
@@ -179,8 +189,8 @@ function rewriteProse(text: string, context: DocumentationSweepContext): string 
         return paths.length === 1 ? documentationMarkdownLink(`**${label}**`, paths[0]) : original;
       }
     });
-  const labels = [...new Set([...context.menuLinks.map(link => link.label), ...values(SystemSettingsTab), ...values(MailSettingsTab), ...[...EXTERNAL_SYSTEMS_SUB_TABS, ...SCHEDULED_TASK_SUB_TABS].map(tab => tab.label)])].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
-  const menu = new RegExp(`\\b(?:Admin|Walks|System Settings|Mail Settings|Profile|Settings|Members|Content)(?:\\s*(?:→|>|»)\\s*(?:${labels}))+(?![\\w-])(?!\\s*(?:→|>|»))`, "gi");
+  const labels = menuLabels(context).sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
+  const menu = new RegExp(`\\b(?:Admin|Walks|System Settings|Mail Settings|Profile|Settings|Members|Content)(?:\\s*(?:→|>|»)\\s*(?:${labels}))+(?![\\w-])`, "gi");
   const cursor = {offset: 0};
   const pieces: string[] = [];
   for (const match of emphasised.matchAll(/!?\[[^\]]*\]\([^\n]*?\)/g)) {
@@ -191,11 +201,22 @@ function rewriteProse(text: string, context: DocumentationSweepContext): string 
   return pieces.join("");
 }
 
+const MENU_ARROW = /^\s*(?:→|>|»)/;
+const MENU_HEADING_STEP = /^\s*(?:→|>|»)\s*[A-Z][\w-]*(?: [A-Z][\w-]*){0,3}(?![\w-])/;
+
 function rewriteMenuText(text: string, menu: RegExp, context: DocumentationSweepContext): string {
-  return text.replace(menu, label => {
-    const path = menuPath(label, context);
-    return path ? documentationMarkdownLink(label, path) : label;
-  });
+  const rewritten = Array.from(text.matchAll(menu)).reduce((result, match) => {
+    if (match.index < result.offset) {
+      return result;
+    } else {
+      const end = match.index + match[0].length;
+      const heading = MENU_HEADING_STEP.exec(text.slice(end))?.[0] || "";
+      const label = match[0] + heading;
+      const path = MENU_ARROW.test(text.slice(end + heading.length)) ? null : menuPath(label, context);
+      return {offset: end + heading.length, pieces: [...result.pieces, text.slice(result.offset, match.index), path ? documentationMarkdownLink(label, path) : label]};
+    }
+  }, {offset: 0, pieces: [] as string[]});
+  return [...rewritten.pieces, text.slice(rewritten.offset)].join("");
 }
 
 export function rewriteDocumentationMarkdown(text: string, context: DocumentationSweepContext): string {
