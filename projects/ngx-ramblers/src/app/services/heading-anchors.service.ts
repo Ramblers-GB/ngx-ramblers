@@ -9,6 +9,9 @@ import { applyHeadingAnchors, headingAnchorUrl, showHeadingCopyIcon } from "../f
 import { TOOLTIP_SHOW_DELAY_MS } from "../modules/common/tooltip-config";
 import { Logger, LoggerFactory } from "./logger-factory.service";
 
+const HEADING_HOLD_MS = 10000;
+const HEADING_HOLD_RELEASE_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"];
+
 @Injectable({providedIn: "root"})
 export class HeadingAnchorService {
   private document = inject(DOCUMENT);
@@ -23,6 +26,7 @@ export class HeadingAnchorService {
   private frame = {id: 0};
   private tip = {timer: 0, element: null as HTMLElement | null};
   private pass = {running: false};
+  private hold = {release: null as (() => void) | null};
 
   watchDocument(): void {
     if (!this.listening) {
@@ -30,6 +34,7 @@ export class HeadingAnchorService {
       this.bindMarkdownRender();
       this.subscriptions.push(this.router.events.pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd)).subscribe(() => {
         this.settled.found = false;
+        this.releaseHold();
         this.hideTip();
         this.schedule();
       }));
@@ -101,10 +106,43 @@ export class HeadingAnchorService {
       target.scrollIntoView({block: "start"});
       this.settled.fragment = fragment;
       this.settled.found = true;
+      this.holdOnTarget(fragment);
     } else if (!fragment || !target) {
       this.settled.fragment = fragment;
       this.settled.found = false;
+      this.releaseHold();
     }
+  }
+
+  private holdOnTarget(fragment: string): void {
+    this.releaseHold();
+    const view = this.document.defaultView;
+    const ResizeObserverType = view?.ResizeObserver;
+    if (view && ResizeObserverType) {
+      const observer = new ResizeObserverType(() => {
+        const target = this.document.getElementById(fragment);
+        if (target) {
+          target.scrollIntoView({block: "start"});
+        } else {
+          this.releaseHold();
+        }
+      });
+      observer.observe(this.document.body);
+      const release = () => this.releaseHold();
+      HEADING_HOLD_RELEASE_EVENTS.forEach(eventName => view.addEventListener(eventName, release, {passive: true, once: true}));
+      const timer = view.setTimeout(release, HEADING_HOLD_MS);
+      this.hold.release = () => {
+        observer.disconnect();
+        view.clearTimeout(timer);
+        HEADING_HOLD_RELEASE_EVENTS.forEach(eventName => view.removeEventListener(eventName, release));
+      };
+    }
+  }
+
+  private releaseHold(): void {
+    const release = this.hold.release;
+    this.hold.release = null;
+    release?.();
   }
 
   private showTip(control: HTMLElement): void {
