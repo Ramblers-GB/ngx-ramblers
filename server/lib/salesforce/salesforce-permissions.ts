@@ -2,6 +2,11 @@ import { HEAD_OFFICE_SENDING_PERMISSION_FIELDS, Member } from "../../../projects
 import { member } from "../mongo/models/member";
 import { configuredSalesforce } from "./salesforce-config";
 import { booleanOf } from "../shared/string-utils";
+import { FilterQuery } from "mongoose";
+import { Request } from "express";
+import { memberFromRequest } from "../auth/request-member";
+import { HttpError } from "../shared/http-error";
+import { listSubscriberQuery } from "../mongo/controllers/email-composer-audience-queries";
 
 function missingAudiencePermission(sender: Member, recipients: Member[]): string | null {
   if (recipients.some(recipient => recipient.salesforceTeamStatus === "Member" || recipient.salesforceTeamStatus === "Affiliated")
@@ -40,15 +45,31 @@ export function protectedEmailPermissionError(sender: Member | null, recipients:
   }
 }
 
-export async function protectedEmailSendError(senderId: string | null, recipientIds: string[]): Promise<string | null> {
+async function protectedRecipientsSendError(senderId: string | null, recipientQuery: FilterQuery<Member>): Promise<string | null> {
   const salesforceConfig = await configuredSalesforce();
-  if (!salesforceConfig?.enabled || recipientIds.length === 0) {
+  if (!salesforceConfig?.enabled) {
     return null;
   } else {
     const [sender, recipients] = await Promise.all([
       senderId ? member.findById(senderId).lean().exec() as Promise<Member | null> : Promise.resolve(null),
-      member.find({ _id: { $in: recipientIds } }).lean().exec() as Promise<Member[]>,
+      member.find(recipientQuery).select({ salesforceMemberRef: 1, salesforceTeamStatus: 1 }).lean().exec() as Promise<Member[]>,
     ]);
     return protectedEmailPermissionError(sender, recipients);
+  }
+}
+
+export async function protectedEmailSendError(senderId: string | null, recipientIds: string[]): Promise<string | null> {
+  return recipientIds.length === 0 ? null : protectedRecipientsSendError(senderId, { _id: { $in: recipientIds } });
+}
+
+export async function protectedListSendError(senderId: string | null, listIds: number[]): Promise<string | null> {
+  return listIds.length === 0 ? null : protectedRecipientsSendError(senderId, { $or: listIds.map(listId => listSubscriberQuery(listId)) });
+}
+
+export async function assertProtectedListSendAllowed(req: Request, listIds: number[]): Promise<void> {
+  const sender = await memberFromRequest(req);
+  const permissionError = await protectedListSendError(sender?.memberId ?? null, listIds);
+  if (permissionError) {
+    throw new HttpError(403, permissionError);
   }
 }

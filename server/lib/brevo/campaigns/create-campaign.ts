@@ -26,6 +26,7 @@ import { publicCampaignAttachmentUrl } from "./campaign-attachment";
 import { stripTrailingSlash } from "../../../../projects/ngx-ramblers/src/app/functions/strings";
 import {campaignReplyToAddress} from "../../../../projects/ngx-ramblers/src/app/functions/email-addresses";
 import {CAMPAIGN_TO_FIELD} from "../../../../projects/ngx-ramblers/src/app/common/campaign-contact-tokens";
+import { assertProtectedListSendAllowed } from "../../salesforce/salesforce-permissions";
 
 const messageType = "brevo:send-email-campaign";
 const debugLog = debug(envConfig.logNamespace(messageType));
@@ -94,6 +95,7 @@ export async function createCampaign(req: Request, res: Response): Promise<void>
     const brevoConfig = await configuredBrevo();
     const client = await brevoClient();
     const createCampaignRequest: CreateCampaignRequest = req.body;
+    await assertProtectedListSendAllowed(req, createCampaignRequest.recipients?.listIds ?? []);
     await injectCampaignUnsubscribeUrl(createCampaignRequest);
     debugLog("Email campaign preparation 1/2 createCampaignRequest:", JSON.stringify(omit(createCampaignRequest, "htmlContent")));
     const createEmailCampaign: Brevo.CreateEmailCampaignRequest = {

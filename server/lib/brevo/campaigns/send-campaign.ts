@@ -6,6 +6,7 @@ import { ensureBrevoMarketingBounceWebhook } from "../brevo-events-webhook-confi
 import { scheduleBrevo } from "../common/rate-limiting";
 import { handleError, mapStatusMappedResponseSingleInput, successfulResponse } from "../common/messages";
 import { assertSendAllowed } from "../send-permission";
+import { assertProtectedListSendAllowed } from "../../salesforce/salesforce-permissions";
 import {
   SendCampaignRequest,
   SendPurpose,
@@ -25,6 +26,8 @@ export async function sendCampaign(req: Request, res: Response, next: NextFuncti
     }
     await assertSendAllowed(SendPurpose.CAMPAIGN_SEND, {subject: `Campaign ${sendCampaignRequest.campaignId}`});
     const client = await brevoClient();
+    const campaign = await scheduleBrevo(() => client.emailCampaigns.getEmailCampaign({campaignId: sendCampaignRequest.campaignId, excludeHtmlContent: true}));
+    await assertProtectedListSendAllowed(req, campaign.recipients?.lists ?? []);
     await ensureBrevoMarketingBounceWebhook(client);
     debugLog(`About to send email campaign with  supplied sendCampaignRequest: ${sendCampaignRequest}`);
     scheduleBrevo(() => client.emailCampaigns.sendEmailCampaignNow({campaignId: sendCampaignRequest.campaignId}).withRawResponse()).then((response) => {
