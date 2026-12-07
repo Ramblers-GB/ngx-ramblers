@@ -110,7 +110,8 @@ export async function connect(debug?: debug.Debugger): Promise<boolean> {
         maxIdleTimeMS: 45000,
         ssl: true,
         autoCreate: false,
-        autoIndex: false
+        autoIndex: false,
+        monitorCommands: true
       });
       return true;
     } catch (error) {

@@ -30,6 +30,7 @@ import { salesforceRoutes } from "./salesforce/salesforce-routes";
 import { pageContentRoutes } from "./mongo/routes/page-content";
 import { siteSearchRoutes } from "./mongo/routes/site-search";
 import { warmSearchIndex } from "./mongo/controllers/site-search";
+import { startDatabaseCommandMonitor } from "./mongo/database-command-monitor";
 import { walksRoutes } from "./mongo/routes/walk";
 import { contentMetadataRoutes } from "./mongo/routes/content-metadata";
 import { brevoRoutes } from "./brevo/brevo-routes";
@@ -405,6 +406,7 @@ async function startServer() {
     debugLog("⏳Connecting to MongoDB in background...");
     mongooseClient.connect().then(() => {
       debugLog("✅ MongoDB connected successfully");
+      startDatabaseCommandMonitor();
       startMachineResumeWatch();
       startMemberSessionWatcher();
       warmSearchIndex();
