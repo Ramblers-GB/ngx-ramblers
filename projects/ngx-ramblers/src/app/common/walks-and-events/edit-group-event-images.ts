@@ -77,6 +77,7 @@ import { coerceBooleanProperty } from "@angular/cdk/coercion";
         @if (editMode && !inputDisabled) {
           <div class="col-sm-12 mt-4">
             <app-image-cropper-and-resizer wrapButtons
+                                           [nonDestructive]="false"
                                            [rootFolder]="rootFolder"
                                            [preloadImage]="imageSourceOrPreview()"
                                            (imageChange)="imageChanged($event)"

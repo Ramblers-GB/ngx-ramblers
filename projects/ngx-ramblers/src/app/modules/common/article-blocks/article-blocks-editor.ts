@@ -113,6 +113,7 @@ import { CmsImagePickerImage } from "../../../models/cms-image-picker.model";
           }
           @if (imageEditingBlockId === block.id) {
             <app-image-cropper-and-resizer wrapButtons
+                                           [nonDestructive]="false"
                                            [rootFolder]="rootFolder"
                                            [preloadImage]="block.image?.src ? urlService.imageSource(block.image!.src, true) : null"
                                            (imageChange)="onCropperImageChange(block, $event)"

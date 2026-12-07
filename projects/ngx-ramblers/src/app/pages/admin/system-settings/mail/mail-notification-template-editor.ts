@@ -382,6 +382,7 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                                 </div>
                                 @if (activeOverrideEditor === key) {
                                   <app-image-cropper-and-resizer
+                                    [nonDestructive]="false"
                                     [rootFolder]="overrideImageFolder"
                                     [preloadImage]="overridePreloadImage(key)"
                                     [hideFileSelection]="editingExistingOverride(key)"

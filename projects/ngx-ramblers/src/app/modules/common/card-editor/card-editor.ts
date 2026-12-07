@@ -114,6 +114,7 @@ import { FileUtilsService } from "../../../file-utils.service";
         </h4>
         @if (pageContentEdit?.editActive) {
           <app-image-cropper-and-resizer
+            [nonDestructive]="false"
             [selectAspectRatio]="column?.imageAspectRatio?.description"
             [preloadImage]="awsFileData?.image || column?.imageSource"
             (imageChange)="imageChanged($event)"

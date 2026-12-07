@@ -410,6 +410,7 @@ import { programmeImageMergeToken } from "../../../functions/email-composer-prog
         <button type="button" class="btn btn-sm btn-secondary" (click)="cancelImageCropper()">Cancel</button>
       </div>
       <app-image-cropper-and-resizer wrapButtons
+                                     [nonDestructive]="false"
                                      [rootFolder]="rootFolder"
                                      [preloadImage]="cropperPreloadSrc"
                                      (quit)="cancelImageCropper()"
