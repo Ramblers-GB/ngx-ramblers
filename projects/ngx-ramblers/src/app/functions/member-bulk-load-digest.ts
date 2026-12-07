@@ -47,17 +47,32 @@ export function memberBulkLoadDigestErrorText(audit: MemberUpdateAudit): string 
   }
 }
 
-function digestMember(audit: MemberUpdateAudit, members: Member[]): MemberBulkLoadDigestMember {
+export function memberBulkLoadDigestStatus(member: Member, now?: number): string {
+  if (!member) {
+    return "";
+  } else if (member.teamEmailsIgnoredReason) {
+    return `Ignored: ${member.teamEmailsIgnoredReason}`;
+  } else if (member.groupMember === false) {
+    return "Not a group member";
+  } else if (now && member.membershipExpiryDate && member.membershipExpiryDate < now) {
+    return "Membership expired";
+  } else {
+    return "Active";
+  }
+}
+
+function digestMember(audit: MemberUpdateAudit, members: Member[], now?: number): MemberBulkLoadDigestMember {
   const member = memberForUpdateAudit(audit, members);
   return {
     name: memberFullName(member, "Unknown member"),
     membershipNumber: member?.membershipNumber || "",
-    errorText: memberBulkLoadDigestErrorText(audit)
+    errorText: memberBulkLoadDigestErrorText(audit),
+    status: memberBulkLoadDigestStatus(member, now)
   };
 }
 
-function updatedDigestMember(audit: MemberUpdateAudit, members: Member[]): MemberBulkLoadDigestMember {
-  return {...digestMember(audit, members), changedFields: changedFieldNames(appliedFieldChanges(audit.fieldChanges)).join(", ")};
+function updatedDigestMember(audit: MemberUpdateAudit, members: Member[], now?: number): MemberBulkLoadDigestMember {
+  return {...digestMember(audit, members, now), changedFields: changedFieldNames(appliedFieldChanges(audit.fieldChanges)).join(", ")};
 }
 
 export function memberBulkLoadDigest(
@@ -65,7 +80,8 @@ export function memberBulkLoadDigest(
   audits: MemberUpdateAudit[],
   members: Member[],
   uploadedByName: string,
-  emailSends: MemberBulkLoadDigestEmailSends = {emailsSent: [], removed: []}
+  emailSends: MemberBulkLoadDigestEmailSends = {emailsSent: [], removed: []},
+  now?: number
 ): MemberBulkLoadDigest {
   const rows = memberUpdateAuditRows(audits, members);
   return {
@@ -73,9 +89,9 @@ export function memberBulkLoadDigest(
     uploadedOn: session?.createdDate || 0,
     uploadedByName,
     dataFileName: session?.files?.data || "",
-    created: rows.filter(row => row.memberAction === MemberAction.created).map(row => digestMember(row, members)),
-    updated: rows.filter(row => row.memberAction === MemberAction.updated).map(row => updatedDigestMember(row, members)),
-    errors: rows.filter(row => row.memberAction === MemberAction.error).map(row => digestMember(row, members)),
+    created: rows.filter(row => row.memberAction === MemberAction.created).map(row => digestMember(row, members, now)),
+    updated: rows.filter(row => row.memberAction === MemberAction.updated).map(row => updatedDigestMember(row, members, now)),
+    errors: rows.filter(row => row.memberAction === MemberAction.error).map(row => digestMember(row, members, now)),
     skippedCount: rows.filter(row => row.memberAction === MemberAction.skipped).length,
     totalAudits: rows.length,
     emailsSent: emailSends.emailsSent,
@@ -132,9 +148,10 @@ function memberListHtml(title: string, members: MemberBulkLoadDigestMember[]): s
     const rows = members.map(member => {
       const name = escapeHtml(member.name);
       const number = member.membershipNumber ? ` (${escapeHtml(member.membershipNumber)})` : "";
+      const status = member.status ? ` <span style="color:#6c757d;">· ${escapeHtml(member.status)}</span>` : "";
       const detail = member.errorText || member.changedFields;
-      const extra = detail ? `: ${escapeHtml(detail)}` : "";
-      return `<li>${name}${number}${extra}</li>`;
+      const extra = detail ? `<br><span style="color:#6c757d;font-size:90%;">${escapeHtml(detail)}</span>` : "";
+      return `<li>${name}${number}${status}${extra}</li>`;
     }).join("");
     return `<h3 style="margin:16px 0 8px;">${escapeHtml(title)}</h3><ul>${rows}</ul>`;
   }

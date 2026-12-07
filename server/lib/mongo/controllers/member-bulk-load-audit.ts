@@ -28,6 +28,7 @@ import { dateTimeFromMillis, dateTimeNowAsValue } from "../../shared/dates";
 import {
   memberBulkLoadDigest,
   memberBulkLoadDigestCountsLabel,
+  memberBulkLoadDigestStatus,
   memberLoadEmailConfigIds
 } from "../../../../projects/ngx-ramblers/src/app/functions/member-bulk-load-digest";
 import { workflowRemovesRecipients } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer-audience";
@@ -309,7 +310,8 @@ async function memberLoadEmailSendsForSession(session: MemberBulkLoadAudit): Pro
       name: send.fullName || memberFullName(existing) || memberFullName(uploadedMember) || send.email || "Unknown member",
       membershipNumber: send.membershipNumber || existing?.membershipNumber || uploadedMember?.membershipNumber || "",
       email: send.email || "",
-      errorText: null
+      errorText: null,
+      status: memberBulkLoadDigestStatus(existing, dateTimeNowAsValue())
     };
   };
   const sendsFor = (sentConfigIds: string[]): MemberEmailSendDocument[] => uniqBy(
@@ -347,7 +349,7 @@ export async function memberBulkLoadSessionDigest(sessionId: string): Promise<Me
     const members: Member[] = memberDocs.map(doc => transforms.toObjectWithId(doc));
     const uploadedBy = members.find(item => item.id === session.createdBy);
     const emailSends = await memberLoadEmailSendsForSession(session);
-    return memberBulkLoadDigest(session, audits, members, memberFullName(uploadedBy, session.createdBy === "system" ? "System" : "Unknown member"), emailSends);
+    return memberBulkLoadDigest(session, audits, members, memberFullName(uploadedBy, session.createdBy === "system" ? "System" : "Unknown member"), emailSends, dateTimeNowAsValue());
   }
 }
 

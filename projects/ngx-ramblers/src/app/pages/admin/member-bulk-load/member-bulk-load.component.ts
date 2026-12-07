@@ -437,42 +437,43 @@ export enum MemberBulkLoadSubTab {
                             }
                           </div>
                           @if (committeeSummaryArmed && committeeSummaryPreview) {
-                            <div class="alert alert-warning mb-3">
-                              <div class="d-flex align-items-start">
+                            <div class="mb-3">
+                              <div class="alert alert-warning d-flex align-items-start mb-3">
                                 <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
-                                <div class="flex-grow-1" style="min-width:0">
+                                <div>
                                   <strong>Send committee summary?</strong>
-                                  <p class="mb-2 mt-1">
+                                  <p class="mb-0 mt-1">
                                     For the selected bulk load: {{ memberBulkLoadDigestCountsLabel(committeeSummaryPreview.digest) }}.
                                     Check the preview, choose who receives it, then send. Nothing is sent until you press Send.
                                   </p>
                                   @if (committeeSummaryPreview.problem) {
-                                    <p class="mb-2"><strong>{{ committeeSummaryPreview.problem }}</strong></p>
-                                  } @else {
-                                    <label class="form-label mb-1">Send to</label>
-                                    <app-recipient-field [to]="committeeSummaryRecipients"
-                                                         (toChange)="committeeSummaryRecipients = $event"
-                                                         [members]="members" [plain]="true"/>
-                                    <p class="mb-1 mt-3"><strong>Subject:</strong> {{ committeeSummaryPreview.subject }}</p>
-                                    <app-email-preview [html]="committeeSummaryPreview.htmlContent"/>
+                                    <p class="mb-0 mt-2"><strong>{{ committeeSummaryPreview.problem }}</strong></p>
                                   }
-                                  <div class="d-flex flex-wrap gap-2 mt-3">
-                                    <button type="button"
-                                            class="btn btn-primary"
-                                            [disabled]="notifyTarget.busy || sendingCommitteeSummary || !!committeeSummaryPreview.problem || committeeSummaryRecipients.length === 0"
-                                            (click)="sendCommitteeSummary()">
-                                      <fa-icon [icon]="faPaperPlane" class="me-1"/>
-                                      Send
-                                    </button>
-                                    <button type="button"
-                                            class="btn btn-quiet"
-                                            [disabled]="notifyTarget.busy || sendingCommitteeSummary"
-                                            (click)="cancelCommitteeSummary()">
-                                      <fa-icon [icon]="faXmark" class="me-1"/>
-                                      Cancel
-                                    </button>
-                                  </div>
                                 </div>
+                              </div>
+                              @if (!committeeSummaryPreview.problem) {
+                                <label class="form-label mb-1">Send to</label>
+                                <app-recipient-field [to]="committeeSummaryRecipients"
+                                                     (toChange)="committeeSummaryRecipients = $event"
+                                                     [members]="members" [plain]="true"/>
+                                <p class="mb-1 mt-3"><strong>Subject:</strong> {{ committeeSummaryPreview.subject }}</p>
+                                <app-email-preview [html]="committeeSummaryPreview.htmlContent"/>
+                              }
+                              <div class="d-flex flex-wrap gap-2 mt-3">
+                                <button type="button"
+                                        class="btn btn-primary"
+                                        [disabled]="notifyTarget.busy || sendingCommitteeSummary || !!committeeSummaryPreview.problem || committeeSummaryRecipients.length === 0"
+                                        (click)="sendCommitteeSummary()">
+                                  <fa-icon [icon]="faPaperPlane" class="me-1"/>
+                                  Send
+                                </button>
+                                <button type="button"
+                                        class="btn btn-quiet"
+                                        [disabled]="notifyTarget.busy || sendingCommitteeSummary"
+                                        (click)="cancelCommitteeSummary()">
+                                  <fa-icon [icon]="faXmark" class="me-1"/>
+                                  Cancel
+                                </button>
                               </div>
                             </div>
                           }

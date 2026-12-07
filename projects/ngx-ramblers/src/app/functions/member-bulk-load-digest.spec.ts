@@ -6,6 +6,7 @@ import {
   memberBulkLoadDigestCountsLabel,
   memberBulkLoadDigestHasChanges,
   memberBulkLoadDigestHtml,
+  memberBulkLoadDigestStatus,
   memberLoadEmailConfigIds,
   summariseFieldChanges
 } from "./member-bulk-load-digest";
@@ -109,7 +110,8 @@ describe("member bulk load digest", () => {
     );
     expect(html).toContain("Elizabeth Shearman");
     expect(html).toContain("1 created, 1 updated, 1 skipped, 0 failed, 2 emailed, 1 removed");
-    expect(html).toContain("Nicholas Shearman (4003068): Postcode</li>");
+    expect(html).toContain("Nicholas Shearman (4003068) <span style=\"color:#6c757d;\">· Active</span>");
+    expect(html).toContain(">Postcode</span></li>");
     expect(html).not.toContain("Mobile Number");
     expect(html).toContain("Sent &quot;Expired Members Warning&quot;");
     expect(html).toContain("Sam Warned (111)");
@@ -117,6 +119,18 @@ describe("member bulk load digest", () => {
     expect(html).toContain("Removed from the site");
     expect(html).toContain("Jo Expired (222)");
     expect(html).toContain("Open upload history");
+  });
+
+  it("shows each member as active, ignored with the reason, expired or not a group member", () => {
+    const now = 1_000;
+    expect(memberBulkLoadDigestStatus(elizabeth, now)).toEqual("Active");
+    expect(memberBulkLoadDigestStatus({...elizabeth, teamEmailsIgnoredReason: "Membership suspended"}, now)).toEqual("Ignored: Membership suspended");
+    expect(memberBulkLoadDigestStatus({...elizabeth, groupMember: false}, now)).toEqual("Not a group member");
+    expect(memberBulkLoadDigestStatus({...elizabeth, membershipExpiryDate: 999}, now)).toEqual("Membership expired");
+    expect(memberBulkLoadDigestStatus(null, now)).toEqual("");
+    const digest = memberBulkLoadDigest(session, [auditFor({memberAction: MemberAction.created, memberId: "member-elizabeth"})],
+      [{...elizabeth, teamEmailsIgnoredReason: "Membership suspended"}], "System", undefined, now);
+    expect(digest.created[0].status).toEqual("Ignored: Membership suspended");
   });
 
   it("treats the member-removing email as the expiry email and its follow-on as the warning", () => {

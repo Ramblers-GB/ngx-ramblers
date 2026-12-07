@@ -43,7 +43,7 @@ import { AdminAlertEmailsComponent } from "./admin-alert-emails";
                    [(ngModel)]="settings.emailSummaryWhenChanged" [disabled]="busy">
             <label class="form-check-label" for="team-emails-email-summary">Email a summary when something changes</label>
           </div>
-          <div class="form-text">Lists new, updated and removed members, and who was sent which email. Recipients are set in Mail Settings → Built-in Processes.</div>
+          <div class="form-text">Lists new, updated and removed members, and who was sent which email. Goes to the membership alert emails below.</div>
           @if (removingConfigLabels().length > 0) {
             <div class="alert alert-warning d-flex align-items-start mt-3 mb-0">
               <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>

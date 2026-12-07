@@ -495,6 +495,7 @@ export interface MemberBulkLoadDigestMember {
   email?: string;
   errorText: string | null;
   changedFields?: string;
+  status?: string;
 }
 
 export interface MemberBulkLoadDigestEmailGroup {

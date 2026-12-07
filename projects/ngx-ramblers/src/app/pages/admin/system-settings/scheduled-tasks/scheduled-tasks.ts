@@ -12,6 +12,7 @@ import {
   ScheduledTaskScheduleFrequency,
   ScheduledTaskId,
   ScheduledTaskRun,
+  ScheduledTaskRunStatus,
   SCHEDULED_TASK_SUB_TABS,
   ScheduledTaskSubTab,
   ScheduledTaskSummary
@@ -70,8 +71,8 @@ import { StoredValue } from "../../../../models/ui-actions.model";
                            [disabled]="busy" (change)="toggleEnabled(task, $event)">
                     <label class="form-check-label" [for]="'task-enabled-' + task.id">{{ task.enabled ? "Enabled" : "Disabled" }}</label>
                   </div>
-                  <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="trigger(task)">
-                    <fa-icon [icon]="faPlay"/> Run now
+                  <button type="button" class="btn btn-primary btn-sm" [disabled]="busy || taskRunning(task)" (click)="trigger(task)">
+                    <fa-icon [icon]="taskRunning(task) ? faSpinner : faPlay" [animation]="taskRunning(task) ? 'spin' : null"/> {{ taskRunning(task) ? "Running…" : "Run now" }}
                   </button>
                   <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="editSchedule(task)">
                     <fa-icon [icon]="faPencil"/> {{ editingTaskId === task.id ? "Close schedule" : "Change schedule" }}
@@ -166,7 +167,7 @@ import { StoredValue } from "../../../../models/ui-actions.model";
                 <div class="col-md-6"><strong>Last run:</strong> {{ task.lastRun ? formattedRunTime(task.lastRun.startedAt, "Never") + " (" + task.lastRun.status + ")" : "Never" }}</div>
               </div>
               @if (task.history.length > 0) {
-                <details class="mt-3">
+                <details class="mt-3" [open]="historyOpen[task.id]" (toggle)="historyToggled(task, $event)">
                   <summary>Execution history ({{ task.history.length }})</summary>
                   <table class="table table-sm mt-2 mb-0">
                     <thead><tr><th>Started</th><th>Completed</th><th>Duration</th><th>Status</th><th>Message</th></tr></thead>
@@ -213,6 +214,7 @@ export class ScheduledTasksComponent implements OnInit, OnDestroy {
   protected scheduleEdits: Record<string, ScheduledTaskScheduleEdit> = {};
   protected busy = false;
   protected error: string | null = null;
+  protected historyOpen: Record<string, boolean> = {};
   protected editingTaskId: string | null = null;
   protected readonly StoredValue = StoredValue;
   protected readonly faPlay = faPlay;
@@ -283,7 +285,16 @@ export class ScheduledTasksComponent implements OnInit, OnDestroy {
     this.busy = false;
   }
 
+  protected taskRunning(task: ScheduledTaskSummary): boolean {
+    return task.history?.[0]?.status === ScheduledTaskRunStatus.RUNNING;
+  }
+
+  protected historyToggled(task: ScheduledTaskSummary, event: Event): void {
+    this.historyOpen = {...this.historyOpen, [task.id]: (event.target as HTMLDetailsElement).open};
+  }
+
   protected async trigger(task: ScheduledTaskSummary): Promise<void> {
+    this.historyOpen = {...this.historyOpen, [task.id]: true};
     this.busy = true;
     try {
       await this.service.trigger(task.id);

@@ -29,6 +29,9 @@ import { notificationConfig } from "../../mongo/models/notification-config";
 import { AdminMembersPath } from "../../../../projects/ngx-ramblers/src/app/models/admin-route-paths.model";
 import { dateTimeFromMillis, formatDateTime } from "../../shared/dates";
 import { UIDateFormat } from "../../../../projects/ngx-ramblers/src/app/models/date-format.model";
+import { AdminAlertAudience } from "../../../../projects/ngx-ramblers/src/app/models/admin-alerts.model";
+import { alertRecipientsFor } from "../../alerts/admin-alerts";
+import { uniqBy } from "es-toolkit/compat";
 
 const messageType = "brevo:send-member-bulk-load-digest-email";
 const debugLog: debug.Debugger = debug(envConfig.logNamespace(messageType));
@@ -64,6 +67,10 @@ export function buildSubject(notifConfig: NotificationConfig, params: Record<str
   return joinNotificationSubject([prefix, notifConfig.subject?.text, suffix]);
 }
 
+export function summaryRecipients(roleRecipients: EmailAddress[], membershipAlertRecipients: EmailAddress[]): EmailAddress[] {
+  return uniqBy([...roleRecipients, ...membershipAlertRecipients].filter(recipient => !!recipient?.email?.trim()), recipient => recipient.email.trim().toLowerCase());
+}
+
 export async function memberBulkLoadDigestEmailMapped(): Promise<boolean> {
   return !!(await configuredBrevo())?.memberBulkLoadDigestConfigId;
 }
@@ -81,9 +88,9 @@ async function memberBulkLoadDigestEmailRequest(digest: MemberBulkLoadDigest): P
   const committeeCfg: CommitteeConfig = committeeConfigDoc?.value;
   const committeeRoles: CommitteeMember[] = committeeCfg?.roles || [];
   const sender = notifConfig ? emailAddressForRole(committeeRoles, notifConfig.senderRole) : null;
-  const defaultRecipients = notifConfig
-    ? emailAddressesForRoles(committeeRoles, notifConfig.bccRoles || [])
-    : [];
+  const membershipAlertRecipients: EmailAddress[] = (await alertRecipientsFor([AdminAlertAudience.MEMBERSHIP]))
+    .map(recipient => ({name: recipient.name || recipient.email, email: recipient.email}));
+  const defaultRecipients = summaryRecipients(notifConfig ? emailAddressesForRoles(committeeRoles, notifConfig.bccRoles || []) : [], membershipAlertRecipients);
   if (!configId) {
     return {request: null, defaultRecipients, problem: "No email configuration is mapped to the member bulk load summary on Mail Settings → Built-in Processes."};
   } else if (!notifConfig) {
@@ -180,5 +187,9 @@ export async function sendMemberBulkLoadDigestEmail(digest: MemberBulkLoadDigest
 
 export async function sendMemberBulkLoadDigestEmailToUsualRecipients(digest: MemberBulkLoadDigest): Promise<MemberBulkLoadDigestSendOutcome> {
   const email = await memberBulkLoadDigestEmailRequest(digest);
-  return sendDigestEmail(email, email.defaultRecipients);
+  if (email.request && email.defaultRecipients.length === 0) {
+    return {sent: false, recipients: [], problem: "Nobody is listed under Membership alert emails in System Settings → Scheduled Tasks → Members."};
+  } else {
+    return sendDigestEmail(email, email.defaultRecipients);
+  }
 }
