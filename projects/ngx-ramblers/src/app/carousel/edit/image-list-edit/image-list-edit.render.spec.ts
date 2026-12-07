@@ -139,6 +139,58 @@ describe("photo workspace", () => {
     expect(fixture.componentInstance.contentMetadata.coverImage).toBe("photo-1.jpg");
   });
 
+  it("lets a curator tick several photos and select all of them", () => {
+    const fixture = workspace(4);
+    const boxes = fixture.nativeElement.querySelectorAll(".image-reorder-select input");
+    expect(boxes).toHaveLength(4);
+    boxes[0].click();
+    boxes[2].click();
+    fixture.changeDetectorRef.detectChanges();
+    expect(fixture.nativeElement.querySelector(".photo-selection-count").textContent).toContain("2 photos selected");
+    expect(fixture.nativeElement.querySelectorAll(".image-reorder-item.selected")).toHaveLength(2);
+    fixture.componentInstance["selectAllImages"]();
+    fixture.changeDetectorRef.detectChanges();
+    expect(fixture.componentInstance["selectedImageItems"]()).toHaveLength(4);
+  });
+
+  it("hides photo selection from contributors", () => {
+    const fixture = workspace(3);
+    fixture.componentInstance.role = AlbumEditRole.CONTRIBUTOR;
+    fixture.changeDetectorRef.detectChanges();
+    expect(fixture.nativeElement.querySelector(".image-reorder-select")).toBeNull();
+    expect(fixture.nativeElement.querySelector(".photo-selection-bar")).toBeNull();
+  });
+
+  it("moves every selected photo in one go and keeps any that fail to copy", async () => {
+    const fixture = workspace(4);
+    const component = fixture.componentInstance;
+    const copyImageToAlbum = vi.fn((request: {sourceImage: string}) => request.sourceImage === "photo-3.jpg" ? Promise.reject(new Error("copy failed")) : Promise.resolve({}));
+    component["contentMetadataService"] = {
+      findMetadataFor: () => null,
+      findIndex: (files: ContentMetadataItem[], item: ContentMetadataItem) => files.indexOf(item),
+      contentMetadataName: (album: {name: string}) => album.name,
+      albumCatalogue: () => Promise.resolve([{name: "summer-walks", rootFolder: RootFolder.carousels, files: []}]),
+      copyImageToAlbum
+    } as unknown as ContentMetadataService;
+    const saveChanges = vi.spyOn(component, "saveChanges").mockResolvedValue(component.contentMetadata);
+    vi.spyOn(component as unknown as {alertWarnings: () => void}, "alertWarnings").mockImplementation(() => null);
+    vi.spyOn(component as unknown as {applyFilter: () => void}, "applyFilter").mockImplementation(() => null);
+    vi.spyOn(component as unknown as {detectDuplicates: () => void}, "detectDuplicates").mockImplementation(() => null);
+    ["photo-1.jpg", "photo-2.jpg", "photo-3.jpg"].forEach(image => component["toggleImageSelection"]({image}));
+    component["startMoveSelectedToAlbum"]();
+    await vi.waitFor(() => expect(component["copyDestinationAlbumsLoading"]).toBe(false));
+    component["copyDestinationAlbumName"] = "summer-walks";
+    const errorSpy = vi.spyOn(component.notify, "error");
+    await component["confirmCopyToAlbum"]();
+    expect(errorSpy).not.toHaveBeenCalled();
+
+    expect(copyImageToAlbum).toHaveBeenCalledTimes(3);
+    expect(saveChanges).toHaveBeenCalledTimes(1);
+    expect(component.contentMetadata.files.map(item => item.image)).toEqual(["photo-3.jpg", "photo-4.jpg"]);
+    expect([...component["selectedImages"]]).toEqual(["photo-3.jpg"]);
+    expect(component["copySucceededCount"]).toBe(2);
+  });
+
   it("keeps album settings collapsed and shows preparation errors above the gallery", () => {
     const fixture = workspace(3);
     fixture.componentInstance.workflowMode = false;

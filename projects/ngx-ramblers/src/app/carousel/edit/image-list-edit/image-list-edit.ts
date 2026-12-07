@@ -37,8 +37,10 @@ import {
   faCircleInfo,
   faCloudArrowUp,
   faCompress,
+  faCopy,
   faEraser,
   faFile,
+  faFolderOpen,
   faDownload,
   faImages,
   faRemove,
@@ -482,6 +484,44 @@ import { extractErrorMessage } from "../../../functions/strings";
       font-size: 0.8rem
       font-weight: 600
 
+    .image-reorder-item.selected
+      border-color: var(--ramblers-colour-sunrise, rgb(249, 177, 4))
+      box-shadow: 0 0 0 2px var(--ramblers-colour-sunrise, rgb(249, 177, 4))
+
+    .image-reorder-select
+      position: absolute
+      top: 6px
+      left: 6px
+      z-index: 1
+      display: inline-flex
+      align-items: center
+      justify-content: center
+      width: 30px
+      height: 30px
+      margin: 0
+      border-radius: var(--radius-2, 6px)
+      background: rgba(255, 255, 255, 0.9)
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25)
+      cursor: pointer
+
+    .image-reorder-select input
+      width: 18px
+      height: 18px
+      margin: 0
+      cursor: pointer
+
+    .photo-selection-bar
+      display: flex
+      flex-wrap: wrap
+      align-items: center
+      gap: var(--space-2, 8px)
+      margin: 0 0 var(--space-3, 12px)
+
+    .photo-selection-bar .photo-selection-count
+      flex: 1
+      min-width: 0
+      font-weight: 600
+
     .image-reorder-cover-badge
       position: absolute
       top: 6px
@@ -795,14 +835,14 @@ import { extractErrorMessage } from "../../../functions/strings";
           <div>{{ notifyTarget.alertMessage }}</div>
         </div>
       }
-      @if (copySourceItem) {
+      @if (copySourceItems.length > 0) {
         <div class="copy-image-backdrop" role="presentation">
           <section class="copy-image-panel" role="dialog" aria-modal="true" aria-labelledby="copy-image-title">
             <div class="copy-image-introduction">
-              <img [src]="urlService.imageSourceFor(copySourceItem, contentMetadata)" [alt]="imageAlt(copySourceItem) || copySourceItem.image">
+              <img [src]="urlService.imageSourceFor(copySourceItems[0], contentMetadata)" [alt]="imageAlt(copySourceItems[0]) || copySourceItems[0].image">
               <div>
-                <strong id="copy-image-title" class="d-block">{{ copyMove ? "Move to another album" : "Add a copy to another album" }}</strong>
-                <p class="mb-0">{{ copyMove ? "The photo is added to the destination album, with its title, date, event link and matching tags, and removed from this one." : "The original photo and this album will not be changed. The destination receives its own image file and a copy of the title, date, event link and matching tags." }}</p>
+                <strong id="copy-image-title" class="d-block">{{ copyMove ? "Move" : "Add a copy of" }} {{ copyPhotoCount() }} to another album</strong>
+                <p class="mb-0">{{ copyMove ? "Each photo is added to the destination album, with its title, date, event link and matching tags, and removed from this one." : "The original photos and this album will not be changed. The destination receives its own image files and a copy of the titles, dates, event links and matching tags." }}</p>
               </div>
             </div>
             <div class="copy-image-form">
@@ -810,8 +850,8 @@ import { extractErrorMessage } from "../../../functions/strings";
                 <div class="alert alert-success d-flex align-items-start" role="status">
                   <fa-icon class="me-2" [icon]="faCircleCheck"/>
                   <div>
-                    <strong class="d-block">{{ copyMove ? "Photo moved" : "Copy added" }}</strong>
-                    {{ copyMove ? "The photo was moved to" : "A separate copy was added to" }} {{ contentMetadataService.contentMetadataName({name: copyDestinationAlbumName}) }}.
+                    <strong class="d-block">{{ copyMove ? "Moved" : "Copied" }}</strong>
+                    {{ stringUtils.pluraliseWithCount(copySucceededCount, "photo") }} {{ copyMove ? "moved to" : "copied to" }} {{ contentMetadataService.contentMetadataName({name: copyDestinationAlbumName}) }}.
                   </div>
                 </div>
                 <button type="button" class="btn btn-primary" (click)="cancelCopyToAlbum()">
@@ -830,7 +870,7 @@ import { extractErrorMessage } from "../../../functions/strings";
                 @if (!copyDestinationAlbumsLoading && copyDestinationAlbums.length === 0) {
                   <div class="alert alert-warning d-flex align-items-start mt-2 mb-0">
                     <fa-icon [icon]="faCircleExclamation" class="me-2"/>
-                    <div><strong>No other album to copy to</strong><p class="mb-0">This site has no album apart from this one. Create another album first, for example by adding an album row to a page, then copy the photo into it.</p></div>
+                    <div><strong>No other album to copy to</strong><p class="mb-0">This site has no album apart from this one. Create another album first, for example by adding an album row to a page, then copy the photos into it.</p></div>
                   </div>
                 }
                 <small class="text-muted d-block mt-1">Any fixed shape on the destination is applied by that album’s presentation. The copied file keeps the source pixels intact.</small>
@@ -838,7 +878,7 @@ import { extractErrorMessage } from "../../../functions/strings";
                   <button type="button" class="btn btn-primary" [disabled]="!copyDestinationAlbumName || copyInProgress"
                           (click)="confirmCopyToAlbum()">
                     <fa-icon [icon]="copyInProgress ? faSpinner : faAdd" [animation]="copyInProgress ? 'spin' : null"/>
-                    {{ copyMove ? (copyInProgress ? "Moving" : "Move photo") : (copyInProgress ? "Adding copy" : "Add copy") }}
+                    {{ copyMove ? (copyInProgress ? "Moving" : "Move " + copyPhotoCount()) : (copyInProgress ? "Adding" : "Add " + copyPhotoCount()) }}
                   </button>
                   <button type="button" class="btn btn-quiet" [disabled]="copyInProgress" (click)="cancelCopyToAlbum()">
                     <fa-icon [icon]="faRemove"/>
@@ -881,11 +921,36 @@ import { extractErrorMessage } from "../../../functions/strings";
               </div>
             </section>
           }
+          @if (!contributor() && selectableImages().length > 0) {
+            <div class="photo-selection-bar">
+              <span class="photo-selection-count">{{ selectedImageItems().length ? stringUtils.pluraliseWithCount(selectedImageItems().length, "photo") + " selected" : "Tick photos to move or copy them together" }}</span>
+              <button type="button" class="btn btn-quiet btn-sm" [disabled]="photosWorking() || allSelectableSelected()" (click)="selectAllImages()">
+                <fa-icon [icon]="faCircleCheck" class="me-2"/>Select all
+              </button>
+              @if (selectedImageItems().length) {
+                <button type="button" class="btn btn-quiet btn-sm" [disabled]="photosWorking()" (click)="clearImageSelection()">
+                  <fa-icon [icon]="faRemove" class="me-2"/>Clear
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" [disabled]="photosWorking()" (click)="startMoveSelectedToAlbum()">
+                  <fa-icon [icon]="faFolderOpen" class="me-2"/>Move to another album
+                </button>
+                <button type="button" class="btn btn-quiet btn-sm" [disabled]="photosWorking()" (click)="startCopySelectedToAlbum()">
+                  <fa-icon [icon]="faCopy" class="me-2"/>Add to another album
+                </button>
+              }
+            </div>
+          }
           <div class="image-reorder-grid" cdkDropList cdkDropListOrientation="mixed"
                [cdkDropListData]="reorderPageImages" [cdkDropListDisabled]="contributor() || photosWorking()"
                (cdkDropListDropped)="imageOrderDropped($event)">
             @for (item of reorderPageImages; track metadataItemTracker($index, item); let index = $index) {
-              <article class="image-reorder-item" cdkDrag [cdkDragData]="item" [cdkDragDisabled]="contributor() || photosWorking()">
+              <article class="image-reorder-item" [class.selected]="isImageSelected(item)" cdkDrag [cdkDragData]="item" [cdkDragDisabled]="contributor() || photosWorking()">
+                @if (!contributor() && imageSelectable(item)) {
+                  <label class="image-reorder-select" [tooltip]="isImageSelected(item) ? 'Deselect' : 'Select'">
+                    <input type="checkbox" [checked]="isImageSelected(item)" [disabled]="photosWorking()"
+                           [attr.aria-label]="'Select photo ' + (index + 1)" (change)="toggleImageSelection(item)">
+                  </label>
+                }
                 @if (isImageItem(item)) {
                   <button type="button" class="image-reorder-preview" [disabled]="photosWorking()"
                           [attr.aria-label]="'Open photo ' + (index + 1) + (item.text ? ': ' + item.text : '')" (click)="openPhoto(item)">
@@ -1095,7 +1160,9 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
   protected autoCoverRequested = false;
   protected coverDropItems: ContentMetadataItem[] = [];
   protected reorderPageImages: ContentMetadataItem[] = [];
-  protected copySourceItem: ContentMetadataItem = null;
+  protected copySourceItems: ContentMetadataItem[] = [];
+  protected selectedImages = new Set<string>();
+  protected copySucceededCount = 0;
   protected copyDestinationAlbums: ContentMetadata[] = [];
   protected copyDestinationAlbumName: string = null;
   protected copyInProgress = false;
@@ -1119,6 +1186,8 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
   protected readonly faBookOpen = faBookOpen;
   protected readonly faFile = faFile;
   protected readonly faDownload = faDownload;
+  protected readonly faCopy = faCopy;
+  protected readonly faFolderOpen = faFolderOpen;
   protected readonly isImageItem = isImageItem;
   protected readonly faTableCells = faTableCells;
   protected readonly faCircleCheck = faCircleCheck;
@@ -1827,17 +1896,71 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
     this.contentMetadata.coverImage = null;
   }
 
+  protected imageSelectable(item: ContentMetadataItem): boolean {
+    return isImageItem(item) && !!item.image && !item.base64Content && !item.youtubeId;
+  }
+
+  protected selectableImages(): ContentMetadataItem[] {
+    return (this.reorderPageImages || []).filter(item => this.imageSelectable(item));
+  }
+
+  protected isImageSelected(item: ContentMetadataItem): boolean {
+    return !!item.image && this.selectedImages.has(item.image);
+  }
+
+  protected selectedImageItems(): ContentMetadataItem[] {
+    return (this.contentMetadata?.files || []).filter(item => this.imageSelectable(item) && this.selectedImages.has(item.image));
+  }
+
+  protected allSelectableSelected(): boolean {
+    return this.selectableImages().every(item => this.selectedImages.has(item.image));
+  }
+
+  protected toggleImageSelection(item: ContentMetadataItem): void {
+    const next = new Set(this.selectedImages);
+    if (next.has(item.image)) {
+      next.delete(item.image);
+    } else {
+      next.add(item.image);
+    }
+    this.selectedImages = next;
+  }
+
+  protected selectAllImages(): void {
+    this.selectedImages = new Set([...this.selectedImages, ...this.selectableImages().map(item => item.image)]);
+  }
+
+  protected clearImageSelection(): void {
+    this.selectedImages = new Set<string>();
+  }
+
+  protected copyPhotoCount(): string {
+    return this.copySourceItems.length === 1 ? "photo" : `${this.copySourceItems.length} photos`;
+  }
+
+  protected startMoveSelectedToAlbum(): void {
+    this.startCopyItemsToAlbum(this.selectedImageItems(), true);
+  }
+
+  protected startCopySelectedToAlbum(): void {
+    this.startCopyItemsToAlbum(this.selectedImageItems(), false);
+  }
+
   protected startMoveToAlbum(item: ContentMetadataItem): void {
-    this.startCopyToAlbum(item);
-    this.copyMove = true;
+    this.startCopyItemsToAlbum([item], true);
   }
 
   protected startCopyToAlbum(item: ContentMetadataItem): void {
-    this.copySourceItem = item;
-    this.copyMove = false;
+    this.startCopyItemsToAlbum([item], false);
+  }
+
+  private startCopyItemsToAlbum(items: ContentMetadataItem[], move: boolean): void {
+    this.copySourceItems = items.filter(item => !!item.image);
+    this.copyMove = move;
     this.copyDestinationAlbumName = null;
     this.copyDestinationAlbums = [];
     this.copyCompleted = false;
+    this.copySucceededCount = 0;
     this.copyDestinationAlbumsLoading = true;
     this.contentMetadataService.albumCatalogue()
       .then(albums => {
@@ -1848,7 +1971,7 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
         this.copyDestinationAlbumName = recentAlbumNames.find(name => this.copyDestinationAlbums.some(album => album.name === name)) || null;
       })
       .catch(error => {
-        this.copySourceItem = null;
+        this.copySourceItems = [];
         this.notify.error({title: "Album list unavailable", message: error});
       })
       .finally(() => {
@@ -1858,41 +1981,66 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
   }
 
   protected cancelCopyToAlbum(): void {
-    this.copySourceItem = null;
+    this.copySourceItems = [];
     this.copyMove = false;
     this.copyDestinationAlbumName = null;
     this.copyDestinationAlbums = [];
     this.copyCompleted = false;
+    this.copySucceededCount = 0;
     this.copyDestinationAlbumsLoading = false;
   }
 
-  protected async confirmCopyToAlbum(): Promise<void> {
-    if (this.copySourceItem?.image && this.copyDestinationAlbumName) {
-      this.copyInProgress = true;
+  private async copyItemsSequentially(items: ContentMetadataItem[], destinationRootFolder: string, succeeded: ContentMetadataItem[] = [], failed: ContentMetadataItem[] = []): Promise<{ succeeded: ContentMetadataItem[]; failed: ContentMetadataItem[] }> {
+    if (items.length === 0) {
+      return {succeeded, failed};
+    } else {
+      const [item, ...remaining] = items;
       const request: ContentMetadataCopyImageRequest = {
         sourceRootFolder: this.contentMetadata.rootFolder,
         sourceAlbumName: this.contentMetadata.name,
-        destinationRootFolder: this.copyDestinationAlbums.find(album => album.name === this.copyDestinationAlbumName)?.rootFolder,
+        destinationRootFolder,
         destinationAlbumName: this.copyDestinationAlbumName,
-        sourceImage: this.copySourceItem.image
+        sourceImage: item.image
       };
+      const copied = await this.contentMetadataService.copyImageToAlbum(request).then(() => true).catch(error => {
+        this.logger.error("copyItemsSequentially:failed for", item.image, error);
+        return false;
+      });
+      return this.copyItemsSequentially(remaining, destinationRootFolder, copied ? succeeded.concat(item) : succeeded, copied ? failed : failed.concat(item));
+    }
+  }
+
+  protected async confirmCopyToAlbum(): Promise<void> {
+    if (this.copySourceItems.length > 0 && this.copyDestinationAlbumName) {
+      this.copyInProgress = true;
+      const destinationRootFolder = this.copyDestinationAlbums.find(album => album.name === this.copyDestinationAlbumName)?.rootFolder;
+      const destinationName = this.contentMetadataService.contentMetadataName({name: this.copyDestinationAlbumName} as ContentMetadata);
       try {
-        await this.contentMetadataService.copyImageToAlbum(request);
-        this.rememberCopyDestinationAlbum(this.copyDestinationAlbumName);
-        const destinationName = this.contentMetadataService.contentMetadataName({name: this.copyDestinationAlbumName} as ContentMetadata);
-        if (this.copyMove) {
-          this.delete(this.copySourceItem);
+        const {succeeded, failed} = await this.copyItemsSequentially(this.copySourceItems, destinationRootFolder);
+        if (succeeded.length > 0) {
+          this.rememberCopyDestinationAlbum(this.copyDestinationAlbumName);
+        }
+        const failedMessage = failed.length > 0 ? ` ${this.stringUtils.pluraliseWithCount(failed.length, "photo")} could not be copied and ${failed.length === 1 ? "is" : "are"} still here.` : "";
+        if (this.copyMove && succeeded.length > 0) {
+          succeeded.forEach(item => this.delete(item));
           const saved = await this.saveChanges();
           if (!saved) {
-            throw new Error(`The photo was copied to ${destinationName}, but could not be removed from this album, so it is now in both.`);
+            throw new Error(`${this.stringUtils.pluraliseWithCount(succeeded.length, "photo")} copied to ${destinationName}, but could not be removed from this album, so they are now in both.`);
           }
-          this.notify.success({title: "Photo moved", message: `The photo was moved to ${destinationName}.`});
-        } else {
-          this.notify.success({title: "Image copied", message: `A separate copy was added to ${destinationName}. The original image was not changed.`});
         }
-        this.copyCompleted = true;
+        this.selectedImages = new Set([...this.selectedImages].filter(image => !succeeded.some(item => item.image === image)));
+        this.copySucceededCount = succeeded.length;
+        if (succeeded.length === 0) {
+          this.notify.error({title: this.copyMove ? "Move failed" : "Copy failed", message: `No photos could be copied to ${destinationName}.`});
+        } else if (failed.length > 0) {
+          this.notify.warning({title: this.copyMove ? "Some photos moved" : "Some photos copied", message: `${this.stringUtils.pluraliseWithCount(succeeded.length, "photo")} ${this.copyMove ? "moved" : "copied"} to ${destinationName}.${failedMessage}`});
+          this.copyCompleted = true;
+        } else {
+          this.notify.success({title: this.copyMove ? "Photos moved" : "Photos copied", message: `${this.stringUtils.pluraliseWithCount(succeeded.length, "photo")} ${this.copyMove ? "moved" : "copied"} to ${destinationName}.`});
+          this.copyCompleted = true;
+        }
       } catch (error) {
-        this.notify.error({title: this.copyMove ? "Photo move failed" : "Image copy failed", message: error});
+        this.notify.error({title: this.copyMove ? "Move failed" : "Copy failed", message: error});
       } finally {
         this.copyInProgress = false;
       }
