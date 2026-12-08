@@ -10,15 +10,12 @@ import {
   MISSING_EMAIL_CONTENT_ISSUE,
   MailMessagingConfig,
   MailSettingsTab,
-  MemberSelection,
   NotificationConfig,
   OverrideEditorMode,
-  WINDOWED_MEMBER_SELECTIONS,
   overrideKeyToLabel,
   SendSmtpEmailParams,
   TemplateOverrideState,
-  TemplateOverrideType,
-  WorkflowAction
+  TemplateOverrideType
 } from "../../../../models/mail.model";
 import { MailLinkService } from "../../../../services/mail/mail-link.service";
 import { MailService } from "../../../../services/mail/mail.service";
@@ -29,7 +26,7 @@ import { StringUtilsService } from "../../../../services/string-utils.service";
 import { UrlService } from "../../../../services/url.service";
 import { MailMessagingService } from "../../../../services/mail/mail-messaging.service";
 import { extractParametersFrom } from "../../../../common/mail-parameters";
-import { enumKeyValues, KEY_NULL_VALUE_NONE, KeyValue } from "../../../../functions/enums";
+import { KeyValue } from "../../../../functions/enums";
 import { cloneDeep, first, last } from "es-toolkit/compat";
 import { Subscription } from "rxjs";
 import {
@@ -61,7 +58,7 @@ import { RootFolder } from "../../../../models/system.model";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { Location } from "@angular/common";
 import { StoredValue } from "../../../../models/ui-actions.model";
-import { DateRangeUnit, NO_DATE_FILTER, NOTIFICATION_TIME_UNIT_OPTIONS } from "../../../../models/search.model";
+import { DateRangeUnit } from "../../../../models/search.model";
 import { PathSegment } from "../../../../models/content-text.model";
 import { ContentBlockEditorComponent } from "./content-block-editor";
 import { EmailBodyEditorComponent } from "./email-body-editor";
@@ -70,7 +67,7 @@ import { BOOKING_MERGE_FIELD_CATALOGUE } from "../../../../models/email-composer
 import { toKebabCase } from "../../../../functions/strings";
 import { ImageActionsDropdownComponent } from "../../../../modules/common/dynamic-content/image-actions-dropdown";
 import { ThumbnailHeadingFrameComponent } from "../../../../modules/common/thumbnail-heading-frame/thumbnail-heading-frame";
-import { DurationPickerComponent } from "../../../../modules/common/duration-picker/duration-picker";
+import { MemberSelectionActionsComponent } from "./member-selection-actions";
 
 @Component({
     selector: "app-mail-notification-template-mapping-editor",
@@ -427,89 +424,16 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                   </div>
                 }
                 @if (!isWorkflowConfig) {
-                  <div class="row">
-                    <div class="col-sm-6">
-                      <div class="form-group">
-                        <label for="member-selection">Member Selection</label>
-                        <select class="form-control input-sm"
-                                [(ngModel)]="notificationConfig.defaultMemberSelection"
-                                id="member-selection">
-                          @for (type of memberSelections; track type.key) {
-                            <option
-                              [ngValue]="type.value">{{ stringUtils.asTitle(type.value) }}
-                            </option>
-                          }
-                        </select>
-                      </div>
-                      <div class="form-check mt-2">
-                        <input type="checkbox"
-                               class="form-check-input"
-                               id="sender-chooses-member-filter"
-                               [(ngModel)]="notificationConfig.senderChoosesMemberFilter">
-                        <label class="form-check-label" for="sender-chooses-member-filter">
-                          Let the sender choose the member filter in the email composer
-                        </label>
-                      </div>
+                  <app-member-selection-actions [settings]="notificationConfig" idPrefix="notification-config" showPreSendAction
+                                                [showWindow]="notificationConfig.senderChoosesMemberFilter" [lists]="mailMessagingConfig.brevo.lists.lists">
+                    <div class="form-check mt-2">
+                      <input type="checkbox" class="form-check-input" id="sender-chooses-member-filter"
+                             [(ngModel)]="notificationConfig.senderChoosesMemberFilter">
+                      <label class="form-check-label" for="sender-chooses-member-filter">
+                        Let the sender choose the member filter in the email composer
+                      </label>
                     </div>
-                    <div class="col-sm-6">
-                      @if (notificationConfig.senderChoosesMemberFilter || WINDOWED_MEMBER_SELECTIONS.includes(notificationConfig.defaultMemberSelection)) {
-                        <app-duration-picker [(amount)]="notificationConfig.monthsInPast"
-                                             [unit]="notificationConfig.timeUnit"
-                                             (unitChange)="notificationConfig.timeUnit = $any($event)"
-                                             [units]="rangeUnitOptions" [noAmountValue]="NO_DATE_FILTER"
-                                             amountLabel="Filter Window Amount" unitLabel="Filter Window Unit"
-                                             idPrefix="campaign-time-filter"/>
-                      }
-                      @if (notificationConfig.defaultMemberSelection === MemberSelection.MAILING_LIST) {
-                        <div
-                          class="form-group">
-                          <label for="default-list">
-                            Default List</label>
-                          <select [compareWith]="arrayComparer" class="form-control input-sm"
-                                  [(ngModel)]="notificationConfig.defaultListId"
-                                  id="default-list">
-                            @for (list of mailMessagingConfig.brevo.lists.lists; track list.id) {
-                              <option
-                                [ngValue]="list.id">{{ list.name }}
-                              </option>
-                            }
-                          </select>
-                        </div>
-                      }
-                    </div>
-                  </div>
-                  <div class="row">
-                    <div class="col-sm-6">
-                      <div class="form-group">
-                        <label for="pre-send-action">
-                          Pre-Send Action</label>
-                        <select [compareWith]="arrayComparer" class="form-control input-sm"
-                                [(ngModel)]="notificationConfig.preSendActions"
-                                id="pre-send-action">
-                          @for (type of workflowActions; track type.key) {
-                            <option
-                              [ngValue]="workflowActionValue(type.key)">{{ stringUtils.asTitle(type.value) }}
-                            </option>
-                          }
-                        </select>
-                      </div>
-                    </div>
-                    <div class="col-sm-6">
-                      <div class="form-group">
-                        <label for="post-send-action">
-                          Post-Send Action</label>
-                        <select [compareWith]="arrayComparer" class="form-control input-sm"
-                                [(ngModel)]="notificationConfig.postSendActions"
-                                id="post-send-action">
-                          @for (type of workflowActions; track type.key) {
-                            <option
-                              [ngValue]="workflowActionValue(type.key)">{{ stringUtils.asTitle(type.value) }}
-                            </option>
-                          }
-                        </select>
-                      </div>
-                    </div>
-                  </div>
+                  </app-member-selection-actions>
                 }
                 @if (!isWorkflowConfig) {
                   <div class="row">
@@ -546,7 +470,7 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
         </div>
       }
     `,
-    imports: [FormsModule, ContentTextEditor, BadgeButtonComponent, SenderRepliesAndSignoff, ForgotPasswordNotificationDetailsComponent, FontAwesomeModule, ImageCropperAndResizerComponent, ImageActionsDropdownComponent, ContentBlockEditorComponent, EmailBodyEditorComponent, RouterLink, ThumbnailHeadingFrameComponent, DurationPickerComponent]
+    imports: [FormsModule, ContentTextEditor, BadgeButtonComponent, SenderRepliesAndSignoff, ForgotPasswordNotificationDetailsComponent, FontAwesomeModule, ImageCropperAndResizerComponent, ImageActionsDropdownComponent, ContentBlockEditorComponent, EmailBodyEditorComponent, RouterLink, ThumbnailHeadingFrameComponent, MemberSelectionActionsComponent]
 })
 
 export class MailNotificationTemplateEditor implements OnInit, OnDestroy {
@@ -554,14 +478,7 @@ export class MailNotificationTemplateEditor implements OnInit, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("MailNotificationTemplateEditor", NgxLoggerLevel.ERROR);
   protected readonly composerRoleDefaults = ComposerRoleDefaults;
 
-  memberSelections: KeyValue<string>[] = [KEY_NULL_VALUE_NONE].concat(enumKeyValues(MemberSelection));
-  rangeUnitOptions = NOTIFICATION_TIME_UNIT_OPTIONS;
   protected readonly perEventDetailQueryParams = {[StoredValue.TAB]: "per-event-detail"};
-  protected readonly NO_DATE_FILTER = NO_DATE_FILTER;
-  workflowActions: KeyValue<string>[] = [KEY_NULL_VALUE_NONE].concat(enumKeyValues(WorkflowAction));
-  workflowActionValues: Map<string, string[]> = new Map(
-    this.workflowActions.map(item => [item.key, item.key ? [item.value] : []])
-  );
 
   private subscriptions: Subscription[] = [];
   @Output() configDeleted: EventEmitter<string> = new EventEmitter();
@@ -611,8 +528,6 @@ export class MailNotificationTemplateEditor implements OnInit, OnDestroy {
   protected readonly emailContentSource = EmailContentSource;
   protected readonly missingEmailContentIssue = MISSING_EMAIL_CONTENT_ISSUE;
 
-  protected readonly MemberSelection = MemberSelection;
-  protected readonly WINDOWED_MEMBER_SELECTIONS = WINDOWED_MEMBER_SELECTIONS;
 
   protected readonly MailSettingsTab = MailSettingsTab;
 
@@ -640,10 +555,6 @@ export class MailNotificationTemplateEditor implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.subscriptions.forEach(subscription => subscription.unsubscribe());
-  }
-
-  arrayComparer(item1: string[], item2: string[]): boolean {
-    return JSON.stringify(item1) === JSON.stringify(item2);
   }
 
   notificationConfigComparer(item1: NotificationConfig, item2: NotificationConfig): boolean {
@@ -742,10 +653,6 @@ export class MailNotificationTemplateEditor implements OnInit, OnDestroy {
       composerRoleDefaults: ComposerRoleDefaults.SELECT_AT_SEND,
     };
     this.mailMessagingConfig.notificationConfigs.push(this.notificationConfig);
-  }
-
-  workflowActionValue(key: string): string[] {
-    return this.workflowActionValues.get(key) || [];
   }
 
   nextConfig() {

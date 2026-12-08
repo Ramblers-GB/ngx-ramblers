@@ -26,12 +26,12 @@ import { first } from "es-toolkit/compat";
         <p>
           Upload History sessions drive “received in last bulk load” and the next Ramblers Team Emails snapshot reconciliation.
           Clearing them is a maintenance step (for example after switching area/team code or wiping members for a clean
-          re-import). Only file admins and member admins can do this.
+          re-import). Only member admins can do this.
         </p>
         @if (!canManageAudits) {
           <div class="alert alert-warning d-flex align-items-start mb-0">
             <fa-icon [icon]="ALERT_WARNING.icon" class="me-2"/>
-            <div><strong class="d-block">Administrator access required</strong>You need file admin or member admin access to clear bulk-load audits.</div>
+            <div><strong class="d-block">Administrator access required</strong>You need member admin access to see and clear bulk-load audits.</div>
           </div>
         } @else {
           <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
@@ -108,7 +108,7 @@ export class MemberBulkLoadAuditSettingsComponent implements OnInit {
 
   async ngOnInit() {
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
-    this.canManageAudits = this.memberLoginService.allowFileAdmin() || this.memberLoginService.allowMemberAdminEdits();
+    this.canManageAudits = this.memberLoginService.allowMemberAdminEdits();
     if (this.canManageAudits) {
       await this.refresh();
     }

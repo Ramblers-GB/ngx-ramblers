@@ -94,6 +94,7 @@ export function memberBulkLoadDigest(
     errors: rows.filter(row => row.memberAction === MemberAction.error).map(row => digestMember(row, members, now)),
     skippedCount: rows.filter(row => row.memberAction === MemberAction.skipped).length,
     totalAudits: rows.length,
+    problems: (session?.auditLog || []).filter(entry => entry.status === "error").map(entry => entry.message),
     emailsSent: emailSends.emailsSent,
     removed: emailSends.removed
   };
@@ -127,7 +128,7 @@ function emailedCount(digest: MemberBulkLoadDigest): number {
 }
 
 export function memberBulkLoadDigestHasChanges(digest: MemberBulkLoadDigest): boolean {
-  return digest.created.length + digest.updated.length + digest.errors.length + digest.removed.length + emailedCount(digest) > 0;
+  return digest.problems.length + digest.created.length + digest.updated.length + digest.errors.length + digest.removed.length + emailedCount(digest) > 0;
 }
 
 export function memberBulkLoadDigestCountsLabel(digest: MemberBulkLoadDigest): string {
@@ -157,11 +158,18 @@ function memberListHtml(title: string, members: MemberBulkLoadDigestMember[]): s
   }
 }
 
+function problemsHtml(problems: string[]): string {
+  return problems.length === 0
+    ? ""
+    : `<h3 style="margin:16px 0 8px;color:#b02a37;">Needs attention</h3><ul>${problems.map(problem => `<li>${escapeHtml(problem)}</li>`).join("")}</ul>`;
+}
+
 export function memberBulkLoadDigestHtml(digest: MemberBulkLoadDigest, uploadedOnLabel: string, historyUrl: string): string {
   const fileLine = digest.dataFileName ? ` from ${escapeHtml(digest.dataFileName)}` : "";
   const byLine = digest.uploadedByName ? ` by ${escapeHtml(digest.uploadedByName)}` : "";
   return `
     <p>Here is a summary of the member bulk load on ${escapeHtml(uploadedOnLabel)}${byLine}${fileLine}.</p>
+    ${problemsHtml(digest.problems)}
     <p><strong>${escapeHtml(memberBulkLoadDigestCountsLabel(digest))}</strong> (${digest.totalAudits} member actions in total).</p>
     ${memberListHtml("New members", digest.created)}
     ${memberListHtml("Updated members", digest.updated)}

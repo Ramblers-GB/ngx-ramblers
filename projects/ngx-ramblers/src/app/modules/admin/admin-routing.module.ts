@@ -115,13 +115,13 @@ const rp = adminRelativePath;
       path: rp(AdminMembersPath.MEMBER_BULK_LOAD) + "/:tab",
       loadComponent: () => import("../../pages/admin/member-bulk-load/member-bulk-load.component")
         .then(m => m.MemberBulkLoadComponent),
-      canActivate: [SystemHealthyGuard, AdminAuthGuard]
+      canActivate: [SystemHealthyGuard, MemberAdminAuthGuard]
     },
     {
       path: rp(AdminMembersPath.MEMBER_BULK_LOAD),
       loadComponent: () => import("../../pages/admin/member-bulk-load/member-bulk-load.component")
         .then(m => m.MemberBulkLoadComponent),
-      canActivate: [SystemHealthyGuard, AdminAuthGuard]
+      canActivate: [SystemHealthyGuard, MemberAdminAuthGuard]
     },
     {
       path: rp(AdminMembersPath.MEMBER_LOGIN_AUDIT),

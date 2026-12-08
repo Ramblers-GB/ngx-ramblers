@@ -517,7 +517,7 @@ describe("mixed unbranded committee recipients", () => {
     expect(state.recipientAddressMode).toBe(RecipientAddressMode.COMMITTEE_ROLE);
     expect(resolver.expandedHeaderRecipients(recipients)[0].email).toBe(roles[0].email);
     expect(state.externalRecipients[0].email).toBe("guest@example.com");
-    instance.onSendToCommitteeRoleAddressesChange({target: {checked: false}} as unknown as Event);
+    instance.onSendToCommitteeRoleAddressesChange(RecipientAddressMode.PERSONAL);
     expect(resolver.expandedHeaderRecipients(recipients)[0].email).toBe(member.email);
   });
 });

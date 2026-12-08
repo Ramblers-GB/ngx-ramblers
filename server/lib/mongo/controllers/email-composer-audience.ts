@@ -13,10 +13,10 @@ import { latestLogins } from "./member-auth-audit";
 import { walkLeaderList } from "./extended-group-event";
 import { configuredSalesforce } from "../../salesforce/salesforce-config";
 import { walkLeaderSource } from "../../../../projects/ngx-ramblers/src/app/functions/member-walk-leading";
-import { audienceQuery, emailableGroupMemberQuery, filterSelectionQueries, sendBlockReasonQuery } from "./email-composer-audience-queries";
+import { audienceQuery, emailableGroupMemberQuery, filterSelectionQueries, memberSelectionQuery, sendBlockReasonQuery } from "./email-composer-audience-queries";
 import { ConfigKey } from "../../../../projects/ngx-ramblers/src/app/models/config.model";
 import { Member, MemberBulkLoadDateMap, MemberCookie, WalkLeaderSource } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
-import { BULK_LOAD_MEMBER_SELECTIONS, LIST_MEMBER_SELECTIONS, LOGIN_MEMBER_SELECTIONS, MemberSelection, NotificationConfig } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
+import { BULK_LOAD_MEMBER_SELECTIONS, LIST_MEMBER_SELECTIONS, LOGIN_MEMBER_SELECTIONS, MemberSelection, MemberSelectionActions, NotificationConfig } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import {
   COMPOSER_AUDIENCE_MAX_PAGE_SIZE,
   COMPOSER_MEMBER_FIELDS,
@@ -94,7 +94,7 @@ async function sendRules(request: {narrowListId?: number | null; recipientMode: 
   };
 }
 
-function selectionWindow(notification: NotificationConfig | null): MemberSelectionWindow {
+function selectionWindow(notification: Pick<NotificationConfig, "monthsInPast" | "timeUnit"> | null): MemberSelectionWindow {
   return memberSelectionWindow(dateTimeNow().startOf("day"), notification?.monthsInPast, notification?.timeUnit);
 }
 
@@ -146,6 +146,11 @@ async function selectionContextFor(preFilterKey: MemberSelection | null | undefi
 async function memberIdsMatching(query: object): Promise<string[]> {
   const documents = await member.find(query, {_id: 1}).sort(NAME_SORT).lean<{_id: unknown}[]>().exec();
   return documents.map(document => String(document._id));
+}
+
+export async function memberIdsForSelection(settings: MemberSelectionActions): Promise<string[]> {
+  const key = settings?.defaultMemberSelection;
+  return key ? memberIdsMatching(memberSelectionQuery(key, selectionWindow(settings), await selectionContextFor(key))) : [];
 }
 
 async function audienceContext(definition: ComposerAudienceDefinition): Promise<{query: object; rules: MemberSendRules}> {

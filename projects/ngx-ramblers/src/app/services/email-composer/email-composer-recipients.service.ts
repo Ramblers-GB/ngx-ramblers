@@ -653,10 +653,9 @@ export class EmailComposerRecipientsService {
             [StoredValue.PRE_FILTER]: mode === RecipientMode.SELECTED_MEMBERS ? this.session.state.preFilterKey ?? null : null
         });
     }
-    onSendToCommitteeRoleAddressesChange(event: Event): void {
-        const checked = (event.target as HTMLInputElement).checked;
+    onSendToCommitteeRoleAddressesChange(mode: RecipientAddressMode): void {
         this.recipientAddressModeTouched = true;
-        this.session.state.recipientAddressMode = checked ? RecipientAddressMode.COMMITTEE_ROLE : RecipientAddressMode.PERSONAL;
+        this.session.state.recipientAddressMode = mode;
         this.applyChipSendAddresses();
     }
     syncRecipientAddressMode(): void {

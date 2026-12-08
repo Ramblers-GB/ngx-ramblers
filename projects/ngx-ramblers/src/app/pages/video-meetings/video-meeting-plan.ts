@@ -35,12 +35,16 @@ import { LabelledFieldComponent } from "../../modules/common/labelled-field-row/
 import { AlertPanelComponent } from "../../modules/common/alert-panel/alert-panel";
 import { AlertPanelVariant } from "../../models/alert-panel.model";
 import { RecipientFieldComponent } from "../../modules/common/recipient-field/recipient-field";
+import { CommitteeAddressModeComponent } from "../../modules/common/recipient-field/committee-address-mode";
+import { EmailComposerAudienceService } from "../../services/email-composer/email-composer-audience.service";
+import { composerCommitteeRecipients } from "../../functions/email-composer";
 import { ExternalRecipientService } from "../../services/external-recipient/external-recipient.service";
 import { ExternalRecipient } from "../../models/external-recipient.model";
 import {
   AddresseeType,
   BrandingMode,
-  ComposerExternalRecipient
+  ComposerExternalRecipient,
+  RecipientAddressMode
 } from "../../models/email-composer.model";
 import { CommitteeDisplayService } from "../committee/committee-display.service";
 import { Subscription } from "rxjs";
@@ -81,7 +85,7 @@ import { storedMeetingVenue, venueMarkdownLink, venueSearchLabel } from "../../f
 
 @Component({
   selector: "app-video-meeting-plan",
-  imports: [FormsModule, FontAwesomeModule, WalkProgrammeCalendarComponent, DraggableModalComponent, TimePicker, MailingListRadiosComponent, NextCommitteeMeetingBannerComponent, ThumbnailHeadingFrameComponent, RecipientFieldComponent, AlertPanelComponent, LabelledFieldRowComponent, LabelledFieldComponent, ButtonDropdownComponent, SortableTableComponent, SortableTableCellDirective, SectionToggle, VenueAutocompleteComponent],
+  imports: [FormsModule, FontAwesomeModule, WalkProgrammeCalendarComponent, DraggableModalComponent, TimePicker, MailingListRadiosComponent, NextCommitteeMeetingBannerComponent, ThumbnailHeadingFrameComponent, RecipientFieldComponent, CommitteeAddressModeComponent, AlertPanelComponent, LabelledFieldRowComponent, LabelledFieldComponent, ButtonDropdownComponent, SortableTableComponent, SortableTableCellDirective, SectionToggle, VenueAutocompleteComponent],
   styleUrls: ["./video-meeting-plan.sass"],
   template: `
     @if (sendNotice) {
@@ -230,17 +234,15 @@ import { storedMeetingVenue, venueMarkdownLink, venueSearchLabel } from "../../f
             noneLabel="No list"
             (selectedIdChange)="onSelectedListIdChange($event)"/>
           @if (committeeRoleSendOffered()) {
-            <div class="form-check mt-2">
-              <input class="form-check-input" type="checkbox" id="plan-send-to-role-addresses"
-                     [ngModel]="sendToRoleAddresses" (ngModelChange)="onSendToRoleAddressesChange($event)">
-              <label class="form-check-label" for="plan-send-to-role-addresses">Send to committee role addresses</label>
-            </div>
-            <small class="text-muted">Everyone on this invite is a committee member. Leave this off to use their personal addresses. Turn it on to use each person's committee role address instead.</small>
+            <app-committee-address-mode inputId="plan-send-to-role-addresses" [mode]="sendToRoleAddressesMode()"
+                                        help="Everyone on this invite is a committee member. Leave this off to use their personal addresses. Turn it on to use each person's committee role address instead."
+                                        (modeChange)="onSendToRoleAddressesChange($event)"/>
           }
         </app-thumbnail-heading-frame>
-        <app-thumbnail-heading-frame heading="External recipients (optional)" [compact]="true">
+        <app-thumbnail-heading-frame heading="Specific members (optional)" [compact]="true">
           <app-recipient-field [to]="guestRecipientsField" (toChange)="onGuestRecipientsChange($event)"
-                               [savedRecipients]="previousRecipients" [plain]="true"/>
+                               [savedRecipients]="previousRecipients" [members]="members" [memberSearch]="memberSearch"
+                               [committeeAddresses]="committeeAddresses" [plain]="true"/>
         </app-thumbnail-heading-frame>
         }
         @if (showingInviteSection(MeetingInviteSection.REPLIES) && isEditing() && rsvpPeople().length) {
@@ -327,6 +329,9 @@ export class VideoMeetingPlanComponent implements OnInit, AfterViewInit, OnDestr
   private rendering = inject(EmailComposerRenderingService);
   private mailListUpdaterService = inject(MailListUpdaterService);
   private stringUtils = inject(StringUtilsService);
+  private audienceService = inject(EmailComposerAudienceService);
+  protected committeeAddresses: ComposerExternalRecipient[] = [];
+  protected readonly memberSearch = (search: string): Promise<ComposerExternalRecipient[]> => this.audienceService.searchRecipients(search);
   private subscriptions: Subscription[] = [];
   private guestInstructions = DEFAULT_GUEST_INSTRUCTIONS;
 
@@ -426,6 +431,7 @@ export class VideoMeetingPlanComponent implements OnInit, AfterViewInit, OnDestr
     this.subscriptions.push(this.committeeConfigService.committeeConfigEvents().subscribe(committeeConfig => {
       this.fileTypes = committeeConfig?.fileTypes ?? [];
       this.committeeRoles = committeeConfig?.roles ?? [];
+      this.committeeAddresses = composerCommitteeRecipients(this.committeeRoles);
       this.meetingTypes = committeeConfig?.meetingTypes ?? [];
       if (!this.sendToRoleAddressesTouched) {
         this.sendToRoleAddresses = this.committeeRoleSendOffered();
@@ -1137,9 +1143,13 @@ export class VideoMeetingPlanComponent implements OnInit, AfterViewInit, OnDestr
     }
   }
 
-  onSendToRoleAddressesChange(value: boolean): void {
+  sendToRoleAddressesMode(): RecipientAddressMode {
+    return this.sendToRoleAddresses ? RecipientAddressMode.COMMITTEE_ROLE : RecipientAddressMode.PERSONAL;
+  }
+
+  onSendToRoleAddressesChange(mode: RecipientAddressMode): void {
     this.sendToRoleAddressesTouched = true;
-    this.sendToRoleAddresses = value;
+    this.sendToRoleAddresses = mode === RecipientAddressMode.COMMITTEE_ROLE;
   }
 
   committeeRoleSendOffered(): boolean {

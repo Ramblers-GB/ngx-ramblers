@@ -1,3 +1,5 @@
+import { RecipientAddressMode } from "./email-composer.model";
+
 export interface AdminAlertRecipient {
   email: string;
   name: string;
@@ -11,6 +13,12 @@ export enum AdminAlertAudience {
 export interface AdminAlertsConfiguration {
   recipients: AdminAlertRecipient[];
   membershipRecipients?: AdminAlertRecipient[];
+  recipientAddressModes?: Partial<Record<AdminAlertAudience, RecipientAddressMode>>;
+}
+
+export interface AdminAlertAudienceRecipients {
+  recipients: AdminAlertRecipient[];
+  recipientAddressMode: RecipientAddressMode;
 }
 
 export interface AdminAlertAudienceDetail {

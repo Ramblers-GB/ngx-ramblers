@@ -1,5 +1,6 @@
 import { MemberPrivileges, StatusMessage } from "./member.model";
-import { NotificationConfig } from "./mail.model";
+import { MemberSelection, MemberSelectionActions, NotificationConfig, WorkflowAction } from "./mail.model";
+import { DateRangeUnit } from "./search.model";
 
 
 export interface TeamEmailsMemberSyncSettings {
@@ -7,8 +8,10 @@ export interface TeamEmailsMemberSyncSettings {
   expiryNotificationConfigId: string | null;
   maximumDropPercent: number;
   maximumRemovalPercent: number;
+  maximumFailedPercent: number;
   allowNextLargeChange: boolean;
   emailSummaryWhenChanged: boolean;
+  withoutEmail: MemberSelectionActions | null;
 }
 
 export const DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS: TeamEmailsMemberSyncSettings = {
@@ -16,13 +19,24 @@ export const DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS: TeamEmailsMemberSyncSetti
   expiryNotificationConfigId: null,
   maximumDropPercent: 10,
   maximumRemovalPercent: 5,
+  maximumFailedPercent: 1,
   allowNextLargeChange: false,
-  emailSummaryWhenChanged: true
+  emailSummaryWhenChanged: true,
+  withoutEmail: null
+};
+
+export const DEFAULT_WITHOUT_EMAIL_ACTIONS: MemberSelectionActions = {
+  defaultMemberSelection: MemberSelection.MISSING_FROM_BULK_LOAD_MEMBERS,
+  monthsInPast: 3,
+  timeUnit: DateRangeUnit.MONTHS,
+  preSendActions: [],
+  postSendActions: [WorkflowAction.BULK_DELETE_GROUP_MEMBER]
 };
 
 export const TEAM_EMAILS_MEMBER_SYNC_LIMITS = {
   maximumDropPercent: {minimum: 1, maximum: 50},
-  maximumRemovalPercent: {minimum: 1, maximum: 50}
+  maximumRemovalPercent: {minimum: 1, maximum: 50},
+  maximumFailedPercent: {minimum: 1, maximum: 50}
 };
 
 export enum TeamEmailsSyncRunOutcome {
@@ -35,7 +49,8 @@ export enum TeamEmailsSafeguard {
   EMPTY_SNAPSHOT = "empty-snapshot",
   PARTIAL_SNAPSHOT = "partial-snapshot",
   SHARP_DROP = "sharp-drop",
-  TOO_MANY_REMOVALS = "too-many-removals"
+  TOO_MANY_REMOVALS = "too-many-removals",
+  TOO_MANY_FAILED_SAVES = "too-many-failed-saves"
 }
 
 export interface TeamEmailsSafeguardTrip {

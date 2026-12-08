@@ -8,8 +8,10 @@ import {
   ADMIN_ALERT_AUDIENCES,
   AdminAlertAudience,
   AdminAlertRecipient,
+  AdminAlertAudienceRecipients,
   AdminAlertsConfiguration
 } from "../../../projects/ngx-ramblers/src/app/models/admin-alerts.model";
+import { RecipientAddressMode } from "../../../projects/ngx-ramblers/src/app/models/email-composer.model";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
 import { envConfig } from "../env-config/env-config";
 import { systemConfig } from "../config/system-config";
@@ -113,15 +115,29 @@ export async function configuredAdminAlertRecipients(audience: AdminAlertAudienc
   }
 }
 
-export async function setAdminAlertRecipients(value: unknown, audience: AdminAlertAudience = AdminAlertAudience.OPERATIONS): Promise<AdminAlertRecipient[]> {
+export function adminAlertAddressMode(value: unknown): RecipientAddressMode {
+  return value === RecipientAddressMode.PERSONAL ? RecipientAddressMode.PERSONAL : RecipientAddressMode.COMMITTEE_ROLE;
+}
+
+export async function configuredAdminAlertAudience(audience: AdminAlertAudience = AdminAlertAudience.OPERATIONS): Promise<AdminAlertAudienceRecipients> {
+  const value = await adminAlertsConfiguration();
+  return {
+    recipients: normalisedAlertRecipients(value[ADMIN_ALERT_AUDIENCES[audience].field]),
+    recipientAddressMode: adminAlertAddressMode(value.recipientAddressModes?.[audience])
+  };
+}
+
+export async function setAdminAlertRecipients(value: unknown, audience: AdminAlertAudience = AdminAlertAudience.OPERATIONS, addressMode?: unknown): Promise<AdminAlertAudienceRecipients> {
   const recipients = normalisedAlertRecipients(value);
+  const recipientAddressMode = adminAlertAddressMode(addressMode);
   const existing = await adminAlertsConfiguration();
   await config.createOrUpdateKey(ConfigKey.ADMIN_ALERTS, {
     ...existing,
     recipients: existing.recipients || [],
-    [ADMIN_ALERT_AUDIENCES[audience].field]: recipients
+    [ADMIN_ALERT_AUDIENCES[audience].field]: recipients,
+    recipientAddressModes: {...existing.recipientAddressModes, [audience]: recipientAddressMode}
   } satisfies AdminAlertsConfiguration);
-  return recipients;
+  return {recipients, recipientAddressMode};
 }
 
 async function audienceRecipients(audience: AdminAlertAudience): Promise<AdminAlertRecipient[]> {

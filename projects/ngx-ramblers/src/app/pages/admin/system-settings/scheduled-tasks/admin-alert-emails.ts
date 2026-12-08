@@ -5,15 +5,19 @@ import { faCircleExclamation, faEnvelope, faSave, faSpinner } from "@fortawesome
 import { AdminAlertsService } from "../../../../services/admin-alerts.service";
 import { EmailComposerAudienceService } from "../../../../services/email-composer/email-composer-audience.service";
 import { CommitteeConfigService } from "../../../../services/committee/commitee-config.service";
-import { composerCommitteeRecipients } from "../../../../functions/email-composer";
+import { composerCommitteeRecipients, composerRecipientsForAddressMode, composerRecipientsHoldCommitteeRole } from "../../../../functions/email-composer";
+import { CommitteeAddressModeComponent } from "../../../../modules/common/recipient-field/committee-address-mode";
+import { MemberService } from "../../../../services/member/member.service";
+import { Member } from "../../../../models/member.model";
+import { CommitteeMember } from "../../../../models/committee.model";
 import { StringUtilsService } from "../../../../services/string-utils.service";
 import { RecipientFieldComponent } from "../../../../modules/common/recipient-field/recipient-field";
-import { ComposerExternalRecipient } from "../../../../models/email-composer.model";
-import { ADMIN_ALERT_AUDIENCES, AdminAlertAudience, AdminAlertRecipient } from "../../../../models/admin-alerts.model";
+import { ComposerExternalRecipient, RecipientAddressMode } from "../../../../models/email-composer.model";
+import { ADMIN_ALERT_AUDIENCES, AdminAlertAudience, AdminAlertAudienceRecipients, AdminAlertRecipient } from "../../../../models/admin-alerts.model";
 
 @Component({
   selector: "app-admin-alert-emails",
-  imports: [FontAwesomeModule, RecipientFieldComponent],
+  imports: [FontAwesomeModule, RecipientFieldComponent, CommitteeAddressModeComponent],
   template: `
     <div class="row thumbnail-heading-frame">
       <div class="thumbnail-heading">{{ detail.heading }}</div>
@@ -47,7 +51,12 @@ import { ADMIN_ALERT_AUDIENCES, AdminAlertAudience, AdminAlertRecipient } from "
             </div>
           }
           <app-recipient-field [to]="draftRecipients" (toChange)="recipientsChanged($event)"
-                               [memberSearch]="memberSearch" [committeeAddresses]="committeeAddresses" [plain]="true"/>
+                               [memberSearch]="memberSearch" [committeeAddresses]="committeeAddresses" [members]="members" [plain]="true"/>
+          @if (committeeAddressOffered()) {
+            <app-committee-address-mode [inputId]="audience + '-alert-role-addresses'" [mode]="draftAddressMode"
+                                        help="People who hold a committee role get alerts at that mailbox when this is on. Leave this off to use their personal addresses."
+                                        (modeChange)="addressModeChanged($event)"/>
+          }
         }
         <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
           <button type="button" class="btn btn-primary" [disabled]="busy || loading || !dirty" (click)="save()">
@@ -73,6 +82,11 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
   private service = inject(AdminAlertsService);
   private audienceService = inject(EmailComposerAudienceService);
   private committeeConfigService = inject(CommitteeConfigService);
+  private memberService = inject(MemberService);
+  protected members: Member[] = [];
+  private committeeRoles: CommitteeMember[] = [];
+  protected draftAddressMode = RecipientAddressMode.COMMITTEE_ROLE;
+  private savedAddressMode = RecipientAddressMode.COMMITTEE_ROLE;
   private subscriptions: Subscription[] = [];
   protected committeeAddresses: ComposerExternalRecipient[] = [];
   protected readonly memberSearch = (search: string): Promise<ComposerExternalRecipient[]> => this.audienceService.searchRecipients(search);
@@ -95,8 +109,11 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     void this.load();
+    void this.loadMembers();
     this.subscriptions.push(this.committeeConfigService.committeeConfigEvents().subscribe(config => {
-      this.committeeAddresses = composerCommitteeRecipients(config?.roles ?? []);
+      this.committeeRoles = config?.roles ?? [];
+      this.committeeAddresses = composerCommitteeRecipients(this.committeeRoles);
+      this.applyAddressMode();
     }));
   }
 
@@ -105,16 +122,42 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
   }
 
   protected get dirty(): boolean {
-    return this.serialised(this.draftRecipients) !== this.serialised(this.savedRecipients);
+    return this.serialised(this.draftRecipients) !== this.serialised(this.savedRecipients) || this.draftAddressMode !== this.savedAddressMode;
   }
 
   private serialised(recipients: ComposerExternalRecipient[]): string {
     return recipients.map(recipient => `${recipient.email.toLowerCase()}|${recipient.name || ""}`).join("\n");
   }
 
-  private showSaved(recipients: AdminAlertRecipient[]): void {
-    this.savedRecipients = recipients;
-    this.draftRecipients = recipients.map(recipient => ({...recipient}));
+  private showSaved(saved: AdminAlertAudienceRecipients): void {
+    this.savedRecipients = saved.recipients;
+    this.savedAddressMode = saved.recipientAddressMode;
+    this.draftAddressMode = saved.recipientAddressMode;
+    this.draftRecipients = saved.recipients.map(recipient => ({...recipient}));
+    this.applyAddressMode();
+  }
+
+  private async loadMembers(): Promise<void> {
+    try {
+      this.members = await this.memberService.all();
+      this.applyAddressMode();
+    } catch (error: any) {
+      this.error = error?.message || "Unable to load members";
+    }
+  }
+
+  protected committeeAddressOffered(): boolean {
+    return composerRecipientsHoldCommitteeRole(this.draftRecipients, this.members, this.committeeRoles);
+  }
+
+  protected addressModeChanged(mode: RecipientAddressMode): void {
+    this.saved = false;
+    this.draftAddressMode = mode;
+    this.applyAddressMode();
+  }
+
+  private applyAddressMode(): void {
+    this.draftRecipients = composerRecipientsForAddressMode(this.draftRecipients, this.members, this.committeeRoles, this.draftAddressMode);
   }
 
   private async load(): Promise<void> {
@@ -131,10 +174,11 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
   protected recipientsChanged(recipients: ComposerExternalRecipient[]): void {
     this.saved = false;
     this.draftRecipients = recipients;
+    this.applyAddressMode();
   }
 
   protected resetDraft(): void {
-    this.showSaved(this.savedRecipients);
+    this.showSaved({recipients: this.savedRecipients, recipientAddressMode: this.savedAddressMode});
     this.saved = false;
     this.error = null;
   }
@@ -144,7 +188,7 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
     this.saved = false;
     this.error = null;
     try {
-      this.showSaved(await this.service.setRecipients(this.draftRecipients.map(recipient => ({email: recipient.email, name: recipient.name || ""})), this.audience));
+      this.showSaved(await this.service.setRecipients(this.draftRecipients.map(recipient => ({email: recipient.email, name: recipient.name || ""})), this.draftAddressMode, this.audience));
       this.saved = true;
     } catch (error: any) {
       this.error = error?.message || "Unable to save alert recipients";

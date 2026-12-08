@@ -188,8 +188,8 @@ export class MailListUpdaterService {
           await this.processDeleteContactsRequests(deleteContactIds, members, notify);
           await this.processUpdateContactRequests(updateContactRequests, notify);
           await this.processContactRemoveRequests(contactRemoveRequests, notify);
-          await this.processMailListAuditing();
-          await this.stampBrevoSyncStateFor(membersRequiringSync.filter(member => !failedEmailChangeMembers.includes(member)));
+          await this.processMailListAuditing(notify);
+          await this.stampBrevoSyncStateFor(membersRequiringSync.filter(member => !failedEmailChangeMembers.includes(member)), notify);
         } else {
           this.logger.info("Not performing updates as performUpdates is false");
         }
@@ -232,7 +232,10 @@ export class MailListUpdaterService {
     }
   }
 
-  private async processMailListAuditing() {
+  private async processMailListAuditing(notify: AlertInstance) {
+    if (this.pendingMailListAudits.length > 0) {
+      notify.progress({title: "Brevo updates", message: `Saving ${this.stringUtils.pluraliseWithCount(this.pendingMailListAudits.length, "email list audit record")}`}, true);
+    }
     this.logger.info("saving", this.pendingMailListAudits.length, "pendingMailListAudits:", this.pendingMailListAudits);
     const response = await this.mailListAuditService.createOrUpdateAll(this.pendingMailListAudits);
     this.logger.info("saved", response?.length, "pendingMailListAudits:", response);
@@ -282,10 +285,11 @@ export class MailListUpdaterService {
     member.mail.lastSyncedListIds = [...this.brevoEligibleListIds(member)].sort((left, right) => left - right);
   }
 
-  private async stampBrevoSyncStateFor(members: Member[]): Promise<void> {
+  private async stampBrevoSyncStateFor(members: Member[], notify: AlertInstance): Promise<void> {
     if (members.length === 0) {
       return;
     }
+    notify.progress({title: "Brevo updates", message: `Recording Brevo sync on ${this.stringUtils.pluraliseWithCount(members.length, "member")}`}, true);
     members.forEach(member => this.stampBrevoSyncState(member));
     const response = await this.memberService.createOrUpdateAll(members);
     this.logger.info("stamped Brevo sync signature on", this.stringUtils.pluraliseWithCount(members.length, "member"), response?.length, "members");
@@ -333,10 +337,11 @@ export class MailListUpdaterService {
       await this.processUpdateContactRequests(updateContactRequests, notify);
       await this.processDeleteContactsRequests(deleteContactIds, members, notify);
       await this.processContactRemoveRequests(contactRemoveRequests, notify);
-      await this.processMailListAuditing();
-      await this.stampBrevoSyncStateFor(changedMembers.filter(member => !failedEmailChangeMembers.includes(member)));
+      await this.processMailListAuditing(notify);
+      await this.stampBrevoSyncStateFor(changedMembers.filter(member => !failedEmailChangeMembers.includes(member)), notify);
     }
     notify.success({title: "Brevo updates", message: "Member Brevo sync complete"});
+    notify.clearBusy();
     this.broadcastService.broadcast(NamedEvent.withData(NamedEventType.MAIL_SUBSCRIPTION_CHANGED, changedMembers));
   }
 

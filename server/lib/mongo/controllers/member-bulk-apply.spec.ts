@@ -74,6 +74,20 @@ describe("member-bulk-apply", () => {
       expect(operation.updateOne.update.$set.id).toBeUndefined();
       expect(operation.updateOne.update.$set).toMatchObject({updatedDate: 100, updatedBy: "admin"});
     });
+
+    it("removes a cleared email instead of storing null, so a sparse unique email index still allows many members without one", () => {
+      const operation = writeOperation({index: 0, created: false, memberId: "64b000000000000000000001", outcome: outcome(MemberAction.updated, MemberAction.found, {id: "64b000000000000000000001", email: null, firstName: "Ann"})}, 100, "admin");
+
+      expect(operation.updateOne.update.$set).not.toHaveProperty("email");
+      expect(operation.updateOne.update.$set.firstName).toBe("Ann");
+      expect(operation.updateOne.update.$unset).toEqual({email: ""});
+    });
+
+    it("creates a member without an email field when none is known", () => {
+      const operation = writeOperation({index: 0, created: true, memberId: "64b000000000000000000009", outcome: outcome(MemberAction.created, MemberAction.created, {firstName: "Ann", email: null})}, 100, "admin");
+
+      expect(operation.insertOne.document).not.toHaveProperty("email");
+    });
   });
 
   describe("auditFor", () => {

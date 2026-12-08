@@ -85,7 +85,7 @@ export const ADMIN_MENU_ITEMS: ActionButtonColumn[] = [
     contentText: "- Manually edit member details\n- Send member emails"
   },
   {
-    accessLevel: "committee",
+    accessLevel: "memberAdmin",
     title: "Member Bulk Load",
     icon: "faMailBulk",
     href: AdminMembersPath.MEMBER_BULK_LOAD,
@@ -228,7 +228,7 @@ export const SOCIAL_MEDIA_PUBLISHING_MENU_ITEM: ActionButtonColumn = {
 };
 
 export const ENVIRONMENT_MIGRATION_MENU_ITEM: ActionButtonColumn = {
-  accessLevel: "committee",
+  accessLevel: "environmentAdmin",
   title: "Environment Migration",
   icon: "faExchangeAlt",
   href: AdminPlatformPath.ENVIRONMENT_MANAGEMENT_MIGRATION,
@@ -252,7 +252,7 @@ export const ESTATE_REBUILD_CAPTURE_MENU_ITEM: ActionButtonColumn = {
 };
 
 export const REGISTRATIONS_MENU_ITEM: ActionButtonColumn = {
-  accessLevel: "committee", title: "Site registrations", icon: "faListCheck",
+  accessLevel: "environmentAdmin", title: "Site registrations", icon: "faListCheck",
   href: AdminPlatformPath.ENVIRONMENT_MANAGEMENT_REGISTRATIONS,
   contentText: "Review self-service group and area site requests and manage approved committee emails"
 };
@@ -453,7 +453,7 @@ export const MEMBERS_MENU_ITEMS: ActionButtonColumn[] = [
     contentText: "- Manually edit member details\n- Send member emails"
   },
   {
-    accessLevel: "committee",
+    accessLevel: "memberAdmin",
     title: "Member Bulk Load",
     icon: "faMailBulk",
     href: AdminMembersPath.MEMBER_BULK_LOAD,

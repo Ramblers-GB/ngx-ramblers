@@ -106,7 +106,7 @@ describe("recipient picker rendering investigation", () => {
     }
     await vi.advanceTimersByTimeAsync(300);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelectorAll(".recipient-suggestion").length).toBeGreaterThan(0);
+    expect(document.querySelectorAll(".cdk-overlay-container .recipient-suggestion").length).toBeGreaterThan(0);
     expect(rebuildMemberIndex).not.toHaveBeenCalled();
   });
 
@@ -121,7 +121,7 @@ describe("recipient picker rendering investigation", () => {
     await vi.advanceTimersByTimeAsync(300);
     fixture.detectChanges();
     const rebuildMemberIndex = vi.spyOn(picker as any, "rebuildMemberIndex");
-    fixture.nativeElement.querySelector(".recipient-suggestion").click();
+    (document.querySelector(".cdk-overlay-container .recipient-suggestion") as HTMLElement).click();
     fixture.detectChanges();
     expect(session.state.externalRecipients).toHaveLength(1);
     expect(rebuildMemberIndex).not.toHaveBeenCalled();

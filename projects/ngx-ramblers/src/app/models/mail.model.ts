@@ -180,6 +180,8 @@ export const LIST_MEMBER_SELECTIONS: MemberSelection[] = [MemberSelection.WALK_L
 
 export const WINDOWED_MEMBER_SELECTIONS: MemberSelection[] = [MemberSelection.RECENTLY_ADDED, MemberSelection.EXPIRED_MEMBERS, MemberSelection.MISSING_FROM_BULK_LOAD_MEMBERS, MemberSelection.NOT_LOGGED_IN_RECENTLY];
 
+export type MemberSelectionActions = Pick<NotificationConfig, "defaultMemberSelection" | "monthsInPast" | "timeUnit" | "defaultListId" | "preSendActions" | "postSendActions">;
+
 export enum WorkflowAction {
   GENERATE_GROUP_MEMBER_PASSWORD_RESET_ID = "generate-group-member-password-reset-id",
   DISABLE_GROUP_MEMBER = "disable-group-member",

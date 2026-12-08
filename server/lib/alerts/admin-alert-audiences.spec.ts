@@ -2,7 +2,8 @@ import expect from "expect";
 import { afterEach, describe, it } from "mocha";
 import sinon from "sinon";
 import * as config from "../mongo/controllers/config";
-import { alertRecipientsFor, setAdminAlertRecipients } from "./admin-alerts";
+import { alertRecipientsFor, configuredAdminAlertAudience, setAdminAlertRecipients } from "./admin-alerts";
+import { RecipientAddressMode } from "../../../projects/ngx-ramblers/src/app/models/email-composer.model";
 import { ScheduledTaskProblem, scheduledTaskAlertAudiences } from "../cron/scheduled-task-alerts";
 import { AdminAlertAudience } from "../../../projects/ngx-ramblers/src/app/models/admin-alerts.model";
 import { ScheduledTaskId } from "../../../projects/ngx-ramblers/src/app/models/scheduled-task.model";
@@ -49,6 +50,19 @@ describe("admin alert audiences", () => {
     storedConfiguration({recipients: [operations]});
     const save = sandbox.stub(config, "createOrUpdateKey").resolves({} as any);
     await setAdminAlertRecipients([membership], AdminAlertAudience.MEMBERSHIP);
-    expect(save.firstCall.args[1]).toEqual({recipients: [operations], membershipRecipients: [membership]});
+    expect(save.firstCall.args[1]).toEqual({recipients: [operations], membershipRecipients: [membership], recipientAddressModes: {[AdminAlertAudience.MEMBERSHIP]: RecipientAddressMode.COMMITTEE_ROLE}});
+  });
+
+  it("sends to committee role addresses unless personal addresses were chosen", async () => {
+    storedConfiguration({recipients: [operations], recipientAddressModes: {[AdminAlertAudience.OPERATIONS]: RecipientAddressMode.PERSONAL}});
+    expect((await configuredAdminAlertAudience(AdminAlertAudience.OPERATIONS)).recipientAddressMode).toEqual(RecipientAddressMode.PERSONAL);
+    expect((await configuredAdminAlertAudience(AdminAlertAudience.MEMBERSHIP)).recipientAddressMode).toEqual(RecipientAddressMode.COMMITTEE_ROLE);
+  });
+
+  it("keeps the address choice for each list separately", async () => {
+    storedConfiguration({recipients: [operations], recipientAddressModes: {[AdminAlertAudience.OPERATIONS]: RecipientAddressMode.PERSONAL}});
+    const save = sandbox.stub(config, "createOrUpdateKey").resolves({} as any);
+    await setAdminAlertRecipients([membership], AdminAlertAudience.MEMBERSHIP, RecipientAddressMode.COMMITTEE_ROLE);
+    expect(save.firstCall.args[1].recipientAddressModes).toEqual({[AdminAlertAudience.OPERATIONS]: RecipientAddressMode.PERSONAL, [AdminAlertAudience.MEMBERSHIP]: RecipientAddressMode.COMMITTEE_ROLE});
   });
 });

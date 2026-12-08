@@ -11,7 +11,7 @@ const MAX_RETRIES = 8;
 const BASE_RETRY_DELAY_MS = 1000;
 const MAX_RETRY_DELAY_MS = 30000;
 const MIN_RETRY_DELAY_MS = 500;
-const RESERVOIR_REFRESH_INTERVAL_MS = 1000;
+const ONE_SECOND_MS = 1000;
 const MIN_RATE_PER_SECOND = 5;
 const RATE_RECOVERY_QUIET_PERIOD_MS = 3000;
 const THROTTLE_COOLDOWN_MS = 2000;
@@ -40,11 +40,8 @@ function retryDelayMs(retryCount: number, error: any): number {
 
 function settingsForRate(ratePerSecond: number): Bottleneck.ConstructorOptions {
   return {
-    reservoir: ratePerSecond,
-    reservoirRefreshAmount: ratePerSecond,
-    reservoirRefreshInterval: RESERVOIR_REFRESH_INTERVAL_MS,
     maxConcurrent: ratePerSecond,
-    minTime: Math.ceil(RESERVOIR_REFRESH_INTERVAL_MS / ratePerSecond)
+    minTime: Math.ceil(ONE_SECOND_MS / ratePerSecond)
   };
 }
 

@@ -873,10 +873,10 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
         results: [] as MemberBulkLoadUploadedRow[],
       }
     };
-    this.canManageUploadHistory = this.memberLoginService.allowFileAdmin() || this.memberLoginService.allowMemberAdminEdits();
+    this.canManageUploadHistory = this.memberLoginService.allowMemberAdminEdits();
     this.subscriptions.push(this.authService.authResponse().subscribe((loginResponse) => {
       this.logger.debug("loginResponse", loginResponse);
-      this.canManageUploadHistory = this.memberLoginService.allowFileAdmin() || this.memberLoginService.allowMemberAdminEdits();
+      this.canManageUploadHistory = this.memberLoginService.allowMemberAdminEdits();
       this.urlService.navigateTo(["admin"]);
     }));
     this.subscriptions.push(this.mailMessagingService.events().subscribe(mailMessagingConfig => {

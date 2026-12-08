@@ -1,6 +1,7 @@
 import expect from "expect";
 import { describe, it } from "mocha";
 import {
+  failedSaveSafeguardTrip,
   fetchSafeguardTrip,
   normalisedTeamEmailsMemberSyncSettings,
   removalShareSafeguardTrip,
@@ -96,6 +97,20 @@ describe("team emails member sync policy", () => {
 
     it("has nothing to compare a growing snapshot with", () => {
       expect(snapshotSafeguardTrip(120, {}, previousRun(100), settings())).toBeNull();
+    });
+  });
+
+  describe("failedSaveSafeguardTrip", () => {
+    it("lets a load carry on when only a few members failed to save", () => {
+      expect(failedSaveSafeguardTrip(11, 4558, settings({maximumFailedPercent: 1}))).toBeNull();
+    });
+
+    it("stops a load when too large a share of members failed to save", () => {
+      expect(failedSaveSafeguardTrip(60, 4558, settings({maximumFailedPercent: 1}))?.safeguard).toBe(TeamEmailsSafeguard.TOO_MANY_FAILED_SAVES);
+    });
+
+    it("never stops a load where nothing failed", () => {
+      expect(failedSaveSafeguardTrip(0, 0, settings({}))).toBeNull();
     });
   });
 

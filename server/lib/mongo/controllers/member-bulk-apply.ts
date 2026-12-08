@@ -1,6 +1,6 @@
 import debug from "debug";
 import { Request, Response } from "express";
-import { chunk, isArray, omit } from "es-toolkit/compat";
+import { chunk, isArray, isNil, keys, omit, omitBy, pickBy } from "es-toolkit/compat";
 import mongoose from "mongoose";
 import { envConfig } from "../../env-config/env-config";
 import { dateTimeNowAsValue } from "../../shared/dates";
@@ -28,7 +28,7 @@ import {
 import { Member, MemberAction, MemberBulkLoadAudit, MemberUpdateAudit, RamblersMember } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
 import { DEFAULT_MEMBER_SYNC_POLICY, MemberSyncPolicy } from "../../../../projects/ngx-ramblers/src/app/models/member-sync-policy.model";
 import { MailProvider } from "../../../../projects/ngx-ramblers/src/app/models/system.model";
-import { applyRamblersMember } from "../../../../projects/ngx-ramblers/src/app/functions/member-bulk-apply";
+import { applyRamblersMember, rowsCombinedForSameMember } from "../../../../projects/ngx-ramblers/src/app/functions/member-bulk-apply";
 import { memberApplyDates } from "../../../../projects/ngx-ramblers/src/app/functions/member-apply-dates";
 import { mailContextFromParts } from "../../../../projects/ngx-ramblers/src/app/functions/mail-subscription-defaults";
 
@@ -93,9 +93,12 @@ export function needsWrite(outcome: MemberApplyOutcome, mailProvider: MailProvid
 
 export function writeOperation(write: MemberPlannedWrite, now: number, updatedBy: string): any {
   const document = omit(write.outcome.member, ["id", "_id"]);
+  const present = omitBy(document, isNil);
+  const cleared = keys(pickBy(document, value => value === null));
+  const unset = cleared.length > 0 ? {$unset: Object.fromEntries(cleared.map(field => [field, ""]))} : {};
   return write.created
-    ? {insertOne: {document: {...document, _id: new mongoose.Types.ObjectId(write.memberId), createdDate: now, createdBy: updatedBy}}}
-    : {updateOne: {filter: {_id: write.memberId}, update: {$set: {...document, updatedDate: now, updatedBy}}}};
+    ? {insertOne: {document: {...present, _id: new mongoose.Types.ObjectId(write.memberId), createdDate: now, createdBy: updatedBy}}}
+    : {updateOne: {filter: {_id: write.memberId}, update: {$set: {...present, updatedDate: now, updatedBy}, ...unset}}};
 }
 
 function failureText(failure: any): string {
@@ -166,8 +169,12 @@ async function claimUploadSession(uploadSessionId: string): Promise<MemberBulkLo
 
 async function applyClaimedSession(request: MemberBulkApplyRequest, bulkLoad: MemberBulkLoadAudit, updatedBy: string): Promise<MemberBulkApplyResult> {
   const startedAt = dateTimeNowAsValue();
-  const ramblersMembers: RamblersMember[] = bulkLoad.members ?? [];
   const existingMembers: Member[] = (await member.find({}).lean().exec()).map(toMember);
+  const snapshotRows: RamblersMember[] = bulkLoad.members ?? [];
+  const ramblersMembers: RamblersMember[] = rowsCombinedForSameMember(snapshotRows, existingMembers);
+  if (ramblersMembers.length < snapshotRows.length) {
+    debugLog("applyMemberBulkLoad: combined", snapshotRows.length - ramblersMembers.length, "extra Head office records that match a member already in the snapshot");
+  }
   const priorSubscriptionsById = new Map<string, MailSubscription[]>(existingMembers.map(existing => [existing.id, JSON.parse(JSON.stringify(existing.mail?.subscriptions ?? []))]));
   const context: MemberApplyContext = {dates: memberApplyDates(), syncPolicy: await syncPolicy(), mail: await serverMailContext()};
   debugLog("applyMemberBulkLoad:", ramblersMembers.length, "records against", existingMembers.length, "members for session", request.uploadSessionId);
@@ -213,6 +220,7 @@ async function applyClaimedSession(request: MemberBulkApplyRequest, bulkLoad: Me
     updated: outcomes.filter((outcome, index) => outcome.memberAction === MemberAction.updated && !failures.has(index)).length,
     skipped: outcomes.filter(outcome => outcome.memberAction === MemberAction.skipped).length,
     failed: failures.size,
+    failedMemberIds: writes.filter(write => !write.created && failures.has(write.index)).map(write => write.memberId),
     durationMs: dateTimeNowAsValue() - startedAt
   };
   debugLog("applyMemberBulkLoad:result", result);

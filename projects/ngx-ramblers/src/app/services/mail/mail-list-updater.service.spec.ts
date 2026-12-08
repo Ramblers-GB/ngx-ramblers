@@ -728,6 +728,21 @@ describe("MailListUpdaterService", () => {
         });
     });
 
+    describe("syncChangedMembersToBrevo", () => {
+        it("should say when it is recording the sync on members and clear busy once complete", async () => {
+            service.mailMessagingConfig = {mailConfig: {allowSendCampaign: true}, brevo: {lists: {lists}}} as any;
+            const notify = {setBusy: vi.fn(), progress: vi.fn(), success: vi.fn(), clearBusy: vi.fn(), warning: vi.fn()} as any;
+            const changed = member({mail: undefined});
+
+            await service.syncChangedMembersToBrevo(notify, [changed]);
+
+            expect(notify.progress).toHaveBeenCalledWith(expect.objectContaining({message: expect.stringContaining("Recording Brevo sync on")}), true);
+            expect(memberServiceSpy.createOrUpdateAll).toHaveBeenCalledWith([changed]);
+            expect(notify.success).toHaveBeenCalledWith({title: "Brevo updates", message: "Member Brevo sync complete"});
+            expect(notify.clearBusy.mock.invocationCallOrder[0]).toBeGreaterThan(notify.success.mock.invocationCallOrder[0]);
+        });
+    });
+
     describe("saveAndSyncChanges", () => {
         const notify = {success: vi.fn(), error: vi.fn()} as any;
 

@@ -6,6 +6,7 @@ import { Subscription } from "rxjs";
 import { ScheduledTaskSummary } from "../../../../models/scheduled-task.model";
 import {
   DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS,
+  DEFAULT_WITHOUT_EMAIL_ACTIONS,
   TEAM_EMAILS_MEMBER_SYNC_LIMITS,
   TeamEmailsMemberSyncSettings
 } from "../../../../models/team-emails-member-sync.model";
@@ -18,10 +19,11 @@ import { MailMessagingService } from "../../../../services/mail/mail-messaging.s
 import { NotificationConfigSelectComponent } from "../mail/notification-config-select";
 import { AdminAlertAudience } from "../../../../models/admin-alerts.model";
 import { AdminAlertEmailsComponent } from "./admin-alert-emails";
+import { MemberSelectionActionsComponent } from "../mail/member-selection-actions";
 
 @Component({
   selector: "app-team-emails-member-sync-task-settings",
-  imports: [FormsModule, FontAwesomeModule, NotificationConfigSelectComponent, AdminAlertEmailsComponent],
+  imports: [FormsModule, FontAwesomeModule, NotificationConfigSelectComponent, AdminAlertEmailsComponent, MemberSelectionActionsComponent],
   template: `
     <div>
       <div class="row thumbnail-heading-frame mx-0 pt-3">
@@ -39,6 +41,16 @@ import { AdminAlertEmailsComponent } from "./admin-alert-emails";
           </div>
           <div class="form-text">Who receives each email, when, and what happens after sending come from its email configuration.</div>
           <div class="form-check mt-3">
+            <input id="team-emails-without-email" class="form-check-input" type="checkbox"
+                   [ngModel]="!!settings.withoutEmail" (ngModelChange)="toggleWithoutEmail($event)" [disabled]="busy">
+            <label class="form-check-label" for="team-emails-without-email">Also act on members without emailing them</label>
+          </div>
+          @if (settings.withoutEmail) {
+            <div class="mt-2">
+              <app-member-selection-actions [settings]="settings.withoutEmail" idPrefix="team-emails-without-email" postSendLabel="Action" [disable]="busy"/>
+            </div>
+          }
+          <div class="form-check mt-3">
             <input id="team-emails-email-summary" class="form-check-input" type="checkbox"
                    [(ngModel)]="settings.emailSummaryWhenChanged" [disabled]="busy">
             <label class="form-check-label" for="team-emails-email-summary">Email a summary when something changes</label>
@@ -49,7 +61,7 @@ import { AdminAlertEmailsComponent } from "./admin-alert-emails";
               <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
               <div>
                 <strong>Members will be removed automatically</strong>
-                <div>{{ removingConfigLabels().join(", ") }} removes members after sending. Members added by hand, and members with admin or committee access, are never removed automatically.</div>
+                <div>Removed by: {{ removingConfigLabels().join(", ") }}. Members added by hand, and members with admin or committee access, are never removed automatically.</div>
               </div>
             </div>
           }
@@ -70,6 +82,12 @@ import { AdminAlertEmailsComponent } from "./admin-alert-emails";
               <input id="team-emails-removal-share" class="form-control" type="number"
                      [min]="limits.maximumRemovalPercent.minimum" [max]="limits.maximumRemovalPercent.maximum"
                      [(ngModel)]="settings.maximumRemovalPercent" [disabled]="busy">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="team-emails-failed-share">Most failed saves per load (%)</label>
+              <input id="team-emails-failed-share" class="form-control" type="number"
+                     [min]="limits.maximumFailedPercent.minimum" [max]="limits.maximumFailedPercent.maximum"
+                     [(ngModel)]="settings.maximumFailedPercent" [disabled]="busy">
             </div>
           </div>
           <div class="form-check mt-3">
@@ -134,7 +152,16 @@ export class TeamEmailsMemberSyncTaskSettingsComponent implements OnInit, OnDest
     this.subscriptions.forEach(subscription => subscription.unsubscribe());
   }
 
+  protected toggleWithoutEmail(enabled: boolean): void {
+    this.settings = {...this.settings, withoutEmail: enabled ? {...DEFAULT_WITHOUT_EMAIL_ACTIONS} : null};
+  }
+
   protected removingConfigLabels(): string[] {
+    const withoutEmailLabels = workflowRemovesRecipients(this.settings.withoutEmail) ? ["Acting without emailing"] : [];
+    return [...withoutEmailLabels, ...this.configRemovingLabels()];
+  }
+
+  private configRemovingLabels(): string[] {
     return [this.settings.welcomeNotificationConfigId, this.settings.expiryNotificationConfigId]
       .map(configId => this.notificationConfigs.find(config => config.id === configId))
       .filter(config => !!config)

@@ -633,17 +633,22 @@ export function composerCommitteeRoleSendOffered(options: {
     && !recipient.filterKey
     && recipient.email !== COMPOSER_EVERYONE_FILTER_EMAIL
   );
-  const holdsCommitteeRole = (recipient: ComposerExternalRecipient): boolean => {
-    const member = composerMemberForRecipient(recipient, options.members, options.roles);
-    return !!member && memberHoldsCommitteeRole(member, options.roles);
-  };
   if (chosen.length === 0) {
     return options.committeeOnlyAudience && options.recipientCount > 0;
   } else if (options.brandingMode === BrandingMode.UNBRANDED) {
-    return chosen.some(holdsCommitteeRole);
+    return composerRecipientsHoldCommitteeRole(chosen, options.members, options.roles);
   } else {
-    return chosen.every(holdsCommitteeRole);
+    return chosen.every(recipient => composerRecipientHoldsCommitteeRole(recipient, options.members, options.roles));
   }
+}
+
+export function composerRecipientHoldsCommitteeRole(recipient: ComposerExternalRecipient, members: Member[], roles: CommitteeMember[]): boolean {
+  const member = composerMemberForRecipient(recipient, members, roles);
+  return !!member && memberHoldsCommitteeRole(member, roles);
+}
+
+export function composerRecipientsHoldCommitteeRole(recipients: ComposerExternalRecipient[], members: Member[], roles: CommitteeMember[]): boolean {
+  return (recipients ?? []).some(recipient => composerRecipientHoldsCommitteeRole(recipient, members, roles));
 }
 
 export const COMPOSER_VISIBLE_RECIPIENT_CHIP_LIMIT = 10;

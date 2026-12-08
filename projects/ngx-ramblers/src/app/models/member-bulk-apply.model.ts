@@ -46,6 +46,7 @@ export interface MemberBulkApplyResult {
   updated: number;
   skipped: number;
   failed: number;
+  failedMemberIds: string[];
   durationMs: number;
 }
 

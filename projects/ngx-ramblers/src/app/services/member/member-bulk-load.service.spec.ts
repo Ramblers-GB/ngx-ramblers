@@ -34,7 +34,7 @@ describe("MemberBulkLoadService", () => {
   });
 
   it("says how many members could not be saved", () => {
-    expect(service.finishedMessage({uploadSessionId: "s", total: 10, created: 2, updated: 3, skipped: 4, failed: 1, durationMs: 500}))
+    expect(service.finishedMessage({uploadSessionId: "s", total: 10, created: 2, updated: 3, skipped: 4, failed: 1, failedMemberIds: ["m1"], durationMs: 500}))
       .toBe("Finished processing 10 members in 1s: 2 created, 3 updated, 4 unchanged; 1 member could not be saved");
   });
 });

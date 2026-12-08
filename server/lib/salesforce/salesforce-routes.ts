@@ -4,7 +4,7 @@ import { syncSalesforce, testSalesforceConnection } from "./salesforce-controlle
 
 const router = express.Router();
 
-router.post("/test-connection", authConfig.authenticate(), testSalesforceConnection);
-router.post("/sync", authConfig.authenticate(), syncSalesforce);
+router.post("/test-connection", authConfig.authenticate(), authConfig.requireMemberAdmin, testSalesforceConnection);
+router.post("/sync", authConfig.authenticate(), authConfig.requireMemberAdmin, syncSalesforce);
 
 export const salesforceRoutes = router;

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, inject, Input, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild } from "@angular/core";
 import { coerceBooleanProperty } from "@angular/cdk/coercion";
+import { CdkConnectedOverlay, CdkOverlayOrigin, ConnectedPosition } from "@angular/cdk/overlay";
 import { isNumber } from "es-toolkit/compat";
 import { from, of, Subject, Subscription } from "rxjs";
 import { debounceTime, distinctUntilChanged, switchMap } from "rxjs/operators";
@@ -26,7 +27,7 @@ import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,co
 
 @Component({
   selector: "app-recipient-field",
-  imports: [FormsModule, FontAwesomeModule, TooltipDirective, ListSubscriberCountComponent],
+  imports: [FormsModule, FontAwesomeModule, TooltipDirective, ListSubscriberCountComponent, CdkConnectedOverlay, CdkOverlayOrigin],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./recipient-field.sass",
   template: `
@@ -38,7 +39,7 @@ import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,co
       }
       @for (field of fields; track field.key) {
         @if (isVisible(field.key)) {
-          <div class="recipient-line"
+          <div class="recipient-line" cdkOverlayOrigin #lineOrigin="cdkOverlayOrigin"
                [attr.data-recipient-field]="field.key"
                [class.is-active]="activeField === field.key"
                [class.has-chips]="valueFor(field.key).length > 0"
@@ -186,7 +187,10 @@ import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,co
                 }
               </div>
             }
-            @if (showSuggestions(field.key)) {
+            <ng-template cdkConnectedOverlay [cdkConnectedOverlayOrigin]="lineOrigin"
+                         [cdkConnectedOverlayOpen]="showSuggestions(field.key)"
+                         [cdkConnectedOverlayWidth]="lineOrigin.elementRef.nativeElement.offsetWidth"
+                         [cdkConnectedOverlayPositions]="suggestionPositions">
               <ul class="recipient-suggestions" (mousedown)="$event.preventDefault()">
                 @if (visibleMemberSuggestions.length) {
                   <li class="recipient-suggestions-heading">{{ listRecipients.length ? "Members and committee lists" : "Group members" }}</li>
@@ -251,7 +255,7 @@ import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,co
                   }
                 }
               </ul>
-            }
+            </ng-template>
             <div class="recipient-line-end">
               <div class="recipient-line-actions">
                 @if (valueFor(field.key).length > 0) {
@@ -292,6 +296,10 @@ import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,co
   `
 })
 export class RecipientFieldComponent implements OnChanges, OnDestroy {
+  protected readonly suggestionPositions: ConnectedPosition[] = [
+    {originX: "start", originY: "bottom", overlayX: "start", overlayY: "top"},
+    {originX: "start", originY: "top", overlayX: "start", overlayY: "bottom"}
+  ];
 
   private dateUtils = inject(DateUtilsService);
   private changeDetector = inject(ChangeDetectorRef);

@@ -523,6 +523,7 @@ export interface MemberBulkLoadDigest extends MemberBulkLoadDigestEmailSends {
   errors: MemberBulkLoadDigestMember[];
   skippedCount: number;
   totalAudits: number;
+  problems: string[];
 }
 
 export interface MemberBulkLoadDigestPreview {

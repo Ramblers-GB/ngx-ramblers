@@ -1,12 +1,13 @@
 import {Component, EventEmitter, Input, OnInit, Output, inject} from "@angular/core";
 import {FontAwesomeModule} from "@fortawesome/angular-fontawesome";
 import {faAddressCard, faChevronDown, faChevronRight} from "@fortawesome/free-solid-svg-icons";
-import {BrandingMode, ComposerExternalRecipient, RecipientMode, RecipientAddressMode, PriorSendExclusion} from "../../models/email-composer.model";
+import {BrandingMode, ComposerExternalRecipient, RecipientMode, PriorSendExclusion} from "../../models/email-composer.model";
 import {Member} from "../../models/member.model";
 import {ExternalRecipient} from "../../models/external-recipient.model";
 import {MailingListRadiosComponent} from "../../modules/common/mail/mailing-list-radios";
 import {EmailComposerMemberFilterComponent} from "./email-composer-member-filter";
 import {RecipientFieldComponent} from "../../modules/common/recipient-field/recipient-field";
+import {CommitteeAddressModeComponent} from "../../modules/common/recipient-field/committee-address-mode";
 import {EmailComposerSessionService} from "../../services/email-composer/email-composer-session.service";
 import {EmailComposerRecipientSourcesService} from "../../services/email-composer/email-composer-recipient-sources.service";
 import {EmailComposerRecipientResolutionService} from "../../services/email-composer/email-composer-recipient-resolution.service";
@@ -17,7 +18,7 @@ import {EmailComposerAudienceService} from "../../services/email-composer/email-
 
 @Component({
   selector: "app-email-composer-recipients",
-  imports: [FontAwesomeModule, MailingListRadiosComponent, EmailComposerMemberFilterComponent, RecipientFieldComponent],
+  imports: [FontAwesomeModule, MailingListRadiosComponent, EmailComposerMemberFilterComponent, RecipientFieldComponent, CommitteeAddressModeComponent],
   styleUrls: ["email-composer-forms.sass"],
   template: `
       <div class="email-composer-section">
@@ -172,17 +173,9 @@ import {EmailComposerAudienceService} from "../../services/email-composer/email-
                 (expandList)="recipients.expandListToken($event.field, $event.recipient)"
                 (activeFieldChange)="recipients.onUnbrandedActiveFieldChange($event)"/>
               @if (recipientResolution.committeeRoleSendOffered()) {
-                <label class="recipient-save" for="send-to-role-addresses">
-                  <input class="form-check-input" type="checkbox" id="send-to-role-addresses"
-                         [checked]="state.recipientAddressMode === RecipientAddressMode.COMMITTEE_ROLE"
-                         (change)="recipients.onSendToCommitteeRoleAddressesChange($event)">
-                  Send to committee role addresses
-                </label>
-                <small class="text-muted">@if (recipientResolution.committeeOnlyAudience()) {
-                  Everyone on this send is a committee member. Leave this off to use their personal addresses. Turn it on to use each person's committee role address instead.
-                } @else {
-                  People who hold a committee role use that mailbox when this is on. Others stay on their personal address. Leave this off to use personal addresses for everyone.
-                }</small>
+                <app-committee-address-mode [mode]="state.recipientAddressMode"
+                                            [help]="committeeAddressHelp()"
+                                            (modeChange)="recipients.onSendToCommitteeRoleAddressesChange($event)"/>
               }
             </fieldset>
         }
@@ -202,7 +195,6 @@ export class EmailComposerRecipientsComponent implements OnInit {
   protected recipients = inject(EmailComposerRecipientsService);
   protected readonly BrandingMode = BrandingMode;
   protected readonly RecipientMode = RecipientMode;
-  protected readonly RecipientAddressMode = RecipientAddressMode;
   protected readonly faAddressCard = faAddressCard;
   protected readonly faChevronDown = faChevronDown;
   protected readonly faChevronRight = faChevronRight;
@@ -218,6 +210,12 @@ export class EmailComposerRecipientsComponent implements OnInit {
     if (this.state.brandingMode === BrandingMode.UNBRANDED) {
       this.recipients.narrowMembersExpanded = true;
     }
+  }
+
+  protected committeeAddressHelp(): string {
+    return this.recipientResolution.committeeOnlyAudience()
+      ? "Everyone on this send is a committee member. Leave this off to use their personal addresses. Turn it on to use each person's committee role address instead."
+      : "People who hold a committee role use that mailbox when this is on. Others stay on their personal address. Leave this off to use personal addresses for everyone.";
   }
 
   protected get state() {

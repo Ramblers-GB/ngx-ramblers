@@ -1,4 +1,4 @@
-import { isArray, isBoolean, isEmpty, isNull, isNumber, isString, isUndefined } from "es-toolkit/compat";
+import { groupBy, isArray, isBoolean, isEmpty, isNull, isNumber, isString, isUndefined, sortBy, uniq, uniqBy } from "es-toolkit/compat";
 import { MemberApplyContext, MemberApplyDates, MemberApplyOutcome, MemberMatchKeys } from "../models/member-bulk-apply.model";
 import {
   Member,
@@ -112,6 +112,44 @@ export function existingMemberMatchFor(ramblersMemberAndContact: RamblersMemberA
   const candidate = candidateKeys(ramblersMemberAndContact.ramblersMember);
   const member = existingMembers.find(existing => !!existing?.id && !!matchTypeFor(ramblersMemberAndContact, candidate, existing));
   return {member, memberMatchType: member ? matchTypeFor(ramblersMemberAndContact, candidate, member) : null};
+}
+
+const COMBINED_FLAG_FIELDS: (keyof RamblersMember)[] = ["walkLeader", "canEmailVolunteers", "canEmailMembers", "canEmailWellbeingWalkers", "canViewMemberData", "canViewVolunteerData"];
+
+function primaryRowRank(ramblersMember: RamblersMember): number {
+  if (!teamEmailsIgnoredReason(ramblersMember)) {
+    return 0;
+  } else if (!isEmpty(ramblersMember.membershipNumber)) {
+    return 1;
+  } else {
+    return 2;
+  }
+}
+
+function combinedRow(rows: RamblersMember[]): RamblersMember {
+  const primary = sortBy(rows, [primaryRowRank])[0];
+  const roles = uniqBy(rows.flatMap(row => row.ramblersVolunteerRoles || []), role => ramblersVolunteerRoleName(role));
+  const groupCodes = uniq(rows.flatMap(row => row.groupCodes || []));
+  const flags = Object.fromEntries(COMBINED_FLAG_FIELDS
+    .filter(field => rows.some(row => isBoolean(row[field])))
+    .map(field => [field, rows.some(row => row[field] === true)]));
+  return {
+    ...primary,
+    ...flags,
+    ...(rows.some(row => isArray(row.ramblersVolunteerRoles)) ? {ramblersVolunteerRoles: roles} : {}),
+    ...(groupCodes.length > 0 ? {groupCodes} : {})
+  };
+}
+
+export function rowsCombinedForSameMember(ramblersMembers: RamblersMember[], existingMembers: Member[]): RamblersMember[] {
+  const matched = ramblersMembers.map(row => ({row, memberId: existingMemberMatchFor({ramblersMember: row, contact: null}, existingMembers).member?.id || null}));
+  const rowsByMemberId = groupBy(matched.filter(entry => !!entry.memberId), entry => entry.memberId);
+  return matched
+    .filter((entry, index) => !entry.memberId || matched.findIndex(other => other.memberId === entry.memberId) === index)
+    .map(entry => {
+      const rows = entry.memberId ? rowsByMemberId[entry.memberId].map(grouped => grouped.row) : [entry.row];
+      return rows.length > 1 ? combinedRow(rows) : entry.row;
+    });
 }
 
 function createUniqueNameAlias(ramblersMember: RamblersMember | Member, existingMembers: Member[]): string {

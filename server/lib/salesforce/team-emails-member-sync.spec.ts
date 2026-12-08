@@ -8,6 +8,7 @@ import * as dates from "../shared/dates";
 import * as bulkLoadAudit from "../mongo/controllers/member-bulk-load-audit";
 import * as digestEmail from "../brevo/transactional-mail/send-member-bulk-load-digest-email";
 import * as sendPermission from "../brevo/send-permission";
+import * as bulkDelete from "../mongo/controllers/member-bulk-delete";
 import { MemberBulkLoadDigest } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { member } from "../mongo/models/member";
 import { memberBulkLoadAudit } from "../mongo/models/member-bulk-load-audit";
@@ -15,7 +16,7 @@ import { memberUpdateAudit } from "../mongo/models/member-update-audit";
 import { teamEmailsSyncRun } from "../mongo/models/team-emails-sync-run";
 import { notificationConfig } from "../mongo/models/notification-config";
 import { runTeamEmailsMemberSync } from "./team-emails-member-sync";
-import { DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS, TeamEmailsSyncRunOutcome } from "../../../projects/ngx-ramblers/src/app/models/team-emails-member-sync.model";
+import { DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS, DEFAULT_WITHOUT_EMAIL_ACTIONS, TeamEmailsSafeguard, TeamEmailsSyncRunOutcome } from "../../../projects/ngx-ramblers/src/app/models/team-emails-member-sync.model";
 import { MemberSelection, WorkflowAction } from "../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { BatchSendEntryStatus, BatchSendStatus } from "../../../projects/ngx-ramblers/src/app/models/email-composer.model";
 
@@ -29,7 +30,7 @@ const EXPIRY_ID = "64b000000000000000000004";
 function digestWith(overrides: Partial<MemberBulkLoadDigest>): MemberBulkLoadDigest {
   return {
     sessionId: "upload-1", uploadedOn: NOW, uploadedByName: "System", dataFileName: "",
-    created: [], updated: [], errors: [], skippedCount: 0, totalAudits: 0, emailsSent: [], removed: [],
+    created: [], updated: [], errors: [], skippedCount: 0, totalAudits: 0, problems: [], emailsSent: [], removed: [],
     ...overrides
   };
 }
@@ -45,7 +46,7 @@ describe("automatic Team Emails member sync", () => {
   const sandbox = sinon.createSandbox();
   afterEach(() => sandbox.restore());
 
-  function setup(previous: unknown = null, failed = 0) {
+  function setup(previous: unknown = null, failedMemberIds: string[] = [], total = 1000) {
     sandbox.stub(dates, "dateTimeNowAsValue").returns(NOW);
     sandbox.stub(salesforceSync, "runSalesforceSync").resolves({audit: {members: [{membershipNumber: "123456"}], auditLog: []}, teamCounts: {AB01: 1}} as any);
     sandbox.stub(teamEmailsSyncRun, "findOne").returns(query(previous));
@@ -53,7 +54,7 @@ describe("automatic Team Emails member sync", () => {
     sandbox.stub(memberBulkLoadAudit, "aggregate").returns(query([]));
     sandbox.stub(memberBulkLoadAudit, "create").resolves({id: "upload-1"} as any);
     sandbox.stub(memberBulkLoadAudit, "updateOne").returns(query({}));
-    sandbox.stub(bulkApply, "applyMemberBulkLoad").resolves({created: 1, updated: 0, skipped: 0, failed} as any);
+    sandbox.stub(bulkApply, "applyMemberBulkLoad").resolves({total, created: 1, updated: 0, skipped: 0, failed: failedMemberIds.length, failedMemberIds} as any);
     const configs = sandbox.stub(notificationConfig, "find").returns(query([
       {_id: WELCOME_ID, subject: {text: "Welcome"}, defaultMemberSelection: MemberSelection.RECENTLY_ADDED},
       {_id: EXPIRY_ID, subject: {text: "Membership expiry"}, defaultMemberSelection: MemberSelection.EXPIRED_MEMBERS, postSendActions: [WorkflowAction.DISABLE_GROUP_MEMBER]}
@@ -74,15 +75,29 @@ describe("automatic Team Emails member sync", () => {
     return {record, configs, findMembers, select, send, digest, summary, summaryMapped, createdByLoads};
   }
 
-  it("stops before selecting, sending or removing anyone when a member update failed", async () => {
-    const stubs = setup(null, 1);
+  it("stops before selecting, sending or removing anyone when too many members failed to save, and emails the summary", async () => {
+    const stubs = setup(null, [EXISTING_MEMBER_ID], 10);
+    stubs.digest.resolves(digestWith({problems: ["Stopped by a safeguard"]}));
     const result = await runTeamEmailsMemberSync({...DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS, expiryNotificationConfigId: EXPIRY_ID});
     expect(result.loaded).toBe(false);
     expect(result.errors).toHaveLength(1);
     expect(stubs.configs.called).toBe(false);
     expect(stubs.select.called).toBe(false);
     expect(stubs.send.called).toBe(false);
-    expect(stubs.record.firstCall.args[0]).toMatchObject({outcome: TeamEmailsSyncRunOutcome.STOPPED, emailed: 0, removed: 0});
+    expect(stubs.summary.calledOnce).toBe(true);
+    expect(stubs.record.firstCall.args[0]).toMatchObject({outcome: TeamEmailsSyncRunOutcome.STOPPED, safeguard: TeamEmailsSafeguard.TOO_MANY_FAILED_SAVES, emailed: 0, removed: 0});
+  });
+
+  it("carries on when only a few members failed to save, leaving them out of the emails and reporting them", async () => {
+    const stubs = setup({_id: "64b000000000000000000005", outcome: TeamEmailsSyncRunOutcome.LOADED, supporterCount: 1, teamCounts: {AB01: 1}, completedAt: NOW - 1000}, [EXISTING_MEMBER_ID], 1000);
+    stubs.digest.resolves(digestWith({problems: ["1 member could not be saved"]}));
+    sandbox.stub(member, "countDocuments").callsFake(((filter: any) => query(filter._id ? 0 : 1000)) as any);
+    const result = await runTeamEmailsMemberSync({...DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS, expiryNotificationConfigId: EXPIRY_ID});
+    expect(result.loaded).toBe(true);
+    expect(result.errors.some(message => message.includes("1 member could not be saved"))).toBe(true);
+    expect(stubs.send.firstCall.args[1]).toEqual([NEW_MEMBER_ID]);
+    expect(stubs.summary.calledOnce).toBe(true);
+    expect(stubs.record.firstCall.args[0]).toMatchObject({outcome: TeamEmailsSyncRunOutcome.LOADED});
   });
 
   it("persists a welcome baseline on the first successful automatic load without sending welcomes", async () => {
@@ -127,6 +142,32 @@ describe("automatic Team Emails member sync", () => {
     expect(result.errors).toEqual([]);
     expect(stubs.createdByLoads.firstCall.args).toEqual(["memberId", {memberAction: "created"}]);
     expect(stubs.send.firstCall.args[1]).toEqual([NEW_MEMBER_ID]);
+  });
+
+  it("acts on members without emailing them, and never on members added by hand", async () => {
+    const stubs = setup({_id: "64b000000000000000000005", outcome: TeamEmailsSyncRunOutcome.LOADED, supporterCount: 1, teamCounts: {AB01: 1}, completedAt: BASELINE, welcomeBaselineAt: BASELINE});
+    sandbox.stub(member, "countDocuments").callsFake(((filter: any) => query(filter._id ? 1 : 100)) as any);
+    stubs.createdByLoads.returns(query([NEW_MEMBER_ID]) as any);
+    stubs.findMembers.callsFake(((filter: any) => query(filter.$or?.some((clause: any) => clause._id?.$nin) ? [{_id: EXISTING_MEMBER_ID}] : [])) as any);
+    const selection = sandbox.stub(audience, "memberIdsForSelection").resolves([EXISTING_MEMBER_ID, NEW_MEMBER_ID]);
+    const act = sandbox.stub(bulkDelete, "applyPostSendActionsToMembers").resolves({disabled: 0, deleted: 1, disabledMemberIds: [], deletedMemberIds: [NEW_MEMBER_ID]});
+    const result = await runTeamEmailsMemberSync({...DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS, withoutEmail: DEFAULT_WITHOUT_EMAIL_ACTIONS});
+    expect(result.errors).toEqual([]);
+    expect(selection.firstCall.args[0]).toEqual(DEFAULT_WITHOUT_EMAIL_ACTIONS);
+    expect(act.firstCall.args[0]).toEqual([NEW_MEMBER_ID]);
+    expect(act.firstCall.args[1]).toEqual([WorkflowAction.BULK_DELETE_GROUP_MEMBER]);
+    expect(stubs.send.called).toBe(false);
+    expect(stubs.record.firstCall.args[0]).toMatchObject({removed: 1, emailed: 0});
+  });
+
+  it("acts on nobody without emailing when too many members would go in one load", async () => {
+    setup({_id: "64b000000000000000000005", outcome: TeamEmailsSyncRunOutcome.LOADED, supporterCount: 1, teamCounts: {AB01: 1}, completedAt: BASELINE, welcomeBaselineAt: BASELINE});
+    sandbox.stub(member, "countDocuments").callsFake(((filter: any) => query(filter._id ? 2 : 10)) as any);
+    sandbox.stub(audience, "memberIdsForSelection").resolves([EXISTING_MEMBER_ID, NEW_MEMBER_ID]);
+    const act = sandbox.stub(bulkDelete, "applyPostSendActionsToMembers").resolves({disabled: 0, deleted: 0, disabledMemberIds: [], deletedMemberIds: []});
+    const result = await runTeamEmailsMemberSync({...DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS, withoutEmail: DEFAULT_WITHOUT_EMAIL_ACTIONS});
+    expect(result.trip).not.toBeNull();
+    expect(act.called).toBe(false);
   });
 
   it("emails a summary after a load that created a member", async () => {

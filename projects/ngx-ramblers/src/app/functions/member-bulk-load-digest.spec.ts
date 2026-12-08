@@ -159,6 +159,15 @@ describe("member bulk load digest", () => {
     expect(memberBulkLoadDigestHasChanges({...quiet, removed: [{name: "Jo Expired", membershipNumber: "222", errorText: null}]})).toBe(true);
   });
 
+  it("puts problems from the load first in the summary and counts them as worth emailing", () => {
+    const stopped = memberBulkLoadDigest({...session, auditLog: [{status: "info", message: "Loaded"}, {status: "error", message: "Stopped by a safeguard: too many failed"}]}, [], [], "System");
+    expect(stopped.problems).toEqual(["Stopped by a safeguard: too many failed"]);
+    expect(memberBulkLoadDigestHasChanges(stopped)).toBe(true);
+    const html = memberBulkLoadDigestHtml(stopped, "8 Dec 2026", "https://example.org/history");
+    expect(html).toContain("Needs attention");
+    expect(html.indexOf("Needs attention")).toBeLessThan(html.indexOf("created"));
+  });
+
   it("includes the scheduled welcome email and the emails it calls alongside the expiry emails", () => {
     const config = (overrides: Partial<NotificationConfig>): NotificationConfig => ({
       subject: {text: ""},

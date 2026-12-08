@@ -23,6 +23,7 @@ import {
   composerSendProgressDescription,
   composerCcFieldAvailable,
   composerCommitteeRoleSendOffered,
+  composerRecipientsHoldCommitteeRole,
   composerRecipientLacksMarketingConsent,
   composerMemberIdentityRecipients,
   composerRecipientForStorage,
@@ -875,5 +876,35 @@ describe("typed addresses", () => {
 
   it("sends a typed address as typed, not through the member record", () => {
     expect(batchSendRecipientSplit([{...typedPersonal, memberId: "m1"}])).toEqual({memberIds: [], externalRecipients: [{...typedPersonal, memberId: "m1"}]});
+  });
+});
+
+describe("composerRecipientsHoldCommitteeRole", () => {
+  const chair = {
+    type: "chair",
+    description: "Chair",
+    fullName: "Alex Reed",
+    email: "chair@group.example.org.uk",
+    memberId: "m1",
+    roleType: RoleType.COMMITTEE_MEMBER
+  };
+  const alex = {id: "m1", firstName: "Alex", lastName: "Reed", email: "alex.reed@example.com"} as Member;
+
+  it("is true when a committee member sits alongside someone outside the group", () => {
+    expect(composerRecipientsHoldCommitteeRole([
+      {email: alex.email, name: "Alex Reed", saveForReuse: false},
+      {email: "visitor@example.com", name: "Visitor", saveForReuse: false}
+    ], [alex], [chair])).toEqual(true);
+  });
+
+  it("is false when nobody holds a committee role", () => {
+    expect(composerRecipientsHoldCommitteeRole([{email: "visitor@example.com", name: "Visitor", saveForReuse: false}], [alex], [chair])).toEqual(false);
+  });
+
+  it("swaps a committee member to their role address and back", () => {
+    const personal = [{email: alex.email, name: "Alex Reed", saveForReuse: false}, {email: "visitor@example.com", name: "Visitor", saveForReuse: false}];
+    const committee = composerRecipientsForAddressMode(personal, [alex], [chair], RecipientAddressMode.COMMITTEE_ROLE);
+    expect(committee.map(recipient => recipient.email)).toEqual([chair.email, "visitor@example.com"]);
+    expect(composerRecipientsForAddressMode(committee, [alex], [chair], RecipientAddressMode.PERSONAL).map(recipient => recipient.email)).toEqual([alex.email, "visitor@example.com"]);
   });
 });

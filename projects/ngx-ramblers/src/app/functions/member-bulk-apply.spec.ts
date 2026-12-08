@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAuditField, applyRamblersMember, applySalesforceId, applyTeamEmailsIgnoredReason, existingMemberMatchFor } from "./member-bulk-apply";
+import { applyAuditField, applyRamblersMember, applySalesforceId, applyTeamEmailsIgnoredReason, existingMemberMatchFor, rowsCombinedForSameMember } from "./member-bulk-apply";
 import { memberApplyDates } from "./member-apply-dates";
 import { abbreviatedWalksManagerContactName } from "./member-names";
 import { MemberApplyContext } from "../models/member-bulk-apply.model";
@@ -166,6 +166,36 @@ describe("member-bulk-apply", () => {
       applyTeamEmailsIgnoredReason(updateAudit, member, null);
       expect(member.teamEmailsIgnoredReason).toBeNull();
       expect(updateAudit.fieldChanges[0].resolution).toBe("No longer ignored");
+    });
+  });
+
+  describe("one person with two Head office records", () => {
+    const membershipRow = {firstName: "Ann", lastName: "Lee", title: "Mrs", membershipNumber: "300", salesforceId: "contact-member", memberStatus: "Active", salesforceTeamStatus: "Member", walkLeader: true, ramblersVolunteerRoles: [{roleName: "Walk Leader", displayName: "Walk Leader"}]} as RamblersMember;
+    const volunteerRow = {firstName: "Ann", lastName: "Lee", title: null, membershipNumber: null, salesforceId: "contact-volunteer", memberStatus: null, salesforceTeamStatus: "Volunteer", walkLeader: false, ramblersVolunteerRoles: [{roleName: "Group Publicity Officer", displayName: "Group Publicity Officer"}]} as RamblersMember;
+    const existing = (): Member => ({id: "member-1", firstName: "Ann", lastName: "Lee", userName: "ann.lee", salesforceId: "contact-volunteer", membershipNumber: null} as Member);
+
+    it("keeps the membership record whichever order the records arrive in, with roles from both", () => {
+      [[membershipRow, volunteerRow], [volunteerRow, membershipRow]].forEach(rows => {
+        const combined = rowsCombinedForSameMember(rows, [existing()]);
+        expect(combined).toHaveLength(1);
+        expect(combined[0].membershipNumber).toBe("300");
+        expect(combined[0].salesforceId).toBe("contact-member");
+        expect(combined[0].walkLeader).toBe(true);
+        expect(combined[0].ramblersVolunteerRoles.map(role => role.roleName).sort()).toEqual(["Group Publicity Officer", "Walk Leader"]);
+      });
+    });
+
+    it("updates the member once and no longer marks them as ignored", () => {
+      const members = [existing()];
+      const outcomes = rowsCombinedForSameMember([membershipRow, volunteerRow], members).map(row => applyRamblersMember(contextWith(), row, members));
+      expect(outcomes).toHaveLength(1);
+      expect(members[0].membershipNumber).toBe("300");
+      expect(members[0].teamEmailsIgnoredReason).toBeFalsy();
+    });
+
+    it("leaves records for different members alone", () => {
+      const other = {firstName: "Bob", lastName: "Hart", membershipNumber: "400"} as RamblersMember;
+      expect(rowsCombinedForSameMember([membershipRow, other], [existing()])).toEqual([membershipRow, other]);
     });
   });
 

@@ -1,6 +1,7 @@
 import { keys } from "es-toolkit/compat";
 import {
   DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS,
+  DEFAULT_WITHOUT_EMAIL_ACTIONS,
   TEAM_EMAILS_MEMBER_SYNC_LIMITS,
   TeamEmailsMemberSyncSettings,
   TeamEmailsSafeguard,
@@ -24,8 +25,10 @@ export function normalisedTeamEmailsMemberSyncSettings(settings: Partial<TeamEma
     expiryNotificationConfigId: merged.expiryNotificationConfigId || null,
     maximumDropPercent: bounded(merged.maximumDropPercent, defaults.maximumDropPercent, limits.maximumDropPercent),
     maximumRemovalPercent: bounded(merged.maximumRemovalPercent, defaults.maximumRemovalPercent, limits.maximumRemovalPercent),
+    maximumFailedPercent: bounded(merged.maximumFailedPercent, defaults.maximumFailedPercent, limits.maximumFailedPercent),
     allowNextLargeChange: merged.allowNextLargeChange === true,
-    emailSummaryWhenChanged: merged.emailSummaryWhenChanged !== false
+    emailSummaryWhenChanged: merged.emailSummaryWhenChanged !== false,
+    withoutEmail: merged.withoutEmail ? {...DEFAULT_WITHOUT_EMAIL_ACTIONS, ...merged.withoutEmail} : null
   };
 }
 
@@ -60,6 +63,18 @@ export function removalShareSafeguardTrip(removalCount: number, memberCount: num
     return {
       safeguard: TeamEmailsSafeguard.TOO_MANY_REMOVALS,
       reason: `${pluraliseWithCount(removalCount, "member")} (${Math.round(sharePercent)}% of group members) would be removed in one go by the email configurations, which is more than the ${settings.maximumRemovalPercent}% allowed.`
+    };
+  } else {
+    return null;
+  }
+}
+
+export function failedSaveSafeguardTrip(failedCount: number, loadedCount: number, settings: TeamEmailsMemberSyncSettings): TeamEmailsSafeguardTrip | null {
+  const sharePercent = loadedCount > 0 ? (failedCount / loadedCount) * 100 : 0;
+  if (failedCount > 0 && sharePercent > settings.maximumFailedPercent) {
+    return {
+      safeguard: TeamEmailsSafeguard.TOO_MANY_FAILED_SAVES,
+      reason: `${pluraliseWithCount(failedCount, "member")} (${Math.round(sharePercent)}% of this load) could not be saved, which is more than the ${settings.maximumFailedPercent}% allowed.`
     };
   } else {
     return null;

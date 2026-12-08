@@ -45,6 +45,7 @@ import { Member } from "../../models/member.model";
 import { ClipboardService } from "../../services/clipboard.service";
 import { AlertPanelComponent } from "../../modules/common/alert-panel/alert-panel";
 import { RecipientFieldComponent } from "../../modules/common/recipient-field/recipient-field";
+import { CommitteeAddressModeComponent } from "../../modules/common/recipient-field/committee-address-mode";
 import { VideoMeetingNotesComponent } from "./video-meeting-notes";
 import { ComposerExternalRecipient, RecipientAddressMode } from "../../models/email-composer.model";
 import { CommitteeMember } from "../../models/committee.model";
@@ -119,7 +120,7 @@ const SPEAKER_TIMELINE_KEEP_MS = 60000;
 
 @Component({
   selector: "app-video-meeting-room",
-  imports: [FormsModule, FontAwesomeModule, AlertPanelComponent, RecipientFieldComponent, VideoMeetingNotesComponent],
+  imports: [FormsModule, FontAwesomeModule, AlertPanelComponent, RecipientFieldComponent, CommitteeAddressModeComponent, VideoMeetingNotesComponent],
   styleUrls: ["./video-meeting-room.sass"],
   template: `
     <div #meetingShell class="meeting-shell d-flex flex-column overflow-hidden mb-3" [class.fullscreen]="fullscreen">
@@ -632,13 +633,9 @@ const SPEAKER_TIMELINE_KEEP_MS = 60000;
                                    [savedRecipients]="previousRecipients" [members]="inviteMembers"
                                    [committeeAddresses]="committeeAddresses" [plain]="true"/>
               @if (committeeRoleSendOffered()) {
-                <label class="recipient-save" for="meeting-send-to-role-addresses">
-                  <input class="form-check-input" type="checkbox" id="meeting-send-to-role-addresses"
-                         [checked]="recipientAddressMode === RecipientAddressMode.COMMITTEE_ROLE"
-                         (change)="onSendToCommitteeRoleAddressesChange($event)">
-                  Send to committee role addresses
-                </label>
-                <small class="text-muted">Everyone on this invite is a committee member. Leave this off to use their personal addresses. Turn it on to use each person's committee role address instead.</small>
+                <app-committee-address-mode inputId="meeting-send-to-role-addresses" [mode]="recipientAddressMode"
+                                            help="Everyone on this invite is a committee member. Leave this off to use their personal addresses. Turn it on to use each person's committee role address instead."
+                                            (modeChange)="onSendToCommitteeRoleAddressesChange($event)"/>
               }
               <button type="button" class="btn btn-primary w-100" (click)="sendInvite()">
                 <fa-icon [icon]="faPaperPlane" class="me-2"/>Send invite
@@ -709,7 +706,6 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
   inviteMembers: Member[] = [];
   committeeAddresses: ComposerExternalRecipient[] = [];
   recipientAddressMode = RecipientAddressMode.PERSONAL;
-  protected readonly RecipientAddressMode = RecipientAddressMode;
   inviteStatus = "";
   joinLinkStatus = "";
   connecting = false;
@@ -2097,10 +2093,9 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
     this.syncInviteAddressMode();
   }
 
-  onSendToCommitteeRoleAddressesChange(event: Event): void {
-    const checked = (event.target as HTMLInputElement).checked;
+  onSendToCommitteeRoleAddressesChange(mode: RecipientAddressMode): void {
     this.recipientAddressModeTouched = true;
-    this.recipientAddressMode = checked ? RecipientAddressMode.COMMITTEE_ROLE : RecipientAddressMode.PERSONAL;
+    this.recipientAddressMode = mode;
     this.applyInviteChipAddresses();
   }
 
