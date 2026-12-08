@@ -71,6 +71,13 @@ export interface ListSubscriptionChangeCount {
   subscribersAfter: number;
 }
 
+export const LIST_CHANGE_NAMES_OPEN_LIMIT = 10;
+
+export interface ListChangeMembers {
+  title: string;
+  names: string[];
+}
+
 export interface RetrospectiveApplyChange {
   member: Member;
   subscribed: boolean;

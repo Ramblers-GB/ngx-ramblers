@@ -134,6 +134,7 @@ export interface NotificationConfig extends Auditable, Identifiable {
   accentColor?: string;
   preSendActions: WorkflowAction[];
   defaultMemberSelection: MemberSelection;
+  senderChoosesMemberFilter?: boolean;
   postSendActions: WorkflowAction[];
   nextNotificationConfigId?: string | null;
   monthsInPast?: number;
@@ -168,6 +169,7 @@ export enum MemberSelection {
   NOT_LOGGED_IN_RECENTLY = "not-logged-in-recently",
   PROFILE_NOT_CONFIRMED = "profile-not-confirmed",
   WALK_LEADERS = "walk-leaders",
+  NO_HEAD_OFFICE_EMAIL = "no-email-address-from-head-office",
 }
 
 export const BULK_LOAD_MEMBER_SELECTIONS: MemberSelection[] = [MemberSelection.ADDED_IN_LAST_BULK_LOAD_MEMBERS, MemberSelection.MISSING_FROM_BULK_LOAD_MEMBERS];

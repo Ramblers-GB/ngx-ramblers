@@ -41,7 +41,7 @@ const members = [
   fixture(13, {createdDate: old, membershipNumber: "M3", mail: {subscriptions: []} as any})
 ];
 
-const context = {bulkLoadDateMap, lastLoginTimes: {[id(1)]: recent, [id(6)]: old, [id(8)]: old}, walkLeaders: null};
+const context = {bulkLoadDateMap, lastLoginTimes: {[id(1)]: recent, [id(6)]: old, [id(8)]: old}, walkLeaders: null, noHeadOfficeEmailMembershipNumbers: null};
 
 function matching(query: object): number[] {
   return members.filter(sift(query as any)).map(item => Number(item.id.slice(-2)));
@@ -76,6 +76,14 @@ describe("email composer audience queries", () => {
     expect(matching(memberSelectionQuery(MemberSelection.WALK_LEADERS, window, {...context, walkLeaders}))).toEqual([1, 11]);
     expect(matching(memberSelectionQuery(MemberSelection.WALK_LEADERS, window, {...context, walkLeaders: {source: WalkLeaderSource.WALKS_PROGRAMME, ids: []}}))).toEqual([]);
     expect(matching(memberSelectionQuery(MemberSelection.WALK_LEADERS, window, context))).toEqual([]);
+  });
+
+  it("find group members whose latest Head office record has no email address", () => {
+    const noHeadOfficeEmailMembershipNumbers = ["M1", "M3", "M9"];
+    expect(matching(memberSelectionQuery(MemberSelection.NO_HEAD_OFFICE_EMAIL, window, {...context, noHeadOfficeEmailMembershipNumbers}))).toEqual([11, 13]);
+    expect(matching(memberSelectionQuery(MemberSelection.NO_HEAD_OFFICE_EMAIL, window, {...context, noHeadOfficeEmailMembershipNumbers: []}))).toEqual([]);
+    expect(matching(memberSelectionQuery(MemberSelection.NO_HEAD_OFFICE_EMAIL, window, context))).toEqual([]);
+    expect(matching(audienceQuery({scope: ComposerAudienceScope.MEMBER_FILTER, recipientMode: RecipientMode.SELECTED_MEMBERS, preFilterKey: MemberSelection.NO_HEAD_OFFICE_EMAIL}, window, {...context, noHeadOfficeEmailMembershipNumbers}))).toEqual([11, 13]);
   });
 
   it("find members by login history and profile confirmation", () => {

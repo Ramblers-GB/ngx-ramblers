@@ -14,6 +14,7 @@ const notificationConfigSchema = new mongoose.Schema({
   templateName: {type: String},
   preSendActions: [{type: String}],
   defaultMemberSelection: {type: String},
+  senderChoosesMemberFilter: {type: Boolean},
   postSendActions: [{type: String}],
   nextNotificationConfigId: {type: String},
   monthsInPast: {type: Number},

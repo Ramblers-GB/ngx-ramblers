@@ -9,6 +9,7 @@ export const IGNORED_MEMBERS_FILTER_TITLE = "Ignored members";
 export const MEMBER_SORT = ["firstName", "lastName"];
 export const MEMBER_ADMIN_PAGE_SIZE = 100;
 export const NOT_RECEIVED_IN_LAST_RAMBLERS_BULK_LOAD = "Not received in last Ramblers Bulk Load";
+export const NO_HEAD_OFFICE_EMAIL_FILTER_TITLE = "No email address from Head office";
 
 export interface TableFilterItem {
   title: string;

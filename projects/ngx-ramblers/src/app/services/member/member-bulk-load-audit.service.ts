@@ -123,7 +123,7 @@ export class MemberBulkLoadAuditService {
   }
 
   public async findLatestBulkLoadAuditMembershipNumbers(): Promise<MemberBulkLoadAudit> {
-    const audits: MemberBulkLoadAudit[] = await this.all({limit: 1, sort: {createdDate: -1}, select: {createdDate: 1, "members.membershipNumber": 1}});
+    const audits: MemberBulkLoadAudit[] = await this.all({limit: 1, sort: {createdDate: -1}, select: {createdDate: 1, "members.membershipNumber": 1, "members.email": 1}});
     const latestMemberBulkLoadAudit = first(audits);
     this.logger.info("findLatestBulkLoadAuditMembershipNumbers:audits:", audits, "latestMemberBulkLoadAudit:", latestMemberBulkLoadAudit);
     return latestMemberBulkLoadAudit;

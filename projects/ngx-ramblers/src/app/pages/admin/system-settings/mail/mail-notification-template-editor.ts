@@ -441,9 +441,18 @@ import { DurationPickerComponent } from "../../../../modules/common/duration-pic
                           }
                         </select>
                       </div>
+                      <div class="form-check mt-2">
+                        <input type="checkbox"
+                               class="form-check-input"
+                               id="sender-chooses-member-filter"
+                               [(ngModel)]="notificationConfig.senderChoosesMemberFilter">
+                        <label class="form-check-label" for="sender-chooses-member-filter">
+                          Let the sender choose the member filter in the email composer
+                        </label>
+                      </div>
                     </div>
                     <div class="col-sm-6">
-                      @if (WINDOWED_MEMBER_SELECTIONS.includes(notificationConfig.defaultMemberSelection)) {
+                      @if (notificationConfig.senderChoosesMemberFilter || WINDOWED_MEMBER_SELECTIONS.includes(notificationConfig.defaultMemberSelection)) {
                         <app-duration-picker [(amount)]="notificationConfig.monthsInPast"
                                              [unit]="notificationConfig.timeUnit"
                                              (unitChange)="notificationConfig.timeUnit = $any($event)"

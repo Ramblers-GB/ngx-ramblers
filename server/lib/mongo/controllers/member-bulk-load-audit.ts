@@ -37,6 +37,7 @@ import { ScheduledTaskId } from "../../../../projects/ngx-ramblers/src/app/model
 import { DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS } from "../../../../projects/ngx-ramblers/src/app/models/team-emails-member-sync.model";
 import { EmailAddress } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { memberFullName } from "../../../../projects/ngx-ramblers/src/app/functions/member-names";
+import { membershipNumbersWithoutEmail } from "../../../../projects/ngx-ramblers/src/app/functions/member-head-office-email";
 import { previewMemberBulkLoadDigestEmail, sendMemberBulkLoadDigestEmail } from "../../brevo/transactional-mail/send-member-bulk-load-digest-email";
 import { assertSendAllowed, SendRefusedError } from "../../brevo/send-permission";
 import { NotificationConfig, SendPurpose } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
@@ -107,6 +108,16 @@ export async function memberBulkLoadDateMapValue(): Promise<MemberBulkLoadDateMa
   ];
   const results = await memberBulkLoadAudit.aggregate<MemberBulkLoadDateMapResult>(pipeline);
   return results[0]?.dateMap || {};
+}
+
+export async function latestBulkLoadMembershipNumbersWithoutEmail(): Promise<string[]> {
+  const latest = await memberBulkLoadAudit.findOne({}, {createdDate: 1, "members.membershipNumber": 1, "members.email": 1})
+    .sort({createdDate: -1})
+    .lean<Pick<MemberBulkLoadAudit, "members">>()
+    .exec();
+  const membershipNumbers = membershipNumbersWithoutEmail(latest?.members);
+  debugLog("latestBulkLoadMembershipNumbersWithoutEmail:", membershipNumbers.length, "of", latest?.members?.length ?? 0, "members have no Head office email");
+  return membershipNumbers;
 }
 
 export async function memberBulkLoadDateMap(req: Request, res: Response) {

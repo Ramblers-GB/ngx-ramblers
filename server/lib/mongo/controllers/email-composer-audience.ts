@@ -8,7 +8,7 @@ import { member } from "../models/member";
 import { notificationConfig } from "../models/notification-config";
 import { memberEmailSend } from "../models/member-email-send";
 import * as config from "./config";
-import { memberBulkLoadDateMapValue } from "./member-bulk-load-audit";
+import { latestBulkLoadMembershipNumbersWithoutEmail, memberBulkLoadDateMapValue } from "./member-bulk-load-audit";
 import { latestLogins } from "./member-auth-audit";
 import { walkLeaderList } from "./extended-group-event";
 import { configuredSalesforce } from "../../salesforce/salesforce-config";
@@ -129,9 +129,18 @@ async function walkLeadersFor(preFilterKey: MemberSelection | null | undefined):
   }
 }
 
+async function noHeadOfficeEmailMembershipNumbersFor(preFilterKey: MemberSelection | null | undefined): Promise<string[] | null> {
+  return preFilterKey === MemberSelection.NO_HEAD_OFFICE_EMAIL ? latestBulkLoadMembershipNumbersWithoutEmail() : null;
+}
+
 async function selectionContextFor(preFilterKey: MemberSelection | null | undefined): Promise<MemberSelectionContext> {
-  const [bulkLoadDateMap, lastLoginTimes, walkLeaders] = await Promise.all([bulkLoadDateMapFor(preFilterKey), lastLoginTimesFor(preFilterKey), walkLeadersFor(preFilterKey)]);
-  return {bulkLoadDateMap, lastLoginTimes, walkLeaders};
+  const [bulkLoadDateMap, lastLoginTimes, walkLeaders, noHeadOfficeEmailMembershipNumbers] = await Promise.all([
+    bulkLoadDateMapFor(preFilterKey),
+    lastLoginTimesFor(preFilterKey),
+    walkLeadersFor(preFilterKey),
+    noHeadOfficeEmailMembershipNumbersFor(preFilterKey)
+  ]);
+  return {bulkLoadDateMap, lastLoginTimes, walkLeaders, noHeadOfficeEmailMembershipNumbers};
 }
 
 async function memberIdsMatching(query: object): Promise<string[]> {

@@ -16,7 +16,8 @@ import { ListSubscriberService } from "../../../../services/mail/list-subscriber
 import { MailListUpdaterService } from "../../../../services/mail/mail-list-updater.service";
 import { MailConfigService } from "../../../../services/mail/mail-config.service";
 import { StringUtilsService } from "../../../../services/string-utils.service";
-import { RetrospectiveApplyPreview } from "../../../../models/mail-list-subscription.model";
+import { LIST_CHANGE_NAMES_OPEN_LIMIT, ListChangeMembers, RetrospectiveApplyPreview } from "../../../../models/mail-list-subscription.model";
+import { memberFullName } from "../../../../functions/member-names";
 import { Member } from "../../../../models/member.model";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
@@ -147,6 +148,12 @@ import { booleanOf } from "../../../../functions/strings";
                 <fa-icon [icon]="faTriangleExclamation" class="me-2"/>
                 <strong>{{ retrospectiveHeading() }}</strong>
                 <p class="mt-2 mb-2">{{ retrospectiveMessage() }}</p>
+                @for (group of changeMembers(); track group.title) {
+                  <details class="mb-2" [open]="group.names.length <= LIST_CHANGE_NAMES_OPEN_LIMIT">
+                    <summary class="fw-semibold">{{ group.title }}</summary>
+                    <p class="mt-1 mb-0">{{ group.names.join(", ") }}</p>
+                  </details>
+                }
                 @if (retrospectivePreview.keptUnsubscribedCount > 0) {
                   <p class="mb-2">{{ keptUnsubscribedMessage() }}</p>
                 }
@@ -210,6 +217,7 @@ export class MailListSettingsComponent implements OnInit, OnChanges {
   public retrospectiveBusy = false;
   public retrospectivePending = false;
   public selectionPreview = false;
+  protected readonly LIST_CHANGE_NAMES_OPEN_LIMIT = LIST_CHANGE_NAMES_OPEN_LIMIT;
   protected readonly listMemberSelections: RecipientPreFilter[] = RECIPIENT_PRE_FILTERS.filter(option => LIST_MEMBER_SELECTIONS.includes(option.key));
 
   ngOnInit() {
@@ -366,6 +374,20 @@ export class MailListSettingsComponent implements OnInit, OnChanges {
         this.logger.error("list settings save failed for", this.list?.name, error);
         this.notify.error({title: "List settings", message: error});
       });
+  }
+
+  changeMembers(): ListChangeMembers[] {
+    const changes = this.retrospectivePreview?.changes ?? [];
+    const namesOf = (subscribed: boolean): string[] => changes
+      .filter(change => change.subscribed === subscribed)
+      .map(change => memberFullName(change.member))
+      .sort((first, second) => first.localeCompare(second));
+    return [
+      {title: "Subscribe", names: namesOf(true)},
+      {title: "Unsubscribe", names: namesOf(false)}
+    ]
+      .filter(group => group.names.length > 0)
+      .map(group => ({...group, title: `${group.title} ${this.stringUtilsService.pluraliseWithCount(group.names.length, "member")}`}));
   }
 
   nothingToApply(): boolean {

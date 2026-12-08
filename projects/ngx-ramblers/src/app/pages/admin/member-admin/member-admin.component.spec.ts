@@ -1,4 +1,4 @@
-import { ALL_MEMBERS_FILTER_TITLE, IGNORED_MEMBERS_FILTER_TITLE, WALK_LEADER_FILTER_TITLE } from "../../../models/table-filtering.model";
+import { ALL_MEMBERS_FILTER_TITLE, IGNORED_MEMBERS_FILTER_TITLE, NO_HEAD_OFFICE_EMAIL_FILTER_TITLE, WALK_LEADER_FILTER_TITLE } from "../../../models/table-filtering.model";
 import { Member, WalkLeaderSource } from "../../../models/member.model";
 import { MemberAdminComponent } from "./member-admin.component";
 
@@ -89,6 +89,19 @@ describe("Member Admin ignored members filter", () => {
     ];
     select(component, WALK_LEADER_FILTER_TITLE);
     expect(resultIds(component)).toEqual(["flagged", "role"]);
+  });
+
+  it("lists members whose latest Head office record has no email address", () => {
+    const component = componentWith(true);
+    component["noHeadOfficeEmailMembershipNumbers"] = new Set(["M2", "M3"]);
+    component.members = [
+      {id: "has-email", firstName: "Ana", lastName: "Wren", membershipNumber: "M1", email: "ana.wren@example.com"},
+      {id: "local-email-only", firstName: "Ben", lastName: "Holt", membershipNumber: "M2", email: "ben.holt@example.com"},
+      {id: "no-email", firstName: "Cat", lastName: "Lowe", membershipNumber: "M3"},
+      activeMember
+    ];
+    select(component, NO_HEAD_OFFICE_EMAIL_FILTER_TITLE);
+    expect(resultIds(component)).toEqual(["local-email-only", "no-email"]);
   });
 
   it("offers an ignored members option in the filter list", () => {

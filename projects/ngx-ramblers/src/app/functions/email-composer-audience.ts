@@ -1,14 +1,15 @@
 import { isNumber } from "es-toolkit/compat";
 import { DateTime } from "luxon";
 import { Member } from "../models/member.model";
-import { MemberSelection, WorkflowAction } from "../models/mail.model";
+import { MemberSelection, NotificationConfig, WorkflowAction } from "../models/mail.model";
 import { DateRangeUnit, NO_DATE_FILTER } from "../models/search.model";
 import {
   ComposerAudienceRow,
   ComposerFilterSelectionSettings,
   MemberSelectionWindow,
   MemberSendRules,
-  RECIPIENT_PRE_FILTERS
+  RECIPIENT_PRE_FILTERS,
+  RecipientPreFilter
 } from "../models/email-composer.model";
 import { memberSendBlockReason } from "./member-send-eligibility";
 import { memberFullName } from "./member-names";
@@ -45,4 +46,9 @@ export function deliverabilityOptional(settings: ComposerFilterSelectionSettings
 export function priorSendExclusionApplies(settings: ComposerFilterSelectionSettings | null, preFilterKey: MemberSelection | null): boolean {
   const selection = settings?.defaultMemberSelection;
   return !!selection && preFilterKey === selection && RECIPIENT_PRE_FILTERS.some(filter => filter.key === selection);
+}
+
+export function applicableMemberFilters(settings: Pick<NotificationConfig, "defaultMemberSelection" | "senderChoosesMemberFilter"> | null): RecipientPreFilter[] {
+  const selection = settings?.defaultMemberSelection;
+  return selection && !settings?.senderChoosesMemberFilter ? RECIPIENT_PRE_FILTERS.filter(filter => filter.key === selection) : RECIPIENT_PRE_FILTERS;
 }

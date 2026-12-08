@@ -387,7 +387,8 @@ export const RECIPIENT_PRE_FILTERS: RecipientPreFilter[] = [
   { key: MemberSelection.NEVER_LOGGED_IN, label: "Never logged in" },
   { key: MemberSelection.NOT_LOGGED_IN_RECENTLY, label: "Not logged in recently" },
   { key: MemberSelection.PROFILE_NOT_CONFIRMED, label: "Profile not confirmed" },
-  { key: MemberSelection.WALK_LEADERS, label: "Walk leaders" }
+  { key: MemberSelection.WALK_LEADERS, label: "Walk leaders" },
+  { key: MemberSelection.NO_HEAD_OFFICE_EMAIL, label: "No email address from Head office" }
 ];
 
 export interface ArticleBlockImage {
@@ -1123,6 +1124,7 @@ export interface MemberSelectionContext {
   bulkLoadDateMap: MemberBulkLoadDateMap | null;
   lastLoginTimes: Record<string, number> | null;
   walkLeaders: WalkLeaderSelection | null;
+  noHeadOfficeEmailMembershipNumbers: string[] | null;
 }
 
 export enum ComposerAudienceScope {

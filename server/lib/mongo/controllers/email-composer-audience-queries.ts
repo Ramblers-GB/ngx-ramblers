@@ -93,6 +93,10 @@ export function memberSelectionQuery(key: MemberSelection, window: MemberSelecti
     return all({groupMember: true}, {profileSettingsConfirmed: {$ne: true}});
   } else if (key === MemberSelection.WALK_LEADERS) {
     return all({groupMember: true}, walkLeaderQuery(context.walkLeaders));
+  } else if (key === MemberSelection.NO_HEAD_OFFICE_EMAIL) {
+    return (context.noHeadOfficeEmailMembershipNumbers ?? []).length > 0
+      ? all({groupMember: true}, {membershipNumber: {$in: context.noHeadOfficeEmailMembershipNumbers}})
+      : NOTHING;
   } else {
     return NOTHING;
   }

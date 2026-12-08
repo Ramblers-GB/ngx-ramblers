@@ -25,6 +25,7 @@ import {
   MEMBER_ADMIN_PAGE_SIZE,
   MemberTableFilter,
   NOT_RECEIVED_IN_LAST_RAMBLERS_BULK_LOAD,
+  NO_HEAD_OFFICE_EMAIL_FILTER_TITLE,
   SELECT_ALL,
   TableFilterItem
 } from "../../../models/table-filtering.model";
@@ -44,6 +45,7 @@ import { AlertInstance, NotifierService } from "../../../services/notifier.servi
 import { MemberAdminModalComponent } from "../member-admin-modal/member-admin-modal.component";
 import { ProfileService } from "../profile/profile.service";
 import { memberInWalksProgramme, memberLeadsWalks, walkLeaderSource } from "../../../functions/member-walk-leading";
+import { membershipNumbersWithoutEmail } from "../../../functions/member-head-office-email";
 import { WalksAndEventsService } from "../../../services/walks-and-events/walks-and-events.service";
 import { SalesforceConfigService } from "../../../services/salesforce/salesforce-config.service";
 import { SalesforceConfig } from "../../../models/salesforce.model";
@@ -178,6 +180,7 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
   private lastOpenedMembershipNumber: string | null = null;
   private lastLoginIndex: LastLoginIndex = emptyLastLoginIndex();
   private bulkLoadMembershipNumbers = new Set<string>();
+  private noHeadOfficeEmailMembershipNumbers = new Set<string>();
   private phoneActionsByMember = new WeakMap<Member, ContactAction[]>();
   private emailActionsByMember = new WeakMap<Member, ContactAction[]>();
   private membersLoad: Promise<Member[]> | null = null;
@@ -257,6 +260,7 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
     this.bulkLoadMembershipNumbers = new Set((latestMemberBulkLoadAudit?.members || [])
       .map(memberInAudit => memberInAudit.membershipNumber)
       .filter(membershipNumber => !!membershipNumber));
+    this.noHeadOfficeEmailMembershipNumbers = new Set(membershipNumbersWithoutEmail(latestMemberBulkLoadAudit?.members));
     await membersLoad;
     this.applyFilterToMembers();
     this.refreshUnsubscribeHistory();
@@ -333,6 +337,11 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
         title: WALK_LEADER_FILTER_TITLE,
         group: "From Ramblers Supplied Data",
         filter: (member: Member) => this.isWalkLeader(member)
+      },
+      {
+        title: NO_HEAD_OFFICE_EMAIL_FILTER_TITLE,
+        group: "From Ramblers Supplied Data",
+        filter: (member: Member) => this.noEmailFromHeadOffice(member)
       },
       {
         title: "Blocked from receiving email",
@@ -873,6 +882,10 @@ applySortTo(field: string, filterSource: MemberTableFilter) {
 
   subscriptionFor(member: Member, listInfo: ListInfo): boolean {
     return member?.mail?.subscriptions?.find(sub => sub.id === listInfo.id)?.subscribed;
+  }
+
+  noEmailFromHeadOffice(member: Member): boolean {
+    return !!member?.membershipNumber && this.noHeadOfficeEmailMembershipNumbers.has(member.membershipNumber);
   }
 
   receivedInLastBulkLoad(member: Member): boolean {

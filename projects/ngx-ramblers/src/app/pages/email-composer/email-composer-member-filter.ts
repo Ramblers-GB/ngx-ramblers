@@ -1,7 +1,8 @@
 import {Component, EventEmitter, inject, Input, OnChanges, Output, SimpleChanges} from "@angular/core";
 import {NgxLoggerLevel} from "ngx-logger";
 import {MemberSelection, NotificationConfig} from "../../models/mail.model";
-import {ComposerFilterSelection, PriorSendExclusion, RECIPIENT_PRE_FILTERS, RecipientMode, RecipientPreFilter} from "../../models/email-composer.model";
+import {ComposerFilterSelection, PriorSendExclusion, RecipientMode, RecipientPreFilter} from "../../models/email-composer.model";
+import {applicableMemberFilters} from "../../functions/email-composer-audience";
 import {LoggerFactory} from "../../services/logger-factory.service";
 import {EmailComposerRecipientSourcesService} from "../../services/email-composer/email-composer-recipient-sources.service";
 import {EmailComposerRecipientResolutionService} from "../../services/email-composer/email-composer-recipient-resolution.service";
@@ -46,8 +47,7 @@ export class EmailComposerMemberFilterComponent implements OnChanges {
   private selectionPending = false;
 
   protected applicablePreFilters(): RecipientPreFilter[] {
-    const selection = this.notificationConfig?.defaultMemberSelection;
-    return selection ? RECIPIENT_PRE_FILTERS.filter(filter => filter.key === selection) : RECIPIENT_PRE_FILTERS;
+    return applicableMemberFilters(this.notificationConfig);
   }
 
   ngOnChanges(changes: SimpleChanges): void {

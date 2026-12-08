@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { DateTime } from "luxon";
-import { audienceRow, deliverabilityOptional, memberSelectionWindow, priorSendExclusionApplies, workflowRemovesRecipients } from "./email-composer-audience";
+import { applicableMemberFilters, audienceRow, deliverabilityOptional, memberSelectionWindow, priorSendExclusionApplies, workflowRemovesRecipients } from "./email-composer-audience";
 import { Member } from "../models/member.model";
 import { MemberSelection, WorkflowAction } from "../models/mail.model";
 import { DateRangeUnit, NO_DATE_FILTER } from "../models/search.model";
-import { MemberSendBlockReason } from "../models/email-composer.model";
+import { MemberSendBlockReason, RECIPIENT_PRE_FILTERS } from "../models/email-composer.model";
+import { membershipNumbersWithoutEmail } from "./member-head-office-email";
 
 const today = DateTime.fromISO("2026-11-21T00:00:00", {zone: "Europe/London"});
 
@@ -18,6 +19,24 @@ describe("email-composer-audience", () => {
     const member = {id: "cat", firstName: "Cat", lastName: "Moor", email: "cat@example.com", emailMarketingConsent: false} as Member;
     expect(audienceRow(member, {respectEmailBlocks: true, respectHeadOfficeConsent: true, referenceListId: null}))
       .toEqual({memberId: "cat", name: "Cat Moor", email: "cat@example.com", unavailableReason: MemberSendBlockReason.NO_MARKETING_CONSENT});
+  });
+
+  it("offers only the email type's own member filter unless the sender may choose one", () => {
+    expect(applicableMemberFilters({defaultMemberSelection: MemberSelection.RECENTLY_ADDED}).map(filter => filter.key)).toEqual([MemberSelection.RECENTLY_ADDED]);
+    expect(applicableMemberFilters({defaultMemberSelection: MemberSelection.MAILING_LIST})).toEqual([]);
+    expect(applicableMemberFilters({defaultMemberSelection: MemberSelection.MAILING_LIST, senderChoosesMemberFilter: true})).toEqual(RECIPIENT_PRE_FILTERS);
+    expect(applicableMemberFilters({defaultMemberSelection: MemberSelection.RECENTLY_ADDED, senderChoosesMemberFilter: true}).map(filter => filter.key)).toContain(MemberSelection.NO_HEAD_OFFICE_EMAIL);
+    expect(applicableMemberFilters(null)).toEqual(RECIPIENT_PRE_FILTERS);
+  });
+
+  it("finds membership numbers whose Head office record has no email address", () => {
+    expect(membershipNumbersWithoutEmail([
+      {membershipNumber: "M1", email: "alex.reed@example.com"},
+      {membershipNumber: "M2", email: "  "},
+      {membershipNumber: "M3"},
+      {membershipNumber: "", email: null}
+    ])).toEqual(["M2", "M3"]);
+    expect(membershipNumbersWithoutEmail(null)).toEqual([]);
   });
 
   it("treats delete and disable workflows as reaching members who cannot be emailed", () => {
