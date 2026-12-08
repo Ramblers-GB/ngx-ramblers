@@ -4,7 +4,7 @@ import { createErrorDebugLog } from "../shared/error-debug-log";
 import { envConfig } from "../env-config/env-config";
 import { inboxMailboxConnection as inboxMailboxConnectionModel } from "../mongo/models/inbox-mailbox-connection";
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
-import { aliasesForMailbox, defaultTenantSlug, derivedAliasesForConnection, generalAliasFor, internalDomainsForConnection, internalEmailsForConnection, messageRecipientEmails, roleIdentityEmailsByType, roleMatchesMessageAddresses } from "./inbox-aliases";
+import { aliasesForMailbox, defaultTenantSlug, derivedAliasesForConnection, generalAliasFor, internalEmailsForConnection, messageRecipientEmails, roleIdentityEmailsByType, roleMatchesMessageAddresses, siteInternalDomains } from "./inbox-aliases";
 import {
   InboxAliasConfig,
   InboxAliasConnectionStatus,
@@ -416,7 +416,7 @@ async function pollSpamForConnection(connection: InboxMailboxConnection, aliases
   const identityEmailsByType = await roleIdentityEmailsByType();
   const mailboxEmails = connection.gmailAccountEmail ? [connection.gmailAccountEmail] : [];
   const internalEmails = await internalEmailsForConnection(connection);
-  const internalDomains = await internalDomainsForConnection(connection);
+  const internalDomains = await siteInternalDomains();
   const spamMessageIds = await listSpamMessageIds(connection, 50);
   return spamMessageIds.reduce<Promise<number>>(async (acc, gmailMessageId) => {
     const accumulator = await acc;

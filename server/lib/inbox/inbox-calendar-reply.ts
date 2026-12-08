@@ -30,7 +30,8 @@ import {
   parseIcsCalendar
 } from "../../../projects/ngx-ramblers/src/app/functions/ics-calendar";
 import { defaultTenantSlug, derivedAliasForRoleType } from "./inbox-aliases";
-import { permittedToReadJunk, requestMember, requireInboxRoleAccess } from "./inbox-access";
+import { requestMember } from "./inbox-access";
+import { accessibleThread } from "./inbox-thread-context";
 import { sendRfc822 } from "./gmail-inbox-reader";
 import { relayRawMime } from "../brevo/smtp-relay";
 
@@ -143,24 +144,6 @@ function buildReplyRfc822(input: {
     `--${boundary}--`,
     ""
   ].filter(line => line !== null).join("\r\n");
-}
-
-async function accessibleThread(req: Request, res: Response, threadId: string): Promise<InboxThread | null> {
-  const thread = await inboxThreadModel.findOne({_id: threadId, tenantSlug: defaultTenantSlug()}).lean() as InboxThread | null;
-  if (!thread) {
-    res.status(404).json({request: {messageType}, error: `Thread ${threadId} not found`});
-    return null;
-  } else if (thread.folder === InboxThreadFolder.JUNK) {
-    if (await permittedToReadJunk(req)) {
-      return thread;
-    } else {
-      res.status(403).json({request: {messageType}, error: "You do not have access to junk mail"});
-      return null;
-    }
-  } else {
-    const accessible = await requireInboxRoleAccess(req, res, thread.roleType);
-    return accessible ? thread : null;
-  }
 }
 
 async function connectionForThread(thread: InboxThread, message: InboxMessage): Promise<InboxMailboxConnection | null> {

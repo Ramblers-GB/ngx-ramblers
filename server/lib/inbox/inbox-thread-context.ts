@@ -1,13 +1,13 @@
 import { Request, Response } from "express";
 import debug from "debug";
 import { isString } from "es-toolkit/compat";
-import { InboxAddress, InboxAliasConfig, InboxMailboxConnection, InboxMessage, InboxMessageDirection, InboxReaderProvider, InboxThread, InboxThreadFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { InboxAddress, InboxAliasConfig, InboxMailboxConnection, InboxMemberAccess, InboxMessage, InboxMessageDirection, InboxReaderProvider, InboxThread, InboxThreadFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { envConfig } from "../env-config/env-config";
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
 import { inboxMailboxConnection as inboxMailboxConnectionModel } from "../mongo/models/inbox-mailbox-connection";
 import { defaultTenantSlug, connectionIdentifier as connectionId, derivedAliasForRoleType, internalEmailsForConnection } from "./inbox-aliases";
-import { inboxAccessForMember, requestMember } from "./inbox-access";
+import { inboxAccessForMember, junkThreadVisible, requestMember } from "./inbox-access";
 import { inboxThreadByIdOrSlug } from "./inbox-thread-lookup";
 import { isInboxThreadMongoId } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
 import { isAutoReplyMessage, resolveThreadExternalAddress, statedReplyAddress } from "./inbox-message-import";
@@ -16,14 +16,12 @@ import { fetchFullMessage, fetchMessageReplyTo, findGmailMessageIdByRfcHeader } 
 const messageType = "inbox";
 const debugLog = debug(envConfig.logNamespace("inbox-thread-context"));
 
-export type InboxMemberAccess = Awaited<ReturnType<typeof inboxAccessForMember>>;
-
 export function readableThread(access: InboxMemberAccess, thread: InboxThread | null, res: Response, threadId: string): InboxThread | null {
   if (!thread) {
     res.status(404).json({request: {messageType}, error: `Thread ${threadId} not found`});
     return null;
   } else if (thread.folder === InboxThreadFolder.JUNK) {
-    if (access.junkAllowed) {
+    if (junkThreadVisible(access, thread.roleType)) {
       return thread;
     } else {
       res.status(403).json({request: {messageType}, error: "You do not have access to junk mail"});
@@ -42,7 +40,7 @@ export async function accessibleThread(req: Request, res: Response, threadId: st
   const queryRole = isString(req.query.roleType) ? req.query.roleType : null;
   const threadPromise = isInboxThreadMongoId(threadId)
     ? inboxThreadModel.findOne({_id: threadId, tenantSlug: defaultTenantSlug()}).lean() as Promise<InboxThread | null>
-    : accessPromise.then(access => inboxThreadByIdOrSlug(defaultTenantSlug(), threadId, access.roleTypes, access.junkAllowed, queryRole));
+    : accessPromise.then(access => inboxThreadByIdOrSlug(defaultTenantSlug(), threadId, access.roleTypes, access.junkAllowed ? access.junkHiddenRoleTypes : null, queryRole));
   const [access, thread] = await Promise.all([accessPromise, threadPromise]);
   return readableThread(access, thread, res, threadId);
 }

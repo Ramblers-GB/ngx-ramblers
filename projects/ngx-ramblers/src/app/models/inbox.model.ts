@@ -288,6 +288,13 @@ export interface InboxAliasConfig extends Identifiable {
   recipientsFromRoleType: string | null;
 }
 
+export interface InboxMemberAccess {
+  assignedRoleTypes: string[];
+  roleTypes: string[];
+  junkAllowed: boolean;
+  junkHiddenRoleTypes: string[];
+}
+
 export interface InboxJunkAccess {
   canReadJunk: boolean;
   junkCount: number;
@@ -627,7 +634,6 @@ export interface InboxMarkJunkRequest {
 
 export interface InboxMarkJunkResult {
   moved: number;
-  keptPrivate: number;
   remembered: string[];
   refused: string[];
 }
@@ -678,7 +684,6 @@ export interface InboxJunkSweepSenderCount extends InboxSenderRuleTarget {
 export interface InboxJunkSweepPreview {
   total: number;
   senders: InboxJunkSweepSenderCount[];
-  keptPrivate: number;
 }
 
 export interface InboxJunkSweepResult extends InboxJunkSweepPreview {

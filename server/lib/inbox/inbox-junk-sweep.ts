@@ -27,7 +27,7 @@ import { inboxFolder } from "../mongo/models/inbox-folder";
 import { member } from "../mongo/models/member";
 import { dateTimeNow } from "../shared/dates";
 import { defaultTenantSlug } from "./inbox-aliases";
-import { permittedInboxRoleTypes, privateInboxRoleTypes, requestingMemberId } from "./inbox-access";
+import { permittedInboxRoleTypes, requestingMemberId } from "./inbox-access";
 import { domainWithParents } from "./inbox-junk-filter";
 import { exactEmailRegex } from "./inbox-address-search";
 
@@ -35,7 +35,6 @@ export const JUNK_SWEEP_EXCLUDED_FOLDERS = [InboxThreadFolder.JUNK, InboxThreadF
 
 interface JunkSweepPlan {
   movable: InboxJunkSweepMatch[];
-  keptPrivate: number;
 }
 
 export function junkSweepTargets(request: InboxJunkSweepRequest | null | undefined): InboxSenderRuleTarget[] | null {
@@ -108,13 +107,12 @@ async function correspondentEmails(emails: string[]): Promise<Set<string>> {
 
 async function junkSweepPlan(req: Request, targets: InboxSenderRuleTarget[] | null): Promise<JunkSweepPlan> {
   const tenantSlug = defaultTenantSlug();
-  const [allowedRoleTypes, privateRoleTypes, rules] = await Promise.all([
+  const [allowedRoleTypes, rules] = await Promise.all([
     permittedInboxRoleTypes(req),
-    privateInboxRoleTypes(),
     inboxSenderRule.find({tenantSlug}).lean() as Promise<InboxSenderRule[]>
   ]);
   if (!rules.some(rule => rule.decision === InboxSenderDecision.JUNK)) {
-    return {movable: [], keptPrivate: 0};
+    return {movable: []};
   } else {
     const threads = await inboxThreadModel.find(
       {tenantSlug, roleType: {$in: allowedRoleTypes}, folder: {$nin: JUNK_SWEEP_EXCLUDED_FOLDERS}},
@@ -130,15 +128,13 @@ async function junkSweepPlan(req: Request, targets: InboxSenderRuleTarget[] | nu
     }));
     const matches = junkSweepMatches(candidates, rules, targets);
     const correspondents = await correspondentEmails(matches.filter(match => match.rule.scope === InboxSenderRuleScope.DOMAIN).map(match => match.email));
-    const eligible = junkSweepEligible(matches, correspondents);
-    const movable = eligible.filter(match => !privateRoleTypes.includes(match.roleType));
-    return {movable, keptPrivate: eligible.length - movable.length};
+    return {movable: junkSweepEligible(matches, correspondents)};
   }
 }
 
 export async function previewJunkSweep(req: Request, targets: InboxSenderRuleTarget[] | null): Promise<InboxJunkSweepPreview> {
   const plan = await junkSweepPlan(req, targets);
-  return {total: plan.movable.length, senders: junkSweepSenderCounts(plan.movable), keptPrivate: plan.keptPrivate};
+  return {total: plan.movable.length, senders: junkSweepSenderCounts(plan.movable)};
 }
 
 export async function runJunkSweep(req: Request, targets: InboxSenderRuleTarget[] | null): Promise<InboxJunkSweepResult> {
@@ -160,7 +156,7 @@ export async function runJunkSweep(req: Request, targets: InboxSenderRuleTarget[
     }
   }));
   const result = operations.length > 0 ? await inboxThreadModel.bulkWrite(operations) : null;
-  return {sweepId, sweptAt, total: result?.modifiedCount ?? 0, senders: junkSweepSenderCounts(plan.movable), keptPrivate: plan.keptPrivate};
+  return {sweepId, sweptAt, total: result?.modifiedCount ?? 0, senders: junkSweepSenderCounts(plan.movable)};
 }
 
 export async function undoJunkSweep(req: Request, sweepId: string): Promise<InboxJunkSweepUndoResult> {

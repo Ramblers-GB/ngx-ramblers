@@ -196,20 +196,16 @@ describe("inbox junk filter", () => {
   describe("inboundJunkFolder", () => {
     const junk = {junk: true, reasons: [InboxJunkReason.AUTHENTICATION_FAILED]};
 
-    it("files junk for a shared role mailbox in Junk", () => {
-      expect(inboundJunkFolder(junk, "secretary", ["welfare"], true)).toEqual(InboxThreadFolder.JUNK);
-    });
-
-    it("keeps junk for a private role mailbox in that role's inbox, as Junk is shared with everyone who can read it", () => {
-      expect(inboundJunkFolder(junk, "welfare", ["welfare"], true)).toEqual(InboxThreadFolder.INBOX);
+    it("files junk in Junk", () => {
+      expect(inboundJunkFolder(junk, true)).toEqual(InboxThreadFolder.JUNK);
     });
 
     it("files mail that is not junk in the inbox", () => {
-      expect(inboundJunkFolder({junk: false, reasons: []}, "secretary", [], true)).toEqual(InboxThreadFolder.INBOX);
+      expect(inboundJunkFolder({junk: false, reasons: []}, true)).toEqual(InboxThreadFolder.INBOX);
     });
 
     it("keeps junk in the inbox when nobody on the site can read Junk, as in Private mode or with no Junk grant", () => {
-      expect(inboundJunkFolder(junk, "secretary", [], false)).toEqual(InboxThreadFolder.INBOX);
+      expect(inboundJunkFolder(junk, false)).toEqual(InboxThreadFolder.INBOX);
     });
   });
 });

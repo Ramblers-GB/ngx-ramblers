@@ -6,7 +6,7 @@ import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.
 import * as config from "../mongo/controllers/config";
 import { collaborativeRoleTypes, defaultTenantSlug } from "./inbox-aliases";
 import { inboxMailboxConnection as inboxMailboxConnectionModel } from "../mongo/models/inbox-mailbox-connection";
-import { inboxGeneralRoleTypeFor, InboxMailboxConnection, InboxPrivacyMode, InboxReaderProvider } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { inboxGeneralRoleTypeFor, InboxMailboxConnection, InboxMemberAccess, InboxPrivacyMode, InboxReaderProvider } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { systemConfig } from "../config/system-config";
 
 type AuthedRequest = Request & { user?: Partial<MemberCookie> };
@@ -76,6 +76,14 @@ export async function permittedToReadJunk(req: Request): Promise<boolean> {
   return access.junkAllowed;
 }
 
+export function visibleJunkCondition(access: InboxMemberAccess): {roleType: {$nin: string[]}} {
+  return {roleType: {$nin: access.junkHiddenRoleTypes}};
+}
+
+export function junkThreadVisible(access: InboxMemberAccess, roleType: string): boolean {
+  return access.junkAllowed && !access.junkHiddenRoleTypes.includes(roleType);
+}
+
 export async function requireJunkReader(req: Request, res: Response): Promise<boolean> {
   const permitted = await permittedToReadJunk(req);
   if (!permitted) {
@@ -86,12 +94,6 @@ export async function requireJunkReader(req: Request, res: Response): Promise<bo
 
 export function privateRoleTypes(roles: CommitteeMember[]): string[] {
   return roles.filter(role => role.inboxVisibleToAllRoles === false).map(role => role.type);
-}
-
-export async function privateInboxRoleTypes(): Promise<string[]> {
-  const committeeConfigDocument = await config.queryKey(ConfigKey.COMMITTEE);
-  const committeeConfig: CommitteeConfig = committeeConfigDocument?.value;
-  return privateRoleTypes(committeeConfig?.roles ?? []);
 }
 
 export async function requireJunkManagement(req: Request, res: Response): Promise<boolean> {
@@ -107,11 +109,7 @@ export async function permittedInboxRoleTypesForMember(authenticatedMember: Part
   return access.roleTypes;
 }
 
-export async function inboxAccessForMember(authenticatedMember: Partial<MemberCookie>): Promise<{
-  assignedRoleTypes: string[];
-  roleTypes: string[];
-  junkAllowed: boolean;
-}> {
+export async function inboxAccessForMember(authenticatedMember: Partial<MemberCookie>): Promise<InboxMemberAccess> {
   const [committeeConfigDocument, configValue, generalRoleTypes, collaborative] = await Promise.all([
     config.queryKey(ConfigKey.COMMITTEE),
     systemConfig(),
@@ -122,10 +120,11 @@ export async function inboxAccessForMember(authenticatedMember: Partial<MemberCo
   const roles = committeeConfig?.roles ?? [];
   const assignedRoleTypes = assignedRoleTypesFromCommittee(authenticatedMember, committeeConfig);
   const privacyMode = configValue?.inbox?.privacyMode ?? InboxPrivacyMode.CONFIGURABLE;
+  const junkHiddenRoleTypes = (roleTypes: string[]): string[] => privateRoleTypes(roles).filter(roleType => !roleTypes.includes(roleType));
   if (privacyMode === InboxPrivacyMode.PRIVATE) {
-    return {assignedRoleTypes, roleTypes: assignedRoleTypes, junkAllowed: false};
+    return {assignedRoleTypes, roleTypes: assignedRoleTypes, junkAllowed: false, junkHiddenRoleTypes: junkHiddenRoleTypes(assignedRoleTypes)};
   } else if (assignedRoleTypes.length === 0) {
-    return {assignedRoleTypes, roleTypes: [], junkAllowed: false};
+    return {assignedRoleTypes, roleTypes: [], junkAllowed: false, junkHiddenRoleTypes: junkHiddenRoleTypes([])};
   } else {
     const junkAllowed = specialVisibilityGrants(configValue?.inbox?.specialVisibility?.junk, assignedRoleTypes);
     const otherGranted = specialVisibilityGrants(configValue?.inbox?.specialVisibility?.other, assignedRoleTypes);
@@ -139,7 +138,7 @@ export async function inboxAccessForMember(authenticatedMember: Partial<MemberCo
     const collaborativeVisible = collaborative.filter(roleType => !restrictedRoleTypes.has(roleType));
     const accessibleRoleTypes = [...new Set([...assignedRoleTypes, ...visibleToEveryoneRoleTypes, ...sharedWithAssignedRoleTypes, ...collaborativeVisible])];
     const roleTypes = otherGranted ? [...new Set([...accessibleRoleTypes, ...generalRoleTypes])] : accessibleRoleTypes;
-    return {assignedRoleTypes, roleTypes, junkAllowed};
+    return {assignedRoleTypes, roleTypes, junkAllowed, junkHiddenRoleTypes: junkHiddenRoleTypes(roleTypes)};
   }
 }
 

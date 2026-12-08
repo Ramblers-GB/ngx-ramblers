@@ -14,7 +14,7 @@ import {
   InboxThread,
   InboxThreadFolder
 } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
-import { permittedInboxRoleTypes, privateInboxRoleTypes, requestingMemberId, requireJunkReader } from "./inbox-access";
+import { permittedInboxRoleTypes, requestingMemberId, requireJunkReader } from "./inbox-access";
 import { defaultTenantSlug, siteInternalDomains, siteInternalEmails } from "./inbox-aliases";
 import { rememberSenderDecision, senderRuleRefusal, senderRuleValue } from "./inbox-junk-filter";
 import { junkSweepTargets, previewJunkSweep, runJunkSweep, undoJunkSweep } from "./inbox-junk-sweep";
@@ -43,23 +43,18 @@ export async function markThreadsJunk(req: Request, res: Response): Promise<void
     } else if (!scope) {
       res.status(400).json({request: {messageType}, error: "Choose whether to remember the sender's address or their whole domain"});
     } else if (await requireJunkReader(req, res)) {
-      const [allowedRoleTypes, privateRoleTypes] = await Promise.all([permittedInboxRoleTypes(req), privateInboxRoleTypes()]);
-      const selectable = {
+      const allowedRoleTypes = await permittedInboxRoleTypes(req);
+      const filter = {
         _id: {$in: threadIds},
         tenantSlug: defaultTenantSlug(),
         roleType: {$in: allowedRoleTypes},
         folder: {$nin: [InboxThreadFolder.JUNK, InboxThreadFolder.DELETED, InboxThreadFolder.SENT, InboxThreadFolder.DRAFTS]}
       };
-      const filter = {...selectable, roleType: {$in: allowedRoleTypes.filter(roleType => !privateRoleTypes.includes(roleType))}};
-      const [threads, selectableCount] = await Promise.all([
-        inboxThreadModel.find(filter).lean() as Promise<InboxThread[]>,
-        inboxThreadModel.countDocuments(selectable)
-      ]);
+      const threads = await inboxThreadModel.find(filter).lean() as InboxThread[];
       const {remembered, refused} = await rememberSenders(threads, scope, InboxSenderDecision.JUNK, requestingMemberId(req));
       const update = await inboxThreadModel.updateMany(filter, {$set: {folder: InboxThreadFolder.JUNK, unread: false}, $unset: {userFolderId: 1}});
-      const keptPrivate = selectableCount - threads.length;
-      debugLog("moved %d conversations to junk, kept %d private, remembering %o, refused %o", update.modifiedCount, keptPrivate, remembered, refused);
-      const response: InboxMarkJunkResult = {moved: update.modifiedCount, keptPrivate, remembered, refused};
+      debugLog("moved %d conversations to junk, remembering %o, refused %o", update.modifiedCount, remembered, refused);
+      const response: InboxMarkJunkResult = {moved: update.modifiedCount, remembered, refused};
       res.json({request: {messageType}, response});
     }
   } catch (error) {
@@ -86,7 +81,7 @@ export async function previewJunkSweepRequest(req: Request, res: Response): Prom
 export async function runJunkSweepRequest(req: Request, res: Response): Promise<void> {
   await withJunkSweep(req, res, "running a junk sweep", async () => {
     const result = await runJunkSweep(req, junkSweepTargets(req.body as InboxJunkSweepRequest));
-    debugLog("junk sweep %s moved %d conversations, kept %d private: %o", result.sweepId, result.total, result.keptPrivate, result.senders);
+    debugLog("junk sweep %s moved %d conversations: %o", result.sweepId, result.total, result.senders);
     return result;
   });
 }

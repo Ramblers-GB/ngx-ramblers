@@ -363,12 +363,6 @@ export async function internalEmailsForConnection(connection: InboxMailboxConnec
   return new Set([...mailboxEmails, ...aliasEmails, ...identityEmails].map(normaliseEmail));
 }
 
-export async function internalDomainsForConnection(connection: InboxMailboxConnection): Promise<Set<string>> {
-  const aliases = await derivedAliasesForConnection(connection);
-  const domains = aliases.map(alias => emailDomain(alias.roleEmail)).filter(Boolean);
-  return new Set(domains);
-}
-
 export async function collaborativeRoleTypes(tenantSlug: string): Promise<string[]> {
   const connectionsByEmail = await connectedMailboxesByEmail(tenantSlug);
   const collaborativeConnectionIds = new Set(Array.from(connectionsByEmail.values())

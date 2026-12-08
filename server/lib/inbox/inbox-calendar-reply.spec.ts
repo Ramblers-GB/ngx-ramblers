@@ -37,7 +37,7 @@ describe("sendCalendarReply", () => {
       roleType: "secretary",
       folder: InboxThreadFolder.INBOX
     })} as any);
-    sandbox.stub(access, "requireInboxRoleAccess").resolves(true);
+    sandbox.stub(access, "inboxAccessForMember").resolves({assignedRoleTypes: ["secretary"], roleTypes: ["secretary"], junkAllowed: false, junkHiddenRoleTypes: []});
     sandbox.stub(inboxMessage, "findOne").returns({lean: async () => ({
       threadId: "0123456789abcdef01234567",
       messageId: "<invite@example.com>",
@@ -59,6 +59,7 @@ describe("sendCalendarReply", () => {
     const json = sandbox.spy();
     await sendCalendarReply({
       params: {id: "0123456789abcdef01234567"},
+      query: {},
       body: {messageId: "<invite@example.com>", status: CalendarRsvpStatus.ACCEPTED},
       user: {memberId: "member-1"}
     } as any, {json, status: sandbox.stub().returnsThis()} as any);

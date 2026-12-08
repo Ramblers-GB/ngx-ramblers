@@ -10,7 +10,7 @@ import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { InboxAliasConfig, InboxAliasConfigView, InboxJunkAccess, InboxMailboxConnection, InboxRoleNotificationSetting, InboxThreadFolder, isInboxGeneralRoleType } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { MemberCookie } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { normaliseEmail, validEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
-import { canUpdateInboxRoleNotifications, inboxConfigurationAdministrator, permittedInboxRoleTypes, permittedToReadJunk, requestMember, requireCanUpdateInboxRoleNotifications } from "./inbox-access";
+import { canUpdateInboxRoleNotifications, inboxAccessForMember, inboxConfigurationAdministrator, permittedInboxRoleTypes, requestMember, requireCanUpdateInboxRoleNotifications, visibleJunkCondition } from "./inbox-access";
 import { defaultTenantSlug, connectionIdentifier as connectionId, assignedMembersByMemberId, clearDerivedAliasCache, derivedAliasForRoleType, derivedAliases } from "./inbox-aliases";
 import * as config from "../mongo/controllers/config";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
@@ -60,9 +60,10 @@ export async function listInboxAliases(req: Request, res: Response): Promise<voi
 }
 export async function readJunkAccess(req: Request, res: Response): Promise<void> {
   try {
-    const canReadJunk = await permittedToReadJunk(req);
+    const access = await inboxAccessForMember(requestMember(req));
+    const canReadJunk = access.junkAllowed;
     const junkCount = canReadJunk
-      ? await inboxThreadModel.countDocuments({ tenantSlug: defaultTenantSlug(), folder: InboxThreadFolder.JUNK })
+      ? await inboxThreadModel.countDocuments({ tenantSlug: defaultTenantSlug(), folder: InboxThreadFolder.JUNK, ...visibleJunkCondition(access) })
       : 0;
     const response: InboxJunkAccess = { canReadJunk, junkCount };
     res.json({ request: { messageType }, response });

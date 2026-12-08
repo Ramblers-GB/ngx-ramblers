@@ -507,8 +507,13 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
                 </button>
                 @if (canReadJunk) {
                   <button class="inbox-nav-node" type="button" [class.active]="viewingJunk"
+                          [class.inbox-nav-drop-target]="dropTargetView === InboxThreadFolder.JUNK"
+                          [attr.data-drop-folder]="InboxThreadFolder.JUNK"
                           [attr.data-mailbox-view]="InboxThreadFolder.JUNK"
-                          (click)="selectMailboxView(InboxThreadFolder.JUNK)">
+                          (click)="selectMailboxView(InboxThreadFolder.JUNK)"
+                          (dragover)="onFolderDragOver($event, InboxThreadFolder.JUNK)"
+                          (dragleave)="onFolderDragLeave($event, InboxThreadFolder.JUNK)"
+                          (drop)="onJunkDrop($event)">
                     <fa-icon [icon]="faBan" class="me-2"/><span class="inbox-nav-label">Junk</span>
                     @if (junkCount > 0) {
                       <span class="inbox-nav-count">{{ junkCount }}</span>
@@ -517,7 +522,7 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-confi
                 }
                 <button class="inbox-nav-node" type="button" [class.active]="viewingDeleted"
                         [class.inbox-nav-drop-target]="dropTargetView === InboxThreadFolder.DELETED"
-                        data-drop-folder="deleted"
+                        [attr.data-drop-folder]="InboxThreadFolder.DELETED"
                         [attr.data-mailbox-view]="InboxThreadFolder.DELETED"
                         (click)="selectMailboxView(InboxThreadFolder.DELETED)"
                         (dragover)="onFolderDragOver($event, InboxThreadFolder.DELETED)"
@@ -1369,8 +1374,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
         await this.refresh(false);
         const remembered = result.remembered.length > 0 ? ` Later mail from ${result.remembered.join(", ")} will go straight to Junk.` : "";
         const refused = result.refused.length > 0 ? ` Not remembered: ${result.refused.join("; ")}.` : "";
-        const keptPrivate = result.keptPrivate > 0 ? ` Left ${this.stringUtils.pluraliseWithCount(result.keptPrivate, "conversation")} from private mailboxes alone, as Junk is shared.` : "";
-        this.notify.success({title: "Junk", message: `${this.stringUtils.pluraliseWithCount(result.moved, "conversation")} moved to Junk.${remembered}${refused}${keptPrivate}`});
+        this.notify.success({title: "Junk", message: `${this.stringUtils.pluraliseWithCount(result.moved, "conversation")} moved to Junk.${remembered}${refused}`});
         if (result.remembered.length > 0) {
           await this.offerJunkSweep(result.remembered.map(value => ({scope, value})));
         }
@@ -1410,11 +1414,9 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!report) {
       return "";
     } else {
-      const moved = report.total > 0
+      return report.total > 0
         ? `Moved ${this.stringUtils.pluraliseWithCount(report.total, "conversation")} to Junk (${inboxJunkSweepSenderSummary(report.senders)})`
         : "Nothing in your mailboxes matched";
-      const keptPrivate = report.keptPrivate > 0 ? `Left ${this.stringUtils.pluraliseWithCount(report.keptPrivate, "conversation")} in private mailboxes alone` : null;
-      return keptPrivate ? `${moved}. ${keptPrivate}.` : moved;
     }
   }
 
@@ -1433,8 +1435,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!preview) {
       return "";
     } else {
-      const keptPrivate = preview.keptPrivate > 0 ? ` ${this.stringUtils.pluraliseWithCount(preview.keptPrivate, "conversation")} in private mailboxes will be left alone, as Junk is shared.` : "";
-      return `${this.stringUtils.pluraliseWithCount(preview.total, "conversation")} in your mailboxes ${preview.total === 1 ? "matches" : "match"}: ${inboxJunkSweepSenderSummary(preview.senders)}.${keptPrivate}`;
+      return `${this.stringUtils.pluraliseWithCount(preview.total, "conversation")} in your mailboxes ${preview.total === 1 ? "matches" : "match"}: ${inboxJunkSweepSenderSummary(preview.senders)}.`;
     }
   }
 
@@ -1443,8 +1444,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     try {
       const result = await this.inboxService.runJunkSweep(this.junkSweepPreviewTargets);
       this.dismissJunkSweepPreview();
-      const keptPrivate = result.keptPrivate > 0 ? ` Left ${this.stringUtils.pluraliseWithCount(result.keptPrivate, "conversation")} from private mailboxes alone.` : "";
-      this.notify.success({title: "Junk", message: `${this.stringUtils.pluraliseWithCount(result.total, "conversation")} moved to Junk: ${inboxJunkSweepSenderSummary(result.senders)}.${keptPrivate}`});
+      this.notify.success({title: "Junk", message: `${this.stringUtils.pluraliseWithCount(result.total, "conversation")} moved to Junk: ${inboxJunkSweepSenderSummary(result.senders)}.`});
       if (result.sweepId) {
         this.junkSweepResult = result;
         this.junkSweepId = result.sweepId;
@@ -1749,6 +1749,15 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     const threadIds = this.droppedThreadIds(event);
     if (threadIds) {
       await this.moveDroppedThreadsToDeleted(threadIds);
+    }
+  }
+
+  async onJunkDrop(event: DragEvent): Promise<void> {
+    event.preventDefault();
+    this.dropTargetView = null;
+    const threadIds = this.droppedThreadIds(event);
+    if (threadIds) {
+      await this.markThreadIdsJunk(this.expandThreadIdsForAction(threadIds), InboxSenderRuleScope.ADDRESS);
     }
   }
 
@@ -2345,7 +2354,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     const raw = node?.getAttribute("data-drop-folder");
     if (raw === "inbox") {
       return {id: null};
-    } else if (raw === "deleted" || raw) {
+    } else if (raw) {
       return {id: raw};
     } else {
       return null;
@@ -2364,8 +2373,8 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
         this.fileDropFolderId = folder.id;
         this.dropTargetView = folder.id === null
           ? InboxViewScope.ALL_ACCESSIBLE
-          : folder.id === "deleted"
-            ? InboxThreadFolder.DELETED
+          : folder.id === InboxThreadFolder.DELETED || folder.id === InboxThreadFolder.JUNK
+            ? folder.id
             : inboxUserFolderView(this.userFolders.find(item => item.id === folder.id) ?? {id: folder.id, name: "", slug: "", sortIndex: 0, unreadCount: 0});
       } else {
         this.fileDropOverFolder = false;
@@ -2423,8 +2432,10 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     this.removeFileDragGhost();
     this.dropTargetView = null;
     if (shouldFile) {
-      if (folderId === "deleted") {
+      if (folderId === InboxThreadFolder.DELETED) {
         void this.moveDroppedThreadsToDeleted(fileIds);
+      } else if (folderId === InboxThreadFolder.JUNK) {
+        void this.markThreadIdsJunk(this.expandThreadIdsForAction(fileIds), InboxSenderRuleScope.ADDRESS);
       } else {
         void this.fileThreadsToFolder(fileIds, folderId);
       }

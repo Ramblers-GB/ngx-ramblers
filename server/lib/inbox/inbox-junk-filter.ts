@@ -90,8 +90,8 @@ export function junkVerdict(signals: InboxJunkSignals): InboxJunkVerdict {
   }
 }
 
-export function inboundJunkFolder(verdict: InboxJunkVerdict, roleType: string, privateRoleTypes: string[], junkReadable: boolean): InboxThreadFolder {
-  return verdict.junk && junkReadable && !privateRoleTypes.includes(roleType) ? InboxThreadFolder.JUNK : InboxThreadFolder.INBOX;
+export function inboundJunkFolder(verdict: InboxJunkVerdict, junkReadable: boolean): InboxThreadFolder {
+  return verdict.junk && junkReadable ? InboxThreadFolder.JUNK : InboxThreadFolder.INBOX;
 }
 
 export function isWithinDomains(domain: string, domains: Set<string>): boolean {

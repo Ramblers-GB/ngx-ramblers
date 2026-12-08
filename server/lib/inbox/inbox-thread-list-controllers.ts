@@ -9,7 +9,7 @@ import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
 import { InboxMessage, InboxThread, foldersExcludedFromInboxList, foldersExcludedFromLiveMatch, InboxThreadFolder, InboxThreadListResponse, InboxUnreadCountsResponse, InboxUserFolderQuery, InboxViewScope } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { MemberCookie } from "../../../projects/ngx-ramblers/src/app/models/member.model";
-import { assignedInboxRoleTypesForMember, permittedInboxRoleTypes, permittedToReadJunk, requestMember, requestingMemberId } from "./inbox-access";
+import { assignedInboxRoleTypesForMember, inboxAccessForMember, permittedInboxRoleTypes, requestMember, requestingMemberId, visibleJunkCondition } from "./inbox-access";
 import { defaultTenantSlug } from "./inbox-aliases";
 import { sentFolderFilter, sentMessageFilter, sentMessageRows, threadObjectIds } from "./inbox-sent";
 import { inboxAddressSearch } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
@@ -49,13 +49,14 @@ export async function listInboxThreads(req: Request, res: Response): Promise<voi
     const limit = req.query.limit ? Math.min(parseInt(req.query.limit as string, 10) || 50, 200) : 50;
     const offset = req.query.offset ? Math.max(parseInt(req.query.offset as string, 10) || 0, 0) : 0;
     if (req.query.folder === InboxThreadFolder.JUNK) {
-      if (!(await permittedToReadJunk(req))) {
+      const junkAccess = await inboxAccessForMember(requestMember(req));
+      if (!junkAccess.junkAllowed) {
         res.status(403).json({ request: { messageType }, error: "You do not have access to junk mail" });
       }
       else {
         const junkMemberId = requestingMemberId(req);
         const junkSweepCondition = isString(req.query.junkSweepId) && req.query.junkSweepId ? { "junkSweep.id": req.query.junkSweepId } : {};
-        const junkFilter = await threadSearchFilter({ tenantSlug: defaultTenantSlug(), folder: InboxThreadFolder.JUNK, ...junkSweepCondition }, req.query.search);
+        const junkFilter = await threadSearchFilter({ tenantSlug: defaultTenantSlug(), folder: InboxThreadFolder.JUNK, ...visibleJunkCondition(junkAccess), ...junkSweepCondition }, req.query.search);
         const junkListFilter = req.query.unreadOnly === "true"
           ? { ...junkFilter, ...unreadConditionForMember(junkMemberId) }
           : junkFilter;
