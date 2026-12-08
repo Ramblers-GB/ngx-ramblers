@@ -48,7 +48,7 @@ export async function notifyProcessError(kind: ProcessErrorKind, error: unknown)
     const actionUrl = base ? `${base}/${AdminPlatformPath.ENVIRONMENT_MANAGEMENT_HEALTH}` : null;
     const appName = envConfig.value(Environment.FLY_APP_NAME) || envConfig.value(Environment.APP_NAME) || "(none)";
     const sent = await adminAlerts.notifyAdminIncident({
-      subject: `[NGX ${envConfig.env}] Unhandled ${kind} - process stayed up`,
+      subject: `Unhandled ${kind} - process stayed up`,
       category: `process-error:${kind}`,
       title: "Unhandled process error",
       intro: "An unhandled error was caught so the HTTP server can keep serving. The site stayed up.",

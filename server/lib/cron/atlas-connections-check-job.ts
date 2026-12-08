@@ -58,7 +58,7 @@ export async function runAtlasConnectionsCheck(): Promise<void> {
     if (due.length > 0) {
       const base = await siteBaseUrlModule.siteBaseUrl();
       const sent = await adminAlerts.notifyAdminIncident({
-        subject: `[NGX ${envConfig.env}] MongoDB Atlas connections near the limit on ${due.map(cluster => cluster.name).join(", ")}`,
+        subject: `MongoDB Atlas connections near the limit on ${due.map(cluster => cluster.name).join(", ")}`,
         category: "atlas-connections",
         title: "MongoDB Atlas connections near the limit",
         intro: `In the last 15 minutes ${due.length === 1 ? "this cluster has" : "these clusters have"} used ${ATLAS_CONNECTION_WARNING_PERCENT}% or more of the connections Atlas allows, or Atlas has an open alert. When the limit is reached, sites on the cluster cannot open new database connections.`,

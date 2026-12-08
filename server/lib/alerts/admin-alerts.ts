@@ -15,6 +15,7 @@ import { RecipientAddressMode } from "../../../projects/ngx-ramblers/src/app/mod
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
 import { envConfig } from "../env-config/env-config";
 import { systemConfig } from "../config/system-config";
+import { siteBaseUrl } from "../config/site-base-url";
 import * as config from "../mongo/controllers/config";
 import { brevoClient } from "../brevo/brevo-config";
 import { scheduleBrevo } from "../brevo/common/rate-limiting";
@@ -31,6 +32,7 @@ export interface AdminAlertEmailRequest {
 }
 
 export interface AdminIncidentEmail {
+  site?: string;
   title: string;
   intro: string;
   items: { label: string; value: string }[];
@@ -62,7 +64,8 @@ export function buildAdminIncidentHtml(incident: AdminIncidentEmail): string {
          ${escapeHtml(actionFooter)}
        </p>`
     : `<p style="color:#666;font-size:0.9em;">Check ${escapeHtml(actionHint)} ${escapeHtml(actionFooter)}</p>`;
-  const items = incident.items.map(item => `<li><strong>${escapeHtml(item.label)}:</strong> ${escapeHtml(item.value)}</li>`).join("");
+  const siteItem = incident.site ? [{label: "Site", value: incident.site}] : [];
+  const items = [...siteItem, ...incident.items].map(item => `<li><strong>${escapeHtml(item.label)}:</strong> ${escapeHtml(item.value)}</li>`).join("");
   return `
     <html>
       <body style="font-family: Arial, sans-serif; color: #333;">
@@ -80,10 +83,33 @@ export function buildAdminIncidentHtml(incident: AdminIncidentEmail): string {
   `;
 }
 
+export function alertSiteName(group: { longName?: string; shortName?: string } | null | undefined, environmentName: string): string {
+  return group?.longName?.trim() || group?.shortName?.trim() || environmentName;
+}
+
+export function siteTaggedSubject(subject: string, siteName: string): string {
+  return `[NGX ${siteName}] ${subject}`;
+}
+
+async function currentSiteName(): Promise<string> {
+  try {
+    return alertSiteName((await systemConfig())?.group, envConfig.env);
+  } catch (error: any) {
+    debugLog("Could not read the site name for an alert:", error?.message || error);
+    return envConfig.env;
+  }
+}
+
+async function currentSiteDescription(): Promise<string> {
+  const name = await currentSiteName();
+  const url = await siteBaseUrl().catch(() => "");
+  return url ? `${name} (${url})` : name;
+}
+
 export async function notifyAdminIncident(request: AdminIncidentEmail & { subject: string; category: string; audiences?: AdminAlertAudience[] }): Promise<boolean> {
   return sendAdminAlertEmail({
     subject: request.subject,
-    htmlContent: buildAdminIncidentHtml(request),
+    htmlContent: buildAdminIncidentHtml({...request, site: request.site ?? await currentSiteDescription()}),
     category: request.category,
     audiences: request.audiences
   });
@@ -159,24 +185,25 @@ async function adminAlertRecipients(audiences: AdminAlertAudience[]): Promise<Br
 export async function sendAdminAlertEmail(request: AdminAlertEmailRequest): Promise<boolean> {
   const category = request.category || "general";
   try {
+    const subject = siteTaggedSubject(request.subject, await currentSiteName());
     const recipients = await adminAlertRecipients(request.audiences?.length ? request.audiences : [AdminAlertAudience.OPERATIONS]);
     if (!envConfig.production) {
-      debugLog(`Skipping admin alert (${category}) - ${envConfig.env} server, alerts are only emailed from deployed environments: ${request.subject}`);
+      debugLog(`Skipping admin alert (${category}) - ${envConfig.env} server, alerts are only emailed from deployed environments: ${subject}`);
       return false;
     } else if (recipients.length === 0) {
-      debugLog(`No admin alert emails configured - not emailing (${category}): ${request.subject}`);
+      debugLog(`No admin alert emails configured - not emailing (${category}): ${subject}`);
       return false;
     } else {
-      await assertSendAllowed(SendPurpose.ADMIN_ALERT, {subject: request.subject, recipientCount: recipients.length});
+      await assertSendAllowed(SendPurpose.ADMIN_ALERT, {subject, recipientCount: recipients.length});
       const client = await brevoClient();
       const sendSmtpEmail: Brevo.SendTransacEmailRequest = {
-        subject: request.subject,
+        subject,
         sender: {email: "backup@ngx-ramblers.org.uk", name: "NGX-Ramblers Alerts"},
         to: recipients,
         htmlContent: request.htmlContent
       };
       await scheduleBrevo(() => client.transactionalEmails.sendTransacEmail(sendSmtpEmail));
-      debugLog(`Admin alert emailed to ${recipients.map(recipient => recipient.email).join(", ")} (${category}): ${request.subject}`);
+      debugLog(`Admin alert emailed to ${recipients.map(recipient => recipient.email).join(", ")} (${category}): ${subject}`);
       return true;
     }
   } catch (error: any) {

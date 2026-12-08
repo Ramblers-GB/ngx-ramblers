@@ -1,6 +1,24 @@
 import expect from "expect";
 import { describe, it } from "mocha";
-import { buildAdminIncidentHtml } from "./admin-alerts";
+import { alertSiteName, buildAdminIncidentHtml, siteTaggedSubject } from "./admin-alerts";
+
+describe("alert site naming", () => {
+  it("names the site by its group name so alerts from different sites can be told apart", () => {
+    expect(siteTaggedSubject("Scheduled task failed: Ramblers Team Emails member sync", alertSiteName({longName: "Kent Ramblers", shortName: "Kent"}, "production")))
+      .toBe("[NGX Kent Ramblers] Scheduled task failed: Ramblers Team Emails member sync");
+  });
+
+  it("falls back to the short name, then the environment", () => {
+    expect(alertSiteName({shortName: "EKWG"}, "production")).toBe("EKWG");
+    expect(alertSiteName(null, "production")).toBe("production");
+  });
+
+  it("lists the site first in the incident email", () => {
+    const html = buildAdminIncidentHtml({site: "Kent Ramblers (https://kent.ngx-ramblers.org.uk)", title: "Scheduled task failed", intro: "A scheduled task problem was detected.", items: [{label: "Task", value: "Ramblers Team Emails member sync"}], message: "failed"});
+    expect(html).toContain("Kent Ramblers (https://kent.ngx-ramblers.org.uk)");
+    expect(html.indexOf("Site:")).toBeLessThan(html.indexOf("Task:"));
+  });
+});
 
 describe("buildAdminIncidentHtml", () => {
   it("matches the scheduled-task alert layout", () => {

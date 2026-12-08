@@ -75,11 +75,11 @@ export async function notifyPlatformAdminsOfScheduledTaskProblem(alert: Schedule
   const adminUrl = await scheduledTasksAdminUrl(alert.taskId);
   const title = problemTitle(alert.problem);
   const sent = await notifyAdminIncident({
-    subject: `[NGX ${envConfig.env}] ${title}: ${alert.taskName}`,
+    subject: `${title}: ${alert.taskName}`,
     category: `scheduled-task:${alert.problem}`,
     audiences: scheduledTaskAlertAudiences(alert.taskId, alert.problem),
     title,
-    intro: `A scheduled task problem was detected on ${envConfig.env}.`,
+    intro: "A scheduled task problem was detected.",
     items: [
       {label: "Task", value: `${alert.taskName} (${alert.taskId})`},
       {label: "Problem", value: alert.problem}
