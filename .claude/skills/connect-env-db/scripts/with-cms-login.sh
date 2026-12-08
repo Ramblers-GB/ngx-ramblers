@@ -13,12 +13,42 @@ if [[ -z "${MONGODB_URI:-}" && ! -f "$ENV_FILE" ]]; then
   exit 1
 fi
 
-lookup() {
-  (cd "$ROOT" && ./bin/ngx-cli environments-value "cms.$1" | tail -1) || true
+environment_for_url() {
+  [[ -n "${CMS_URL:-}" ]] || return 0
+  (cd "$ROOT" && ./bin/ngx-cli environments-value environments 2>/dev/null | tail -1) | CMS_URL="$CMS_URL" node -e '
+    let input = "";
+    process.stdin.on("data", chunk => input += chunk).on("end", () => {
+      const host = new URL(process.env.CMS_URL).hostname.replace(/^www\./, "");
+      const environments = JSON.parse(input || "[]");
+      const match = environments.find(item => (item.customDomains || []).some(domain => domain.hostname.replace(/^www\./, "") === host))
+        || environments.find(item => host === `${item.environment}.ngx-ramblers.org.uk`);
+      process.stdout.write(match ? match.environment : "");
+    });
+  ' || true
 }
 
-CMS_USERNAME="$(lookup username)"
-CMS_PASSWORD="$(lookup password)"
+site_value() {
+  (cd "$ROOT" && ./bin/ngx-cli environments-value --environment "$CMS_ENVIRONMENT" "cms.$1" 2>/dev/null | tail -1) || true
+}
+
+shared_value() {
+  (cd "$ROOT" && ./bin/ngx-cli environments-value "cms.$1" 2>/dev/null | tail -1) || true
+}
+
+CMS_ENVIRONMENT="${CMS_ENVIRONMENT:-$(environment_for_url)}"
+SITE_USERNAME=""
+SITE_PASSWORD=""
+if [[ -n "$CMS_ENVIRONMENT" ]]; then
+  SITE_USERNAME="$(site_value username)"
+  SITE_PASSWORD="$(site_value password)"
+fi
+if [[ -n "$SITE_USERNAME" && -n "$SITE_PASSWORD" ]]; then
+  CMS_USERNAME="$SITE_USERNAME"
+  CMS_PASSWORD="$SITE_PASSWORD"
+else
+  CMS_USERNAME="$(shared_value username)"
+  CMS_PASSWORD="$(shared_value password)"
+fi
 if [[ -z "$CMS_USERNAME" || -z "$CMS_PASSWORD" ]]; then
   echo "with-cms-login: no cms.username/password on this database. Export CMS_USERNAME and CMS_PASSWORD for a contentAdmin member on this environment." >&2
   exit 1

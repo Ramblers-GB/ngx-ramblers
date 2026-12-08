@@ -113,7 +113,7 @@ Present only when the lookup above returns a list. Top-level keys of `value`:
 - `environments[]` — per-env Mongo (`.mongo.cluster/db/username/password`)
 - `uploadWorker` — `.appName`, `.apiKey`, `.sharedSecret`, `.encryptionKey`, `.memory`, `.scaleCount`
 - `cloudflare`, `aws`, `secrets`, `autoDeployTarget`
-- `cms` — CMS API login for content-admin scripts (`.username`, `.password`). Never write these into a skill file.
+- `cms` — CMS API login for content-admin scripts (`.username`, `.password`). The platform entry is the default login. An environment entry can hold its own `cms` for a site where that login is refused (EKWG has one). Never write these into a skill file.
 
 Do not copy tokens into `.env`, a shell profile, or this skill. Pipe them into the one command that needs them.
 
@@ -145,7 +145,7 @@ CMS_URL="${CMS_URL:-http://localhost:5001}" ../.claude/skills/connect-env-db/scr
 The helper:
 
 1. Uses `CMS_USERNAME` / `CMS_PASSWORD` if already set (the contributor path).
-2. Otherwise looks up `cms.username` / `cms.password` with `./bin/ngx-cli environments-value` on the database behind `MONGODB_URI` or `server/.env` (the maintainer path), which decrypts the stored password.
+2. Otherwise works out the environment from `CMS_URL` (its custom domain or `<env>.ngx-ramblers.org.uk`, or `CMS_ENVIRONMENT` if set), uses that environment's `cms.username` / `cms.password` if it has them, and falls back to the platform `cms.*` (the maintainer path).
 3. Exports them for that one process and execs the command.
 
 Do not echo the values. Do not write them to disk. Do not put them in `SKILL.md`. Default `CMS_URL` is the local API (`http://localhost:5001`). Set `CMS_URL` only when the user names a different site.

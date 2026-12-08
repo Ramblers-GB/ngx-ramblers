@@ -198,6 +198,7 @@ export interface EnvironmentConfig {
   siteStatus?: EnvironmentSiteStatus;
   siteNotes?: string;
   consoleAccess?: EnvironmentConsoleAccess;
+  cms?: CmsScriptAuth;
 }
 
 export interface UploadWorkerConfig {
