@@ -15,7 +15,10 @@ import {
 } from "../../../../models/inbox.model";
 import { CommitteeQueryService } from "../../../../services/committee/committee-query.service";
 import { RecipientMultiSelect } from "../committee/recipient-multi-select";
-import { emailDomain, normaliseEmail } from "../../../../functions/strings";
+import { emailDomain, extractErrorMessage, normaliseEmail } from "../../../../functions/strings";
+import { AlertTarget } from "../../../../models/alert-target.model";
+import { AlertInstance, NotifierService } from "../../../../services/notifier.service";
+import { AlertTargetMessageComponent } from "../../../../modules/common/alert-panel/alert-target-message";
 
 @Component({
   selector: "app-system-inbox-role-mailboxes",
@@ -109,11 +112,7 @@ import { emailDomain, normaliseEmail } from "../../../../functions/strings";
             </div>
           }
         }
-        @if (saveError) {
-          <div class="alert alert-warning mt-2 mb-0" role="alert">
-            <fa-icon [icon]="faTriangleExclamation" class="me-2"/>{{ saveError }}
-          </div>
-        }
+        <app-alert-target-message class="d-block mt-2" [target]="notifyTarget"/>
       }
     </div>`,
   styles: [`
@@ -131,7 +130,7 @@ import { emailDomain, normaliseEmail } from "../../../../functions/strings";
     .same-role-select
       max-width: calc(100% - 1.5rem)
   `],
-  imports: [FormsModule, FontAwesomeModule, RouterLink, RecipientMultiSelect]
+  imports: [FormsModule, FontAwesomeModule, RouterLink, RecipientMultiSelect, AlertTargetMessageComponent]
 })
 export class SystemInboxRoleMailboxesComponent implements OnInit {
 
@@ -144,7 +143,8 @@ export class SystemInboxRoleMailboxesComponent implements OnInit {
 
   public aliases: InboxAliasConfigView[] = [];
   protected savedRoles = new Set<string>();
-  protected saveError: string | null = null;
+  protected notifyTarget: AlertTarget = {};
+  private notify: AlertInstance = inject(NotifierService).createAlertInstance(this.notifyTarget);
   protected showDeliveredTo = false;
   protected routingAddressList: string[] = [];
   private routingAddresses = new Set<string>();
@@ -188,7 +188,7 @@ export class SystemInboxRoleMailboxesComponent implements OnInit {
       return map;
     }, new Map<string, string[]>());
     this.selectedSource.clear();
-    this.saveError = null;
+    this.notify.hide();
   }
 
   mailboxDomain(): string {
@@ -323,14 +323,14 @@ export class SystemInboxRoleMailboxesComponent implements OnInit {
   }
 
   private async persistChanges(alias: InboxAliasConfigView, changes: InboxRoleNotificationSetting[]): Promise<boolean> {
-    this.saveError = null;
+    this.notify.hide();
     try {
       await this.inboxService.setAliasNotificationsBulk(changes);
       this.savedRoles.add(this.rowKey(alias));
       return true;
     } catch (error) {
       this.logger.error("Failed to save notification settings:", error);
-      this.saveError = (error as Error)?.message || "Could not save the notification setting - try again.";
+      this.notify.error({title: "Notification setting not saved", message: extractErrorMessage(error), continue: true});
       return false;
     }
   }

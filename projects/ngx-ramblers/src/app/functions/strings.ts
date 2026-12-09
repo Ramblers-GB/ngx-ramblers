@@ -147,25 +147,23 @@ export function validEmail(email: string): boolean {
 }
 
 export function extractErrorMessage(err: any): string {
-  if (err?.error?.error?.message) {
+  if (err?.status === 0) {
+    return "Could not reach the server. Check your connection and try again.";
+  } else if (err?.error?.error?.message) {
     return err.error.error.message;
-  }
-  if (isString(err?.error?.error)) {
+  } else if (isString(err?.error?.error)) {
     return err.error.error;
-  }
-  if (err?.error?.message) {
+  } else if (err?.error?.message) {
     return err.error.message;
-  }
-  if (err?.message) {
+  } else if (err?.message) {
     return err.message;
-  }
-  if (isString(err?.error)) {
+  } else if (isString(err?.error)) {
     return err.error;
-  }
-  if (isString(err)) {
+  } else if (isString(err)) {
     return err;
+  } else {
+    return "An unexpected error occurred";
   }
-  return "An unexpected error occurred";
 }
 
 export function isQuoted(value: string): boolean {

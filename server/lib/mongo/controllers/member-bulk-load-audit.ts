@@ -49,7 +49,6 @@ const debugLog = debug(envConfig.logNamespace("member-bulk-load-audit"));
 export async function queryMemberBulkLoadUploadSessions(req: Request, res: Response) {
   try {
     const sessions = await memberBulkLoadAudit.aggregate([
-      {$sort: {createdDate: -1}},
       {
         $project: {
           createdDate: 1,
@@ -60,7 +59,8 @@ export async function queryMemberBulkLoadUploadSessions(req: Request, res: Respo
           auditLog: 1,
           memberCount: {$size: {$ifNull: ["$members", []]}}
         }
-      }
+      },
+      {$sort: {createdDate: -1}}
     ]);
     debugLog("queryMemberBulkLoadUploadSessions: found", sessions.length, "sessions");
     res.status(200).json({

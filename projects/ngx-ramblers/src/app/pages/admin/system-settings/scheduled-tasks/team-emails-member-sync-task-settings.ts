@@ -20,10 +20,14 @@ import { NotificationConfigSelectComponent } from "../mail/notification-config-s
 import { AdminAlertAudience } from "../../../../models/admin-alerts.model";
 import { AdminAlertEmailsComponent } from "./admin-alert-emails";
 import { MemberSelectionActionsComponent } from "../mail/member-selection-actions";
+import { AlertTarget } from "../../../../models/alert-target.model";
+import { AlertInstance, NotifierService } from "../../../../services/notifier.service";
+import { extractErrorMessage } from "../../../../functions/strings";
+import { AlertTargetMessageComponent } from "../../../../modules/common/alert-panel/alert-target-message";
 
 @Component({
   selector: "app-team-emails-member-sync-task-settings",
-  imports: [FormsModule, FontAwesomeModule, NotificationConfigSelectComponent, AdminAlertEmailsComponent, MemberSelectionActionsComponent],
+  imports: [FormsModule, FontAwesomeModule, NotificationConfigSelectComponent, AdminAlertEmailsComponent, MemberSelectionActionsComponent, AlertTargetMessageComponent],
   template: `
     <div>
       <div class="row thumbnail-heading-frame mx-0 pt-3">
@@ -110,13 +114,8 @@ import { MemberSelectionActionsComponent } from "../mail/member-selection-action
         <button type="button" class="btn btn-primary" [disabled]="busy || !task" (click)="save()">
           <fa-icon [icon]="busy ? faSpinner : faSave" [animation]="busy ? 'spin' : null"/> Save member sync settings
         </button>
-        @if (saved) {
-          <span class="text-success">Saved</span>
-        }
-        @if (error) {
-          <span class="text-danger">{{ error }}</span>
-        }
       </div>
+      <app-alert-target-message class="d-block mt-3" [target]="notifyTarget"/>
       <app-admin-alert-emails class="d-block mt-3" [audience]="AdminAlertAudience.MEMBERSHIP"/>
     </div>
   `
@@ -134,8 +133,8 @@ export class TeamEmailsMemberSyncTaskSettingsComponent implements OnInit, OnDest
   protected settings: TeamEmailsMemberSyncSettings = {...DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS};
   protected notificationConfigs: NotificationConfig[] = [];
   protected busy = false;
-  protected saved = false;
-  protected error: string | null = null;
+  protected notifyTarget: AlertTarget = {};
+  private notify: AlertInstance = inject(NotifierService).createAlertInstance(this.notifyTarget);
 
   @Input() set taskValue(task: ScheduledTaskSummary) {
     this.task = task;
@@ -173,13 +172,12 @@ export class TeamEmailsMemberSyncTaskSettingsComponent implements OnInit, OnDest
   protected async save(): Promise<void> {
     if (this.task) {
       this.busy = true;
-      this.saved = false;
-      this.error = null;
+      this.notify.hide();
       try {
         this.taskValue = await this.service.setSettings(this.task.id, normalisedTeamEmailsMemberSyncSettings(this.settings));
-        this.saved = true;
-      } catch (error: any) {
-        this.error = error?.message || "Unable to save member sync settings";
+        this.notify.success({title: "Member sync settings saved", message: "The next load uses these settings."});
+      } catch (error) {
+        this.notify.error({title: "Member sync settings not saved", message: extractErrorMessage(error), continue: true});
       } finally {
         this.busy = false;
       }

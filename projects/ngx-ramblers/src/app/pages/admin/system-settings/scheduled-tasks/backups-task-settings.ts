@@ -8,10 +8,14 @@ import {
   ScheduledTaskSummary
 } from "../../../../models/scheduled-task.model";
 import { ScheduledTaskService } from "../../../../services/scheduled-task.service";
+import { AlertTarget } from "../../../../models/alert-target.model";
+import { AlertInstance, NotifierService } from "../../../../services/notifier.service";
+import { extractErrorMessage } from "../../../../functions/strings";
+import { AlertTargetMessageComponent } from "../../../../modules/common/alert-panel/alert-target-message";
 
 @Component({
   selector: "app-backups-task-settings",
-  imports: [FormsModule, FontAwesomeModule],
+  imports: [FormsModule, FontAwesomeModule, AlertTargetMessageComponent],
   template: `
     <div>
       <h5>Backup worker pool</h5>
@@ -60,13 +64,8 @@ import { ScheduledTaskService } from "../../../../services/scheduled-task.servic
         <button type="button" class="btn btn-primary" [disabled]="busy || !task" (click)="save()">
           <fa-icon [icon]="busy ? faSpinner : faSave" [animation]="busy ? 'spin' : null"/> Save backup settings
         </button>
-        @if (saved) {
-          <span class="text-success">Saved</span>
-        }
-        @if (error) {
-          <span class="text-danger">{{ error }}</span>
-        }
       </div>
+      <app-alert-target-message class="d-block mt-3" [target]="notifyTarget"/>
     </div>
   `
 })
@@ -77,8 +76,8 @@ export class BackupsTaskSettingsComponent {
   protected task: ScheduledTaskSummary | null = null;
   protected settings: BackupsTaskSettings = {...DEFAULT_BACKUPS_TASK_SETTINGS};
   protected busy = false;
-  protected saved = false;
-  protected error: string | null = null;
+  protected notifyTarget: AlertTarget = {};
+  private notify: AlertInstance = inject(NotifierService).createAlertInstance(this.notifyTarget);
 
   @Input() set taskValue(task: ScheduledTaskSummary) {
     this.task = task;
@@ -109,14 +108,12 @@ export class BackupsTaskSettingsComponent {
       return;
     }
     this.busy = true;
-    this.saved = false;
-    this.error = null;
+    this.notify.hide();
     try {
-      const updated = await this.service.setSettings(this.task.id, this.normalisedSettings());
-      this.taskValue = updated;
-      this.saved = true;
-    } catch (error: any) {
-      this.error = error?.message || "Unable to save backup settings";
+      this.taskValue = await this.service.setSettings(this.task.id, this.normalisedSettings());
+      this.notify.success({title: "Backup settings saved", message: "The next backup uses these settings."});
+    } catch (error) {
+      this.notify.error({title: "Backup settings not saved", message: extractErrorMessage(error), continue: true});
     } finally {
       this.busy = false;
     }

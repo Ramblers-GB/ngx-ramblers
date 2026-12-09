@@ -459,7 +459,7 @@ function memberBulkLoadQueryValue(params: Record<string, string>, key: StoredVal
                             <div class="mt-2 text-muted">Loading upload history...</div>
                           </div>
                         </div>
-                      } @else if (memberBulkLoadAudits.length === 0) {
+                      } @else if (memberBulkLoadAudits.length === 0 && !uploadHistoryFailed) {
                         <div class="admin-session-loading">
                           <div class="col-sm-12 text-center mt-3">
                             <h3>No Upload History Exists</h3>
@@ -873,6 +873,7 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   public memberTabHeading = "0 Members uploaded";
   public auditTabHeading = "0 Member audits";
   public uploadHistoryLoaded = false;
+  public uploadHistoryFailed = false;
   public systemConfig: SystemConfig;
   private salesforceConfigService = inject(SalesforceConfigService);
   private salesforceSyncService = inject(SalesforceSyncService);
@@ -997,6 +998,8 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
       }
     }).catch(error => {
       this.logger.error("failed to load upload history:", error);
+      this.notify.error({title: "Upload history not loaded", message: extractErrorMessage(error), continue: true});
+      this.uploadHistoryFailed = true;
       this.memberBulkLoadAudits = [];
       this.initialiseHistoryRangeFromSessions();
     }).finally(() => {

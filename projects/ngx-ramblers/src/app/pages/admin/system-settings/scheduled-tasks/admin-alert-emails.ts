@@ -14,10 +14,14 @@ import { StringUtilsService } from "../../../../services/string-utils.service";
 import { RecipientFieldComponent } from "../../../../modules/common/recipient-field/recipient-field";
 import { ComposerExternalRecipient, RecipientAddressMode } from "../../../../models/email-composer.model";
 import { ADMIN_ALERT_AUDIENCES, AdminAlertAudience, AdminAlertAudienceRecipients, AdminAlertRecipient } from "../../../../models/admin-alerts.model";
+import { AlertTarget } from "../../../../models/alert-target.model";
+import { AlertInstance, NotifierService } from "../../../../services/notifier.service";
+import { extractErrorMessage } from "../../../../functions/strings";
+import { AlertTargetMessageComponent } from "../../../../modules/common/alert-panel/alert-target-message";
 
 @Component({
   selector: "app-admin-alert-emails",
-  imports: [FontAwesomeModule, RecipientFieldComponent, CommitteeAddressModeComponent],
+  imports: [FontAwesomeModule, RecipientFieldComponent, CommitteeAddressModeComponent, AlertTargetMessageComponent],
   template: `
     <div class="row thumbnail-heading-frame">
       <div class="thumbnail-heading">{{ detail.heading }}</div>
@@ -67,13 +71,8 @@ import { ADMIN_ALERT_AUDIENCES, AdminAlertAudience, AdminAlertAudienceRecipients
                   (click)="resetDraft()">
             Discard changes
           </button>
-          @if (saved) {
-            <span class="text-success">Saved</span>
-          }
-          @if (error) {
-            <span class="text-danger">{{ error }}</span>
-          }
         </div>
+        <app-alert-target-message class="d-block mt-3" [target]="notifyTarget"/>
       </div>
     </div>
   `
@@ -97,8 +96,8 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
   protected readonly faSpinner = faSpinner;
   protected loading = true;
   protected busy = false;
-  protected saved = false;
-  protected error: string | null = null;
+  protected notifyTarget: AlertTarget = {};
+  private notify: AlertInstance = inject(NotifierService).createAlertInstance(this.notifyTarget);
   protected draftRecipients: ComposerExternalRecipient[] = [];
   protected savedRecipients: AdminAlertRecipient[] = [];
   @Input() audience: AdminAlertAudience = AdminAlertAudience.OPERATIONS;
@@ -141,8 +140,8 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
     try {
       this.members = await this.memberService.all();
       this.applyAddressMode();
-    } catch (error: any) {
-      this.error = error?.message || "Unable to load members";
+    } catch (error) {
+      this.notify.error({title: "Members not loaded", message: extractErrorMessage(error), continue: true});
     }
   }
 
@@ -151,7 +150,7 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
   }
 
   protected addressModeChanged(mode: RecipientAddressMode): void {
-    this.saved = false;
+    this.notify.hide();
     this.draftAddressMode = mode;
     this.applyAddressMode();
   }
@@ -162,36 +161,34 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
 
   private async load(): Promise<void> {
     this.loading = true;
-    this.error = null;
+    this.notify.hide();
     try {
       this.showSaved(await this.service.recipients(this.audience));
-    } catch (error: any) {
-      this.error = error?.message || "Unable to load alert recipients";
+    } catch (error) {
+      this.notify.error({title: "Alert emails not loaded", message: extractErrorMessage(error), continue: true});
     }
     this.loading = false;
   }
 
   protected recipientsChanged(recipients: ComposerExternalRecipient[]): void {
-    this.saved = false;
+    this.notify.hide();
     this.draftRecipients = recipients;
     this.applyAddressMode();
   }
 
   protected resetDraft(): void {
     this.showSaved({recipients: this.savedRecipients, recipientAddressMode: this.savedAddressMode});
-    this.saved = false;
-    this.error = null;
+    this.notify.hide();
   }
 
   protected async save(): Promise<void> {
     this.busy = true;
-    this.saved = false;
-    this.error = null;
+    this.notify.hide();
     try {
       this.showSaved(await this.service.setRecipients(this.draftRecipients.map(recipient => ({email: recipient.email, name: recipient.name || ""})), this.draftAddressMode, this.audience));
-      this.saved = true;
-    } catch (error: any) {
-      this.error = error?.message || "Unable to save alert recipients";
+      this.notify.success({title: "Alert emails saved", message: "Alerts go to these recipients from now on."});
+    } catch (error) {
+      this.notify.error({title: "Alert emails not saved", message: extractErrorMessage(error), continue: true});
     }
     this.busy = false;
   }
