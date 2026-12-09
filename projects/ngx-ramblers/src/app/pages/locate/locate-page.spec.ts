@@ -1,3 +1,4 @@
+import { decodedLocatePoints } from "../../functions/locate";
 import { TestBed } from "@angular/core/testing";
 import { of } from "rxjs";
 import { ActivatedRoute, convertToParamMap } from "@angular/router";
@@ -29,17 +30,17 @@ describe("Locate pin interaction", () => {
   const lookup = vi.fn();
   const localCentre: [number, number] = [51.6, -0.2];
   const route = {snapshot: {queryParamMap: convertToParamMap({})}};
-  const updateQueryParameters = vi.fn().mockResolvedValue(true);
+  const updateQueryValues = vi.fn().mockResolvedValue(true);
   const state: {component: LocatePageComponent; map: L.Map; grid: GridReferenceService} = {component: null, map: null, grid: null};
 
   beforeEach(() => {
     route.snapshot.queryParamMap = convertToParamMap({});
     lookup.mockReset().mockResolvedValue([]);
-    updateQueryParameters.mockClear();
+    updateQueryValues.mockClear();
     TestBed.configureTestingModule({providers: [
       LocateMarkersService,
       {provide: ActivatedRoute, useValue: route},
-      {provide: UiActionsService, useValue: {initialValueFor: () => null, queryValueForAlias: () => null, updateQueryParameters}},
+      {provide: UiActionsService, useValue: {initialValueFor: () => null, updateQueryValues}},
       {provide: MapDefaultsService, useValue: {center: () => localCentre, zoom: () => 11, resolve: () => Promise.resolve()}},
       {provide: MapTilesService, useValue: {
         initializeProjections: () => proj4.defs(MapProjectionCode.BRITISH_NATIONAL_GRID, EPSG_27700_PROJ4),
@@ -85,6 +86,16 @@ describe("Locate pin interaction", () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 
+  it("restores saved pins and the postcode from a kebab-case link", async () => {
+    route.snapshot.queryParamMap = convertToParamMap({
+      [StoredValue.LAT]: "51.51", [StoredValue.LON]: "-0.12", [StoredValue.POSTCODE]: "ab1-2cd",
+      [StoredValue.LOCATE_POINTS]: "n51p51-w0p12-1-meeting-point--n51p5-w0p0812-2-postcode-ab1-2cd"
+    });
+    await state.component.ngOnInit();
+    expect(state.component.location.postcode).toBe("AB1 2CD");
+    expect(state.component.savedPoints.map(saved => [saved.number, saved.name, saved.point.longitude])).toEqual([[1, "Meeting point", -0.12], [2, "Postcode ab1 2cd", -0.0812]]);
+  });
+
   it("keeps an explicitly linked location selected instead of replacing it with the group centre", async () => {
     route.snapshot.queryParamMap = convertToParamMap({
       [StoredValue.LAT]: "51.51", [StoredValue.LON]: "-0.12", [StoredValue.POSTCODE]: "AB1 2CD"
@@ -126,7 +137,7 @@ describe("Locate pin interaction", () => {
     expect(lookup).not.toHaveBeenCalled();
     pin.fire("dragend");
     expect(lookup).toHaveBeenCalledTimes(1);
-    expect(updateQueryParameters).toHaveBeenLastCalledWith(expect.objectContaining({[StoredValue.LAT]: "51.5010000", [StoredValue.LON]: "-0.1020000"}));
+    expect(updateQueryValues).toHaveBeenLastCalledWith(expect.objectContaining({[StoredValue.LAT]: "51.5010000", [StoredValue.LON]: "-0.1020000"}), expect.anything());
     await Promise.resolve();
     expect(state.component.describing).toBe(false);
   });
@@ -161,6 +172,7 @@ describe("Locate pin interaction", () => {
     expect(shared.searchParams.get(StoredValue.LAT)).toBe("51.5001234");
     expect(shared.searchParams.get(StoredValue.LON)).toBe("-0.1005678");
     expect(shared.searchParams.has(StoredValue.GRID_REF)).toBe(false);
+    expect(shared.searchParams.has(StoredValue.GRID_REF_LEGACY)).toBe(false);
   });
 
   it("keeps the pin usable when reverse geocoding fails", async () => {
@@ -191,11 +203,11 @@ describe("Locate pin interaction", () => {
     expect(state.component.savedPoints[0].point.latitude).toBe(51.502);
     expect(state.component.savedPoints[1].point.latitude).toBe(51.501);
     pins[0].fire("dragend");
-    const shared = JSON.parse(new URL(state.component.shareUrl).searchParams.get(StoredValue.LOCATE_POINTS));
-    expect(shared[0][0]).toBe(51.502);
-    expect(shared[0][1]).toBe(-0.104);
-    expect(shared[0][2]).not.toBe("Point 1");
-    expect(shared[1][2]).not.toBe("Point 2");
+    const shared = decodedLocatePoints(new URL(state.component.shareUrl).searchParams.get(StoredValue.LOCATE_POINTS));
+    expect(shared[0].latitude).toBe(51.502);
+    expect(shared[0].longitude).toBe(-0.104);
+    expect(shared[0].name).not.toBe("Point 1");
+    expect(shared[1].name).not.toBe("Point 2");
     state.component.removeSavedPoint(first.id);
     expect(state.component.savedPoints[0].number).toBe(2);
   });
@@ -251,7 +263,7 @@ describe("Locate pin interaction", () => {
   it("keeps the selected postcode and exact coordinates together in shared links", () => {
     state.component.onLocationChange({postcode: "AB1 2CD", description: "Hillside Park", latlng: {lat: 51.5012345, lng: -0.1023456}});
     const shared = new URL(state.component.shareUrl);
-    expect(shared.searchParams.get(StoredValue.POSTCODE)).toBe("AB1 2CD");
+    expect(shared.searchParams.get(StoredValue.POSTCODE)).toBe("ab1-2cd");
     expect(shared.searchParams.get(StoredValue.LAT)).toBe("51.5012345");
     expect(shared.searchParams.get(StoredValue.LON)).toBe("-0.1023456");
   });

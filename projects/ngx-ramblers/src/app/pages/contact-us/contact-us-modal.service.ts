@@ -7,8 +7,10 @@ import { LoggerFactory } from "../../services/logger-factory.service";
 import { NgxLoggerLevel } from "ngx-logger";
 import { CommitteeMember } from "../../models/committee.model";
 import { StoredValue } from "../../models/ui-actions.model";
+import { ContactUsRequest } from "../../models/contact-us.model";
 import { redirectPathFrom } from "../../functions/redirect-path";
-import { contactUsRequested } from "../../modules/common/tiptap-editor/contact-us-link";
+import { CONTACT_US_QUERY_SPECS, contactUsRequested } from "../../modules/common/tiptap-editor/contact-us-link";
+import { queryValueFrom } from "../../functions/query-params";
 
 @Injectable({
   providedIn: "root"
@@ -36,16 +38,16 @@ export class ContactUsModalService {
       this.logger.info("Contact modal already open");
     } else {
       this.contactModalOpen = true;
-      const enriched = this.withCurrentPath(queryParams);
+      const contactUsRequest = this.contactUsRequestFrom(queryParams);
       this.modalService.show(ContactUsModalComponent, {
         class: "modal-lg",
-        initialState: {queryParams: enriched}
+        initialState: {contactUsRequest}
       }).onHidden.subscribe(() => {
         this.contactModalOpen = false;
         this.logger.info("Modal closed");
       });
-      this.logger.info("Modal opened with queryParams:", enriched);
-      this.redirectBackToRoute(enriched);
+      this.logger.info("Modal opened with contactUsRequest:", contactUsRequest);
+      this.redirectBackToRoute(contactUsRequest);
     }
   }
 
@@ -54,7 +56,7 @@ export class ContactUsModalService {
       class: "modal-lg",
       initialState: {
         committeeMemberOverride: committeeMember,
-        queryParams: this.withCurrentPath({subject, redirect})
+        contactUsRequest: this.contactUsRequest(null, subject, redirect)
       }
     }).onHidden.subscribe(() => {
       this.logger.info("Modal closed");
@@ -66,7 +68,7 @@ export class ContactUsModalService {
     this.modalService.show(ContactUsModalComponent, {
       class: "modal-lg",
       initialState: {
-        queryParams: this.withCurrentPath({[StoredValue.CONTACT_US]: true, [StoredValue.ROLE]: role, [StoredValue.SUBJECT]: subject, [StoredValue.REDIRECT]: redirect})
+        contactUsRequest: this.contactUsRequest(role, subject, redirect)
       }
     }).onHidden.subscribe(() => {
       this.logger.info("Modal closed");
@@ -74,15 +76,19 @@ export class ContactUsModalService {
     this.logger.info("Modal opened for role:", role);
   }
 
-  private withCurrentPath(queryParams: Params): Params {
-    return {
-      ...queryParams,
-      [StoredValue.REDIRECT]: queryParams[StoredValue.REDIRECT] || window.location.pathname
-    };
+  private contactUsRequestFrom(queryParams: Params): ContactUsRequest {
+    return this.contactUsRequest(
+      queryValueFrom(queryParams, StoredValue.ROLE, CONTACT_US_QUERY_SPECS[StoredValue.ROLE]),
+      queryValueFrom(queryParams, StoredValue.SUBJECT, CONTACT_US_QUERY_SPECS[StoredValue.SUBJECT]),
+      queryValueFrom(queryParams, StoredValue.REDIRECT, CONTACT_US_QUERY_SPECS[StoredValue.REDIRECT]));
   }
 
-  redirectBackToRoute(queryParams: Params) {
-    const path = redirectPathFrom(queryParams[StoredValue.REDIRECT]);
+  private contactUsRequest(role: string | null, subject: string | null, redirect: string | null | undefined): ContactUsRequest {
+    return {role, subject, redirect: redirect || window.location.pathname};
+  }
+
+  redirectBackToRoute(contactUsRequest: ContactUsRequest) {
+    const path = redirectPathFrom(contactUsRequest.redirect);
     this.logger.info("Redirecting to:", path);
     this.router.navigate([path]);
   }

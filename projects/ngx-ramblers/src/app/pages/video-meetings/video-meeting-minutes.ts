@@ -1,6 +1,7 @@
 import { Component, inject, OnInit } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
+import { encodedQueryParams, QUERY_ID, queryEnum, QueryParamSpecs } from "../../functions/query-params";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faAlignLeft, faArrowLeft, faArrowUpRightFromSquare, faCheck, faEye, faFloppyDisk, faPen, faRotateRight, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { NgxLoggerLevel } from "ngx-logger";
@@ -25,6 +26,11 @@ import { CommitteeDocumentView } from "../committee/document/committee-document-
 import { SectionToggle } from "../../shared/components/section-toggle";
 import { SectionToggleTab } from "../../models/section-toggle.model";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.DOCUMENT]: QUERY_ID,
+  [StoredValue.MEETING_MINUTES_VIEW]: queryEnum(MeetingMinutesView)
+};
 
 @Component({
   selector: "app-video-meeting-minutes",
@@ -368,7 +374,7 @@ export class VideoMeetingMinutesComponent implements OnInit {
     const path = this.file?.meeting?.committeePagePath;
     if (this.file && path) {
       this.router.navigate(["/" + path], {
-        queryParams: {[StoredValue.DOCUMENT]: meetingMinutesDocumentSlug(this.file.meeting?.room)}
+        queryParams: encodedQueryParams({[StoredValue.DOCUMENT]: meetingMinutesDocumentSlug(this.file.meeting?.room)}, QUERY_SPECS)
       });
     }
   }
@@ -426,7 +432,7 @@ export class VideoMeetingMinutesComponent implements OnInit {
         this.view = MeetingMinutesView.EDIT;
         void this.router.navigate([], {
           relativeTo: this.route,
-          queryParams: {[StoredValue.MEETING_MINUTES_VIEW]: MeetingMinutesView.EDIT},
+          queryParams: encodedQueryParams({[StoredValue.MEETING_MINUTES_VIEW]: MeetingMinutesView.EDIT}, QUERY_SPECS),
           queryParamsHandling: "merge",
           replaceUrl: true
         });

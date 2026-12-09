@@ -14,6 +14,7 @@ import { siteMemberLabel } from "../../functions/site-membership";
 import { EventsData, GroupEventsPermissions } from "../../models/group-events.model";
 import { RamblersEventType } from "../../models/ramblers-walks-manager.model";
 import { Confirm, StoredValue } from "../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_ID, queryEnum, QueryParamSpecs, QueryParamValues } from "../../functions/query-params";
 import { FullNameWithAliasPipe } from "../../pipes/full-name-with-alias.pipe";
 import { MemberIdToFullNamePipe } from "../../pipes/member-id-to-full-name.pipe";
 import { sortBy } from "../../functions/arrays";
@@ -36,6 +37,13 @@ import { EM_DASH_WITH_SPACES, PathSegment } from "../../models/content-text.mode
 import { DateUtilsService } from "../../services/date-utils.service";
 
 const SORT_BY_NAME = sortBy("order", "member.lastName", "member.firstName");
+const EMAIL_COMPOSER_LINK_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.BRANDING]: queryEnum(BrandingMode),
+  [StoredValue.CONFIG_ID]: QUERY_ID,
+  [StoredValue.EMAIL_TYPE]: queryEnum(RecipientMode),
+  [StoredValue.EVENT]: QUERY_ID,
+  [StoredValue.MEMBER]: QUERY_ID
+};
 
 @Injectable({
   providedIn: "root"
@@ -277,10 +285,10 @@ export class GroupEventDisplayService {
     return groupEvent?.fields?.contactDetails?.memberId || null;
   }
 
-  private openEmailComposer(queryParams: Record<string, string>): void {
+  private openEmailComposer(queryValues: QueryParamValues): void {
     const segments = this.urlService.pathSegments();
     const viewSegments = last(segments) === PathSegment.EDIT ? segments.slice(0, -1) : segments;
-    void this.urlService.navigateTo([...viewSegments, PathSegment.EMAIL_COMPOSER], queryParams);
+    void this.urlService.navigateTo([...viewSegments, PathSegment.EMAIL_COMPOSER], encodedQueryParams(queryValues, EMAIL_COMPOSER_LINK_QUERY_SPECS));
   }
 
   public eventTypesPopulatedLocally(eventsData: EventsData): boolean {

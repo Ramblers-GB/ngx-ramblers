@@ -1,4 +1,5 @@
 import {describe, expect, it, vi} from "vitest";
+import {convertToParamMap} from "@angular/router";
 import {AdminPath} from "../../models/admin-route-paths.model";
 import {StoredValue} from "../../models/ui-actions.model";
 import {EmailComposer} from "./email-composer";
@@ -9,7 +10,7 @@ describe("composer Exit destination", () => {
     Object.assign(instance, {
       routerHistory: {pageHistory: []},
       router: {url: "/group-events/email-composer?config-id=newsletter", navigateByUrl: vi.fn(), navigate: vi.fn()},
-      route: {snapshot: {queryParamMap: {get: () => null}}},
+      route: {snapshot: {queryParamMap: convertToParamMap({})}},
       pageService: {
         relativePages: () => {
           const segments = instance.router.url.split("?")[0].split("/").filter((segment: string) => segment);
@@ -73,7 +74,7 @@ describe("composer Exit destination", () => {
   it("returns to Inbox when this is a thread reply with no earlier page", () => {
     const instance = composer({
       router: {url: "/admin/email-composer?thread=abc", navigateByUrl: vi.fn(), navigate: vi.fn()},
-      route: {snapshot: {queryParamMap: {get: (key: string) => key === StoredValue.THREAD ? "abc" : null}}}
+      route: {snapshot: {queryParamMap: convertToParamMap({[StoredValue.THREAD]: "abc"})}}
     });
     instance.leaveComposer();
     expect(instance.router.navigate).toHaveBeenCalledWith(["/" + AdminPath.INBOX], expect.objectContaining({

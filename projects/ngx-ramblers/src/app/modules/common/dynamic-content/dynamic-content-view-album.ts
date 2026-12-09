@@ -26,6 +26,12 @@ import { CreateWalkAlbumService } from "../../../services/walks/create-walk-albu
 import { StoredValue } from "../../../models/ui-actions.model";
 import { WalkAlbumWorkflow } from "./walk-album-workflow";
 import { AlbumDraftsAlert } from "./album-drafts-alert";
+import { encodedQueryParams, QUERY_BOOLEAN, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ALBUM_SHARE]: QUERY_BOOLEAN,
+  [StoredValue.ALBUM_WORKFLOW]: QUERY_BOOLEAN
+};
 
 @Component({
   selector: "app-dynamic-content-view-album",
@@ -247,8 +253,8 @@ export class DynamicContentViewAlbum implements OnInit, OnDestroy {
       this.broadcastService.on(NamedEventType.MEMBER_LOGIN_COMPLETE, () => this.refreshShareAccess()),
       this.broadcastService.on(NamedEventType.MEMBER_LOGOUT_COMPLETE, () => this.refreshShareAccess()),
       this.activatedRoute.queryParamMap.subscribe(params => {
-        this.albumWorkflow = params.get(StoredValue.ALBUM_WORKFLOW) === "1";
-        this.shareRequested = params.get(StoredValue.ALBUM_SHARE) === "1";
+        this.albumWorkflow = queryValueFrom(params, StoredValue.ALBUM_WORKFLOW, QUERY_SPECS[StoredValue.ALBUM_WORKFLOW]) === "true";
+        this.shareRequested = queryValueFrom(params, StoredValue.ALBUM_SHARE, QUERY_SPECS[StoredValue.ALBUM_SHARE]) === "true";
         if (!this.albumWorkflow) {
           this.refreshPendingDraftCount();
         }
@@ -264,7 +270,7 @@ export class DynamicContentViewAlbum implements OnInit, OnDestroy {
   openWorkflow(): void {
     void this.router.navigate([], {
       relativeTo: this.activatedRoute,
-      queryParams: {[StoredValue.ALBUM_WORKFLOW]: "1"},
+      queryParams: encodedQueryParams({[StoredValue.ALBUM_WORKFLOW]: true}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }

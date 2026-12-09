@@ -15,6 +15,12 @@ import { ASCENDING, DESCENDING } from "../../../../models/table-filtering.model"
 import { SortDirection } from "../../../../models/sort.model";
 import { Logger, LoggerFactory } from "../../../../services/logger-factory.service";
 import { MailService } from "../../../../services/mail/mail.service";
+import { encodedQueryParams, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.AUDIT_SORT]: queryEnum(MailSendRefusalColumn),
+  [StoredValue.AUDIT_SORT_ORDER]: queryEnum(SortDirection)
+};
 
 @Component({
   selector: "app-mail-send-refusals",
@@ -78,8 +84,8 @@ export class MailSendRefusalsComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.subscriptions.push(this.route.queryParams.subscribe(params => {
-      const sortKey = params[StoredValue.AUDIT_SORT];
-      const sortOrder = params[StoredValue.AUDIT_SORT_ORDER];
+      const sortKey = queryValueFrom(params, StoredValue.AUDIT_SORT, QUERY_SPECS[StoredValue.AUDIT_SORT]);
+      const sortOrder = queryValueFrom(params, StoredValue.AUDIT_SORT_ORDER, QUERY_SPECS[StoredValue.AUDIT_SORT_ORDER]);
       this.sortKey = sortKey || MailSendRefusalColumn.REFUSED_AT;
       this.sortDirection = sortOrder === SortDirection.ASC ? ASCENDING : DESCENDING;
     }));
@@ -99,10 +105,10 @@ export class MailSendRefusalsComponent implements OnInit, OnDestroy {
     const direction = state.direction === ASCENDING ? ASCENDING : DESCENDING;
     const isDefault = key === MailSendRefusalColumn.REFUSED_AT && direction === DESCENDING;
     this.router.navigate([], {
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.AUDIT_SORT]: isDefault ? null : key,
         [StoredValue.AUDIT_SORT_ORDER]: isDefault ? null : (direction === ASCENDING ? SortDirection.ASC : SortDirection.DESC)
-      },
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }

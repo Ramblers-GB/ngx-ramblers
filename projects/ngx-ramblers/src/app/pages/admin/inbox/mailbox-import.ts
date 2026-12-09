@@ -42,12 +42,18 @@ import { humanFileSize } from "../../../functions/file-utils";
 import { inboxFolderPathSegments } from "../../../functions/inbox-folder-tree";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
-import { SortDirection } from "../../../models/sort.model";
 import { SortableTableComponent } from "../../../modules/common/sortable-table/sortable-table.component";
 import { SortableTableCellDirective } from "../../../modules/common/sortable-table/sortable-table-cell.directive";
 import { SortableTableAlignment, SortableTableColumn, SortableTableSortState } from "../../../modules/common/sortable-table/sortable-table.model";
+import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
 
 const POLL_INTERVAL_MS = 3000;
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.INBOX_IMPORT_FOLDER_SORT]: queryEnum(InboxImportFolderSortField),
+  [StoredValue.INBOX_IMPORT_FOLDER_SORT_ORDER]: QUERY_KEBAB
+};
 
 const STATUS_LABELS: Record<InboxImportStatus, string> = {
   [InboxImportStatus.REHEARSING]: "Rehearsing",
@@ -327,9 +333,9 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
 
   async ngOnInit(): Promise<void> {
     this.subscriptions.push(this.route.queryParamMap.subscribe(params => {
-      const key = params.get(StoredValue.INBOX_IMPORT_FOLDER_SORT) as InboxImportFolderSortField;
+      const key = queryValueFrom(params, StoredValue.INBOX_IMPORT_FOLDER_SORT, QUERY_SPECS[StoredValue.INBOX_IMPORT_FOLDER_SORT]) as InboxImportFolderSortField;
       this.folderSortKey = values(InboxImportFolderSortField).includes(key) ? key : InboxImportFolderSortField.PATH;
-      this.folderSortDirection = params.get(StoredValue.INBOX_IMPORT_FOLDER_SORT_ORDER) === SortDirection.DESC ? DESCENDING : ASCENDING;
+      this.folderSortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.INBOX_IMPORT_FOLDER_SORT_ORDER, QUERY_SPECS[StoredValue.INBOX_IMPORT_FOLDER_SORT_ORDER]), ASCENDING);
     }));
     try {
       this.aliases = (await this.inboxService.listAliases()).filter(alias => !!alias.roleEmail);
@@ -428,10 +434,10 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
   folderSortChanged(state: SortableTableSortState): void {
     this.folderSortKey = values(InboxImportFolderSortField).includes(state.key as InboxImportFolderSortField) ? state.key as InboxImportFolderSortField : InboxImportFolderSortField.PATH;
     this.folderSortDirection = state.direction === DESCENDING ? DESCENDING : ASCENDING;
-    this.router.navigate([], {relativeTo: this.route, queryParams: {
+    this.router.navigate([], {relativeTo: this.route, queryParams: encodedQueryParams({
       [StoredValue.INBOX_IMPORT_FOLDER_SORT]: this.folderSortKey,
-      [StoredValue.INBOX_IMPORT_FOLDER_SORT_ORDER]: this.folderSortDirection === DESCENDING ? SortDirection.DESC : SortDirection.ASC
-    }, queryParamsHandling: "merge"});
+      [StoredValue.INBOX_IMPORT_FOLDER_SORT_ORDER]: sortDirectionParam(this.folderSortDirection)
+    }, QUERY_SPECS), queryParamsHandling: "merge"});
   }
 
   actionFor(item: InboxImport, folder: InboxImportFolderPlan): InboxImportFolderAction {

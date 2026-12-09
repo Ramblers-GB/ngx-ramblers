@@ -31,8 +31,9 @@ import { UIDateFormat } from "../../../models/date-format.model";
 import { AwsFileUploadResponseData } from "../../../models/aws-object.model";
 import { RamblersEventType } from "../../../models/ramblers-walks-manager.model";
 import { StoredValue } from "../../../models/ui-actions.model";
-import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
-import { SortDirection } from "../../../models/sort.model";
+import { ASCENDING } from "../../../models/table-filtering.model";
+import { encodedQueryParams, QUERY_DATE, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
 import {
   EventPublishOutcome,
   EventPublishResult,
@@ -304,14 +305,20 @@ export class EventSocialPublishingComponent implements OnInit, OnDestroy {
     {key: "image", label: "Image"},
     {key: "publishedState", label: "Status", sortKey: "publishedState"}
   ];
+  private readonly querySpecs: QueryParamSpecs = {
+    [StoredValue.SORT]: queryEnum(this.columns.map(column => column.sortKey).filter(Boolean)),
+    [StoredValue.SORT_ORDER]: QUERY_KEBAB,
+    [StoredValue.DATE_FROM]: QUERY_DATE,
+    [StoredValue.DATE_TO]: QUERY_DATE
+  };
 
   ngOnInit(): void {
-    const params = this.activatedRoute.snapshot.queryParams;
-    this.sortKey = params[StoredValue.SORT] || this.sortKey;
-    this.sortDirection = params[StoredValue.SORT_ORDER] === SortDirection.DESC ? DESCENDING : ASCENDING;
+    const params = this.activatedRoute.snapshot.queryParamMap;
+    this.sortKey = queryValueFrom(params, StoredValue.SORT, this.querySpecs[StoredValue.SORT]) || this.sortKey;
+    this.sortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.SORT_ORDER, this.querySpecs[StoredValue.SORT_ORDER]), ASCENDING);
     this.dateRange = {
-      from: Number(params[StoredValue.DATE_FROM]) || this.dateUtils.dateTimeNowNoTime().toMillis(),
-      to: Number(params[StoredValue.DATE_TO]) || this.dateUtils.dateTimeNowNoTime().plus({months: 3}).toMillis()
+      from: Number(queryValueFrom(params, StoredValue.DATE_FROM, this.querySpecs[StoredValue.DATE_FROM])) || this.dateUtils.dateTimeNowNoTime().toMillis(),
+      to: Number(queryValueFrom(params, StoredValue.DATE_TO, this.querySpecs[StoredValue.DATE_TO])) || this.dateUtils.dateTimeNowNoTime().plus({months: 3}).toMillis()
     };
     this.subscriptions.push(this.systemConfigService.events().subscribe(config => this.config = config));
     this.refresh();
@@ -364,12 +371,12 @@ export class EventSocialPublishingComponent implements OnInit, OnDestroy {
   }
 
   private storeViewState(): void {
-    this.urlService.navigateTo([], {
+    this.urlService.navigateTo([], encodedQueryParams({
       [StoredValue.SORT]: this.sortKey,
-      [StoredValue.SORT_ORDER]: this.sortDirection === DESCENDING ? SortDirection.DESC : SortDirection.ASC,
+      [StoredValue.SORT_ORDER]: sortDirectionParam(this.sortDirection),
       [StoredValue.DATE_FROM]: this.dateRange?.from,
       [StoredValue.DATE_TO]: this.dateRange?.to
-    }, "merge");
+    }, this.querySpecs), "merge");
   }
 
   private publishedStateFor(event: PublishableEvent): PublishedState {

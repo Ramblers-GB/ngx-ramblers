@@ -32,8 +32,7 @@ import { Logger, LoggerFactory } from "../../../services/logger-factory.service"
 import { NgxLoggerLevel } from "ngx-logger";
 import { RamblersGroupWithLabel, WalkLeaderContact } from "../../../models/ramblers-walks-manager.model";
 import { from, Subject } from "rxjs";
-import { GroupEventField, WALK_GRADES, WalkType } from "../../../models/walk.model";
-import { FEATURE_CATEGORIES, FeatureCategory } from "../../../models/walk-feature.model";
+import { GroupEventField } from "../../../models/walk.model";
 import { RamblersWalksAndEventsService } from "../../../services/walks-and-events/ramblers-walks-and-events.service";
 import { DateUtilsService } from "../../../services/date-utils.service";
 import { StringUtilsService } from "../../../services/string-utils.service";
@@ -41,10 +40,17 @@ import { sortBy } from "../../../functions/arrays";
 import { WalksAndEventsService } from "../../../services/walks-and-events/walks-and-events.service";
 import { SystemConfigService } from "../../../services/system/system-config.service";
 import { DataQueryOptions, FilterCriteria } from "../../../models/api-request.model";
-import { isArray, isNumber, values } from "es-toolkit/compat";
+import { isArray, isNumber } from "es-toolkit/compat";
 import { DistanceRangeSlider } from "../../../components/distance-range-slider/distance-range-slider";
 import { ActivatedRoute } from "@angular/router";
-import { advancedSearchCriteriaFromParams } from "../../../functions/walks/advanced-search";
+import {
+  ADVANCED_SEARCH_ACCESSIBILITY_OPTIONS,
+  ADVANCED_SEARCH_DIFFICULTY_OPTIONS,
+  ADVANCED_SEARCH_FACILITY_OPTIONS,
+  ADVANCED_SEARCH_WALK_TYPE_OPTIONS,
+  advancedSearchCriteriaFromParams
+} from "../../../functions/walks/advanced-search";
+import { kebabValue } from "../../../functions/query-value-codec";
 import { buildAdvancedSearchCriteria } from "../../../functions/walks/advanced-search-criteria-builder";
 import { LocationAutocompleteComponent } from "../../../shared/components/location-autocomplete";
 import { GridReferenceLookupResponse } from "../../../models/address.model";
@@ -634,9 +640,9 @@ export class AdvancedSearchPane implements OnInit, OnDestroy {
   locationError: string = null;
   daysOfWeek = this.dateUtils.daysOfWeek();
   selectedDaysOfWeek: string[] = [];
-  difficultyLevels = WALK_GRADES.map(grade => grade.description);
+  difficultyLevels = ADVANCED_SEARCH_DIFFICULTY_OPTIONS;
   selectedDifficulty: string[] = [];
-  walkTypes = values(WalkType);
+  walkTypes = ADVANCED_SEARCH_WALK_TYPE_OPTIONS;
   selectedWalkTypes: string[] = [];
 
   distanceMin?: number;
@@ -645,14 +651,10 @@ export class AdvancedSearchPane implements OnInit, OnDestroy {
   distanceSliderMax = 50;
   distanceRange?: DistanceRange;
 
-  accessibilityOptions = FEATURE_CATEGORIES
-    .find(cat => cat.category === FeatureCategory.ACCESSIBILITY)
-    ?.features.map(f => f.description) || [];
+  accessibilityOptions = ADVANCED_SEARCH_ACCESSIBILITY_OPTIONS;
   selectedAccessibility: string[] = [];
 
-  facilityOptions = FEATURE_CATEGORIES
-    .find(cat => cat.category === FeatureCategory.FACILITIES)
-    ?.features.map(f => f.description) || [];
+  facilityOptions = ADVANCED_SEARCH_FACILITY_OPTIONS;
   selectedFacilities: string[] = [];
 
   freeOnly = false;
@@ -895,6 +897,9 @@ export class AdvancedSearchPane implements OnInit, OnDestroy {
           option.allIds.forEach(altId => {
             if (altId !== option.id && !alternateIdMap.has(altId)) {
               alternateIdMap.set(altId, option.id);
+            }
+            if (!alternateIdMap.has(kebabValue(altId))) {
+              alternateIdMap.set(kebabValue(altId), option.id);
             }
           });
         }

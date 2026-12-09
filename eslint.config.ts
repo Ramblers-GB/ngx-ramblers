@@ -594,6 +594,30 @@ export default defineConfig([
         {
           "selector": "CallExpression[callee.object.name='Date'][callee.property.name='now']",
           "message": "Direct use of 'Date.now()' is not allowed. Use this.dateUtils.nowAsValue() (numeric) or this.dateUtils.dateTimeNow() from DateUtilsService (frontend) instead."
+        },
+        {
+          "selector": "CallExpression[callee.property.name=/^(get|getAll)$/][arguments.0.type='MemberExpression'][arguments.0.object.name='StoredValue']:not([callee.object.name=/[pP]athParams$/])",
+          "message": "Read URL query values with queryValueFrom/queryValuesFrom (functions/query-params.ts) or UiActionsService.queryValue so they are decoded from kebab-case."
+        },
+        {
+          "selector": "MemberExpression[computed=true][property.type='MemberExpression'][property.object.name='StoredValue'][object.name=/^(params|queryParams)$/]",
+          "message": "Read URL query values with queryValueFrom/queryValuesFrom (functions/query-params.ts) so they are decoded from kebab-case."
+        },
+        {
+          "selector": "MemberExpression[computed=true][property.type='MemberExpression'][property.object.name='StoredValue'][object.property.name='queryParams']",
+          "message": "Read URL query values with queryValueFrom/queryValuesFrom (functions/query-params.ts) so they are decoded from kebab-case."
+        },
+        {
+          "selector": "CallExpression[callee.property.name=/^(get|getAll)$/][callee.object.property.name='queryParamMap']",
+          "message": "Read URL query values with queryValueFrom/queryValuesFrom (functions/query-params.ts) or UiActionsService.queryValue so they are decoded from kebab-case."
+        },
+        {
+          "selector": "CallExpression[callee.property.name=/^(get|getAll)$/][arguments.0.type='CallExpression'][arguments.0.callee.property.name=/^(kebabCase|queryParameterName)$/]",
+          "message": "Read URL query values with queryValueFrom/queryValuesFrom (functions/query-params.ts) or UiActionsService.queryValue so they are decoded from kebab-case."
+        },
+        {
+          "selector": "Property[key.name='queryParams'][value.type='ObjectExpression'][value.properties.length>0]",
+          "message": "Build query params with encodedQueryParams(values, specs) (functions/query-params.ts) so every value is written in kebab-case."
         }
       ],
     },

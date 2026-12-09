@@ -70,8 +70,11 @@ import {
 } from "../../models/email-composer.model";
 import { EmailComposerDraftingService } from "../../services/email-composer/email-composer-drafting.service";
 import {
+  EMAIL_COMPOSER_EVENT_QUERY_SPECS,
   EmailComposerEventSelectionService
 } from "../../services/email-composer/email-composer-event-selection.service";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_ID, QUERY_KEBAB, QUERY_NUMBER, QUERY_TEXT, queryEnum, QueryParamSpecs, QueryParamValues, queryValueFrom } from "../../functions/query-params";
+import { kebabValue, valueForKebab } from "../../functions/query-value-codec";
 import { EmailComposerDocumentComponent } from "./email-composer-document.component";
 import { EmailComposerDocumentsService } from "../../services/email-composer/email-composer-documents.service";
 import { FocusInputDirective } from "../../modules/common/focus-input/focus-input.directive";
@@ -79,7 +82,7 @@ import { SuppressAutofillDirective } from "../../modules/common/suppress-autofil
 import { AlertMessageComponent } from "../../modules/common/alert-panel/alert-message";
 import { EmailComposerRecipientsComponent } from "./email-composer-recipients.component";
 import { EmailComposerSessionService } from "../../services/email-composer/email-composer-session.service";
-import { EmailComposerRecipientsService } from "../../services/email-composer/email-composer-recipients.service";
+import { EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS, EmailComposerRecipientsService } from "../../services/email-composer/email-composer-recipients.service";
 import {
   EmailComposerRecipientResolutionService
 } from "../../services/email-composer/email-composer-recipient-resolution.service";
@@ -114,7 +117,7 @@ import {
   ViewChild,
   ViewChildren
 } from "@angular/core";
-import { ActivatedRoute, ParamMap, Router, RouterLink } from "@angular/router";
+import { ActivatedRoute, ParamMap, Params, Router, RouterLink } from "@angular/router";
 import { NgClass, NgTemplateOutlet } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { firstValueFrom, Subscription } from "rxjs";
@@ -122,15 +125,18 @@ import { VolunteerManagementService } from "../../services/volunteer-management.
 import { volunteerAudience } from "../../functions/volunteer-audiences";
 import {
   VolunteerAudience,
+  VolunteerAudienceCriteria,
   VolunteerAudienceType,
+  VolunteerLetterType,
   VolunteerManagementSnapshot,
+  VolunteerParish,
   VolunteerWorkspaceView
 } from "../../models/volunteer-management.model";
 import { volunteerLetterSeed } from "../../functions/volunteer-letters";
 import { volunteerMergeFieldsFor } from "../../functions/volunteer-management";
 import { HttpClient } from "@angular/common/http";
 import { MemberResourcesReferenceDataService } from "../../services/member/member-resources-reference-data.service";
-import { cloneDeep, isBoolean, isNumber, isString, kebabCase, last, values } from "es-toolkit/compat";
+import { cloneDeep, isBoolean, isNumber, isString, last, pickBy, values } from "es-toolkit/compat";
 import { PageService } from "../../services/page.service";
 import { NgxLoggerLevel } from "ngx-logger";
 import {
@@ -289,6 +295,42 @@ import { StickyControlsDirective } from "../../modules/common/tiptap-editor/stic
 
 const HIDDEN_STYLE_PATTERN = /display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|max-height\s*:\s*0/i;
 const TRACKING_PIXEL_MAX_DIMENSION = 2;
+const EMAIL_COMPOSER_QUERY_SPECS: QueryParamSpecs = {
+  ...EMAIL_COMPOSER_EVENT_QUERY_SPECS,
+  ...EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS,
+  [StoredValue.BRANDING]: queryEnum(BrandingMode),
+  [StoredValue.DIVIDER]: queryEnum(SectionDividerStyle),
+  [StoredValue.AUDIENCE]: queryEnum(VolunteerAudienceType),
+  [StoredValue.AUTHORITY]: QUERY_ID,
+  [StoredValue.BATCH_SEND_JOB_ID]: QUERY_ID,
+  [StoredValue.COMMITTEE_FILE]: QUERY_ID,
+  [StoredValue.CONFIG_ID]: QUERY_KEBAB,
+  [StoredValue.CONFIGURE]: QUERY_BOOLEAN,
+  [StoredValue.COPY_OF]: QUERY_ID,
+  [StoredValue.DRAFT_ID]: QUERY_ID,
+  [StoredValue.EVENT]: QUERY_ID,
+  [StoredValue.FORWARD]: QUERY_BOOLEAN,
+  [StoredValue.GROUP]: QUERY_ID,
+  [StoredValue.LETTER]: queryEnum(VolunteerLetterType),
+  [StoredValue.MAXIMISE]: QUERY_BOOLEAN,
+  [StoredValue.MEMBER]: QUERY_ID,
+  [StoredValue.MESSAGE]: QUERY_ID,
+  [StoredValue.REPLY_ALL]: QUERY_BOOLEAN,
+  [StoredValue.SECTOR]: QUERY_ID,
+  [StoredValue.SOURCE_PAGE]: QUERY_TEXT,
+  [StoredValue.TAB]: queryEnum(EmailComposerStepKey),
+  [StoredValue.THREAD]: QUERY_ID
+};
+
+const LINKED_PAGE_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CONFIGURATION]: QUERY_KEBAB,
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.TAB]: QUERY_KEBAB
+};
+
+function emailComposerQueryValue(queryParams: ParamMap, key: StoredValue): string | null {
+  return queryValueFrom(queryParams, key, EMAIL_COMPOSER_QUERY_SPECS[key]);
+}
 @Component({
   selector: "app-email-composer",
   styleUrls: ["./email-composer.sass"],
@@ -1572,7 +1614,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
   }
 
   private openingInboxReply(): boolean {
-    return !!this.session.inboxReplyContext || !!this.route.snapshot.queryParamMap.get(StoredValue.THREAD);
+    return !!this.session.inboxReplyContext || !!emailComposerQueryValue(this.route.snapshot.queryParamMap, StoredValue.THREAD);
   }
 
   protected composerHydrationTitle(): string {
@@ -1608,12 +1650,12 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     });
     this.loadComposerPrefs();
     void this.programme.applySavedFormatIfNeeded();
-    const openingComposition = this.route.snapshot.queryParamMap.get(StoredValue.DRAFT_ID)
-      || this.route.snapshot.queryParamMap.get(StoredValue.COPY_OF);
+    const openingComposition = emailComposerQueryValue(this.route.snapshot.queryParamMap, StoredValue.DRAFT_ID)
+      || emailComposerQueryValue(this.route.snapshot.queryParamMap, StoredValue.COPY_OF);
     this.pendingDraftLoad = !!openingComposition;
-    this.inboxReplyLoading = !!this.route.snapshot.queryParamMap.get(StoredValue.THREAD);
+    this.inboxReplyLoading = !!emailComposerQueryValue(this.route.snapshot.queryParamMap, StoredValue.THREAD);
     this.session.notify = this.notifierService.createAlertInstance(this.session.notifyTarget);
-    const existingBatchJobId = this.route.snapshot.queryParamMap.get(StoredValue.BATCH_SEND_JOB_ID);
+    const existingBatchJobId = emailComposerQueryValue(this.route.snapshot.queryParamMap, StoredValue.BATCH_SEND_JOB_ID);
     if (existingBatchJobId) {
       this.resumedBatchSend = true;
       this.batchSendJobId = existingBatchJobId;
@@ -1785,17 +1827,17 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
   }
 
   private async applyContextFromRoute(queryParams: ParamMap, pathParams: ParamMap): Promise<void> {
-    const draftId = queryParams.get(StoredValue.DRAFT_ID);
-    const slug = draftId ? null : queryParams.get(StoredValue.CONFIG_ID);
+    const draftId = emailComposerQueryValue(queryParams, StoredValue.DRAFT_ID);
+    const slug = draftId ? null : emailComposerQueryValue(queryParams, StoredValue.CONFIG_ID);
     this.forcedConfigSlug = slug;
     this.forcedConfigId = this.resolveConfigIdFromSlug(slug);
-    const memberParam = queryParams.get(StoredValue.MEMBER);
+    const memberParam = emailComposerQueryValue(queryParams, StoredValue.MEMBER);
     if (memberParam) {
       this.recipients.forcedMemberId = memberParam;
     }
-    const sourcePage = queryParams.get(StoredValue.SOURCE_PAGE);
-    const committeeFile = queryParams.get(StoredValue.COMMITTEE_FILE);
-    const eventQuery = queryParams.get(StoredValue.EVENT);
+    const sourcePage = emailComposerQueryValue(queryParams, StoredValue.SOURCE_PAGE);
+    const committeeFile = emailComposerQueryValue(queryParams, StoredValue.COMMITTEE_FILE);
+    const eventQuery = emailComposerQueryValue(queryParams, StoredValue.EVENT);
     const eventPath = pathParams.get(StoredValue.COMMITTEE_EVENT_ID);
     if (eventQuery && !committeeFile && !sourcePage) {
       this.session.state.context = {source: EmailComposerContextSource.GROUP_EVENT, groupEventId: eventQuery};
@@ -1827,18 +1869,18 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
         this.events.ensureGroupEventsFilter();
         await this.events.populateGroupEvents();
       }
-    } else if (queryParams.get(StoredValue.AUDIENCE)) {
+    } else if (emailComposerQueryValue(queryParams, StoredValue.AUDIENCE)) {
       this.session.state.context = {
         source: EmailComposerContextSource.VOLUNTEER,
         volunteerAudience: {
-          audienceType: queryParams.get(StoredValue.AUDIENCE) as VolunteerAudienceType,
-          localAuthorityCode: queryParams.get(StoredValue.AUTHORITY),
-          sectorCode: queryParams.get(StoredValue.SECTOR),
-          rightsOfWayGroupCode: queryParams.get(StoredValue.GROUP)
+          audienceType: emailComposerQueryValue(queryParams, StoredValue.AUDIENCE) as VolunteerAudienceType,
+          localAuthorityCode: emailComposerQueryValue(queryParams, StoredValue.AUTHORITY),
+          sectorCode: emailComposerQueryValue(queryParams, StoredValue.SECTOR),
+          rightsOfWayGroupCode: emailComposerQueryValue(queryParams, StoredValue.GROUP)
         }
       };
       this.session.state.eventInclusion = EventInclusionMode.NONE;
-      const letterSeed = volunteerLetterSeed(queryParams.get(StoredValue.LETTER));
+      const letterSeed = volunteerLetterSeed(emailComposerQueryValue(queryParams, StoredValue.LETTER));
       if (letterSeed) {
         this.session.state.subject = letterSeed.subject;
         this.session.state.introMarkdown = letterSeed.introMarkdown;
@@ -1871,6 +1913,16 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     }
   }
 
+  private volunteerCriteriaForParishes(criteria: VolunteerAudienceCriteria, parishes: VolunteerParish[]): VolunteerAudienceCriteria {
+    const codeFor = (code: string | null | undefined, candidates: string[]): string | null => code ? valueForKebab(code, candidates.filter(candidate => !!candidate)) ?? code : null;
+    return {
+      ...criteria,
+      localAuthorityCode: codeFor(criteria.localAuthorityCode, parishes.map(parish => parish.localAuthorityCode)),
+      sectorCode: codeFor(criteria.sectorCode, parishes.map(parish => parish.sectorCode)),
+      rightsOfWayGroupCode: codeFor(criteria.rightsOfWayGroupCode, parishes.map(parish => parish.rightsOfWayGroupCode))
+    };
+  }
+
   private async applyVolunteerAudience(): Promise<void> {
     const criteria = this.session.state.context?.volunteerAudience;
     if (criteria?.audienceType) {
@@ -1881,7 +1933,9 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
           this.externalRecipientService.list()
         ]);
         await this.recipientSources.ensureMembers(snapshot.assignments.map(assignment => assignment.supporterId).filter((id): id is string => !!id));
-        const audience = volunteerAudience(criteria, {
+        const resolvedCriteria = this.volunteerCriteriaForParishes(criteria, snapshot.parishes);
+        this.session.state.context = {...this.session.state.context, volunteerAudience: resolvedCriteria};
+        const audience = volunteerAudience(resolvedCriteria, {
           parishes: snapshot.parishes,
           assignments: snapshot.assignments,
           members: this.recipientSources.members(),
@@ -1910,8 +1964,8 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
   private pendingDraftLoad = false;
 
   private async applyCompositionFromRoute(queryParams: ParamMap): Promise<void> {
-    const draftId = queryParams.get(StoredValue.DRAFT_ID);
-    const copyOfId = queryParams.get(StoredValue.COPY_OF);
+    const draftId = emailComposerQueryValue(queryParams, StoredValue.DRAFT_ID);
+    const copyOfId = emailComposerQueryValue(queryParams, StoredValue.COPY_OF);
     const key = draftId ? `draft:${draftId}` : copyOfId ? `copy-of:${copyOfId}` : null;
     if (!(key === this.routeCompositionKey)) {
       this.routeCompositionKey = key;
@@ -2288,8 +2342,8 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       }
       this.recipients.applyDefaultListIfNeeded();
       this.recipients.syncRecipientAddressMode();
-      this.session.syncStateToUrl({
-        [StoredValue.EMAIL_TYPE]: kebabCase(RecipientMode.ENTIRE_LIST),
+      this.syncQueryValues({
+        [StoredValue.EMAIL_TYPE]: RecipientMode.ENTIRE_LIST,
         [StoredValue.LIST_ID]: this.session.state.selectedListId?.toString() ?? null,
         [StoredValue.PRE_FILTER]: null
       });
@@ -2333,11 +2387,11 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     if (previousMode !== mode) {
       this.recipients.syncRecipientAddressMode();
     }
-    this.session.syncStateToUrl({
+    this.syncQueryValues({
       [StoredValue.BRANDING]: mode,
       ...(mode === BrandingMode.UNBRANDED ? {[StoredValue.CONFIG_ID]: null} : {}),
       ...(clearRecipients ? {
-        [StoredValue.EMAIL_TYPE]: kebabCase(RecipientMode.SELECTED_MEMBERS),
+        [StoredValue.EMAIL_TYPE]: RecipientMode.SELECTED_MEMBERS,
         [StoredValue.LIST_ID]: null,
         [StoredValue.PRE_FILTER]: null
       } : {})
@@ -2384,16 +2438,16 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
 
   protected openSavedAddress(recipient: ComposerExternalRecipient): void {
     void this.router.navigate(["/", ...AdminMembersPath.VOLUNTEERS.split("/")], {
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.TAB]: VolunteerWorkspaceView.CONTACTS,
         [StoredValue.SEARCH]: recipient.email || null
-      }
+      }, LINKED_PAGE_QUERY_SPECS)
     });
   }
 
   protected openSavedAddressesAdmin(): void {
     void this.router.navigate(["/", ...AdminMembersPath.VOLUNTEERS.split("/")], {
-      queryParams: {[StoredValue.TAB]: VolunteerWorkspaceView.CONTACTS}
+      queryParams: encodedQueryParams({[StoredValue.TAB]: VolunteerWorkspaceView.CONTACTS}, LINKED_PAGE_QUERY_SPECS)
     });
   }
 
@@ -2418,9 +2472,9 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     }
 
   private applyUrlStateToComposer(queryParams: ParamMap): void {
-    this.composerSettingsOpen = queryParams.get(StoredValue.CONFIGURE) === "true";
-    const storedCompositionRoute = !!queryParams.get(StoredValue.DRAFT_ID) || !!queryParams.get(StoredValue.COPY_OF);
-    const branding = queryParams.get(StoredValue.BRANDING);
+    this.composerSettingsOpen = emailComposerQueryValue(queryParams, StoredValue.CONFIGURE) === "true";
+    const storedCompositionRoute = !!emailComposerQueryValue(queryParams, StoredValue.DRAFT_ID) || !!emailComposerQueryValue(queryParams, StoredValue.COPY_OF);
+    const branding = emailComposerQueryValue(queryParams, StoredValue.BRANDING);
     const storedBranding = this.uiActions.initialValueFor(StoredValue.BRANDING, BrandingMode.BRANDED);
     if (!storedCompositionRoute) {
       if (branding === BrandingMode.UNBRANDED && this.session.state.brandingMode !== BrandingMode.UNBRANDED) {
@@ -2433,21 +2487,21 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
         this.setBrandingMode(BrandingMode.BRANDED, true);
       }
     }
-    const emailType = queryParams.get(StoredValue.EMAIL_TYPE);
-    if (!storedCompositionRoute && emailType === kebabCase(RecipientMode.ENTIRE_LIST) && this.session.state.brandingMode !== BrandingMode.UNBRANDED && this.session.state.recipientMode !== RecipientMode.ENTIRE_LIST) {
+    const emailType = emailComposerQueryValue(queryParams, StoredValue.EMAIL_TYPE);
+    if (!storedCompositionRoute && emailType === RecipientMode.ENTIRE_LIST && this.session.state.brandingMode !== BrandingMode.UNBRANDED && this.session.state.recipientMode !== RecipientMode.ENTIRE_LIST) {
       this.session.state.recipientMode = RecipientMode.ENTIRE_LIST;
       this.session.state.sendingChannel = this.recipientResolution.sendingAsCampaign()
         ? SendingChannel.CAMPAIGN
         : SendingChannel.TRANSACTIONAL_BATCH;
       this.session.state.preFilterKey = null;
-    } else if (!storedCompositionRoute && emailType === kebabCase(RecipientMode.SELECTED_MEMBERS) && this.session.state.recipientMode !== RecipientMode.SELECTED_MEMBERS) {
+    } else if (!storedCompositionRoute && emailType === RecipientMode.SELECTED_MEMBERS && this.session.state.recipientMode !== RecipientMode.SELECTED_MEMBERS) {
       const keepEventOnList = this.session.state.context?.source === EmailComposerContextSource.GROUP_EVENT && !this.recipients.userPickedRecipientMode;
       if (!keepEventOnList) {
         this.session.state.recipientMode = RecipientMode.SELECTED_MEMBERS;
         this.session.state.sendingChannel = SendingChannel.TRANSACTIONAL_BATCH;
       }
     }
-    const listId = queryParams.get(StoredValue.LIST_ID);
+    const listId = emailComposerQueryValue(queryParams, StoredValue.LIST_ID);
     if (!storedCompositionRoute && listId) {
       const numeric = Number(listId);
       if (!Number.isNaN(numeric)) {
@@ -2460,7 +2514,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     } else if (!storedCompositionRoute && this.session.state.recipientMode === RecipientMode.ENTIRE_LIST) {
       this.recipients.applyDefaultListIfNeeded();
     }
-    const tab = queryParams.get(StoredValue.TAB);
+    const tab = emailComposerQueryValue(queryParams, StoredValue.TAB);
     if (tab) {
       const matchingStep = EMAIL_COMPOSER_STEPS.find(step => step.key === tab);
       if (matchingStep && matchingStep.key !== this.stepperActiveTab) {
@@ -2473,26 +2527,26 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
         this.maybeAutoRefreshPreview();
       }
     }
-    const preFilter = queryParams.get(StoredValue.PRE_FILTER);
+    const preFilter = emailComposerQueryValue(queryParams, StoredValue.PRE_FILTER);
     if (preFilter && values(MemberSelection).includes(preFilter as MemberSelection)) {
       this.session.state.preFilterKey = preFilter as MemberSelection;
     }
-    const eventInclusion = queryParams.get(StoredValue.EVENT_INCLUSION);
+    const eventInclusion = emailComposerQueryValue(queryParams, StoredValue.EVENT_INCLUSION);
     if (eventInclusion && values(EventInclusionMode).includes(eventInclusion as EventInclusionMode)) {
       this.session.state.eventInclusion = eventInclusion as EventInclusionMode;
       if (this.session.state.eventInclusion === EventInclusionMode.AUTO_INCLUDE) {
         this.events.ensureGroupEventsFilter();
       }
     }
-    const divider = queryParams.get(StoredValue.DIVIDER);
+    const divider = emailComposerQueryValue(queryParams, StoredValue.DIVIDER);
     if (divider && values(SectionDividerStyle).includes(divider as SectionDividerStyle)) {
       const style = divider as SectionDividerStyle;
       this.session.state.introDividerAfter = style;
       this.session.state.eventsDividerAfter = style;
       this.session.state.signoffDividerAfter = style;
     }
-    const dateFromMillis = queryParams.get(StoredValue.DATE_FROM);
-    const dateToMillis = queryParams.get(StoredValue.DATE_TO);
+    const dateFromMillis = emailComposerQueryValue(queryParams, StoredValue.DATE_FROM);
+    const dateToMillis = emailComposerQueryValue(queryParams, StoredValue.DATE_TO);
     if (this.session.state.groupEventsFilter && dateFromMillis) {
       const fromMillis = Number(dateFromMillis);
       if (!Number.isNaN(fromMillis)) {
@@ -2555,13 +2609,13 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
   }
 
   private async rebuildInboxReplyFromRoute(queryParams: ParamMap): Promise<void> {
-    const slug = queryParams.get(StoredValue.THREAD);
+    const slug = emailComposerQueryValue(queryParams, StoredValue.THREAD);
     if (slug && !this.session.inboxReplyContext) {
       this.inboxReplyLoading = true;
       try {
-        const forward = queryParams.get(StoredValue.FORWARD) === "true";
-        const replyAll = queryParams.get(StoredValue.REPLY_ALL) === "true";
-        const messageId = queryParams.get(StoredValue.MESSAGE);
+        const forward = emailComposerQueryValue(queryParams, StoredValue.FORWARD) === "true";
+        const replyAll = emailComposerQueryValue(queryParams, StoredValue.REPLY_ALL) === "true";
+        const messageId = emailComposerQueryValue(queryParams, StoredValue.MESSAGE);
         const threadMessages = replyAll || !messageId ? await this.inboxService.getThread(slug) : null;
         const threadId = threadMessages ? inboxThreadId(threadMessages.thread) : slug;
         const messages = threadMessages?.messages ?? [];
@@ -2845,11 +2899,11 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     }
     this.session.state.signoffRoles = this.validSignoffRolesFor(this.session.state.notificationConfig?.signOffRoles ?? []);
     this.recipients.applyRecipientDefaultsFrom(this.session.state.notificationConfig, !sameConfig && this.userPickedEmailType);
-    this.session.syncStateToUrl({
-      [StoredValue.CONFIG_ID]: this.configToSlug(this.session.state.notificationConfig),
+    this.syncQueryValues({
+      [StoredValue.CONFIG_ID]: this.configQueryValue(this.session.state.notificationConfig),
       [StoredValue.LIST_ID]: this.session.state.recipientMode === RecipientMode.ENTIRE_LIST ? this.session.state.selectedListId?.toString() ?? null : null,
       [StoredValue.PRE_FILTER]: this.session.state.recipientMode === RecipientMode.SELECTED_MEMBERS ? this.session.state.preFilterKey ?? null : null,
-      [StoredValue.EMAIL_TYPE]: kebabCase(this.session.state.recipientMode)
+      [StoredValue.EMAIL_TYPE]: this.session.state.recipientMode
     });
     if (this.rememberBranding && this.session.state.notificationConfig?.id) {
       this.uiActions.saveValueFor(StoredValue.COMPOSER_LAST_CONFIG, this.session.state.notificationConfig.id);
@@ -2943,7 +2997,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
 
   protected clearForcedMember(): void {
     this.recipients.forcedMemberId = null;
-    this.session.syncStateToUrl({[StoredValue.MEMBER]: null});
+    this.syncQueryValues({[StoredValue.MEMBER]: null});
   }
 
   protected postSendActionWarningVisible(): boolean {
@@ -3068,20 +3122,20 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     });
   }
 
-  private configToSlug(config: NotificationConfig | null): string | null {
-    if (!config) {
-      return null;
-    } else {
-      const text = config.subject?.text || config.id;
-      return text ? this.stringUtils.kebabCase(text) : null;
-    }
+  private configQueryValue(config: NotificationConfig | null): string | null {
+    return config ? config.subject?.text || config.id || null : null;
+  }
+
+  private configMatchesSlug(config: NotificationConfig, slug: string): boolean {
+    const text = this.configQueryValue(config);
+    return config.id === slug || (!!text && (kebabValue(text) === slug || this.stringUtils.kebabCase(text) === slug));
   }
 
   private resolveConfigIdFromSlug(slug: string | null): string | null {
     let resolved: string | null = null;
     if (slug) {
       const configs = this.recipientSources.mailMessagingConfig?.notificationConfigs ?? [];
-      const matched = configs.find(config => this.configToSlug(config) === slug || config.id === slug);
+      const matched = configs.find(config => this.configMatchesSlug(config, slug));
       if (matched) {
         resolved = matched.id ?? null;
       } else if (/^[a-f0-9]{24}$/i.test(slug)) {
@@ -3292,15 +3346,13 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     };
   }
 
-  private mailSettingsQueryParams(): Record<string, string> {
-    const params: Record<string, string> = {[StoredValue.TAB]: "email-configurations"};
+  private mailSettingsQueryParams(): Params {
     const config = this.session.state.notificationConfig;
-    if (config) {
-      const text = config.subject?.text || config.id;
-      if (text)
-        params[StoredValue.CONFIGURATION] = this.stringUtils.kebabCase(text);
-    }
-    return params;
+    const text = config ? config.subject?.text || config.id : null;
+    return encodedQueryParams({
+      [StoredValue.TAB]: "email-configurations",
+      [StoredValue.CONFIGURATION]: text || null
+    }, LINKED_PAGE_QUERY_SPECS);
   }
 
   protected isPlainError(error: ValidationError): error is string {
@@ -3643,7 +3695,11 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     }
   }
 
-  private setActiveStepperTab(key: EmailComposerStepKey, queryParams: Record<string, string | null | undefined> = {}): void {
+  private syncQueryValues(queryValues: QueryParamValues): Promise<boolean> {
+    return this.session.syncStateToUrl(queryValues, EMAIL_COMPOSER_QUERY_SPECS);
+  }
+
+  private setActiveStepperTab(key: EmailComposerStepKey, queryValues: QueryParamValues = {}): void {
     this.releaseComposerChangeDetection("step");
     this.stepperActiveTab = key;
     this.session.activeStep = key;
@@ -3652,7 +3708,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     } else {
       this.captureDefaultEventCards = false;
     }
-    this.session.syncStateToUrl({...queryParams, [StoredValue.TAB]: key});
+    void this.syncQueryValues({...queryValues, [StoredValue.TAB]: key});
   }
 
   stepHint(key: EmailComposerStepKey): string {
@@ -3729,7 +3785,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     const previous = [...this.routerHistory.pageHistory].reverse().find(url => this.pathOf(url) !== currentPath && !this.isComposerPath(url));
     if (previous) {
       void this.router.navigateByUrl(previous);
-    } else if (this.route.snapshot.queryParamMap.get(StoredValue.THREAD)) {
+    } else if (emailComposerQueryValue(this.route.snapshot.queryParamMap, StoredValue.THREAD)) {
       this.navigateToInbox();
     } else {
       void this.router.navigateByUrl("/" + (last(this.pageService.relativePages())?.href || ""));
@@ -3746,13 +3802,13 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
   }
 
   private navigateToInbox(): void {
-    const maximised = this.route.snapshot.queryParamMap.get(StoredValue.MAXIMISE) === "true";
-    const thread = this.route.snapshot.queryParamMap.get(StoredValue.THREAD);
+    const maximised = emailComposerQueryValue(this.route.snapshot.queryParamMap, StoredValue.MAXIMISE) === "true";
+    const thread = emailComposerQueryValue(this.route.snapshot.queryParamMap, StoredValue.THREAD);
     this.router.navigate(["/" + AdminPath.INBOX], {
-      queryParams: {
-        ...(thread ? {[StoredValue.THREAD]: thread} : {}),
-        ...(maximised ? {[StoredValue.MAXIMISE]: "true"} : {})
-      },
+      queryParams: encodedQueryParams({
+        [StoredValue.THREAD]: thread,
+        [StoredValue.MAXIMISE]: maximised ? true : null
+      }, EMAIL_COMPOSER_QUERY_SPECS),
       replaceUrl: true
     });
   }
@@ -3853,7 +3909,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
         this.sentEmailsPanelOpen = false;
         this.routeCompositionKey = `copy-of:${id}`;
         this.userPickedEmailType = !!this.session.state.notificationConfig?.id;
-        this.session.syncStateToUrl({[StoredValue.DRAFT_ID]: null, [StoredValue.COPY_OF]: id});
+        this.syncQueryValues({[StoredValue.DRAFT_ID]: null, [StoredValue.COPY_OF]: id});
         await this.rehydrateAfterLoad(selectedGroupEventIds);
         this.session.notify.success({title: "Loaded as template", message: "Edit and save as a new draft"});
       }
@@ -3870,7 +3926,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
 
   private setComposerSettingsOpen(open: boolean): void {
     this.composerSettingsOpen = open;
-    this.session.syncStateToUrl({[StoredValue.CONFIGURE]: open ? "true" : null});
+    this.syncQueryValues({[StoredValue.CONFIGURE]: open ? true : null});
   }
 
   protected saveMenuItems(): ButtonDropdownItem[] {
@@ -4022,7 +4078,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
         this.currentComposition = draft;
         this.userHasEditedComposer = false;
         this.routeCompositionKey = `draft:${draft.id}`;
-        this.session.syncStateToUrl({[StoredValue.DRAFT_ID]: draft.id, [StoredValue.COPY_OF]: null});
+        this.syncQueryValues({[StoredValue.DRAFT_ID]: draft.id, [StoredValue.COPY_OF]: null});
         await this.refreshDrafts();
         this.session.notify.success({
           title: this.composeShared ? "Draft saved and shared" : "Draft saved",
@@ -4056,14 +4112,10 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
   }
 
   protected restartComposerSession(): void {
-    const queryParams = this.route.snapshot.queryParamMap.keys.reduce((acc, key) => {
-      const value = this.route.snapshot.queryParamMap.get(key);
-      if (value) {
-        return {...acc, [key]: value};
-      } else {
-        return acc;
-      }
-    }, this.session.currentDraftId ? {[StoredValue.DRAFT_ID]: this.session.currentDraftId} : {} as Record<string, string>);
+    const queryParams = {
+      ...encodedQueryParams({[StoredValue.DRAFT_ID]: this.session.currentDraftId || null}, EMAIL_COMPOSER_QUERY_SPECS),
+      ...pickBy(this.route.snapshot.queryParams, value => !!value)
+    };
     const url = this.router.serializeUrl(this.router.createUrlTree(["/" + AdminPath.SEND_NOTIFICATION], {queryParams}));
     globalThis.location.assign(url);
   }
@@ -4106,12 +4158,12 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
         this.routeCompositionKey = `draft:${draft.id}`;
         this.userPickedEmailType = !!this.session.state.notificationConfig?.id;
         await this.rehydrateAfterLoad(selectedGroupEventIds);
-        this.session.syncStateToUrl({
+        this.syncQueryValues({
           [StoredValue.DRAFT_ID]: draft.id,
           [StoredValue.COPY_OF]: null,
-          [StoredValue.CONFIG_ID]: this.configToSlug(this.session.state.notificationConfig),
+          [StoredValue.CONFIG_ID]: this.configQueryValue(this.session.state.notificationConfig),
           [StoredValue.BRANDING]: this.session.state.brandingMode,
-          [StoredValue.EMAIL_TYPE]: kebabCase(this.session.state.recipientMode),
+          [StoredValue.EMAIL_TYPE]: this.session.state.recipientMode,
           [StoredValue.LIST_ID]: this.session.state.recipientMode === RecipientMode.ENTIRE_LIST
             ? this.session.state.selectedListId?.toString() ?? null
             : null
@@ -4276,7 +4328,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       this.session.currentDraftId = null;
       this.lastSavedAt = null;
       this.routeCompositionKey = null;
-      this.session.syncStateToUrl({[StoredValue.DRAFT_ID]: null});
+      this.syncQueryValues({[StoredValue.DRAFT_ID]: null});
     }
     await this.refreshDrafts();
     }
@@ -4340,7 +4392,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     if (config) {
       this.applyNotificationConfig(config);
     }
-    const tabParams: Record<string, string | null | undefined> = {
+    const tabParams: QueryParamValues = {
       [StoredValue.MEMBER]: null,
       [StoredValue.DRAFT_ID]: null,
       [StoredValue.COPY_OF]: null,
@@ -5064,13 +5116,13 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       startedAt: 0,
       entries: []
     };
-    await this.session.syncStateToUrl({[StoredValue.BATCH_SEND_JOB_ID]: start.jobId});
+    await this.syncQueryValues({[StoredValue.BATCH_SEND_JOB_ID]: start.jobId});
     this.pollBatchStatus(start.jobId);
   }
 
   private clearBatchProgress(): void {
     if (this.batchSendJobId) {
-      void this.session.syncStateToUrl({[StoredValue.BATCH_SEND_JOB_ID]: null});
+      void this.syncQueryValues({[StoredValue.BATCH_SEND_JOB_ID]: null});
     }
     this.pollSubscription?.unsubscribe();
     this.pollSubscription = null;

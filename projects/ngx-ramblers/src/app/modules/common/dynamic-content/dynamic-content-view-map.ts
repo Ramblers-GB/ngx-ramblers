@@ -35,11 +35,13 @@ import {
   TrackWithBounds
 } from "../../../models/map.model";
 import { MapDefaultsService } from "../../../services/maps/map-defaults.service";
-import { isArray, isUndefined, keys } from "es-toolkit/compat";
+import { isArray, isNil, isUndefined, keys, pickBy } from "es-toolkit/compat";
 import { guideEntriesFor, renumberedSteps, stepAfter } from "../../../functions/route-guide-edit";
 import { RouteGuideEditSession } from "../../../services/maps/route-guide-edit-session";
 import { markersOnTrack, trackOptions } from "../../../functions/route-directions";
 import { branchMarkers, composeRoute, routeBranches, viaFromQuery } from "../../../functions/route-branches";
+import { encodedQueryParams, QUERY_ID, queryValueFrom } from "../../../functions/query-params";
+import { ROUTE_FOLLOW_QUERY_SPECS } from "../../../functions/route-follow-link";
 import { MarkdownComponent } from "ngx-markdown";
 import { PageContentActionsService } from "../../../services/page-content-actions.service";
 import { StringUtilsService } from "../../../services/string-utils.service";
@@ -567,7 +569,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
   private zone = inject(NgZone);
   private activatedRoute = inject(ActivatedRoute);
   private uiActions = inject(UiActionsService);
-  private pendingStep: number | null = Number(this.activatedRoute.snapshot.queryParamMap.get(StoredValue.STEP)) || null;
+  private pendingStep: number | null = Number(queryValueFrom(this.activatedRoute.snapshot.queryParamMap, StoredValue.STEP, ROUTE_FOLLOW_QUERY_SPECS[StoredValue.STEP])) || null;
   private logger: Logger = inject(LoggerFactory).createLogger("DynamicContentViewMap", NgxLoggerLevel.ERROR);
   private walksConfigService = inject(WalksConfigService);
   private mapTiles = inject(MapTilesService);
@@ -610,7 +612,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
   protected tracks: RouteTrackOption[] = [];
   private allTrackPoints: RouteFollowPoint[] = [];
   protected branches: RouteBranch[] = [];
-  protected via: number[] = viaFromQuery(this.activatedRoute.snapshot.queryParamMap.get(StoredValue.VIA));
+  protected via: number[] = viaFromQuery(queryValueFrom(this.activatedRoute.snapshot.queryParamMap, StoredValue.VIA, QUERY_ID));
   private mainTrackPoints: RouteFollowPoint[] = [];
 
 
@@ -620,7 +622,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
     this.guideCache = null;
     this.activeMarker = null;
     this.cancelTravel();
-    void this.uiActions.updateQueryParameters({[StoredValue.VIA]: via.length > 0 ? via.join(",") : null, [StoredValue.STEP]: null});
+    void this.uiActions.updateQueryValues({[StoredValue.VIA]: via.length > 0 ? via.map(String) : null, [StoredValue.STEP]: null}, ROUTE_FOLLOW_QUERY_SPECS);
     this.loadingRoutes = true;
     void this.loadRoutes();
   }
@@ -628,7 +630,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
   get selectableTracks(): RouteTrackOption[] {
     return this.tracks.filter(track => track.selectable);
   }
-  protected selectedTrack = Number(this.activatedRoute.snapshot.queryParamMap.get(StoredValue.TRACK)) || 0;
+  protected selectedTrack = Number(queryValueFrom(this.activatedRoute.snapshot.queryParamMap, StoredValue.TRACK, ROUTE_FOLLOW_QUERY_SPECS[StoredValue.TRACK])) || 0;
   protected liveEditing = false;
   private editSession = inject(RouteGuideEditSession);
   protected saveState: RouteSaveState | null = null;
@@ -1554,7 +1556,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
     }
     if (!this.editing) {
       const position = entries.indexOf(entry);
-      void this.uiActions.updateQueryParameters({[StoredValue.STEP]: position >= 0 ? String(position + 1) : null});
+      void this.uiActions.updateQueryValues({[StoredValue.STEP]: position >= 0 ? position + 1 : null}, ROUTE_FOLLOW_QUERY_SPECS);
     }
   }
 
@@ -1922,7 +1924,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
       this.guideCache = null;
       this.activeMarker = null;
       this.cancelTravel();
-      void this.uiActions.updateQueryParameters({[StoredValue.TRACK]: index > 0 ? String(index) : null, [StoredValue.STEP]: null});
+      void this.uiActions.updateQueryValues({[StoredValue.TRACK]: index > 0 ? index : null, [StoredValue.STEP]: null}, ROUTE_FOLLOW_QUERY_SPECS);
       this.loadingRoutes = true;
       void this.loadRoutes().then(() => {
         if (this.mapRef && this.allTrackPoints.length > 1) {
@@ -1934,16 +1936,11 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
 
   openFollow(): void {
     const route = (this.row.map?.routes || []).find(item => item.visible !== false && item.gpxFile?.awsFileName);
-    const queryParams: Record<string, string> = {};
-    if (this.selectedTrack > 0) {
-      queryParams[StoredValue.TRACK] = String(this.selectedTrack);
-    }
-    if (this.pageContent?.path) {
-      queryParams.path = this.pageContent.path;
-    }
-    if (route?.id) {
-      queryParams.routeId = route.id;
-    }
+    const queryParams = pickBy(encodedQueryParams({
+      [StoredValue.TRACK]: this.selectedTrack > 0 ? this.selectedTrack : null,
+      [StoredValue.FOLLOW_PATH]: this.pageContent?.path || null,
+      [StoredValue.ROUTE_ID]: route?.id || null
+    }, ROUTE_FOLLOW_QUERY_SPECS), value => !isNil(value));
     void this.router.navigate(["/app/route"], {queryParams});
   }
 

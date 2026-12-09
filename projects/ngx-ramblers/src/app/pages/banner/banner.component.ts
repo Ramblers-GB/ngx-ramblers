@@ -55,6 +55,11 @@ import { BannerLogoAndTextLinesOutputComponent } from "./banner-logo-and-text-li
 import { FocalPointPickerComponent } from "../../modules/common/focal-point-picker/focal-point-picker";
 import { FocalPoint } from "../../models/image-cropper.model";
 import { StoredValue } from "../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_KEBAB, QueryParamSpecs, queryValueFrom } from "../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.BANNER]: QUERY_KEBAB
+};
 
 @Component({
     selector: "app-banner",
@@ -837,7 +842,7 @@ export class BannerComponent implements OnInit, OnDestroy {
     if (slug) {
       this.router.navigate([], {
         relativeTo: this.activatedRoute,
-        queryParams: {[StoredValue.BANNER]: slug},
+        queryParams: encodedQueryParams({[StoredValue.BANNER]: slug}, QUERY_SPECS),
         queryParamsHandling: "merge"
       });
     }
@@ -920,7 +925,7 @@ export class BannerComponent implements OnInit, OnDestroy {
   };
 
   private syncBannerSelectionFromUrl() {
-    const slug = this.activatedRoute.snapshot.queryParams[StoredValue.BANNER];
+    const slug = queryValueFrom(this.activatedRoute.snapshot.queryParamMap, StoredValue.BANNER, QUERY_SPECS[StoredValue.BANNER]);
     if (!slug || !this.banners?.length) {
       return false;
     }

@@ -15,6 +15,12 @@ import { WalkEditComponent } from "../walk-edit/walk-edit.component";
 import { ExtendedGroupEvent } from "../../../models/group-event.model";
 import { EventDefaultsService } from "../../../services/event-defaults.service";
 import { StoredValue } from "../../../models/ui-actions.model";
+import { queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { values } from "es-toolkit/compat";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.AS]: queryEnum(values(WalksReferenceService.walkAccessModes).map(mode => mode.caption))
+};
 
 @Component({
   selector: "app-walk-edit-full-page",
@@ -69,7 +75,7 @@ export class WalkEditFullPageComponent implements OnInit, OnDestroy {
             this.logger.info("found walk", walk);
             this.eventDefaultsService.migrateOldWalkData(walk);
             this.displayedWalk = this.display.toDisplayedWalk(walk);
-            const requestedMode = this.route.snapshot.queryParamMap.get(StoredValue.AS);
+            const requestedMode = queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.AS, QUERY_SPECS[StoredValue.AS]);
             if (requestedMode === WalksReferenceService.walkAccessModes.edit.caption && this.displayedWalk?.walkAccessMode?.walkWritable) {
               this.displayedWalk.walkAccessMode = {...WalksReferenceService.walkAccessModes.edit, walkWritable: true};
             }

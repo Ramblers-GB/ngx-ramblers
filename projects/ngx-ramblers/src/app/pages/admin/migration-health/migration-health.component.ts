@@ -1,6 +1,6 @@
 import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
+import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 import { friendlyDuration } from "../../../functions/durations";
-import { UiActionsService } from "../../../services/ui-actions.service";
 import { ChangeDetectorRef, Component, inject, OnInit, OnDestroy } from "@angular/core";
 import {
   faCheckCircle,
@@ -47,6 +47,11 @@ import {SortableTableComponent} from "../../../modules/common/sortable-table/sor
 import {SortableTableCellDirective} from "../../../modules/common/sortable-table/sortable-table-cell.directive";
 import {SortableTableAlignment, SortableTableColumn, SortableTableSortState} from "../../../modules/common/sortable-table/sortable-table.model";
 import {DisplayDateAndTimePipe} from "../../../pipes/display-date-and-time.pipe";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.SORT]: queryEnum(HealthSortColumn),
+  [StoredValue.SORT_ORDER]: QUERY_KEBAB
+};
 
 @Component({
   selector: "app-migration-health",
@@ -399,7 +404,6 @@ export class MigrationHealthComponent implements OnInit, OnDestroy {
   private changeDetector = inject(ChangeDetectorRef);
   private crossEnvironmentHealthService = inject(CrossEnvironmentHealthService);
   private router = inject(Router);
-  private readonly uiActions = inject(UiActionsService);
   private activatedRoute = inject(ActivatedRoute);
 
   faCheckCircle = faCheckCircle;
@@ -440,9 +444,10 @@ export class MigrationHealthComponent implements OnInit, OnDestroy {
   environmentRows: EnvironmentHealthRow[] = [];
 
   ngOnInit() {
-    const sort = this.activatedRoute.snapshot.queryParams[StoredValue.SORT];
-    this.sortColumn = this.uiActions.queryValueForAlias(sort, values(HealthSortColumn)) as HealthSortColumn || HealthSortColumn.STATUS;
-    this.sortDirection = sortDirectionFromParam(this.activatedRoute.snapshot.queryParams[StoredValue.SORT_ORDER], ASCENDING);
+    const params = this.activatedRoute.snapshot.queryParams;
+    const sort = queryValueFrom(params, StoredValue.SORT, QUERY_SPECS[StoredValue.SORT]) as HealthSortColumn;
+    this.sortColumn = values(HealthSortColumn).includes(sort) ? sort : HealthSortColumn.STATUS;
+    this.sortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.SORT_ORDER, QUERY_SPECS[StoredValue.SORT_ORDER]), ASCENDING);
     this.refresh();
   }
 
@@ -567,7 +572,7 @@ export class MigrationHealthComponent implements OnInit, OnDestroy {
     this.sortColumn = sort.key as HealthSortColumn;
     this.sortDirection = sort.direction;
     this.router.navigate([], {
-      queryParams: {[StoredValue.SORT]: this.uiActions.queryValueAliasFor(sort.key), [StoredValue.SORT_ORDER]: sortDirectionParam(sort.direction)},
+      queryParams: encodedQueryParams({[StoredValue.SORT]: sort.key, [StoredValue.SORT_ORDER]: sortDirectionParam(sort.direction)}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }

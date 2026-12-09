@@ -25,6 +25,13 @@ import { kebabCase } from "es-toolkit/compat";
 import { AdminPath } from "../../../models/admin-route-paths.model";
 import { MailSettingsTab } from "../../../models/mail.model";
 import { SecretInputComponent } from "../../../modules/common/secret-input/secret-input.component";
+import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.MAIL_CLIENT_CREDENTIAL_SORT]: queryEnum(MailClientCredentialColumn),
+  [StoredValue.MAIL_CLIENT_CREDENTIAL_SORT_ORDER]: QUERY_KEBAB
+};
 
 @Component({
   selector: "app-mail-client-passwords",
@@ -124,9 +131,9 @@ export class MailClientPasswordsComponent implements OnInit, OnDestroy {
   ];
 
   ngOnInit(): void {
-    this.subscriptions.push(this.route.queryParams.subscribe(params => {
-      this.sortKey = params[StoredValue.MAIL_CLIENT_CREDENTIAL_SORT] || MailClientCredentialColumn.CREATED_AT;
-      this.sortDirection = params[StoredValue.MAIL_CLIENT_CREDENTIAL_SORT_ORDER] || DESCENDING;
+    this.subscriptions.push(this.route.queryParamMap.subscribe(params => {
+      this.sortKey = queryValueFrom(params, StoredValue.MAIL_CLIENT_CREDENTIAL_SORT, QUERY_SPECS[StoredValue.MAIL_CLIENT_CREDENTIAL_SORT]) || MailClientCredentialColumn.CREATED_AT;
+      this.sortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.MAIL_CLIENT_CREDENTIAL_SORT_ORDER, QUERY_SPECS[StoredValue.MAIL_CLIENT_CREDENTIAL_SORT_ORDER]), DESCENDING);
     }));
     this.refresh();
   }
@@ -175,10 +182,10 @@ export class MailClientPasswordsComponent implements OnInit, OnDestroy {
     this.sortDirection = state.direction || DESCENDING;
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.MAIL_CLIENT_CREDENTIAL_SORT]: this.sortKey,
-        [StoredValue.MAIL_CLIENT_CREDENTIAL_SORT_ORDER]: this.sortDirection
-      },
+        [StoredValue.MAIL_CLIENT_CREDENTIAL_SORT_ORDER]: sortDirectionParam(this.sortDirection)
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }

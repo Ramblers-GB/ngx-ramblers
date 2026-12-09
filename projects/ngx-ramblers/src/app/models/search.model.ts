@@ -3,6 +3,7 @@ import { FilterCriteria } from "./api-request.model";
 import { StoredValue } from "./ui-actions.model";
 import { SortDirection } from "./sort.model";
 import { DateTime } from "luxon";
+import { QueryValue, QueryValueSpec } from "./query-value.model";
 
 export enum LocationMethod {
   NONE = "none",
@@ -156,6 +157,11 @@ export enum AdvancedSearchFieldType {
   ARRAY = "array",
   BOOLEAN = "boolean",
   STRING = "string"
+}
+
+export interface AdvancedCriteriaQuery {
+  values: Record<string, QueryValue | number | boolean | null>;
+  specs: Record<string, QueryValueSpec>;
 }
 
 export interface AdvancedSearchCriteriaField {

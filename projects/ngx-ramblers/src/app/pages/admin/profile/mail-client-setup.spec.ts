@@ -91,7 +91,7 @@ describe("mail client setup instructions", () => {
     ["mail-setup-email", "mail-setup-imap-user", "mail-setup-smtp-user"].forEach(id => {
       expect(fixture.nativeElement.querySelector(`input[id='${id}']`).value).toBe(settings.allowedFromAddresses[1]);
     });
-    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({queryParams: {[StoredValue.MAIL_CLIENT_ADDRESS]: settings.allowedFromAddresses[1]}, queryParamsHandling: "merge"}));
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({queryParams: {[StoredValue.MAIL_CLIENT_ADDRESS]: "secretary-group-example-org-uk"}, queryParamsHandling: "merge"}));
   });
 
   it("copies the selected address, servers and generated password as labelled lines", async () => {

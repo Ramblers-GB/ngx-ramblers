@@ -17,6 +17,11 @@ import { BroadcastService } from "../../../services/broadcast-service";
 import { NamedEventType } from "../../../models/broadcast.model";
 import { WalkAlbumWorkflow } from "./walk-album-workflow";
 import { AlbumDraftsAlert } from "./album-drafts-alert";
+import { encodedQueryParams, QUERY_BOOLEAN, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ALBUM_WORKFLOW]: QUERY_BOOLEAN
+};
 
 @Component({
   selector: "app-dynamic-content-view-photo-drop-box",
@@ -75,7 +80,7 @@ export class DynamicContentViewPhotoDropBox implements OnInit, OnDestroy {
     this.subscriptions.push(this.broadcastService.on(NamedEventType.MEMBER_LOGOUT_COMPLETE, () => this.refresh()));
     this.subscriptions.push(this.walksConfigService.events().subscribe(() => this.refresh()));
     this.subscriptions.push(this.activatedRoute.queryParamMap.subscribe(params => {
-      this.reviewRequested = params.get(StoredValue.ALBUM_WORKFLOW) === "1";
+      this.reviewRequested = queryValueFrom(params, StoredValue.ALBUM_WORKFLOW, QUERY_SPECS[StoredValue.ALBUM_WORKFLOW]) === "true";
       this.refreshReviewState();
     }));
     await this.walksConfigService.walksConfigLoaded();
@@ -93,7 +98,7 @@ export class DynamicContentViewPhotoDropBox implements OnInit, OnDestroy {
   openReview(): void {
     void this.router.navigate([], {
       relativeTo: this.activatedRoute,
-      queryParams: {[StoredValue.ALBUM_WORKFLOW]: "1"},
+      queryParams: encodedQueryParams({[StoredValue.ALBUM_WORKFLOW]: true}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }

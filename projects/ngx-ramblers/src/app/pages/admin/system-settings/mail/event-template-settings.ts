@@ -11,6 +11,12 @@ import {EventTemplateService} from "../../../../services/mail/event-template.ser
 import {EventTemplatePreviewComponent} from "./event-template-preview";
 import {StringUtilsService} from "../../../../services/string-utils.service";
 import {UiActionsService} from "../../../../services/ui-actions.service";
+import {QUERY_KEBAB, QueryParamSpecs} from "../../../../functions/query-params";
+import {valueForKebab} from "../../../../functions/query-value-codec";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.EVENT_FORMAT]: QUERY_KEBAB
+};
 
 @Component({
   selector: "app-event-template-settings",
@@ -79,7 +85,7 @@ export class EventTemplateSettingsComponent implements OnInit {
   protected readonly faSpinner = faSpinner;
 
   async ngOnInit(): Promise<void> {
-    const requested = this.uiActions.queryParameter(StoredValue.EVENT_FORMAT);
+    const requested = this.uiActions.queryValue(StoredValue.EVENT_FORMAT, QUERY_SPECS[StoredValue.EVENT_FORMAT]);
     this.available = this.templates.suppliedFormats();
     this.selectedPath = this.pathForRequestedFormat(requested) || this.available[0]?.path || "";
     this.select(false);
@@ -152,11 +158,11 @@ export class EventTemplateSettingsComponent implements OnInit {
 
   private rememberSelection(): void {
     const format = this.stringUtils.lastItemFrom(this.selectedPath);
-    void this.uiActions.updateQueryParameter(StoredValue.EVENT_FORMAT, format ? this.uiActions.queryValueAliasFor(format) : null);
+    void this.uiActions.updateQueryValues({[StoredValue.EVENT_FORMAT]: format || null}, QUERY_SPECS);
   }
 
   private pathForRequestedFormat(requested: string | null): string {
-    const format = this.uiActions.queryValueForAlias(requested, this.available.map(template => this.stringUtils.lastItemFrom(template.path)));
+    const format = requested ? valueForKebab(requested, this.available.map(template => this.stringUtils.lastItemFrom(template.path))) : null;
     return this.available.find(template => this.stringUtils.lastItemFrom(template.path) === format)?.path || "";
   }
 }

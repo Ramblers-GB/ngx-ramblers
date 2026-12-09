@@ -11,6 +11,14 @@ import { ContentTextEditor } from "../../../modules/common/tiptap-editor/content
 import { ImageListSelectorComponent } from "../carousel-selector/image-list-selector";
 import { ImageListEditComponent } from "../image-list-edit/image-list-edit";
 import { AdminContentPath } from "../../../models/admin-route-paths.model";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_KEBAB, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { valueForKebab } from "../../../functions/query-value-codec";
+import { ContentMetadataService } from "../../../services/content-metadata.service";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ADD_PHOTOS]: QUERY_BOOLEAN,
+  [StoredValue.CAROUSEL]: QUERY_KEBAB
+};
 
 @Component({
     selector: "app-list-edit-page",
@@ -35,14 +43,15 @@ export class ImageListEditPageComponent implements OnInit, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("ImageListEditPageComponent", NgxLoggerLevel.ERROR);
   private activatedRoute = inject(ActivatedRoute);
   private urlService = inject(UrlService);
+  private contentMetadataService = inject(ContentMetadataService);
   public editing = this.urlService.lastPathSegment() !== "carousel-editor";
   private subscriptions: Subscription[] = [];
   @Input()
   name: string;
 
   ngOnInit() {
-    this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      const carousel = params[StoredValue.CAROUSEL];
+    this.subscriptions.push(this.activatedRoute.queryParams.subscribe(async params => {
+      const carousel = await this.carouselName(queryValueFrom(params, StoredValue.CAROUSEL, QUERY_SPECS[StoredValue.CAROUSEL]));
       if (carousel) {
         this.name = carousel;
       }
@@ -52,14 +61,28 @@ export class ImageListEditPageComponent implements OnInit, OnDestroy {
 
   }
 
+  private async carouselName(value: string | null): Promise<string | null> {
+    if (value) {
+      const albumNames: string[] = await this.contentMetadataService.albumCatalogue()
+        .then(items => items.map(item => item.name))
+        .catch(error => {
+          this.logger.error("albumCatalogue failed:", error);
+          return [];
+        });
+      return valueForKebab(value, albumNames) ?? value;
+    } else {
+      return null;
+    }
+  }
+
   ngOnDestroy(): void {
     this.subscriptions.forEach(subscription => subscription.unsubscribe());
   }
 
   backToEditorHome() {
-    this.urlService.navigateUnconditionallyTo(AdminContentPath.CAROUSEL_EDITOR.split("/"), {
+    this.urlService.navigateUnconditionallyTo(AdminContentPath.CAROUSEL_EDITOR.split("/"), encodedQueryParams({
       [StoredValue.CAROUSEL]: null,
       [StoredValue.ADD_PHOTOS]: null
-    }, "");
+    }, QUERY_SPECS), "");
   }
 }

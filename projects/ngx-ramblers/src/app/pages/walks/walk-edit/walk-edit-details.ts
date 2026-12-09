@@ -12,6 +12,8 @@ import { LocationDetails } from "../../../models/ramblers-walks-manager.model";
 import { WalkDisplayService } from "../walk-display.service";
 import { AlertInstance } from "../../../services/notifier.service";
 import { cloneDeep, isEmpty, isNumber, isString, values } from "es-toolkit/compat";
+import { encodedQueryParams } from "../../../functions/query-params";
+import { ROUTE_FOLLOW_QUERY_SPECS } from "../../../functions/route-follow-link";
 import { coerceBooleanProperty } from "@angular/cdk/coercion";
 import { enumValueForKey } from "../../../functions/enums";
 import { JsonPipe } from "@angular/common";
@@ -733,7 +735,7 @@ export class WalkEditDetailsComponent implements OnInit, AfterViewInit, OnDestro
     if (slug && this.canOpenFollowEditor) {
       this.display.rememberFollowReturnUrl();
       void this.router.navigate(["/" + AppPath.ROOT + "/" + AppPath.ROUTE], {
-        queryParams: {[StoredValue.WALK_ID]: slug, [StoredValue.EDIT_ROUTE]: "true"}
+        queryParams: encodedQueryParams({[StoredValue.WALK_ID]: slug, [StoredValue.EDIT_ROUTE]: true}, ROUTE_FOLLOW_QUERY_SPECS)
       });
     }
   }

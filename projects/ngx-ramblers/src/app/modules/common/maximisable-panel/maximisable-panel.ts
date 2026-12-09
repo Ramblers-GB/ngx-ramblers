@@ -7,6 +7,8 @@ import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { SiteLogoComponent } from "../site-logo/site-logo";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { MaximisablePanelService } from "../../../services/maximisable-panel.service";
+import { MAXIMISE_QUERY_SPECS } from "../../../models/map.model";
+import { encodedQueryParams, queryValueFrom } from "../../../functions/query-params";
 
 @Component({
   selector: "app-maximisable-panel",
@@ -96,7 +98,7 @@ export class MaximisablePanelComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.subscriptions.push(this.route.queryParamMap.subscribe((paramMap: ParamMap) => {
-      this.setMaximised(paramMap.get(this.maximiseQueryParam) === "true");
+      this.setMaximised(queryValueFrom(paramMap, this.maximiseQueryParam, MAXIMISE_QUERY_SPECS[this.maximiseQueryParam]) === "true");
     }));
   }
 
@@ -109,7 +111,7 @@ export class MaximisablePanelComponent implements OnInit, OnDestroy {
     this.setMaximised(!this.maximised);
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {[this.maximiseQueryParam]: this.maximised ? "true" : null},
+      queryParams: encodedQueryParams({[this.maximiseQueryParam]: this.maximised ? true : null}, MAXIMISE_QUERY_SPECS),
       queryParamsHandling: "merge",
       replaceUrl: true
     });

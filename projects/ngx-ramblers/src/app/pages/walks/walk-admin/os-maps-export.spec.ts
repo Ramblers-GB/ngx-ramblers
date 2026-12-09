@@ -1,7 +1,7 @@
 import { MemberLoginService } from "../../../services/member/member-login.service";
 import { RouteNearbyService } from "../../../services/maps/route-nearby.service";
 import { TestBed } from "@angular/core/testing";
-import { ActivatedRoute, Router } from "@angular/router";
+import { ActivatedRoute, convertToParamMap, Params, Router } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { of } from "rxjs";
 import { OsMapsExportPage } from "./os-maps-export";
@@ -78,7 +78,7 @@ describe("OS Maps export job reconnection", () => {
       {provide: OsMapsRouteListCacheService, useValue: listCache},
       {provide: RouteListPreferencesService, useValue: listPreferences},
       {provide: LoggerFactory, useValue: {createLogger: () => ({error: vi.fn()})}},
-      {provide: ActivatedRoute, useValue: {snapshot: {queryParams: {}}}},
+      {provide: ActivatedRoute, useValue: {snapshot: {queryParams: {} as Params, get queryParamMap() { return convertToParamMap(this.queryParams); }}}},
       {provide: SystemConfigService, useValue: {osMapsLoginConfigured: () => true, events: () => of(null)}},
       {provide: StringUtilsService, useValue: {kebabCase: (value: string) => value, pluraliseWithCount: () => "1 GPX file"}},
       {provide: RamblersUploadAuditService, useValue: {all: async () => ({response: []})}},
@@ -86,7 +86,7 @@ describe("OS Maps export job reconnection", () => {
       ...[DistanceValidationService, DateUtilsService, UiActionsService, UrlService, WalkDisplayService, Router]
         .map(provide => ({provide, useValue: {}}))
     ]});
-    TestBed.overrideProvider(UiActionsService, {useValue: {updateQueryParameters: vi.fn(), initialValueFor: () => null}});
+    TestBed.overrideProvider(UiActionsService, {useValue: {updateQueryValues: vi.fn(), initialValueFor: () => null}});
     TestBed.overrideProvider(DateUtilsService, {useValue: {asString: () => "04 Oct 2026 20:57"}});
     state.page = TestBed.runInInjectionContext(() => new OsMapsExportPage());
     state.page.ngOnInit();
@@ -360,11 +360,11 @@ describe("OS Maps export job reconnection", () => {
     await state.page.chooseNearby();
     expect(origin).toHaveBeenCalledOnce();
     expect(service.listing).toHaveBeenLastCalledWith(OsMapsAccountScope.GROUP, expect.objectContaining({nearby: true, latitude: 51, longitude: 1}));
-    expect(TestBed.inject(UiActionsService).updateQueryParameters).toHaveBeenLastCalledWith(expect.objectContaining({
+    expect(TestBed.inject(UiActionsService).updateQueryValues).toHaveBeenLastCalledWith(expect.objectContaining({
       [StoredValue.NEARBY_PLACE]: null,
       [StoredValue.PROXIMITY_LAT]: "51",
       [StoredValue.PROXIMITY_LNG]: "1"
-    }));
+    }), expect.anything());
   });
 
   it("uses fresh GPS coordinates after clearing a searched place", async () => {

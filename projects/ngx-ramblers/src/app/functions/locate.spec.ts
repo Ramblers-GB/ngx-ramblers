@@ -1,26 +1,61 @@
-import { coordinateValue, googleDrivingDirectionsUrl, googleMapsPlaceUrl, directionsLinks, formattedUkPostcode, locatePagePath, locateParentPath, locateSuggestionFor, osMapsUrl, wazeEmbedUrl, locationLabel, savedPointName, withoutTrailingPostcode } from "./locate";
+import { convertToParamMap } from "@angular/router";
+import { coordinateValue, decodedLocatePoints, encodedLocatePoints, gridRefFromQuery, postcodeFromQuery, googleDrivingDirectionsUrl, googleMapsPlaceUrl, directionsLinks, formattedUkPostcode, locatePagePath, locateParentPath, locateSuggestionFor, osMapsUrl, wazeEmbedUrl, locationLabel, savedPointName, withoutTrailingPostcode } from "./locate";
 import { DirectionsApp } from "../models/locate.model";
+import { StoredValue } from "../models/ui-actions.model";
 import { AppInstallPlatform } from "../models/route-follow.model";
 
 describe("locate links", () => {
   it("builds the Locate page beneath the page it was opened from", () => {
-    expect(locatePagePath({gridRef: "TR 24300 57600"}, "/walks/hythe-21")).toBe("/walks/hythe-21/locate?gridRef=TR2430057600");
-    expect(locatePagePath({postcode: "CT3 1NE", zoom: 12, provider: "google-maps"}, "/walks/")).toBe("/walks/locate?postcode=CT3%201NE&map-zoom=12&map-provider=google-maps");
-    expect(locatePagePath({postcode: "CT3 1NE", lat: 51.5012345, lon: -0.1023456}, "/walks")).toBe("/walks/locate?lat=51.5012345&lon=-0.1023456&postcode=CT3%201NE");
+    expect(locatePagePath({gridRef: "TR 24300 57600"}, "/walks/hythe-21")).toBe("/walks/hythe-21/locate?grid-ref=tr2430057600");
+    expect(locatePagePath({postcode: "CT3 1NE", zoom: 12, provider: "google-maps"}, "/walks/")).toBe("/walks/locate?postcode=ct3-1ne&map-zoom=12&map-provider=google-maps");
+    expect(locatePagePath({postcode: "CT3 1NE", lat: 51.5012345, lon: -0.1023456}, "/walks")).toBe("/walks/locate?lat=51.5012345&lon=-0.1023456&postcode=ct3-1ne");
     expect(locatePagePath({})).toBe("/locate");
   });
 
   it("does not nest a Locate page inside another Locate page", () => {
-    expect(locatePagePath({gridRef: "TR2430057600"}, "/walks/hythe-21/locate")).toBe("/walks/hythe-21/locate?gridRef=TR2430057600");
+    expect(locatePagePath({gridRef: "TR2430057600"}, "/walks/hythe-21/locate")).toBe("/walks/hythe-21/locate?grid-ref=tr2430057600");
     expect(locateParentPath("/walks/hythe-21/locate")).toBe("/walks/hythe-21");
     expect(locateParentPath("/walks/hythe-21")).toBe("/walks/hythe-21");
   });
 
   it("recognises grid references, postcodes and map words typed into search", () => {
-    expect(locateSuggestionFor("tr 243 576")).toEqual({label: "Show grid reference TR243576 on the map", queryParams: {gridRef: "TR243576"}});
-    expect(locateSuggestionFor("ct3 1ne")).toEqual({label: "Show postcode CT3 1NE on the map", queryParams: {postcode: "CT3 1NE"}});
+    expect(locateSuggestionFor("tr 243 576")).toEqual({label: "Show grid reference TR243576 on the map", queryParams: {"grid-ref": "tr243576"}});
+    expect(locateSuggestionFor("ct3 1ne")).toEqual({label: "Show postcode CT3 1NE on the map", queryParams: {postcode: "ct3-1ne"}});
     expect(locateSuggestionFor("where is the start")).toEqual({label: "Locate a place on the map", queryParams: {}});
     expect(locateSuggestionFor("Wingham walk")).toBeNull();
+  });
+
+  it("reads grid references and postcodes from new and old links", () => {
+    expect(gridRefFromQuery(convertToParamMap({"grid-ref": "tr2430057600"}))).toBe("TR2430057600");
+    expect(gridRefFromQuery(convertToParamMap({gridRef: "TR2430057600"}))).toBe("TR2430057600");
+    expect(postcodeFromQuery(convertToParamMap({postcode: "ct3-1ne"}), StoredValue.POSTCODE)).toBe("CT3 1NE");
+    expect(postcodeFromQuery(convertToParamMap({postcode: "CT3 1NE"}), StoredValue.POSTCODE)).toBe("CT3 1NE");
+    expect(postcodeFromQuery(convertToParamMap({}), StoredValue.POSTCODE)).toBeNull();
+  });
+
+  it("writes saved pins as a kebab list and reads them back exactly", () => {
+    const points = [
+      {latitude: 51.5012345, longitude: -0.1023456, name: "Meeting point", number: 1},
+      {latitude: -33.8, longitude: 151.2, name: "Postcode ct3 1ne", number: 2},
+      {latitude: 51, longitude: 0, name: "", number: 12}
+    ];
+    const encoded = encodedLocatePoints(points);
+    expect(encoded).toBe("n51p5012345-w0p1023456-1-meeting-point--s33p8-e151p2-2-postcode-ct3-1ne--n51-e0-12");
+    expect(decodedLocatePoints(encoded)).toEqual(points);
+    expect(encodedLocatePoints([])).toBeNull();
+  });
+
+  it("writes pin names as kebab words", () => {
+    expect(encodedLocatePoints([{latitude: 51.2, longitude: 1.1, name: "Car Park (North)", number: 3}])).toBe("n51p2-e1p1-3-car-park-north");
+  });
+
+  it("still reads saved pins from old JSON links", () => {
+    expect(decodedLocatePoints(JSON.stringify([[51.5, -0.1, "Meeting point", 1], [51.6, -0.2, "Postcode CT3 1NE"]]))).toEqual([
+      {latitude: 51.5, longitude: -0.1, name: "Meeting point", number: 1},
+      {latitude: 51.6, longitude: -0.2, name: "Postcode CT3 1NE", number: 2}
+    ]);
+    expect(decodedLocatePoints("not-a-point")).toEqual([]);
+    expect(decodedLocatePoints(null)).toEqual([]);
   });
 
   it("offers Apple Maps only on iPhone and iPad, and Waze's web directions elsewhere", () => {

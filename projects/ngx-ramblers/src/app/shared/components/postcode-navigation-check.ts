@@ -8,7 +8,7 @@ import { AlertPanelVariant } from "../../models/alert-panel.model";
 import { PostcodeNavigationCheck, PostcodeNavigationStatus, PostcodeRoadCheckStatus } from "../../models/postcode-navigation.model";
 import { StoredValue } from "../../models/ui-actions.model";
 import { DistanceUnit } from "../../models/walk.model";
-import { locatePagePath } from "../../functions/locate";
+import { encodedLocatePoints, locatePageUrl } from "../../functions/locate";
 import { AlertPanelComponent } from "../../modules/common/alert-panel/alert-panel";
 import { MemberLoginService } from "../../services/member/member-login.service";
 import { PostcodeNavigationService } from "../../services/maps/postcode-navigation.service";
@@ -145,16 +145,15 @@ export class PostcodeNavigationCheckComponent implements OnInit, OnChanges, OnDe
   get comparisonUrl(): string | null {
     const point = this.result?.postcodePoint;
     const location = this.result?.location;
-    const query = point && location && this.warning ? new URLSearchParams({
-      [StoredValue.LAT]: String(location.latitude),
-      [StoredValue.LON]: String(location.longitude),
+    return point && location && this.warning ? locatePageUrl({
+      [StoredValue.LAT]: location.latitude,
+      [StoredValue.LON]: location.longitude,
       [StoredValue.POSTCODE]: this.result.postcode,
-      [StoredValue.LOCATE_MAXIMISE]: "true",
-      [StoredValue.LOCATE_POINTS]: JSON.stringify([
-        [location.latitude, location.longitude, "Meeting point", 1],
-        [point.lat, point.lng, `Postcode ${this.result.postcode}`, 2]
+      [StoredValue.LOCATE_MAXIMISE]: true,
+      [StoredValue.LOCATE_POINTS]: encodedLocatePoints([
+        {latitude: location.latitude, longitude: location.longitude, name: "Meeting point", number: 1},
+        {latitude: point.lat, longitude: point.lng, name: `Postcode ${this.result.postcode}`, number: 2}
       ])
-    }).toString() : null;
-    return query ? `${locatePagePath({})}?${query}` : null;
+    }) : null;
   }
 }

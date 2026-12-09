@@ -10,6 +10,7 @@ import { DateUtilsService } from "../../../../services/date-utils.service";
 import { AlertInstance, NotifierService } from "../../../../services/notifier.service";
 import { AlertTarget } from "../../../../models/alert-target.model";
 import { StoredValue } from "../../../../models/ui-actions.model";
+import { QUERY_TEXT, queryValueFrom } from "../../../../functions/query-params";
 import {
   InboxAccessMode,
   InboxAliasConfigView,
@@ -228,11 +229,13 @@ export class SystemInboxMailboxConnectionsComponent implements OnInit {
   }
 
   private applyOauthOutcome(): void {
-    const params = this.route.snapshot.queryParams;
-    if (params[StoredValue.CONNECTED]) {
-      this.notify.success({title: "Gmail inbox connected", message: `${params[StoredValue.CONNECTED]} is now connected`});
-    } else if (params[StoredValue.OAUTH_ERROR]) {
-      this.notify.error({title: "Connect Gmail", message: params[StoredValue.OAUTH_ERROR]});
+    const params = this.route.snapshot.queryParamMap;
+    const connected = queryValueFrom(params, StoredValue.CONNECTED, QUERY_TEXT);
+    const oauthError = queryValueFrom(params, StoredValue.OAUTH_ERROR, QUERY_TEXT);
+    if (connected) {
+      this.notify.success({title: "Gmail inbox connected", message: `${connected} is now connected`});
+    } else if (oauthError) {
+      this.notify.error({title: "Connect Gmail", message: oauthError});
     }
   }
 

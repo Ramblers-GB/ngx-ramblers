@@ -14,7 +14,8 @@ import { CommitteeFile } from "../../../models/committee.model";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { CommitteeFileService } from "../../../services/committee/committee-file.service";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
-import { CommitteeDisplayService } from "../committee-display.service";
+import { COMMITTEE_DOCUMENT_QUERY_SPECS, CommitteeDisplayService } from "../committee-display.service";
+import { encodedQueryParams, queryValueFrom } from "../../../functions/query-params";
 import { CommitteeReferenceData } from "../../../services/committee/committee-reference-data";
 import { CommitteeDocumentEditor } from "./committee-document-editor";
 import { PageComponent } from "../../../page/page.component";
@@ -184,15 +185,15 @@ export class CommitteeDocumentPage implements OnInit, OnDestroy {
     }));
     this.subscriptions.push(this.authService.authResponse().subscribe(() => {
       const queryParamMap = this.route.snapshot.queryParamMap;
-      const documentSlug = queryParamMap.get(StoredValue.DOCUMENT);
-      const slug = documentSlug || queryParamMap.get(StoredValue.FILE);
+      const documentSlug = queryValueFrom(queryParamMap, StoredValue.DOCUMENT, COMMITTEE_DOCUMENT_QUERY_SPECS[StoredValue.DOCUMENT]);
+      const slug = documentSlug || queryValueFrom(queryParamMap, StoredValue.FILE, COMMITTEE_DOCUMENT_QUERY_SPECS[StoredValue.FILE]);
       if (slug) {
         this.loadCommitteeFile(slug, !!documentSlug);
       }
     }));
     this.subscriptions.push(this.route.queryParamMap.subscribe(queryParamMap => {
-      const documentSlug = queryParamMap.get(StoredValue.DOCUMENT);
-      const fileSlug = queryParamMap.get(StoredValue.FILE);
+      const documentSlug = queryValueFrom(queryParamMap, StoredValue.DOCUMENT, COMMITTEE_DOCUMENT_QUERY_SPECS[StoredValue.DOCUMENT]);
+      const fileSlug = queryValueFrom(queryParamMap, StoredValue.FILE, COMMITTEE_DOCUMENT_QUERY_SPECS[StoredValue.FILE]);
       const slug = documentSlug || fileSlug;
       this.logger.info("loading committee file for slug:", slug, "expectComposed:", !!documentSlug);
       if (slug) {
@@ -300,7 +301,7 @@ export class CommitteeDocumentPage implements OnInit, OnDestroy {
       this.notFound = !this.allowViewing;
       if (this.allowViewing && !this.autoPrintTriggered
         && this.display.isComposedDocument(this.committeeFile)
-        && this.route.snapshot.queryParamMap.get(StoredValue.PRINT) === "true") {
+        && queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.PRINT, COMMITTEE_DOCUMENT_QUERY_SPECS[StoredValue.PRINT]) === "true") {
         this.autoPrintTriggered = true;
         setTimeout(() => this.print(), 500);
       }
@@ -314,7 +315,7 @@ export class CommitteeDocumentPage implements OnInit, OnDestroy {
   navigateBack(): void {
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {[StoredValue.DOCUMENT]: null, [StoredValue.FILE]: null, [StoredValue.ACCESS]: null, print: null},
+      queryParams: encodedQueryParams({[StoredValue.DOCUMENT]: null, [StoredValue.FILE]: null, [StoredValue.ACCESS]: null, [StoredValue.PRINT]: null}, COMMITTEE_DOCUMENT_QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }

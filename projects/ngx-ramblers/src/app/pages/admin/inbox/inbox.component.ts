@@ -15,7 +15,7 @@ import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faArrowDownWideShort, faArrowLeft, faArrowUpWideShort, faBan, faBars, faBell, faBellSlash, faChevronDown, faChevronLeft, faChevronRight, faCircleCheck, faCircleExclamation, faCompress, faEnvelope, faEnvelopeOpen, faExpand, faFileImport, faFilter, faFolder, faGripLines, faIdBadge, faInbox, faLayerGroup, faListCheck, faPaperPlane, faPenToSquare, faFileLines, faPlus, faReply, faReplyAll, faRotateRight, faSearch, faShare, faSliders, faSpinner, faTableColumns, faTableList, faTrash, faTriangleExclamation, faUndo, faUser, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { AdminSettingsPath, AdminPath } from "../../../models/admin-route-paths.model";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
-import { isArray, isString, isUndefined, kebabCase, uniqBy, values } from "es-toolkit/compat";
+import { isArray, isString, isUndefined, uniqBy, values } from "es-toolkit/compat";
 import { SectionToggle } from "../../../shared/components/section-toggle";
 import { SectionToggleTab } from "../../../models/section-toggle.model";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
@@ -48,6 +48,7 @@ import {
   InboxSenderRuleScope,
   InboxThreadFolder,
   InboxViewScope,
+  INBOX_USER_FOLDER_VIEW_PREFIX,
   InboxKeyboardRegion,
   InboxMailboxLabelMode,
   InboxGroupingMode,
@@ -67,6 +68,8 @@ import { EmailCompositionsService } from "../../../services/email-composer/email
 import { MemberLoginService } from "../../../services/member/member-login.service";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { UiActionsService } from "../../../services/ui-actions.service";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_ID, QUERY_KEBAB, QUERY_TEXT, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { kebabValue } from "../../../functions/query-value-codec";
 import { DeviceSize } from "../../../models/page.model";
 import { UrlService } from "../../../services/url.service";
 import { AlertTarget } from "../../../models/alert-target.model";
@@ -86,6 +89,31 @@ import { ThumbnailHeadingFrameComponent } from "../../../modules/common/thumbnai
 import { SearchInputComponent } from "../../../modules/common/search-input/search-input";
 import { emailDomain } from "../../../functions/strings";
 import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-config";
+
+const MAILBOX_VIEW_FOLDER_QUERY_PREFIX = "folder-";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.DRAFT_ID]: QUERY_ID,
+  [StoredValue.FORWARD]: QUERY_BOOLEAN,
+  [StoredValue.INBOX_FILTER]: queryEnum(InboxReadFilter),
+  [StoredValue.JUNK_SWEEP]: QUERY_ID,
+  [StoredValue.MAILBOX_VIEW]: QUERY_KEBAB,
+  [StoredValue.MAXIMISE]: QUERY_BOOLEAN,
+  [StoredValue.MESSAGE]: QUERY_ID,
+  [StoredValue.REPLY_ALL]: QUERY_BOOLEAN,
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.THREAD]: QUERY_ID
+};
+
+const EMAIL_COMPOSER_LINK_QUERY_SPECS: QueryParamSpecs = {
+  ...QUERY_SPECS,
+  [StoredValue.BRANDING]: queryEnum(BrandingMode),
+  [StoredValue.TAB]: queryEnum(EmailComposerStepKey)
+};
+
+const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(MailSettingsTab)
+};
 
 @Component({
   selector: "app-inbox",
@@ -981,7 +1009,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly mailSettingsPath = AdminPath.MAIL_SETTINGS;
   protected readonly mailboxImportPath = AdminPath.MAILBOX_IMPORT;
   protected readonly committeeSettingsPath = AdminSettingsPath.COMMITTEE_SETTINGS;
-  protected readonly mailSettingsInboxQueryParams = {[StoredValue.TAB]: kebabCase(MailSettingsTab.GMAIL_INBOX)};
+  protected readonly mailSettingsInboxQueryParams = encodedQueryParams({[StoredValue.TAB]: MailSettingsTab.GMAIL_INBOX}, MAIL_SETTINGS_LINK_QUERY_SPECS);
   protected configuredAliasCount = 0;
   protected readonly pushStatus$ = this.pushSubscriptionService.status$;
   protected readonly faBell = faBell;
@@ -1090,7 +1118,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     this.allAvailableSelected = false;
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {[StoredValue.SEARCH]: term.trim() || null},
+      queryParams: encodedQueryParams({[StoredValue.SEARCH]: term.trim() || null}, QUERY_SPECS),
       queryParamsHandling: "merge",
       replaceUrl: true
     });
@@ -1135,12 +1163,16 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  private queryValue(key: StoredValue): string | null {
+    return queryValueFrom(this.route.snapshot.queryParams, key, QUERY_SPECS[key]);
+  }
+
   private async threadRequestedInUrl(): Promise<InboxThread | null> {
-    const requestedSlug = this.route.snapshot.queryParams[StoredValue.THREAD];
+    const requestedSlug = this.queryValue(StoredValue.THREAD);
     if (!requestedSlug) {
       return null;
     } else {
-      const requestedMessageId = this.viewingSent ? this.route.snapshot.queryParams[StoredValue.MESSAGE] ?? null : null;
+      const requestedMessageId = this.viewingSent ? this.queryValue(StoredValue.MESSAGE) : null;
       const alreadyLoaded = this.matchingThread(this.threads, requestedSlug, requestedMessageId);
       if (alreadyLoaded) {
         return alreadyLoaded;
@@ -1152,7 +1184,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
             : response.thread;
           if (!requested) {
             return null;
-          } else if (!this.threadBelongsToCurrentView(requested) && this.route.snapshot.queryParams[StoredValue.MAILBOX_VIEW]) {
+          } else if (!this.threadBelongsToCurrentView(requested) && this.queryValue(StoredValue.MAILBOX_VIEW)) {
             return null;
           } else {
             if (!this.threadBelongsToCurrentView(requested)) {
@@ -1259,7 +1291,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   get inboxNavTooltipPlacement(): ButtonDropdownPlacement {
-    if (this.layout.panel?.maximised || this.route.snapshot.queryParams[StoredValue.MAXIMISE] === "true") {
+    if (this.layout.panel?.maximised || this.queryValue(StoredValue.MAXIMISE) === "true") {
       return ButtonDropdownPlacement.RIGHT;
     } else {
       return ButtonDropdownPlacement.LEFT;
@@ -1558,7 +1590,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   openDraft(draft: EmailCompositionSummary): void {
-    void this.router.navigate(["/" + AdminPath.EMAIL_COMPOSER], {queryParams: {[StoredValue.DRAFT_ID]: draft.id}});
+    void this.router.navigate(["/" + AdminPath.EMAIL_COMPOSER], {queryParams: encodedQueryParams({[StoredValue.DRAFT_ID]: draft.id}, QUERY_SPECS)});
   }
 
   protected async loadDrafts(): Promise<void> {
@@ -2504,7 +2536,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       }
       if (!this.mailboxViewInitialised) {
         this.applyMailboxViewFromUrl();
-        this.junkSweepId = this.route.snapshot.queryParams[StoredValue.JUNK_SWEEP] || null;
+        this.junkSweepId = this.queryValue(StoredValue.JUNK_SWEEP);
         this.applyReadFilterFromUrl();
         this.applyConversationSearchFromUrl();
         this.mailboxViewInitialised = true;
@@ -2541,7 +2573,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
         this.threadListTotalCount = sentResponse.totalCount;
         this.loadedOnce = true;
         const requestedSentThread = await this.threadRequestedInUrl();
-        if (this.route.snapshot.queryParams[StoredValue.THREAD] && !requestedSentThread) {
+        if (this.queryValue(StoredValue.THREAD) && !requestedSentThread) {
           this.selectedThread = null;
           this.selectedThreadId = null;
           this.clearSelectedMessages();
@@ -2724,13 +2756,13 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     this.loadingThread = false;
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.MAILBOX_VIEW]: this.mailboxViewParam(),
         [StoredValue.JUNK_SWEEP]: this.viewingJunk ? this.junkSweepId : null,
         [StoredValue.SEARCH]: this.conversationSearchTerm.trim() || null,
         [StoredValue.THREAD]: null,
         [StoredValue.MESSAGE]: null
-      },
+      }, QUERY_SPECS),
       queryParamsHandling: "merge",
       replaceUrl: true
     });
@@ -2738,16 +2770,26 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private mailboxViewParam(): string {
-    if (values(InboxViewScope).includes(this.selectedMailboxView as InboxViewScope) || this.viewingUserFolder) {
+    if (values(InboxViewScope).includes(this.selectedMailboxView as InboxViewScope)) {
       return this.selectedMailboxView;
+    } else if (this.viewingUserFolder) {
+      return this.mailboxViewFolderParam(this.selectedMailboxView);
     } else {
       const alias = this.aliases.find(candidate => candidate.roleType === this.selectedMailboxView);
-      return alias ? alias.roleEmail.split("@")[0] : this.selectedMailboxView;
+      return alias ? kebabValue(this.roleEmailLocalPart(alias.roleEmail)) : this.selectedMailboxView;
     }
   }
 
+  private mailboxViewFolderParam(view: string): string {
+    return isInboxUserFolderView(view) ? `${MAILBOX_VIEW_FOLDER_QUERY_PREFIX}${view.slice(INBOX_USER_FOLDER_VIEW_PREFIX.length)}` : view;
+  }
+
+  private roleEmailLocalPart(roleEmail: string): string {
+    return roleEmail.split("@")[0];
+  }
+
   private applyMailboxViewFromUrl(): void {
-    const param = this.route.snapshot.queryParams[StoredValue.MAILBOX_VIEW];
+    const param = this.queryValue(StoredValue.MAILBOX_VIEW);
     if (param) {
       if (values(InboxViewScope).includes(param as InboxViewScope)) {
         this.selectedMailboxView = param;
@@ -2756,9 +2798,11 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       } else if (isInboxUserFolderView(param)) {
         this.selectedMailboxView = param;
       } else {
-        const alias = this.aliases.find(candidate => candidate.roleEmail.split("@")[0] === param);
+        const alias = this.aliases.find(candidate => [this.roleEmailLocalPart(candidate.roleEmail), kebabValue(this.roleEmailLocalPart(candidate.roleEmail))].includes(param));
         if (alias) {
           this.selectedMailboxView = alias.roleType;
+        } else if (param.startsWith(MAILBOX_VIEW_FOLDER_QUERY_PREFIX)) {
+          this.selectedMailboxView = `${INBOX_USER_FOLDER_VIEW_PREFIX}${param.slice(MAILBOX_VIEW_FOLDER_QUERY_PREFIX.length)}`;
         }
       }
     }
@@ -2779,7 +2823,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
           this.selectedMailboxView = slugView;
           void this.router.navigate([], {
             relativeTo: this.route,
-            queryParams: {[StoredValue.MAILBOX_VIEW]: slugView},
+            queryParams: encodedQueryParams({[StoredValue.MAILBOX_VIEW]: this.mailboxViewFolderParam(slugView)}, QUERY_SPECS),
             queryParamsHandling: "merge",
             replaceUrl: true
           });
@@ -2889,7 +2933,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     this.invalidateFilteredThreads();
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {[StoredValue.INBOX_FILTER]: this.readFilter === InboxReadFilter.ALL ? null : this.readFilter},
+      queryParams: encodedQueryParams({[StoredValue.INBOX_FILTER]: this.readFilter === InboxReadFilter.ALL ? null : this.readFilter}, QUERY_SPECS),
       queryParamsHandling: "merge",
       replaceUrl: true
     });
@@ -2897,7 +2941,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private applyReadFilterFromUrl(): void {
-    const param = this.route.snapshot.queryParams[StoredValue.INBOX_FILTER] as InboxReadFilter;
+    const param = this.queryValue(StoredValue.INBOX_FILTER) as InboxReadFilter;
     if (param === InboxReadFilter.UNREAD || param === InboxReadFilter.READ) {
       this.readFilter = param;
       this.invalidateFilteredThreads();
@@ -2905,7 +2949,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private applyConversationSearchFromUrl(): void {
-    this.conversationSearchTerm = String(this.route.snapshot.queryParams[StoredValue.SEARCH] ?? "");
+    this.conversationSearchTerm = String(this.queryValue(StoredValue.SEARCH) ?? "");
     this.invalidateFilteredThreads();
   }
 
@@ -3263,11 +3307,11 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   private syncThreadToUrl(thread: InboxThread | null): void {
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.THREAD]: thread ? this.threadSlug(thread) : null,
         [StoredValue.MESSAGE]: this.viewingSent ? thread?.sentMessageId ?? null : null,
-        ...(this.readingOnMobile ? {[StoredValue.MAXIMISE]: "true"} : {})
-      },
+        ...(this.readingOnMobile ? {[StoredValue.MAXIMISE]: true} : {})
+      }, QUERY_SPECS),
       queryParamsHandling: "merge",
       replaceUrl: true
     });
@@ -3569,9 +3613,9 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   openComposer(): void {
-    const maximised = this.route.snapshot.queryParams[StoredValue.MAXIMISE] === "true";
+    const maximised = this.queryValue(StoredValue.MAXIMISE) === "true";
     void this.router.navigate(["/" + AdminPath.EMAIL_COMPOSER], {
-      queryParams: maximised ? {[StoredValue.MAXIMISE]: "true"} : {}
+      queryParams: encodedQueryParams({[StoredValue.MAXIMISE]: maximised ? true : null}, QUERY_SPECS)
     });
   }
 
@@ -3598,17 +3642,17 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       const threadId = target.threadId || this.selectedThreadId || "";
       this.markThreadsRead(this.siblingConversationThreads(this.selectedThread));
       this.logger.info(actionTitle, "navigating to composer:", JSON.stringify({threadId, messageId: target.messageId, replyAll: !!options.replyAll, forward: !!options.forward}));
-      const maximised = this.route.snapshot.queryParams[StoredValue.MAXIMISE] === "true";
+      const maximised = this.queryValue(StoredValue.MAXIMISE) === "true";
       await this.router.navigate(["/" + AdminPath.EMAIL_COMPOSER], {
-        queryParams: {
+        queryParams: encodedQueryParams({
           [StoredValue.BRANDING]: BrandingMode.UNBRANDED,
           [StoredValue.TAB]: EmailComposerStepKey.COMPOSE,
           [StoredValue.THREAD]: threadId,
           [StoredValue.MESSAGE]: target.messageId,
-          ...(options.replyAll ? {[StoredValue.REPLY_ALL]: "true"} : {}),
-          ...(options.forward ? {[StoredValue.FORWARD]: "true"} : {}),
-          ...(maximised ? {[StoredValue.MAXIMISE]: "true"} : {})
-        }
+          [StoredValue.REPLY_ALL]: options.replyAll ? true : null,
+          [StoredValue.FORWARD]: options.forward ? true : null,
+          [StoredValue.MAXIMISE]: maximised ? true : null
+        }, EMAIL_COMPOSER_LINK_QUERY_SPECS)
       });
     } catch (error) {
       this.notify.error({title: actionTitle, message: (error as Error).message});

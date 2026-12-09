@@ -1,3 +1,4 @@
+import { eventListQueryParams } from "../../functions/walks/advanced-search";
 import {
   ApplicationRef,
   Component,
@@ -2303,12 +2304,13 @@ export class AreaMap implements OnInit, OnDestroy, OnChanges {
     this.logger.info("showAreaPopup area data:", area);
     const isMainAreaGroup = area.groupCode && this.mainAreaGroupCodes.includes(area.groupCode);
     const hasExternalUrl = !!area.externalUrl;
+    const walksUrl = isMainAreaGroup ? `/walks?${new URLSearchParams(eventListQueryParams({[StoredValue.SEARCH]: area.groupCode})).toString()}` : null;
     const content = `
       <div style="text-align: center;">
         <div style="font-weight: 600; margin-bottom: 6px; font-size: 12px;">${area.name}</div>
         ${hasExternalUrl ? `<button type="button" class="badge bg-success border-0 me-1" onclick="document.querySelector('.leaflet-popup-close-button')?.click(); setTimeout(() => window.open('${area.externalUrl}', '_blank'), 100);">group website</button>` : ""}
         ${area.url ? `<button type="button" class="badge bg-primary border-0 me-1" onclick="document.querySelector('.leaflet-popup-close-button')?.click(); setTimeout(() => window.open('${area.url}', '_blank'), 100);">ramblers page</button>` : ""}
-        ${isMainAreaGroup ? `<button type="button" class="badge bg-primary border-0" onclick="document.querySelector('.leaflet-popup-close-button')?.click(); setTimeout(() => window.location.href='/walks?${StoredValue.SEARCH}=${encodeURIComponent(area.groupCode)}', 100);">view walks</button>` : ""}
+        ${isMainAreaGroup ? `<button type="button" class="badge bg-primary border-0" onclick="document.querySelector('.leaflet-popup-close-button')?.click(); setTimeout(() => window.location.href='${walksUrl}', 100);">view walks</button>` : ""}
       </div>
     `;
 

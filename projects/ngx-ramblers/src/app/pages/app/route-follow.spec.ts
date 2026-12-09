@@ -1,3 +1,4 @@
+import { convertToParamMap } from "@angular/router";
 import { ChangeDetectorRef, ElementRef } from "@angular/core";
 import { DistanceUnit } from "../../models/walk.model";
 import { StoredValue } from "../../models/ui-actions.model";
@@ -483,7 +484,7 @@ describe("walk route edit access", () => {
     const view = Object.create(RouteFollowComponent.prototype) as RouteFollowComponent;
     view["canEditRoute"] = true;
     view["payload"] = {source: RouteFollowSource.WALK, points: []} as RouteFollowPayload;
-    view["route"] = {snapshot: {queryParamMap: {get: (key: string) => key === StoredValue.EDIT_ROUTE ? "true" : null}}} as unknown as typeof view["route"];
+    view["route"] = {snapshot: {queryParamMap: convertToParamMap({[StoredValue.EDIT_ROUTE]: "true"})}} as unknown as typeof view["route"];
     view.editRoute = vi.fn();
     view["openRequestedEdit"]();
     expect(view.editRoute).toHaveBeenCalledOnce();
@@ -493,7 +494,7 @@ describe("walk route edit access", () => {
     const view = Object.create(RouteFollowComponent.prototype) as RouteFollowComponent;
     view["canEditRoute"] = true;
     view["payload"] = {source: RouteFollowSource.WALK, points: [{latitude: 51, longitude: 0}, {latitude: 51.01, longitude: 0.01}]} as RouteFollowPayload;
-    view["route"] = {snapshot: {queryParamMap: {get: (key: string) => key === StoredValue.EDIT_ROUTE ? "true" : null}}} as unknown as typeof view["route"];
+    view["route"] = {snapshot: {queryParamMap: convertToParamMap({[StoredValue.EDIT_ROUTE]: "true"})}} as unknown as typeof view["route"];
     view.editRoute = vi.fn();
     view["openRequestedEdit"]();
     expect(view.editRoute).not.toHaveBeenCalled();

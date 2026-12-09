@@ -30,6 +30,14 @@ import { AdvancedSearchPreset, createAllTimePreset, createFuturePreset, createPa
 import { DateTime } from "luxon";
 import {programmeLocation} from "../../functions/email-composer-programme";
 import { Injectable } from "@angular/core";
+import { QUERY_DATE_TIME, QUERY_KEBAB, queryEnum, QueryParamSpecs, QueryParamValues } from "../../functions/query-params";
+
+export const EMAIL_COMPOSER_EVENT_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.DATE_FROM]: QUERY_DATE_TIME,
+  [StoredValue.DATE_RANGE_PRESET]: QUERY_KEBAB,
+  [StoredValue.DATE_TO]: QUERY_DATE_TIME,
+  [StoredValue.EVENT_INCLUSION]: queryEnum(EventInclusionMode)
+};
 
 
 @Injectable()
@@ -178,7 +186,11 @@ export class EmailComposerEventSelectionService {
       }).catch(error => this.logger.error("Could not prepare single event", error));
       this.addEventsFragment(true);
     }
-    this.session.syncStateToUrl({[StoredValue.EVENT_INCLUSION]: mode});
+    this.syncEventQueryValues({[StoredValue.EVENT_INCLUSION]: mode});
+  }
+
+  private syncEventQueryValues(queryValues: QueryParamValues): Promise<boolean> {
+    return this.session.syncStateToUrl(queryValues, EMAIL_COMPOSER_EVENT_QUERY_SPECS);
   }
 
   resetGroupEventsFilterToDefaultRange(): void {
@@ -204,7 +216,7 @@ export class EmailComposerEventSelectionService {
     if (!(!this.session.state.groupEventsFilter)) {
       this.session.state.groupEventsFilter.fromDate = dateValue;
       this.selectedDateRangePreset = this.matchPresetToCurrentRange();
-      this.session.syncStateToUrl({[StoredValue.DATE_FROM]: dateValue?.value?.toString() ?? null});
+      this.syncEventQueryValues({[StoredValue.DATE_FROM]: dateValue?.value ?? null});
       void this.populateGroupEvents();
     }
   }
@@ -213,7 +225,7 @@ export class EmailComposerEventSelectionService {
     if (!(!this.session.state.groupEventsFilter)) {
       this.session.state.groupEventsFilter.toDate = dateValue;
       this.selectedDateRangePreset = this.matchPresetToCurrentRange();
-      this.session.syncStateToUrl({[StoredValue.DATE_TO]: dateValue?.value?.toString() ?? null});
+      this.syncEventQueryValues({[StoredValue.DATE_TO]: dateValue?.value ?? null});
       void this.populateGroupEvents();
     }
   }
@@ -246,9 +258,9 @@ export class EmailComposerEventSelectionService {
       this.session.state.groupEventsFilter.fromDate = this.dateUtils.asDateValue(range.from);
       this.session.state.groupEventsFilter.toDate = this.dateUtils.asDateValue(range.to);
       this.selectedDateRangePreset = this.matchPresetToCurrentRange();
-      this.session.syncStateToUrl({
-        [StoredValue.DATE_FROM]: range.from.toString(),
-        [StoredValue.DATE_TO]: range.to.toString()
+      this.syncEventQueryValues({
+        [StoredValue.DATE_FROM]: range.from,
+        [StoredValue.DATE_TO]: range.to
       });
       void this.populateGroupEvents();
     }
@@ -300,10 +312,10 @@ export class EmailComposerEventSelectionService {
         this.session.state.groupEventsFilter.fromDate = this.dateUtils.asDateValue(range.from);
         this.session.state.groupEventsFilter.toDate = this.dateUtils.asDateValue(range.to);
         this.rescaleSliderToRange(range.from, range.to);
-        this.session.syncStateToUrl({
-          [StoredValue.DATE_RANGE_PRESET]: this.stringUtils.kebabCase(preset.label),
-          [StoredValue.DATE_FROM]: range.from.toString(),
-          [StoredValue.DATE_TO]: range.to.toString()
+        this.syncEventQueryValues({
+          [StoredValue.DATE_RANGE_PRESET]: preset.label,
+          [StoredValue.DATE_FROM]: range.from,
+          [StoredValue.DATE_TO]: range.to
         });
         void this.populateGroupEvents();
       }

@@ -22,6 +22,11 @@ import { ContentTextEditor } from "../tiptap-editor/content-text-editor";
 import { TiptapMarkdownEditor } from "../tiptap-editor/tiptap-markdown-editor";
 import { CardImageComponent } from "../card/image/card-image";
 import { BadgeButtonComponent } from "../badge-button/badge-button";
+import { QUERY_NUMBER, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ROUTE_EDITOR_STEP]: QUERY_NUMBER
+};
 
 @Component({
   selector: "app-route-page-editor",
@@ -147,11 +152,11 @@ export class RoutePageEditor implements OnChanges {
   @Output() openFullEditor = new EventEmitter<void>();
   private uiActions = inject(UiActionsService);
   private activatedRoute = inject(ActivatedRoute);
-  protected activeIndex = Math.min(Math.max(Number(this.activatedRoute.snapshot.queryParamMap.get(StoredValue.ROUTE_EDITOR_STEP)) - 1, 0), ROUTE_PAGE_STEPS.length - 1) || 0;
+  protected activeIndex = Math.min(Math.max(Number(queryValueFrom(this.activatedRoute.snapshot.queryParamMap, StoredValue.ROUTE_EDITOR_STEP, QUERY_SPECS[StoredValue.ROUTE_EDITOR_STEP])) - 1, 0), ROUTE_PAGE_STEPS.length - 1) || 0;
 
   goToStep(index: number): void {
     this.activeIndex = index;
-    void this.uiActions.updateQueryParameter(StoredValue.ROUTE_EDITOR_STEP, index > 0 ? index + 1 : null);
+    void this.uiActions.updateQueryValues({[StoredValue.ROUTE_EDITOR_STEP]: index > 0 ? index + 1 : null}, QUERY_SPECS);
   }
   protected expandedSections = new Set<PageContentRow>();
   protected draggedIndex: number | null = null;

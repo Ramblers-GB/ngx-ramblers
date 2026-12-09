@@ -21,8 +21,9 @@ import { StringUtilsService } from "../../../../services/string-utils.service";
 import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
 import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
 import { SortableTableAlignment, SortableTableColumn, SortableTableSortState } from "../../../../modules/common/sortable-table/sortable-table.model";
-import { SortDirection } from "../../../../models/sort.model";
-import { ASCENDING, DESCENDING } from "../../../../models/table-filtering.model";
+import { ASCENDING } from "../../../../models/table-filtering.model";
+import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../../functions/sort-direction";
 import { DisplayDateAndTimePipe } from "../../../../pipes/display-date-and-time.pipe";
 import { StoredValue } from "../../../../models/ui-actions.model";
 
@@ -223,6 +224,10 @@ export class MailMxRecords {
   private allowMaintenanceValue = false;
   sortKey = "content";
   sortDirection = ASCENDING;
+  private readonly querySpecs: QueryParamSpecs = {
+    [StoredValue.MAIL_MX_SORT]: queryEnum(this.columns().map(column => column.sortKey).filter(Boolean)),
+    [StoredValue.MAIL_MX_SORT_ORDER]: QUERY_KEBAB
+  };
   protected readonly faCheck = faCheck;
   protected readonly faCircleCheck = faCircleCheck;
   protected readonly faCircleExclamation = faCircleExclamation;
@@ -237,9 +242,9 @@ export class MailMxRecords {
   protected readonly faTimes = faTimes;
 
   constructor() {
-    const params = this.activatedRoute.snapshot.queryParams;
-    this.sortKey = params[StoredValue.MAIL_MX_SORT] || "content";
-    this.sortDirection = params[StoredValue.MAIL_MX_SORT_ORDER] === SortDirection.DESC ? DESCENDING : ASCENDING;
+    const params = this.activatedRoute.snapshot.queryParamMap;
+    this.sortKey = queryValueFrom(params, StoredValue.MAIL_MX_SORT, this.querySpecs[StoredValue.MAIL_MX_SORT]) || "content";
+    this.sortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.MAIL_MX_SORT_ORDER, this.querySpecs[StoredValue.MAIL_MX_SORT_ORDER]), ASCENDING);
   }
 
   @Input() set allowMutate(value: boolean) {
@@ -333,10 +338,10 @@ export class MailMxRecords {
     this.sortDirection = sortState.direction;
     this.router.navigate([], {
       relativeTo: this.activatedRoute,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.MAIL_MX_SORT]: this.sortKey,
-        [StoredValue.MAIL_MX_SORT_ORDER]: this.sortDirection === DESCENDING ? SortDirection.DESC : SortDirection.ASC
-      },
+        [StoredValue.MAIL_MX_SORT_ORDER]: sortDirectionParam(this.sortDirection)
+      }, this.querySpecs),
       queryParamsHandling: "merge"
     });
   }

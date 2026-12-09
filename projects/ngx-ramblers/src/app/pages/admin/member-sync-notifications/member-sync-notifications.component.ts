@@ -24,11 +24,22 @@ import { AlertInstance, NotifierService } from "../../../services/notifier.servi
 import { PageComponent } from "../../../page/page.component";
 import { FullNamePipe } from "../../../pipes/full-name.pipe";
 import { StringUtilsService } from "../../../services/string-utils.service";
-import { StoredValue, StoredValueQueryParameters } from "../../../models/ui-actions.model";
+import { StoredValue } from "../../../models/ui-actions.model";
+import { QUERY_DATE, QUERY_ID, QUERY_KEBAB, QUERY_TEXT, QueryParamSpecs, queryEnum, queryList } from "../../../functions/query-params";
+import { enumValues } from "../../../functions/enums";
 import { UiActionsService } from "../../../services/ui-actions.service";
-import { UIDateFormat } from "../../../models/date-format.model";
 
 const FILTER_ALL = "all";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.STATUS]: queryEnum([...enumValues(MemberSyncNotificationStatus).map(String), FILTER_ALL]),
+  [StoredValue.FIELD]: queryEnum(AUDIT_FIELDS.map(field => field.fieldName)),
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.DATE_RANGE_PRESET]: QUERY_KEBAB,
+  [StoredValue.DATE_FROM]: QUERY_DATE,
+  [StoredValue.DATE_TO]: QUERY_DATE,
+  [StoredValue.EXPANDED]: queryList(QUERY_ID)
+};
 
 @Component({
   selector: "app-member-sync-notifications",
@@ -153,53 +164,48 @@ export class MemberSyncNotificationsComponent implements OnInit, OnDestroy {
   }
 
   private restoreFromQueryParams() {
-    const status = this.uiActions.queryParameter(StoredValue.STATUS);
+    const status = this.uiActions.queryValue(StoredValue.STATUS, QUERY_SPECS[StoredValue.STATUS]);
     if (status !== null) {
       this.statusFilter = status === FILTER_ALL ? "" : status as MemberSyncNotificationStatus;
     }
-    const field = this.uiActions.queryParameter(StoredValue.FIELD);
+    const field = this.uiActions.queryValue(StoredValue.FIELD, QUERY_SPECS[StoredValue.FIELD]);
     if (field !== null) {
       this.fieldNameFilter = field;
     }
-    const search = this.uiActions.queryParameter(StoredValue.SEARCH);
+    const search = this.uiActions.queryValue(StoredValue.SEARCH, QUERY_SPECS[StoredValue.SEARCH]);
     if (search !== null) {
       this.nameSearch = search;
     }
-    const preset = this.uiActions.queryParameter(StoredValue.DATE_RANGE_PRESET);
+    const preset = this.uiActions.queryValue(StoredValue.DATE_RANGE_PRESET, QUERY_SPECS[StoredValue.DATE_RANGE_PRESET]);
     if (preset !== null) {
       this.datePreset = preset;
     }
-    const from = this.uiActions.queryParameter(StoredValue.DATE_FROM);
-    const to = this.uiActions.queryParameter(StoredValue.DATE_TO);
+    const from = this.uiActions.queryValue(StoredValue.DATE_FROM, QUERY_SPECS[StoredValue.DATE_FROM]);
+    const to = this.uiActions.queryValue(StoredValue.DATE_TO, QUERY_SPECS[StoredValue.DATE_TO]);
     if (from !== null && to !== null) {
-      this.dateFilterRange = {from: this.dayParamToMillis(from), to: this.dayParamToMillis(to)};
+      this.dateFilterRange = {from: Number(from), to: Number(to)};
     }
-    const expanded = this.uiActions.queryParameter(StoredValue.EXPANDED);
-    if (expanded !== null) {
-      this.expandedMemberIds = new Set(expanded.split(",").filter(memberId => memberId));
+    const expanded = this.uiActions.queryValues(StoredValue.EXPANDED, QUERY_SPECS[StoredValue.EXPANDED]);
+    if (expanded.length > 0) {
+      this.expandedMemberIds = new Set(expanded);
     }
   }
 
   private syncQueryParams() {
     const customRange = this.datePreset !== FILTER_ALL;
-    const queryParams: StoredValueQueryParameters = {
+    this.uiActions.updateQueryValues({
       [StoredValue.STATUS]: this.statusFilter || FILTER_ALL,
       [StoredValue.FIELD]: this.fieldNameFilter || null,
       [StoredValue.SEARCH]: this.nameSearch.trim() || null,
       [StoredValue.DATE_RANGE_PRESET]: customRange ? this.datePreset : null,
-      [StoredValue.DATE_FROM]: customRange ? this.millisToDayParam(this.dateFilterRange?.from) : null,
-      [StoredValue.DATE_TO]: customRange ? this.millisToDayParam(this.dateFilterRange?.to) : null,
-      [StoredValue.EXPANDED]: this.expandedMemberIds.size ? Array.from(this.expandedMemberIds).join(",") : null
-    };
-    this.uiActions.updateQueryParameters(queryParams);
+      [StoredValue.DATE_FROM]: customRange ? this.millisParam(this.dateFilterRange?.from) : null,
+      [StoredValue.DATE_TO]: customRange ? this.millisParam(this.dateFilterRange?.to) : null,
+      [StoredValue.EXPANDED]: Array.from(this.expandedMemberIds)
+    }, QUERY_SPECS);
   }
 
-  private millisToDayParam(millis?: number): string | null {
-    return millis == null ? null : this.dateUtils.asString(millis, undefined, UIDateFormat.YEAR_MONTH_DAY_WITH_DASHES);
-  }
-
-  private dayParamToMillis(day: string): number {
-    return this.dateUtils.asDateTime(day, UIDateFormat.YEAR_MONTH_DAY_WITH_DASHES).startOf("day").toMillis();
+  private millisParam(millis?: number): string | null {
+    return millis == null ? null : String(millis);
   }
 
   private groupByMember(notifications: MemberSyncNotification[], search: string): MemberSyncNotificationGroup[] {

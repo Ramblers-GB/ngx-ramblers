@@ -32,6 +32,7 @@ import { AlbumEditRole, LazyLoadingMetadata } from "../../../models/content-meta
 import { UrlService } from "../../../services/url.service";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { ActivatedRoute, Router } from "@angular/router";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_KEBAB, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { FormsModule } from "@angular/forms";
 import { AlbumComponent } from "../../../album/view/album";
@@ -56,6 +57,11 @@ import { WalkAlbumWorkflow } from "./walk-album-workflow";
 function scaleOptions(...entries: [number, string][]): { value: number; label: string }[] {
   return entries.map(([value, name]) => ({value, label: `${name} (${value}x)`}));
 }
+
+const SITE_EDIT_ALBUM_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ALBUM_TAB]: QUERY_KEBAB,
+  [StoredValue.ALBUM_WORKFLOW]: QUERY_BOOLEAN
+};
 
 @Component({
     selector: "app-dynamic-content-site-edit-album",
@@ -736,9 +742,9 @@ export class DynamicContentSiteEditAlbumComponent implements OnInit {
 
   ngOnInit() {
     const defaultValue = kebabCase(AlbumEditTab.ALBUM_SETTINGS);
-    const urlParams = new URLSearchParams(window.location.search);
-    const tabParameter = urlParams.get(StoredValue.ALBUM_TAB);
-    this.albumWorkflow = urlParams.get(StoredValue.ALBUM_WORKFLOW) === "1";
+    const queryParamMap = this.activatedRoute.snapshot.queryParamMap;
+    const tabParameter = queryValueFrom(queryParamMap, StoredValue.ALBUM_TAB, SITE_EDIT_ALBUM_QUERY_SPECS[StoredValue.ALBUM_TAB]);
+    this.albumWorkflow = queryValueFrom(queryParamMap, StoredValue.ALBUM_WORKFLOW, SITE_EDIT_ALBUM_QUERY_SPECS[StoredValue.ALBUM_WORKFLOW]) === "true";
     this.tab = (tabParameter || defaultValue) as AlbumEditTab;
     this.logger.info("initialised with tab:", this.tab, "from URL param:", tabParameter, "albumWorkflow:", this.albumWorkflow);
     if (!this.row?.carousel?.galleryViewOptions) {
@@ -790,7 +796,7 @@ export class DynamicContentSiteEditAlbumComponent implements OnInit {
     if (kebabCase(this.tab) !== kebabTab) {
       this.tab = kebabTab as AlbumEditTab;
       const urlTree = this.router.createUrlTree([], {
-        queryParams: {[StoredValue.ALBUM_TAB]: kebabTab},
+        queryParams: encodedQueryParams({[StoredValue.ALBUM_TAB]: kebabTab}, SITE_EDIT_ALBUM_QUERY_SPECS),
         queryParamsHandling: "merge",
         fragment: this.activatedRoute.snapshot.fragment
       });

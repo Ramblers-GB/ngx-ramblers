@@ -1,5 +1,6 @@
-import { UIDateFormat } from "../models/date-format.model";
 import { FileUploadSummary } from "../models/ramblers-upload-audit.model";
+import { QUERY_DATE_TIME } from "./query-params";
+import { encodeQueryValue } from "./query-value-codec";
 import {
   SERENITY_FEATURE_FILE_NAMES,
   serenityFeatureFileNamePattern,
@@ -7,6 +8,8 @@ import {
   serenityFeatures
 } from "../models/serenity-feature.model";
 import { DateUtilsService } from "../services/date-utils.service";
+
+const LEGACY_UPLOAD_SESSION_PARAM = /^(\d{4}-\d{2}-\d{2})t(\d{2})(\d{2})$/i;
 
 export function uploadSessionTime(fileName: string, dateUtils: DateUtilsService): number | null {
   const feature = serenityFeatureFromFileName(fileName);
@@ -49,11 +52,19 @@ export function uploadSessionDuration(session: FileUploadSummary, dateUtils: Dat
   }
 }
 
+export function uploadSessionTimeUrlParam(sessionTime: number | null | undefined): string | null {
+  return sessionTime ? encodeQueryValue(sessionTime, QUERY_DATE_TIME) : null;
+}
+
 export function uploadSessionUrlParam(fileName: string, dateUtils: DateUtilsService): string {
   const sessionTime = uploadSessionTime(fileName, dateUtils);
   if (sessionTime) {
-    return dateUtils.asString(sessionTime, undefined, UIDateFormat.YEAR_MONTH_DAY_T_HHMM);
+    return uploadSessionTimeUrlParam(sessionTime);
   } else {
     return uploadSessionName(fileName).replace(/[^a-z0-9]/gi, "-").toLowerCase();
   }
+}
+
+export function uploadSessionParamFrom(param: string | null | undefined): string | null {
+  return param ? param.replace(LEGACY_UPLOAD_SESSION_PARAM, "$1-$2-$3") : null;
 }

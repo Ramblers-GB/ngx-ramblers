@@ -4,7 +4,7 @@ import { LoggerTestingModule } from "ngx-logger/testing";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Status } from "../models/ramblers-upload-audit.model";
 import { DateUtilsService } from "../services/date-utils.service";
-import { uploadSessionLabel, uploadSessionName, uploadSessionTime, uploadSessionUrlParam } from "./upload-session";
+import { uploadSessionLabel, uploadSessionName, uploadSessionParamFrom, uploadSessionTime, uploadSessionUrlParam } from "./upload-session";
 
 describe("upload session", () => {
   const state: { dateUtils?: DateUtilsService } = {};
@@ -75,7 +75,16 @@ describe("upload session", () => {
 
   describe("uploadSessionUrlParam", () => {
     it("renders a sortable timestamp for a recognised session", () => {
-      expect(uploadSessionUrlParam("os-maps-export-20260912-173930.gpx", state.dateUtils)).toEqual("2026-09-12T1739");
+      expect(uploadSessionUrlParam("os-maps-export-20260912-173930.gpx", state.dateUtils)).toEqual("2026-09-12-17-39");
+    });
+
+    it("reads an old session link written with a T separator", () => {
+      expect(uploadSessionParamFrom("2026-09-12T1739")).toEqual("2026-09-12-17-39");
+    });
+
+    it("leaves a current session link as it is", () => {
+      expect(uploadSessionParamFrom("2026-09-12-17-39")).toEqual("2026-09-12-17-39");
+      expect(uploadSessionParamFrom(null)).toBeNull();
     });
 
     it("falls back to a slug for an unrecognised session", () => {

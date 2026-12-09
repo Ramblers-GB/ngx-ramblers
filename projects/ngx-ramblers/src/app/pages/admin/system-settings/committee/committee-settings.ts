@@ -122,6 +122,22 @@ import { SortableTableComponent } from "../../../../modules/common/sortable-tabl
 import { CloudflareWorkersList } from "../../../../modules/common/cloudflare-workers/cloudflare-workers-list";
 import { SortableTableColumn, SortableTableSortState } from "../../../../modules/common/sortable-table/sortable-table.model";
 import { DurationPickerComponent } from "../../../../modules/common/duration-picker/duration-picker";
+import { ASCENDING } from "../../../../models/table-filtering.model";
+import { encodedQueryParams, QUERY_KEBAB, QUERY_TEXT, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../../functions/query-params";
+import { valueForKebab } from "../../../../functions/query-value-codec";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../../functions/sort-direction";
+
+const COMMITTEE_MEMBER_SORT_FIELDS = ["fullName", "email", "roleType", "description", "vacant", "emailForward"];
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.COMMITTEE_FILE_TYPE_SORT]: queryEnum(CommitteeFileTypeField),
+  [StoredValue.COMMITTEE_FILE_TYPE_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.SORT]: queryEnum(COMMITTEE_MEMBER_SORT_FIELDS),
+  [StoredValue.SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.TAB]: queryEnum([...values(CommitteeSettingsTab), LEGACY_COMMITTEE_CONFIGURATION_TAB]),
+  [StoredValue.EDIT]: QUERY_KEBAB,
+  [StoredValue.SEARCH]: QUERY_TEXT
+};
 
 @Component({
     selector: "app-committee-settings",
@@ -1090,7 +1106,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   protected memberResourcesReferenceData = inject(MemberResourcesReferenceDataService);
   protected readonly CommitteeFileTypeField = CommitteeFileTypeField;
   protected fileTypeSortKey: string = CommitteeFileTypeField.DESCRIPTION;
-  protected fileTypeSortDirection = SortDirection.ASC;
+  protected fileTypeSortDirection = ASCENDING;
   protected readonly trackFileType = (_index: number, fileType: CommitteeFileType) => fileType;
   protected readonly fileTypeColumns: SortableTableColumn<CommitteeFileType>[] = [
     {key: CommitteeFileTypeField.DESCRIPTION, label: "File type", sortKey: CommitteeFileTypeField.DESCRIPTION},
@@ -1263,23 +1279,23 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
     this.refreshMissingCommitteeSenders();
     this.subscriptions.push(
       this.activatedRoute.queryParams.subscribe(params => {
-        const editType = params[StoredValue.EDIT];
-        const search = params[StoredValue.SEARCH];
-        const sort = params[StoredValue.SORT];
-        const sortOrder = params[StoredValue.SORT_ORDER];
+        const editType = queryValueFrom(params, StoredValue.EDIT, QUERY_SPECS[StoredValue.EDIT]);
+        const search = queryValueFrom(params, StoredValue.SEARCH, QUERY_SPECS[StoredValue.SEARCH]);
+        const sort = queryValueFrom(params, StoredValue.SORT, QUERY_SPECS[StoredValue.SORT]);
+        const sortOrder = queryValueFrom(params, StoredValue.SORT_ORDER, QUERY_SPECS[StoredValue.SORT_ORDER]);
         if (search && !this.searchTerm) {
           this.searchTerm = search;
         }
         if (sort) {
           this.sortField = sort as keyof CommitteeMember | "emailForward";
         }
-        if (sortOrder === SortDirection.ASC || sortOrder === SortDirection.DESC) {
-          this.sortDirection = sortOrder;
+        if (sortOrder) {
+          this.sortDirection = sortDirectionParam(sortDirectionFromParam(sortOrder, ASCENDING));
         }
-        const fileTypeSortKey = params[StoredValue.COMMITTEE_FILE_TYPE_SORT];
+        const fileTypeSortKey = queryValueFrom(params, StoredValue.COMMITTEE_FILE_TYPE_SORT, QUERY_SPECS[StoredValue.COMMITTEE_FILE_TYPE_SORT]);
         this.fileTypeSortKey = this.fileTypeColumns.some(column => column.sortKey === fileTypeSortKey) ? fileTypeSortKey : CommitteeFileTypeField.DESCRIPTION;
-        this.fileTypeSortDirection = params[StoredValue.COMMITTEE_FILE_TYPE_SORT_ORDER] === SortDirection.DESC ? SortDirection.DESC : SortDirection.ASC;
-        const tab = params[StoredValue.TAB];
+        this.fileTypeSortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.COMMITTEE_FILE_TYPE_SORT_ORDER, QUERY_SPECS[StoredValue.COMMITTEE_FILE_TYPE_SORT_ORDER]), ASCENDING);
+        const tab = queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]);
         if (tab) {
           const requested = tab === LEGACY_COMMITTEE_CONFIGURATION_TAB ? CommitteeSettingsTab.FILE_TYPES : tab;
           this.selectedTab = this.knownTabs.includes(requested) ? requested : CommitteeSettingsTab.COMMITTEE_MEMBERS;
@@ -2353,11 +2369,10 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   }
 
   private openEditorForType(type: string) {
-    if (this.editingRoleDraft?.type === type || this.editingRoleOriginal?.type === type) {
-      return;
-    }
-    const role = this.committeeConfig?.roles?.find(r => r.type === type);
-    if (role) {
+    const roleType = valueForKebab(type, (this.committeeConfig?.roles || []).map(role => role.type));
+    const alreadyEditing = this.editingRoleDraft?.type === roleType || this.editingRoleOriginal?.type === roleType;
+    const role = this.committeeConfig?.roles?.find(r => r.type === roleType);
+    if (role && !alreadyEditing) {
       this.startRoleEdit(role);
     }
   }
@@ -2369,12 +2384,12 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   }
 
   updateQueryParams() {
-    const queryParams: Record<string, string | null> = {
+    const queryParams = encodedQueryParams({
       [StoredValue.EDIT]: this.editingRoleDraft?.type || null,
       [StoredValue.SEARCH]: this.searchTerm || null,
-      [StoredValue.SORT]: this.sortField || null,
-      [StoredValue.SORT_ORDER]: this.sortDirection || null
-    };
+      [StoredValue.SORT]: this.sortField,
+      [StoredValue.SORT_ORDER]: this.sortDirection
+    }, QUERY_SPECS);
     this.router.navigate([], {
       relativeTo: this.activatedRoute,
       queryParams,
@@ -2436,7 +2451,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   selectTab(tab: string): void {
     this.roleEditor?.commitMailboxAddresses();
     this.selectedTab = tab;
-    void this.router.navigate([], {relativeTo: this.activatedRoute, queryParams: {[StoredValue.TAB]: tab}, queryParamsHandling: "merge"});
+    void this.router.navigate([], {relativeTo: this.activatedRoute, queryParams: encodedQueryParams({[StoredValue.TAB]: tab}, QUERY_SPECS), queryParamsHandling: "merge"});
   }
 
   async save(confirmedHiding = false): Promise<boolean> {
@@ -2544,10 +2559,10 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   }
 
   fileTypeSortChanged(state: SortableTableSortState): void {
-    this.router.navigate([], {relativeTo: this.activatedRoute, queryParamsHandling: "merge", queryParams: {
+    this.router.navigate([], {relativeTo: this.activatedRoute, queryParamsHandling: "merge", queryParams: encodedQueryParams({
       [StoredValue.COMMITTEE_FILE_TYPE_SORT]: state.key,
-      [StoredValue.COMMITTEE_FILE_TYPE_SORT_ORDER]: state.direction
-    }, replaceUrl: true});
+      [StoredValue.COMMITTEE_FILE_TYPE_SORT_ORDER]: sortDirectionParam(state.direction)
+    }, QUERY_SPECS), replaceUrl: true});
   }
 
   hasIncompleteFileType(): boolean {

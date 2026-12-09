@@ -13,7 +13,7 @@ import { UrlService } from "../../../services/url.service";
 import { StringUtilsService } from "../../../services/string-utils.service";
 import { DateUtilsService } from "../../../services/date-utils.service";
 import { RecentSearchesComponent } from "../../../shared/components/recent-searches";
-import { StoredValue } from "../../../models/ui-actions.model";
+import { siteSearchQueryParams } from "../../../functions/site-search-query";
 
 const MIN_QUERY_LENGTH = 2;
 const INDEXING_POLL_MS = 1000;
@@ -358,17 +358,7 @@ export class SiteSearchComponent implements OnInit, OnDestroy {
     const query = this.query.trim();
     this.siteSearchService.addRecentSearch(query);
     this.closeSearch();
-    const queryParams: Record<string, string> = {[StoredValue.Q]: query};
-    if (this.scopePath) {
-      queryParams[StoredValue.SECTION] = this.scopePath;
-      if (this.scopeActive) {
-        queryParams[StoredValue.SCOPE] = "1";
-      }
-    }
-    if (this.phraseMode) {
-      queryParams[StoredValue.EXACT] = "1";
-    }
-    this.router.navigate(["/search"], {queryParams});
+    this.router.navigate(["/search"], {queryParams: siteSearchQueryParams({query, scopePath: this.scopePath, scopeActive: this.scopeActive, phraseMode: this.phraseMode})});
   }
 
   applyRecent(term: string): void {

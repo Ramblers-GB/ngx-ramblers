@@ -12,6 +12,13 @@ import { CloudflareUrlService } from "../../../services/cloudflare/cloudflare-ur
 import { SortableTableComponent } from "../sortable-table/sortable-table.component";
 import { SortableTableCellDirective } from "../sortable-table/sortable-table-cell.directive";
 import { SortableTableColumn, SortableTableSortState } from "../sortable-table/sortable-table.model";
+import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CLOUDFLARE_WORKER_SORT]: queryEnum(CloudflareWorkerSortField),
+  [StoredValue.CLOUDFLARE_WORKER_SORT_ORDER]: QUERY_KEBAB
+};
 
 @Component({
   selector: "app-cloudflare-workers-list",
@@ -78,9 +85,9 @@ export class CloudflareWorkersList implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.subscriptions.push(this.route.queryParamMap.subscribe(params => {
-      const key = params.get(StoredValue.CLOUDFLARE_WORKER_SORT) as CloudflareWorkerSortField;
+      const key = queryValueFrom(params, StoredValue.CLOUDFLARE_WORKER_SORT, QUERY_SPECS[StoredValue.CLOUDFLARE_WORKER_SORT]) as CloudflareWorkerSortField;
       this.sortKey = this.columns.some(column => column.sortKey === key) ? key : CloudflareWorkerSortField.SCRIPT;
-      this.sortDirection = params.get(StoredValue.CLOUDFLARE_WORKER_SORT_ORDER) === DESCENDING ? DESCENDING : ASCENDING;
+      this.sortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.CLOUDFLARE_WORKER_SORT_ORDER, QUERY_SPECS[StoredValue.CLOUDFLARE_WORKER_SORT_ORDER]), ASCENDING);
     }));
   }
 
@@ -101,9 +108,9 @@ export class CloudflareWorkersList implements OnInit, OnDestroy {
   sortChanged(state: SortableTableSortState): void {
     this.sortKey = values(CloudflareWorkerSortField).includes(state.key as CloudflareWorkerSortField) ? state.key as CloudflareWorkerSortField : CloudflareWorkerSortField.SCRIPT;
     this.sortDirection = state.direction === DESCENDING ? DESCENDING : ASCENDING;
-    this.router.navigate([], {relativeTo: this.route, queryParams: {
+    this.router.navigate([], {relativeTo: this.route, queryParams: encodedQueryParams({
       [StoredValue.CLOUDFLARE_WORKER_SORT]: this.sortKey,
-      [StoredValue.CLOUDFLARE_WORKER_SORT_ORDER]: this.sortDirection
-    }, queryParamsHandling: "merge"});
+      [StoredValue.CLOUDFLARE_WORKER_SORT_ORDER]: sortDirectionParam(this.sortDirection)
+    }, QUERY_SPECS), queryParamsHandling: "merge"});
   }
 }

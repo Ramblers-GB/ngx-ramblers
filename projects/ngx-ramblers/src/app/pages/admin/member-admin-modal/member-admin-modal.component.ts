@@ -15,6 +15,7 @@ import { siteMemberLabel } from "../../../functions/site-membership";
 import { SalesforceConfig } from "../../../models/salesforce.model";
 import { MailProvider, SystemConfig } from "../../../models/system.model";
 import { EditMode, StoredValue } from "../../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_ID, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 import { FullNamePipe } from "../../../pipes/full-name.pipe";
 import { FullNameWithAliasPipe } from "../../../pipes/full-name-with-alias.pipe";
 import { DateUtilsService } from "../../../services/date-utils.service";
@@ -76,6 +77,11 @@ import { InputSize } from "../../../models/ui-size.model";
 import { MemberAuditHistoryComponent } from "./member-audit-history";
 import { LowercaseInputDirective } from "../../../modules/common/lowercase-input/lowercase-input.directive";
 import { PhotoVideoOptOutComponent } from "../profile/photo-video-opt-out";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.MODAL_TAB]: queryEnum(MemberAdminModalTab),
+  [StoredValue.MEMBER_ID]: QUERY_ID
+};
 
 @Component({
   selector: "app-member-admin-modal",
@@ -174,15 +180,15 @@ export class MemberAdminModalComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit() {
-    const initialTab = this.activatedRoute.snapshot.queryParams[StoredValue.MODAL_TAB];
+    const initialTab = queryValueFrom(this.activatedRoute.snapshot.queryParamMap, StoredValue.MODAL_TAB, QUERY_SPECS[StoredValue.MODAL_TAB]) as MemberAdminModalTab;
     if (initialTab && values(MemberAdminModalTab).includes(initialTab)) {
-      this.activeTabKey = initialTab as MemberAdminModalTab;
+      this.activeTabKey = initialTab;
     }
     this.redirectLegacyAuditLink();
-    this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      const paramValue = params[StoredValue.MODAL_TAB];
+    this.subscriptions.push(this.activatedRoute.queryParamMap.subscribe(params => {
+      const paramValue = queryValueFrom(params, StoredValue.MODAL_TAB, QUERY_SPECS[StoredValue.MODAL_TAB]) as MemberAdminModalTab;
       if (paramValue && values(MemberAdminModalTab).includes(paramValue)) {
-        this.activeTabKey = paramValue as MemberAdminModalTab;
+        this.activeTabKey = paramValue;
       }
     }));
     this.subscriptions.push(this.systemConfigService.events()
@@ -290,9 +296,7 @@ export class MemberAdminModalComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.subscriptions.forEach(subscription => subscription.unsubscribe());
     this.router.navigate([], {
-      queryParams: {
-        [this.stringUtils.kebabCase(StoredValue.MEMBER_ID)]: null
-      },
+      queryParams: encodedQueryParams({[StoredValue.MEMBER_ID]: null}, QUERY_SPECS),
       queryParamsHandling: "merge",
       replaceUrl: true
     });
@@ -308,7 +312,7 @@ export class MemberAdminModalComponent implements OnInit, OnDestroy {
     }
     this.activeTabKey = tab;
     this.router.navigate([], {
-      queryParams: { [StoredValue.MODAL_TAB]: tab },
+      queryParams: encodedQueryParams({[StoredValue.MODAL_TAB]: tab}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }

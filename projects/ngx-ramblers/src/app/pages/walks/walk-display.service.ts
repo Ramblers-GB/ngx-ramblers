@@ -4,7 +4,7 @@ import { Location } from "@angular/common";
 import { inject, Injectable } from "@angular/core";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
 import { Params, Router } from "@angular/router";
-import { toPairs, find, isEmpty, isNumber, isUndefined } from "es-toolkit/compat";
+import { toPairs, find, isEmpty, isNumber, isUndefined, values } from "es-toolkit/compat";
 import { PathSegment } from "../../models/content-text.model";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Member } from "../../models/member.model";
@@ -39,6 +39,7 @@ import { DEFAULT_REGULAR_WALK_DAY, DEFAULT_WALK_START_TIME, GridReferenceDigits,
 import { formatConfiguredGridReference, storedGridReference, visibleGridReference } from "../../functions/grid-reference";
 import { MemberResourcesReferenceDataService } from "../../services/member/member-resources-reference-data.service";
 import { WalksReferenceService } from "../../services/walks/walks-reference-data.service";
+import { encodedQueryParams, queryEnum, QueryParamSpecs } from "../../functions/query-params";
 import { CommitteeReferenceData } from "../../services/committee/committee-reference-data";
 import { CommitteeConfigService } from "../../services/committee/commitee-config.service";
 import { Observable, ReplaySubject } from "rxjs";
@@ -65,6 +66,10 @@ import {
   SOCIAL_CONTACT_ACCESS_LEVEL_FIELDS,
   WALK_CONTACT_ACCESS_LEVEL_FIELDS
 } from "../../functions/contact-details-access-level";
+
+const WALK_ACCESS_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.AS]: queryEnum(values(WalksReferenceService.walkAccessModes).map(mode => mode.caption))
+};
 
 @Injectable({
   providedIn: "root"
@@ -329,7 +334,7 @@ export class WalkDisplayService {
   }
 
   edit(walkDisplay: DisplayedWalk, options?: { bypassLeaderInit?: boolean }): void {
-    const queryParams = options?.bypassLeaderInit ? {[StoredValue.AS]: WalksReferenceService.walkAccessModes.edit.caption} : undefined;
+    const queryParams = options?.bypassLeaderInit ? encodedQueryParams({[StoredValue.AS]: WalksReferenceService.walkAccessModes.edit.caption}, WALK_ACCESS_QUERY_SPECS) : undefined;
     if (walkDisplay?.walk?.groupEvent?.item_type === RamblersEventType.GROUP_EVENT) {
       void this.urlService.navigateTo([this.groupEventArea(), this.editIdentifierFor(walkDisplay?.walk), PathSegment.EDIT], queryParams);
     } else {
@@ -619,22 +624,12 @@ export class WalkDisplayService {
     this.viewReturnUrl = null;
     this.logger.info("returnToPreviousView:returnUrl:", returnUrl, "historyLength:", window.history.length, "replaceHistory:", replaceHistory);
     if (returnUrl && !this.isFollowPath(returnUrl)) {
-      const [pathWithQuery, fragment] = returnUrl.split("#");
-      const [path, queryString] = pathWithQuery.split("?");
-      this.router.navigate([path], {queryParams: this.queryParamsFrom(queryString), fragment, replaceUrl: replaceHistory});
+      this.router.navigateByUrl(this.router.parseUrl(returnUrl), {replaceUrl: replaceHistory});
     } else if (walk) {
       this.router.navigate(this.publicWalkLink(walk), {replaceUrl: replaceHistory});
     } else {
       this.router.navigate(["/" + this.walksListArea()], {replaceUrl: replaceHistory});
     }
-  }
-
-  private queryParamsFrom(queryString: string): Record<string, string> {
-    return (queryString || "").split("&").filter(pair => pair).reduce((params: Record<string, string>, pair) => {
-      const [key, value] = pair.split("=");
-      params[decodeURIComponent(key)] = decodeURIComponent(value || "");
-      return params;
-    }, {});
   }
 
   public rememberReturnUrl(): void {
@@ -670,7 +665,7 @@ export class WalkDisplayService {
 
   public openWalkEditFor(identifier: string, options?: { bypassLeaderInit?: boolean }): Promise<boolean> {
     this.rememberReturnUrl();
-    const queryParams = options?.bypassLeaderInit ? {[StoredValue.AS]: WalksReferenceService.walkAccessModes.edit.caption} : undefined;
+    const queryParams = options?.bypassLeaderInit ? encodedQueryParams({[StoredValue.AS]: WalksReferenceService.walkAccessModes.edit.caption}, WALK_ACCESS_QUERY_SPECS) : undefined;
     return this.router.navigate(["/" + this.walksArea(), PathSegment.EDIT, identifier], queryParams ? {queryParams} : undefined);
   }
 

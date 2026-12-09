@@ -2,6 +2,7 @@ import { DOCUMENT } from "@angular/common";
 import { inject, Injectable } from "@angular/core";
 import { EMAILED_ACCESS_COOKIE, EmailedAccessKey } from "../../models/committee.model";
 import { StoredValue } from "../../models/ui-actions.model";
+import { QUERY_ID, queryValueFrom } from "../../functions/query-params";
 import { emailedAccessCookieValue, emailedAccessKeysFromCookieHeader, mergedEmailedAccessKeys, unexpiredEmailedAccessKeys } from "../../functions/emailed-access";
 import { DateUtilsService } from "../date-utils.service";
 
@@ -30,7 +31,7 @@ export class EmailedAccessService {
     const search = this.documentRef.location?.search || "";
     if (search !== this.lastCheckedSearch) {
       this.lastCheckedSearch = search;
-      const key = new URLSearchParams(search).get(StoredValue.ACCESS);
+      const key = queryValueFrom(new URLSearchParams(search), StoredValue.ACCESS, QUERY_ID);
       if (key && key !== this.lastCapturedKey) {
         this.lastCapturedKey = key;
         const merged = mergedEmailedAccessKeys(this.storedKeys(), key, this.nowSeconds());

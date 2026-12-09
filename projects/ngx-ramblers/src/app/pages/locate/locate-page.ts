@@ -12,13 +12,27 @@ import { NgTemplateOutlet } from "@angular/common";
 import { MaximisableMapComponent, MaximisableMapState } from "../../modules/common/maximisable-map/maximisable-map";
 import { Subscription } from "rxjs";
 import { GoogleMapsService } from "../../services/google-maps.service";
-import { ActivatedRoute, RouterLink } from "@angular/router";
+import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faArrowLeft, faRotateLeft, faLocationCrosshairs, faLocationDot, faLocationArrow, faCircleExclamation, faSpinner, faLink, faPlus, faObjectGroup, faWandMagicSparkles, faExpand, faCheck } from "@fortawesome/free-solid-svg-icons";
 import { LeafletModule } from "@bluehalo/ngx-leaflet";
 import * as L from "leaflet";
 import { NgxLoggerLevel } from "ngx-logger";
-import { briefPlaceName, locateParentPath, locationLabel, osMapsUrl, savedPointName, wazeEmbedUrl } from "../../functions/locate";
+import {
+  briefPlaceName,
+  decodedLocatePoints,
+  encodedLocatePoints,
+  gridRefFromQuery,
+  LOCATE_QUERY_SPECS,
+  locateParentPath,
+  locateQueryParams,
+  locateQueryValue,
+  locationLabel,
+  osMapsUrl,
+  postcodeFromQuery,
+  savedPointName,
+  wazeEmbedUrl
+} from "../../functions/locate";
 import { asNumber, generateUid } from "../../functions/numbers";
 import { sortBy } from "../../functions/arrays";
 import { GridReferenceLookupResponse } from "../../models/address.model";
@@ -26,9 +40,10 @@ import { DirectionsApp, GOOGLE_MAPS_PROVIDER_LABEL, LOCATE_POINT_ZOOM, LOCATE_SI
 import { GRID_REFERENCE_DIGIT_OPTIONS, GridReferenceDigits, WalkDetailsMapProvider } from "../../models/walks-config.model";
 import { KeyValue } from "../../functions/enums";
 import { DEFAULT_OS_STYLE, MapProvider, osStyleForKey } from "../../models/map.model";
-import { isArray, isNumber, isString, range, values } from "es-toolkit/compat";
+import { isNil, range, toPairs, values } from "es-toolkit/compat";
 import { LocationDetails } from "../../models/ramblers-walks-manager.model";
 import { StoredValue } from "../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_CODE, QueryParamValues, queryValueFrom } from "../../functions/query-params";
 import { LocationLinksComponent } from "../../modules/common/location-links/location-links.component";
 import { Logger, LoggerFactory } from "../../services/logger-factory.service";
 import { GridReferenceService } from "../../services/maps/grid-reference.service";
@@ -518,6 +533,7 @@ export class LocatePageComponent implements OnInit, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("LocatePageComponent", NgxLoggerLevel.ERROR);
   private pageService = inject(PageService);
   private route = inject(ActivatedRoute);
+  private router = inject(Router);
   private uiActions = inject(UiActionsService);
   private urlService = inject(UrlService);
   private mapTiles = inject(MapTilesService);
@@ -575,11 +591,12 @@ export class LocatePageComponent implements OnInit, OnDestroy {
     const hasKey = this.mapTiles.hasOsApiKey();
     this.controlsState = {provider: hasKey ? MapProvider.OS : MapProvider.OSM, osStyle: hasKey ? DEFAULT_OS_STYLE : ""};
     const params = this.route.snapshot.queryParamMap;
-    this.advanced = params.get(StoredValue.LOCATE_ADVANCED) === "true";
-    this.sidebarWidth = Math.min(this.maxSidebarWidth, Math.max(this.minSidebarWidth, asNumber(params.get(StoredValue.LOCATE_SIDEBAR_WIDTH) || this.uiActions.initialValueFor(StoredValue.LOCATE_SIDEBAR_WIDTH)) || 380));
+    this.normaliseLegacyGridRef();
+    this.advanced = locateQueryValue(params, StoredValue.LOCATE_ADVANCED) === "true";
+    this.sidebarWidth = Math.min(this.maxSidebarWidth, Math.max(this.minSidebarWidth, asNumber(locateQueryValue(params, StoredValue.LOCATE_SIDEBAR_WIDTH) || this.uiActions.initialValueFor(StoredValue.LOCATE_SIDEBAR_WIDTH)) || 380));
     this.restoreSavedPoints();
-    this.coordinateFormat = values(LocateCoordinateFormat).find(format => format === params.get(StoredValue.LOCATE_COORDINATE_FORMAT)) || LocateCoordinateFormat.GRID_REFERENCE;
-    const requestedProvider = [...values(MapProvider), WalkDetailsMapProvider.GOOGLE_MAPS].find(provider => provider === params.get(StoredValue.MAP_PROVIDER)) as MapProvider | undefined;
+    this.coordinateFormat = values(LocateCoordinateFormat).find(format => format === locateQueryValue(params, StoredValue.LOCATE_COORDINATE_FORMAT)) || LocateCoordinateFormat.GRID_REFERENCE;
+    const requestedProvider = [...values(MapProvider), WalkDetailsMapProvider.GOOGLE_MAPS].find(provider => provider === locateQueryValue(params, StoredValue.MAP_PROVIDER)) as MapProvider | undefined;
     this.subscriptions.push(this.googleMaps.events().subscribe(() => {
       if (this.googleMapView && !this.frameUrl) {
         this.buildMap(this.point ? L.latLng(this.point.latitude, this.point.longitude) : this.lastView.centre, this.lastView.zoom);
@@ -587,25 +604,25 @@ export class LocatePageComponent implements OnInit, OnDestroy {
         this.showGoogleDirections();
       }
     }));
-    const requestedStyle = params.get(StoredValue.MAP_OS_STYLE);
+    const requestedStyle = locateQueryValue(params, StoredValue.MAP_OS_STYLE);
     this.controlsState = {
       provider: requestedProvider || this.controlsState.provider,
       osStyle: requestedStyle && osStyleForKey(requestedStyle) ? requestedStyle : this.controlsState.osStyle
     };
     const initial = this.pointFromQuery();
-    this.zoom = asNumber(params.get(StoredValue.MAP_ZOOM)) || (initial ? this.pointZoom(initial.latitude) : this.overviewZoom());
+    this.zoom = asNumber(locateQueryValue(params, StoredValue.MAP_ZOOM)) || (initial ? this.pointZoom(initial.latitude) : this.overviewZoom());
     if (initial) {
       this.activeSavedPointId = this.savedPoints.find(saved => Math.abs(saved.point.latitude - initial.latitude) < 0.0000001 && Math.abs(saved.point.longitude - initial.longitude) < 0.0000001)?.id || null;
-      const postcode = params.get(StoredValue.POSTCODE);
+      const postcode = postcodeFromQuery(params, StoredValue.POSTCODE);
       this.applyPoint(initial, postcode ? {postcode, description: ""} : null);
     } else {
       this.locateFromPostcodeQuery();
     }
     this.buildMap(initial ? L.latLng(initial.latitude, initial.longitude) : this.overviewCentre(), this.zoom);
-    const fromPostcode = params.get(StoredValue.FROM_POSTCODE);
+    const fromPostcode = postcodeFromQuery(params, StoredValue.FROM_POSTCODE);
     this.originPostcode = fromPostcode || (this.memberLoginService.memberLoggedIn() ? this.memberLoginService.loggedInMember().postcode || "" : "");
     this.originMode = fromPostcode ? DrivingOriginMode.POSTCODE : DrivingOriginMode.MY_LOCATION;
-    const requestedApp = this.uiActions.queryValueForAlias(params.get(StoredValue.DIRECTIONS), values(DirectionsApp)) as DirectionsApp | null;
+    const requestedApp = locateQueryValue(params, StoredValue.DIRECTIONS) as DirectionsApp | null;
     if (requestedApp && initial) {
       setTimeout(() => this.toggleApp(requestedApp));
     }
@@ -637,14 +654,14 @@ export class LocatePageComponent implements OnInit, OnDestroy {
     if (this.map) {
       this.zoom = this.map.getZoom();
       const centre = this.map.getCenter();
-      void this.uiActions.updateQueryParameters({[StoredValue.MAP_ZOOM]: this.zoom === this.pointZoom(centre.lat) ? null : this.zoom});
+      void this.updateLocateQuery({[StoredValue.MAP_ZOOM]: this.zoom === this.pointZoom(centre.lat) ? null : this.zoom});
     }
   }
 
   private syncControlsToUrl(): void {
     const hasKey = this.mapTiles.hasOsApiKey();
     const defaultProvider = hasKey ? MapProvider.OS : MapProvider.OSM;
-    void this.uiActions.updateQueryParameters({
+    void this.updateLocateQuery({
       [StoredValue.DIRECTIONS]: null,
       [StoredValue.MAP_PROVIDER]: this.controlsState.provider === defaultProvider ? null : this.controlsState.provider,
       [StoredValue.MAP_OS_STYLE]: this.controlsState.provider === MapProvider.OS && this.controlsState.osStyle !== DEFAULT_OS_STYLE ? this.controlsState.osStyle : null
@@ -714,14 +731,14 @@ export class LocatePageComponent implements OnInit, OnDestroy {
 
   private showGoogleDirections(): void {
     if (this.originMode === DrivingOriginMode.POSTCODE) {
-      void this.uiActions.updateQueryParameters({[StoredValue.FROM_POSTCODE]: this.originPostcode.trim() || null});
+      void this.updateLocateQuery({[StoredValue.FROM_POSTCODE]: this.originPostcode.trim() || null});
       if (this.originPostcode.trim().length >= 3) {
         this.showGoogleDirectionsFrom(this.originPostcode.trim());
       } else {
         this.frameMessage = "Type the postcode to drive from.";
       }
     } else {
-      void this.uiActions.updateQueryParameters({[StoredValue.FROM_POSTCODE]: null});
+      void this.updateLocateQuery({[StoredValue.FROM_POSTCODE]: null});
       this.frameMessage = "Finding where you are…";
       this.locating = true;
       this.currentLocation.currentPosition().then(position => {
@@ -756,7 +773,7 @@ export class LocatePageComponent implements OnInit, OnDestroy {
     this.shownApp = app;
     this.frameUrl = url;
     this.frameMessage = "";
-    void this.uiActions.updateQueryParameters({[StoredValue.DIRECTIONS]: this.uiActions.queryValueAliasFor(app)});
+    void this.updateLocateQuery({[StoredValue.DIRECTIONS]: app});
   }
 
   private hideFrame(syncUrl = true, overview = false): boolean {
@@ -766,7 +783,7 @@ export class LocatePageComponent implements OnInit, OnDestroy {
       this.shownApp = null;
       this.frameMessage = "";
       if (syncUrl) {
-        void this.uiActions.updateQueryParameters({[StoredValue.DIRECTIONS]: null});
+        void this.updateLocateQuery({[StoredValue.DIRECTIONS]: null});
       }
       const centre = overview ? this.overviewCentre() : this.point ? L.latLng(this.point.latitude, this.point.longitude) : this.lastView.centre;
       setTimeout(() => this.buildMap(centre, this.lastView.zoom));
@@ -827,15 +844,15 @@ export class LocatePageComponent implements OnInit, OnDestroy {
 
   private pointFromQuery(): LocatePoint | null {
     const params = this.route.snapshot.queryParamMap;
-    const gridRef = params.get(StoredValue.GRID_REF);
-    const latitude = params.get(StoredValue.LAT)?.trim();
-    const longitude = params.get(StoredValue.LON)?.trim();
+    const gridRef = gridRefFromQuery(params);
+    const latitude = locateQueryValue(params, StoredValue.LAT)?.trim();
+    const longitude = locateQueryValue(params, StoredValue.LON)?.trim();
     const savedPoint = latitude && longitude ? this.gridReferences.fromLatLng(Number(latitude), Number(longitude)) : null;
     return savedPoint || (gridRef ? this.gridReferences.fromGridReference(gridRef) : null);
   }
 
   private async locateFromPostcodeQuery(): Promise<void> {
-    const postcode = this.route.snapshot.queryParamMap.get(StoredValue.POSTCODE);
+    const postcode = postcodeFromQuery(this.route.snapshot.queryParamMap, StoredValue.POSTCODE);
     if (postcode) {
       try {
         const response = await this.addressQuery.gridReferenceLookup(postcode);
@@ -874,7 +891,7 @@ export class LocatePageComponent implements OnInit, OnDestroy {
           this.buildMap(L.latLng(latitude, longitude), zoom);
         }
       }
-      void this.uiActions.updateQueryParameters({
+      void this.updateLocateQuery({
         [StoredValue.GRID_REF]: null,
         [StoredValue.POSTCODE]: known?.postcode || null,
         [StoredValue.LOCATE_POINTS]: this.savedPointsQuery(),
@@ -970,22 +987,20 @@ export class LocatePageComponent implements OnInit, OnDestroy {
 
   get shareUrl(): string {
     const url = new URL(window.location.href);
-    if (this.point) {
-      url.searchParams.delete(StoredValue.GRID_REF);
-      if (this.location?.postcode) {
-        url.searchParams.set(StoredValue.POSTCODE, this.location.postcode);
+    const pointValues = this.point ? {
+      [StoredValue.GRID_REF]: null,
+      [StoredValue.POSTCODE]: this.location?.postcode || null,
+      [StoredValue.LAT]: this.point.latitude.toFixed(7),
+      [StoredValue.LON]: this.point.longitude.toFixed(7)
+    } : {};
+    const shareParams = locateQueryParams({...pointValues, [StoredValue.LOCATE_POINTS]: this.savedPointsQuery()});
+    toPairs(shareParams).forEach(([key, value]) => {
+      if (isNil(value)) {
+        url.searchParams.delete(key);
       } else {
-        url.searchParams.delete(StoredValue.POSTCODE);
+        url.searchParams.set(key, String(value));
       }
-      url.searchParams.set(StoredValue.LAT, this.point.latitude.toFixed(7));
-      url.searchParams.set(StoredValue.LON, this.point.longitude.toFixed(7));
-    }
-    const savedPoints = this.savedPointsQuery();
-    if (savedPoints) {
-      url.searchParams.set(StoredValue.LOCATE_POINTS, savedPoints);
-    } else {
-      url.searchParams.delete(StoredValue.LOCATE_POINTS);
-    }
+    });
     return url.toString();
   }
 
@@ -1019,12 +1034,12 @@ export class LocatePageComponent implements OnInit, OnDestroy {
 
   saveSidebarWidth(): void {
     this.uiActions.saveValueFor(StoredValue.LOCATE_SIDEBAR_WIDTH, this.sidebarWidth);
-    void this.uiActions.updateQueryParameters({[StoredValue.LOCATE_SIDEBAR_WIDTH]: this.sidebarWidth === 380 ? null : this.sidebarWidth});
+    void this.updateLocateQuery({[StoredValue.LOCATE_SIDEBAR_WIDTH]: this.sidebarWidth === 380 ? null : this.sidebarWidth});
   }
 
   toggleAdvanced(): void {
     this.advanced = !this.advanced;
-    void this.uiActions.updateQueryParameters({[StoredValue.LOCATE_ADVANCED]: this.advanced ? true : null});
+    void this.updateLocateQuery({[StoredValue.LOCATE_ADVANCED]: this.advanced ? true : null});
   }
 
   enterMapFullScreen(): void {
@@ -1055,7 +1070,7 @@ export class LocatePageComponent implements OnInit, OnDestroy {
     this.coordinateInputs = {gridReference: "", latitude: "", longitude: "", eastings: "", northings: ""};
     this.placeMarker(null);
     this.resetView();
-    void this.uiActions.updateQueryParameters({
+    void this.updateLocateQuery({
       [StoredValue.DIRECTIONS]: null,
       [StoredValue.LAT]: null,
       [StoredValue.LON]: null,
@@ -1090,7 +1105,7 @@ export class LocatePageComponent implements OnInit, OnDestroy {
 
   coordinateFormatChanged(format: LocateCoordinateFormat): void {
     this.coordinateFormat = format;
-    void this.uiActions.updateQueryParameters({[StoredValue.LOCATE_COORDINATE_FORMAT]: format === LocateCoordinateFormat.GRID_REFERENCE ? null : format});
+    void this.updateLocateQuery({[StoredValue.LOCATE_COORDINATE_FORMAT]: format === LocateCoordinateFormat.GRID_REFERENCE ? null : format});
   }
 
   movePinFromCoordinates(): void {
@@ -1223,7 +1238,7 @@ export class LocatePageComponent implements OnInit, OnDestroy {
       this.describing = false;
       this.coordinateInputs = {gridReference: "", latitude: "", longitude: "", eastings: "", northings: ""};
       this.hideFrame(false);
-      void this.uiActions.updateQueryParameters({[StoredValue.DIRECTIONS]: null, [StoredValue.LAT]: null, [StoredValue.LON]: null, [StoredValue.GRID_REF]: null, [StoredValue.POSTCODE]: null, [StoredValue.LOCATE_POINTS]: this.savedPointsQuery()});
+      void this.updateLocateQuery({[StoredValue.DIRECTIONS]: null, [StoredValue.LAT]: null, [StoredValue.LON]: null, [StoredValue.GRID_REF]: null, [StoredValue.POSTCODE]: null, [StoredValue.LOCATE_POINTS]: this.savedPointsQuery()});
     } else {
       this.syncSavedPoints();
     }
@@ -1258,30 +1273,34 @@ export class LocatePageComponent implements OnInit, OnDestroy {
   }
 
   private savedPointsQuery(): string | null {
-    return this.savedPoints.length ? JSON.stringify(this.savedPoints.map(saved => [Number(saved.point.latitude.toFixed(7)), Number(saved.point.longitude.toFixed(7)), saved.name, saved.number])) : null;
+    return encodedLocatePoints(this.savedPoints.map(saved => ({latitude: Number(saved.point.latitude.toFixed(7)), longitude: Number(saved.point.longitude.toFixed(7)), name: saved.name, number: saved.number})));
+  }
+
+  private updateLocateQuery(queryValues: QueryParamValues): Promise<boolean> {
+    return this.uiActions.updateQueryValues(queryValues, LOCATE_QUERY_SPECS);
+  }
+
+  private normaliseLegacyGridRef(): void {
+    const legacyGridRef = queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.GRID_REF_LEGACY, QUERY_CODE);
+    if (legacyGridRef) {
+      void this.router.navigate([], {
+        queryParams: encodedQueryParams({[StoredValue.GRID_REF_LEGACY]: null, [StoredValue.GRID_REF]: gridRefFromQuery(this.route.snapshot.queryParamMap)}, {[StoredValue.GRID_REF_LEGACY]: QUERY_CODE, ...LOCATE_QUERY_SPECS}),
+        queryParamsHandling: "merge",
+        replaceUrl: true
+      });
+    }
   }
 
   private syncSavedPoints(): void {
-    void this.uiActions.updateQueryParameters({[StoredValue.LOCATE_POINTS]: this.savedPointsQuery()});
+    void this.updateLocateQuery({[StoredValue.LOCATE_POINTS]: this.savedPointsQuery()});
   }
 
   private restoreSavedPoints(): void {
-    const stored = this.route.snapshot.queryParamMap.get(StoredValue.LOCATE_POINTS);
-    if (stored && stored.length <= 20000) {
-      try {
-        const entries = JSON.parse(stored);
-        this.savedPoints = (isArray(entries) ? entries.slice(0, 50).flatMap((entry, index) => {
-          if (isArray(entry) && (entry.length === 3 || entry.length === 4) && isNumber(entry[0]) && isNumber(entry[1]) && isString(entry[2])) {
-            const point = this.gridReferences.fromLatLng(entry[0], entry[1]);
-            const number = Number.isSafeInteger(entry[3]) && entry[3] > 0 && entry[3] < 1000 ? entry[3] : index + 1;
-            return point ? [{id: generateUid(), number, name: entry[2].slice(0, 80), point, postcode: "", description: ""}] : [];
-          } else {
-            return [];
-          }
-        }) : []).sort(sortBy("number"));
-      } catch (error) {
-        this.logger.warn("restoreSavedPoints:failed", error);
-      }
-    }
+    this.savedPoints = decodedLocatePoints(locateQueryValue(this.route.snapshot.queryParamMap, StoredValue.LOCATE_POINTS))
+      .flatMap(saved => {
+        const point = this.gridReferences.fromLatLng(saved.latitude, saved.longitude);
+        return point ? [{id: generateUid(), number: saved.number, name: saved.name, point, postcode: "", description: ""}] : [];
+      })
+      .sort(sortBy("number"));
   }
 }

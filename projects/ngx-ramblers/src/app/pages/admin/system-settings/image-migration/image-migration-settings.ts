@@ -27,7 +27,8 @@ import {
   RootFolder
 } from "../../../../models/system.model";
 import { NgSelectComponent } from "@ng-select/ng-select";
-import { kebabCase, values } from "es-toolkit/compat";
+import { values } from "es-toolkit/compat";
+import { encodedQueryParams, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../../functions/query-params";
 import { ContentMigrationGroupComponent } from "./image-migration-group";
 import { ExternalAlbumImportComponent } from "./external-album-import/external-album-import";
 import { ActivatedRoute, Router } from "@angular/router";
@@ -36,6 +37,10 @@ import { enumValueForKey } from "../../../../functions/enums";
 import { StringUtilsService } from "../../../../services/string-utils.service";
 import { FileSizeSelectorComponent } from "../../../../carousel/edit/file-size-selector/file-size-selector";
 import { AuthService } from "../../../../auth/auth.service";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(ContentMigrationTab)
+};
 
 @Component({
   selector: "app-content-migration-settings",
@@ -368,8 +373,8 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
     this.activityNotifier = this.notifierService.createAlertInstance(this.activityTarget);
 
     this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      const defaultValue = kebabCase(ContentMigrationTab.SCAN);
-      const tabParameter = params[StoredValue.TAB];
+      const defaultValue = ContentMigrationTab.SCAN;
+      const tabParameter = queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]);
       const tab = tabParameter || defaultValue;
       this.logger.debug("received tab value of:", tabParameter, "defaultValue:", defaultValue, "selectTab:", tab);
       this.tab = tab as ContentMigrationTab;
@@ -468,14 +473,14 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
   selectTab(tab: ContentMigrationTab): void {
     this.tab = tab;
     this.router.navigate([], {
-      queryParams: { [StoredValue.TAB]: kebabCase(tab) },
+      queryParams: encodedQueryParams({[StoredValue.TAB]: tab}, QUERY_SPECS),
       queryParamsHandling: "merge",
       fragment: this.activatedRoute.snapshot.fragment
     });
   }
 
   tabActive(tab: ContentMigrationTab): boolean {
-    return kebabCase(this.tab) === kebabCase(tab);
+    return this.tab === tab;
   }
 
   runScan(): void {

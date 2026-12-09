@@ -1,5 +1,5 @@
 import {ChangeDetectorRef, Component, inject, Input, OnInit, OnDestroy} from "@angular/core";
-import {ActivatedRoute, ParamMap, Router} from "@angular/router";
+import {ActivatedRoute, ParamMap, Params, Router} from "@angular/router";
 import {Subscription} from "rxjs";
 import {FormsModule} from "@angular/forms";
 import {NgSelectModule} from "@ng-select/ng-select";
@@ -18,6 +18,13 @@ import {EmailPreviewComponent} from "../../../../modules/common/email-preview/em
 import {CommitteeDocumentEditor} from "../../../committee/document/committee-document-editor";
 import {CommitteeNotificationDetailsComponent} from "../../../../notifications/committee/templates/committee-notification-details.component";
 import {SectionToggle} from "../../../../shared/components/section-toggle";
+import {encodedQueryParams, QUERY_BOOLEAN, QUERY_ID, QueryParamSpecs, queryEnum, queryList, queryValueFrom, queryValuesFrom} from "../../../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.EVENT_TYPE]: queryList(queryEnum([GroupEventTypes.WALK.eventType, GroupEventTypes.SOCIAL.eventType])),
+  [StoredValue.EVENT_IDS]: queryList(QUERY_ID),
+  [StoredValue.EVENT_PREVIEW_IMAGES]: QUERY_BOOLEAN
+};
 
 @Component({
   selector: "app-event-template-preview",
@@ -158,12 +165,12 @@ export class EventTemplatePreviewComponent implements OnInit, OnDestroy {
   }
 
   private restoreSelection(params: ParamMap, loadingEvents = false): void {
-    const requestedTypes = (params.get(StoredValue.EVENT_TYPE) || "").split(",").filter(key => this.eventTypes.some(type => type.eventType === key));
+    const requestedTypes = queryValuesFrom(params, StoredValue.EVENT_TYPE, QUERY_SPECS[StoredValue.EVENT_TYPE]).filter(key => this.eventTypes.some(type => type.eventType === key));
     this.selectedTypeKeys = requestedTypes;
     this.updateAvailableEvents();
-    this.filter.includeImage = params.get(StoredValue.EVENT_PREVIEW_IMAGES) !== "false";
+    this.filter.includeImage = queryValueFrom(params, StoredValue.EVENT_PREVIEW_IMAGES, QUERY_SPECS[StoredValue.EVENT_PREVIEW_IMAGES]) !== "false";
     if (params.has(StoredValue.EVENT_IDS)) {
-      const ids = (params.get(StoredValue.EVENT_IDS) || "").split(",");
+      const ids = queryValuesFrom(params, StoredValue.EVENT_IDS, QUERY_SPECS[StoredValue.EVENT_IDS]);
       const selected = ids.filter(id => this.availableEvents.some(event => event.id === id));
       if (loadingEvents && !selected.length) {
         this.selectDefaults();
@@ -203,8 +210,13 @@ export class EventTemplatePreviewComponent implements OnInit, OnDestroy {
 
   protected savePreviewChoice(): void {
     void this.router.navigate([], {relativeTo: this.route, queryParamsHandling: "merge", replaceUrl: true,
-      queryParams: {[StoredValue.EVENT_TYPE]: this.selectedTypeKeys.join(",") || null,
-        [StoredValue.EVENT_IDS]: this.selectedIds.join(","), [StoredValue.EVENT_PREVIEW_IMAGES]: this.filter.includeImage ? null : "false"}});
+      queryParams: this.previewQueryParams()});
+  }
+
+  private previewQueryParams(): Params {
+    const encoded = encodedQueryParams({[StoredValue.EVENT_TYPE]: this.selectedTypeKeys, [StoredValue.EVENT_IDS]: this.selectedIds,
+      [StoredValue.EVENT_PREVIEW_IMAGES]: this.filter.includeImage ? null : false}, QUERY_SPECS);
+    return {...encoded, [StoredValue.EVENT_IDS]: encoded[StoredValue.EVENT_IDS] ?? ""};
   }
 
   private selectedEvents(): GroupEventSummary[] {

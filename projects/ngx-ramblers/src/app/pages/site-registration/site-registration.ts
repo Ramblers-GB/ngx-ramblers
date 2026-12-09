@@ -15,7 +15,8 @@ import { SiteMapViewMode, SitemapMoveDirection, SitemapNode } from "../../models
 import { SiteMapViewComponent } from "../../modules/common/site-map/site-map-view";
 import { AdminPlatformPath } from "../../models/admin-route-paths.model";
 import { RamblersGroupsApiResponse } from "../../models/ramblers-walks-manager.model";
-import { StoredValue, StoredValueQueryParameters } from "../../models/ui-actions.model";
+import { StoredValue } from "../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_CODE, queryEnum, QueryParamSpecs, QueryParamValues, queryValueFrom } from "../../functions/query-params";
 import { StringUtilsService } from "../../services/string-utils.service";
 import { values } from "es-toolkit/compat";
 import { RegistrationProgressLogComponent } from "../../modules/common/registration-progress-log/registration-progress-log";
@@ -35,6 +36,13 @@ import { BuiltInAnchor } from "../../models/content-text.model";
 import { ContactUsModalService } from "../contact-us/contact-us-modal.service";
 import { CONTACT_US_TYPE } from "../../models/committee.model";
 import { MemberLoginService } from "../../services/member/member-login.service";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.PLAN]: queryEnum(RegistrationPlan),
+  [StoredValue.AREA]: QUERY_CODE,
+  [StoredValue.GROUP]: QUERY_CODE,
+  [StoredValue.STEP]: queryEnum(RegistrationStep)
+};
 
 @Component({
   selector: "app-site-registration",
@@ -259,11 +267,12 @@ export class SiteRegistrationComponent implements OnInit, OnDestroy {
   }
 
   async ngOnInit(): Promise<void> {
-    const requestedPlan = this.route.snapshot.queryParamMap.get(StoredValue.PLAN) as RegistrationPlan;
+    const queryParamMap = this.route.snapshot.queryParamMap;
+    const requestedPlan = queryValueFrom(queryParamMap, StoredValue.PLAN, QUERY_SPECS[StoredValue.PLAN]) as RegistrationPlan;
     this.plan = values(RegistrationPlan).includes(requestedPlan) ? requestedPlan : RegistrationPlan.FULL;
-    this.areaCode = this.route.snapshot.queryParamMap.get(StoredValue.AREA) || "";
-    this.groupCode = this.route.snapshot.queryParamMap.get(StoredValue.GROUP) || "";
-    const requestedStep = this.route.snapshot.queryParamMap.get(StoredValue.STEP) as RegistrationStep;
+    this.areaCode = queryValueFrom(queryParamMap, StoredValue.AREA, QUERY_SPECS[StoredValue.AREA]) || "";
+    this.groupCode = queryValueFrom(queryParamMap, StoredValue.GROUP, QUERY_SPECS[StoredValue.GROUP]) || "";
+    const requestedStep = queryValueFrom(queryParamMap, StoredValue.STEP, QUERY_SPECS[StoredValue.STEP]) as RegistrationStep;
     const requestedStepIndex = this.steps.findIndex(step => step.key === requestedStep);
     this.activeStep = requestedStepIndex >= 0 ? requestedStepIndex + 1 : 1;
     await this.perform(async () => {
@@ -337,7 +346,7 @@ export class SiteRegistrationComponent implements OnInit, OnDestroy {
           this.applyRegistration(await this.service.save(this.token, {...this.registration, currentStep: this.steps[index].key}));
         }
         this.activeStep = index + 1;
-        await this.router.navigate([], {relativeTo: this.route, queryParams: {[StoredValue.STEP]: this.steps[index].key}, queryParamsHandling: "merge"});
+        await this.router.navigate([], {relativeTo: this.route, queryParams: encodedQueryParams({[StoredValue.STEP]: this.steps[index].key}, QUERY_SPECS), queryParamsHandling: "merge"});
       });
     }
   }
@@ -513,8 +522,8 @@ export class SiteRegistrationComponent implements OnInit, OnDestroy {
   }
 
 
-  private updatePublicQueryParams(queryParams: StoredValueQueryParameters): void {
-    this.router.navigate([], {relativeTo: this.route, queryParams, queryParamsHandling: "merge", replaceUrl: true});
+  private updatePublicQueryParams(queryValues: QueryParamValues): void {
+    this.router.navigate([], {relativeTo: this.route, queryParams: encodedQueryParams(queryValues, QUERY_SPECS), queryParamsHandling: "merge", replaceUrl: true});
   }
 
   private async refreshDiscoveryProgress(): Promise<void> {

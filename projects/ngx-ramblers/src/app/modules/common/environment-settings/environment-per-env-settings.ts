@@ -1,7 +1,7 @@
 import { Component, inject, Input, OnChanges, OnDestroy, OnInit, SimpleChanges } from "@angular/core";
 import { Location } from "@angular/common";
 import { FormsModule } from "@angular/forms";
-import { ActivatedRoute, RouterLink } from "@angular/router";
+import { ActivatedRoute, Params, RouterLink } from "@angular/router";
 import { AdminSettingsPath, AdminPlatformPath } from "../../../models/admin-route-paths.model";
 import { Subscription } from "rxjs";
 import { isString } from "es-toolkit/compat";
@@ -44,7 +44,24 @@ import { EnvironmentSetupTab, ManageAction, SetupMode } from "../../../models/en
 import { InputSize } from "../../../models/ui-size.model";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { asNumber } from "../../../functions/numbers";
-import { toKebabCase } from "../../../functions/strings";
+import { encodedQueryParams, QUERY_ID, QUERY_KEBAB, QueryParamSpecs, queryEnum, queryValueFrom } from "../../../functions/query-params";
+import { valueForKebab } from "../../../functions/query-value-codec";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ENVIRONMENT]: QUERY_KEBAB
+};
+
+const ENVIRONMENT_SETUP_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(EnvironmentSetupTab),
+  [StoredValue.SUB_TAB]: queryEnum(EnvironmentSettingsSubTab),
+  [StoredValue.SETUP_MODE]: queryEnum(SetupMode),
+  [StoredValue.MANAGE_ACTION]: queryEnum(ManageAction),
+  [StoredValue.ENVIRONMENT]: QUERY_ID
+};
+
+const SYSTEM_SETTINGS_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(SystemSettingsTab)
+};
 
 @Component({
   selector: "app-environment-per-env-settings",
@@ -565,8 +582,8 @@ export class EnvironmentPerEnvSettings implements OnChanges, OnInit, OnDestroy {
   protected readonly FlyMachineMode = FlyMachineMode;
   protected readonly FLY_MACHINE_MODE_LABELS = FLY_MACHINE_MODE_LABELS;
   protected readonly flyMachineModes = FLY_MACHINE_MODES;
-  protected readonly environmentSetupGlobalQueryParams = {[StoredValue.TAB]: toKebabCase(EnvironmentSetupTab.SETTINGS), [StoredValue.SUB_TAB]: EnvironmentSettingsSubTab.GLOBAL};
-  protected readonly systemSettingsAreaGroupQueryParams = {[StoredValue.TAB]: toKebabCase(SystemSettingsTab.AREA_AND_GROUP)};
+  protected readonly environmentSetupGlobalQueryParams = encodedQueryParams({[StoredValue.TAB]: EnvironmentSetupTab.SETTINGS, [StoredValue.SUB_TAB]: EnvironmentSettingsSubTab.GLOBAL}, ENVIRONMENT_SETUP_QUERY_SPECS);
+  protected readonly systemSettingsAreaGroupQueryParams = encodedQueryParams({[StoredValue.TAB]: SystemSettingsTab.AREA_AND_GROUP}, SYSTEM_SETTINGS_QUERY_SPECS);
   protected readonly faBackward = faBackward;
   protected readonly faForward = faForward;
   protected readonly faCopy = faCopy;
@@ -594,17 +611,13 @@ export class EnvironmentPerEnvSettings implements OnChanges, OnInit, OnDestroy {
     return this.configSection === EnvironmentConfigSection.ALL || this.configSection === section;
   }
 
-  get flyOrgMigrateQueryParams(): Record<string, string> {
-    const environment = this.currentEnvironment?.environment;
-    const params: Record<string, string> = {
-      [StoredValue.TAB]: toKebabCase(EnvironmentSetupTab.CREATE),
+  get flyOrgMigrateQueryParams(): Params {
+    return encodedQueryParams({
+      [StoredValue.TAB]: EnvironmentSetupTab.CREATE,
       [StoredValue.SETUP_MODE]: SetupMode.MANAGE,
-      [StoredValue.MANAGE_ACTION]: ManageAction.MIGRATE_FLY_ORG
-    };
-    if (environment) {
-      params[StoredValue.ENVIRONMENT] = environment;
-    }
-    return params;
+      [StoredValue.MANAGE_ACTION]: ManageAction.MIGRATE_FLY_ORG,
+      [StoredValue.ENVIRONMENT]: this.currentEnvironment?.environment || null
+    }, ENVIRONMENT_SETUP_QUERY_SPECS);
   }
 
   private _currentEnvironmentIndex = 0;
@@ -700,9 +713,11 @@ export class EnvironmentPerEnvSettings implements OnChanges, OnInit, OnDestroy {
 
   private restoreSelectionFromUrl(): void {
     this.restoredFromUrl = true;
-    this.environmentParam = this.activatedRoute.snapshot.queryParams[StoredValue.ENVIRONMENT] || null;
+    this.environmentParam = queryValueFrom(this.activatedRoute.snapshot.queryParams, StoredValue.ENVIRONMENT, QUERY_SPECS[StoredValue.ENVIRONMENT]);
     if (this.environmentParam) {
-      const index = this.config.environments.findIndex(environment => toKebabCase(environment.environment || "") === this.environmentParam);
+      const environmentNames = this.config.environments.map(environment => environment.environment || "");
+      const matchedName = valueForKebab(this.environmentParam, environmentNames);
+      const index = matchedName === null ? -1 : environmentNames.indexOf(matchedName);
       if (index >= 0) {
         this.currentEnvironmentIndex = index;
       }
@@ -712,7 +727,7 @@ export class EnvironmentPerEnvSettings implements OnChanges, OnInit, OnDestroy {
 
   private updateEnvironmentUrl(): void {
     const name = this.currentEnvironment?.environment;
-    const slug = name ? toKebabCase(name) : null;
+    const slug: string | null = encodedQueryParams({[StoredValue.ENVIRONMENT]: name || null}, QUERY_SPECS)[StoredValue.ENVIRONMENT];
     if (slug === this.environmentParam) {
       return;
     }

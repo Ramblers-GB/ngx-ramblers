@@ -19,6 +19,7 @@ import { BadgeButtonComponent } from "../../../modules/common/badge-button/badge
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { ImageListSelect } from "./image-list-select";
 import { FormsModule } from "@angular/forms";
+import { encodedQueryParams, QUERY_KEBAB } from "../../../functions/query-params";
 
 @Component({
   selector: "app-image-list-selector",
@@ -154,10 +155,11 @@ export class ImageListSelectorComponent implements OnInit {
 
   navigateToSelected(): Promise<boolean> {
     if (this.selectedContentMetadata.length === 1) {
-      return this.urlService.navigateUnconditionallyTo(AdminContentPath.CAROUSEL_EDITOR.split("/"), {[StoredValue.CAROUSEL]: this.selectedContentMetadata[0].name});
+      return this.urlService.navigateUnconditionallyTo(AdminContentPath.CAROUSEL_EDITOR.split("/"), encodedQueryParams({[StoredValue.CAROUSEL]: this.selectedContentMetadata[0].name}, {[StoredValue.CAROUSEL]: QUERY_KEBAB}));
+    } else {
+      this.notify.warning({title: "Image List View", message: "Please select only one image list to view."});
+      return Promise.resolve(false);
     }
-    this.notify.warning({title: "Image List View", message: "Please select only one image list to view."});
-    return Promise.resolve(false);
   }
 
   deleteAlbums() {

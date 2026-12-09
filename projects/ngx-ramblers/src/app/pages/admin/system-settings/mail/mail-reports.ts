@@ -58,6 +58,8 @@ import { SortableTableComponent } from "../../../../modules/common/sortable-tabl
 import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
 import { SortableTableAlignment, SortableTableColumn } from "../../../../modules/common/sortable-table/sortable-table.model";
 import { DESCENDING } from "../../../../models/table-filtering.model";
+import { encodedQueryParams, QUERY_TEXT, QueryParamSpecs, queryEnum, queryValueFrom } from "../../../../functions/query-params";
+import { CAMPAIGN_QUERY_SPECS } from "./campaign-detail";
 enum CampaignSortField {
   SUBJECT = "subject",
   SENT = "sent",
@@ -76,6 +78,14 @@ enum MailReportType {
   CAMPAIGNS = "campaigns",
   TRANSACTIONAL = "transactional"
 }
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.MAIL_REPORT_TYPE]: queryEnum(MailReportType),
+  [StoredValue.FILTER]: QUERY_TEXT,
+  [StoredValue.SORT]: queryEnum(CampaignSortField),
+  [StoredValue.SORT_ORDER]: queryEnum(SortDirection),
+  [StoredValue.EVENT_TYPE]: queryEnum(MailReportEventFilter)
+};
 
 @Component({
   selector: "app-mail-reports",
@@ -739,8 +749,8 @@ export class MailReportsComponent implements OnInit, OnDestroy {
       this.groupLongName = config?.group?.longName || "";
     }));
     this.activatedRoute.queryParams.pipe(takeUntil(this.destroy$)).subscribe(params => {
-      this.searchTerm = params[StoredValue.FILTER] || "";
-      const reportTypeParam = params[StoredValue.MAIL_REPORT_TYPE];
+      this.searchTerm = queryValueFrom(params, StoredValue.FILTER, QUERY_SPECS[StoredValue.FILTER]) || "";
+      const reportTypeParam = queryValueFrom(params, StoredValue.MAIL_REPORT_TYPE, QUERY_SPECS[StoredValue.MAIL_REPORT_TYPE]);
       const matchedType = this.reportTypeOptions.find(option => option.value === reportTypeParam);
       if (matchedType) {
         this.reportType = matchedType.value;
@@ -749,16 +759,16 @@ export class MailReportsComponent implements OnInit, OnDestroy {
         this.reportType = MailReportType.TRANSACTIONAL;
         this.selectedReportTypeLabel = this.reportTypeOptions[1].label;
       }
-      const sortParam = params[StoredValue.SORT];
+      const sortParam = queryValueFrom(params, StoredValue.SORT, QUERY_SPECS[StoredValue.SORT]);
       if (sortParam) {
         this.sortField = sortParam as CampaignSortField;
-        this.sortDirection = params[StoredValue.SORT_ORDER] === SortDirection.ASC ? SortDirection.ASC : SortDirection.DESC;
+        this.sortDirection = queryValueFrom(params, StoredValue.SORT_ORDER, QUERY_SPECS[StoredValue.SORT_ORDER]) === SortDirection.ASC ? SortDirection.ASC : SortDirection.DESC;
       } else {
         this.sortField = CampaignSortField.SENT_DATE;
         this.sortDirection = SortDirection.DESC;
         this.applyDefaultSortToUrl();
       }
-      const eventFilter = mailReportEventFromQuery(params[StoredValue.EVENT_TYPE]);
+      const eventFilter = mailReportEventFromQuery(queryValueFrom(params, StoredValue.EVENT_TYPE, QUERY_SPECS[StoredValue.EVENT_TYPE]));
       if (eventFilter) {
         this.selectedTransactionalEvent = eventFilter;
       } else if (this.reportType === MailReportType.TRANSACTIONAL) {
@@ -840,13 +850,13 @@ export class MailReportsComponent implements OnInit, OnDestroy {
   protected updateQueryParams(): void {
     this.router.navigate([], {
       relativeTo: this.activatedRoute,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.MAIL_REPORT_TYPE]: this.reportType,
         [StoredValue.FILTER]: this.searchTerm || null,
         [StoredValue.SORT]: this.sortField || null,
         [StoredValue.SORT_ORDER]: this.sortDirection === SortDirection.DESC ? SortDirection.DESC : SortDirection.ASC,
         [StoredValue.EVENT_TYPE]: this.selectedTransactionalEvent
-      },
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
@@ -854,12 +864,12 @@ export class MailReportsComponent implements OnInit, OnDestroy {
   private applyDefaultSortToUrl(): void {
     void this.router.navigate([], {
       relativeTo: this.activatedRoute,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.MAIL_REPORT_TYPE]: this.reportType,
         [StoredValue.SORT]: CampaignSortField.SENT_DATE,
         [StoredValue.SORT_ORDER]: SortDirection.DESC,
         [StoredValue.EVENT_TYPE]: this.selectedTransactionalEvent
-      },
+      }, QUERY_SPECS),
       queryParamsHandling: "merge",
       replaceUrl: true
     });
@@ -875,7 +885,11 @@ export class MailReportsComponent implements OnInit, OnDestroy {
 
   protected openCampaignDrillDown(campaign: BrevoCampaignProgress): void {
     void this.router.navigate(["/" + AdminPath.MAIL_REPORTS_CAMPAIGN], {
-      queryParams: { [StoredValue.CAMPAIGN_ID]: campaign.id, [StoredValue.CAMPAIGN_START_DATE]: this.formattedRangeStart(), [StoredValue.CAMPAIGN_END_DATE]: this.formattedRangeEnd() }
+      queryParams: encodedQueryParams({
+        [StoredValue.CAMPAIGN_ID]: campaign.id,
+        [StoredValue.CAMPAIGN_START_DATE]: this.rangeDateMillis(this.formattedRangeStart()),
+        [StoredValue.CAMPAIGN_END_DATE]: this.rangeDateMillis(this.formattedRangeEnd())
+      }, CAMPAIGN_QUERY_SPECS)
     });
   }
 
@@ -1285,6 +1299,10 @@ export class MailReportsComponent implements OnInit, OnDestroy {
   private formattedRangeStart(): string {
     return this.brevoSafeRange().startDate
       || this.fromDate.toFormat(UIDateFormat.YEAR_MONTH_DAY_WITH_DASHES);
+  }
+
+  private rangeDateMillis(date: string): string {
+    return String(this.dateUtils.asValueNoTime(date, UIDateFormat.YEAR_MONTH_DAY_WITH_DASHES));
   }
 
   private formattedRangeEnd(): string {

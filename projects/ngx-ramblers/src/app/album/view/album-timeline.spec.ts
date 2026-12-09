@@ -34,8 +34,8 @@ describe("album timeline behaviour", () => {
     view.currentTag = RECENT_PHOTOS;
     view.videoIsPlaying = false;
     view["uiActions"] = {
-      queryParameter: vi.fn().mockReturnValue("3"),
-      updateQueryParameter: vi.fn()
+      queryValue: vi.fn().mockReturnValue("3"),
+      updateQueryValues: vi.fn()
     } as unknown as typeof view["uiActions"];
     return view;
   }
@@ -44,14 +44,14 @@ describe("album timeline behaviour", () => {
     const view = timeline();
     view["applyUrlIndex"]();
     expect(view.current).toBe(2);
-    expect(view["uiActions"].queryParameter).toHaveBeenCalledWith(StoredValue.TIMELINE, undefined);
+    expect(view["uiActions"].queryValue).toHaveBeenCalledWith(StoredValue.TIMELINE, expect.anything(), undefined);
   });
 
   it("keeps navigation and autoplay moving when URL changes re-emit the selected story", () => {
     const view = timeline();
     const tag = {key: 12, subject: "Summer Solstice"} as typeof view.currentTag;
     view.currentTag = tag;
-    view["uiActions"].updateQueryParameter = vi.fn().mockImplementation(() => view.tagChanged({...tag}));
+    view["uiActions"].updateQueryValues = vi.fn().mockImplementation(() => view.tagChanged({...tag}));
     view["changeDetector"] = {detectChanges: vi.fn()} as unknown as typeof view["changeDetector"];
     view.step(-1);
     expect(view.current).toBe(0);
@@ -67,7 +67,7 @@ describe("album timeline behaviour", () => {
     view.lazyLoadingMetadata = {availableSlides: view.slides} as typeof view.lazyLoadingMetadata;
     view.tagChanged({key: 12, subject: "Summer Solstice"} as typeof view.currentTag);
     expect(view.current).toBe(2);
-    expect(view["uiActions"].updateQueryParameter).not.toHaveBeenCalled();
+    expect(view["uiActions"].updateQueryValues).not.toHaveBeenCalled();
   });
 
   it("centres the selected photo throughout scrubbing with unequal photo widths", () => {

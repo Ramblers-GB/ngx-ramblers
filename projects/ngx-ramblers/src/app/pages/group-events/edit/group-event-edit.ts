@@ -43,11 +43,17 @@ import { convertTitleToSlug } from "../../../functions/strings";
 import { Venue } from "../../walks/walk-venue/venue";
 import { VenueLocationSource, VenueService } from "../../../services/venue/venue.service";
 import { GroupEventDetailsSection, GroupEventEditTab } from "../../../models/group-events.model";
+import { encodedQueryParams, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 import { SectionToggle } from "../../../shared/components/section-toggle";
 import { enumValueForKey } from "../../../functions/enums";
 import { TiptapMarkdownEditor } from "../../../modules/common/tiptap-editor/tiptap-markdown-editor";
 import { ContentTextUnsavedChangesService } from "../../../services/content-text-unsaved-changes.service";
 import { ConfirmType } from "../../../models/ui-actions.model";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.SUB_TAB]: queryEnum(GroupEventDetailsSection),
+  [StoredValue.TAB]: queryEnum(GroupEventEditTab)
+};
 
 @Component({
     selector: "app-group-event-edit",
@@ -505,9 +511,7 @@ export class GroupEventEdit implements OnInit, OnDestroy {
   ngOnInit() {
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
     this.subscriptions.push(this.route.queryParams.subscribe(params => {
-      const defaultValue = this.stringUtils.kebabCase(GroupEventEditTab.EVENT_DETAILS);
-      const tabParameter = params[StoredValue.TAB];
-      this.selectTab(tabParameter || defaultValue);
+      this.selectTab(queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]) || GroupEventEditTab.EVENT_DETAILS);
     }));
     this.subscriptions.push(this.systemConfigService.events().subscribe((config: SystemConfig) => this.config = config));
     if (this.urlService.pathContainsEventIdOrSlug()) {
@@ -578,22 +582,26 @@ export class GroupEventEdit implements OnInit, OnDestroy {
       : this.findTabByKebabCase(String(tab));
     const newTabKebab = this.stringUtils.kebabCase(tabValue);
     const currentTabKebab = this.stringUtils.kebabCase(this.currentTab);
-    const queryParams: Record<string, string> = {[StoredValue.TAB]: newTabKebab};
-    if (tabValue === GroupEventEditTab.EVENT_DETAILS && !this.route.snapshot.queryParams[StoredValue.SUB_TAB]) {
-      queryParams[StoredValue.SUB_TAB] = this.stringUtils.kebabCase(GroupEventDetailsSection.ALL);
+    const queryParamMap = this.route.snapshot.queryParamMap;
+    const urlTab = queryValueFrom(queryParamMap, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]);
+    const urlSubTab = queryValueFrom(queryParamMap, StoredValue.SUB_TAB, QUERY_SPECS[StoredValue.SUB_TAB]);
+    const addSubTab = tabValue === GroupEventEditTab.EVENT_DETAILS && !urlSubTab;
+    if (addSubTab) {
       this.selectedDetailsSection = GroupEventDetailsSection.ALL;
     }
-    if (currentTabKebab === newTabKebab
-      && this.route.snapshot.queryParams[StoredValue.TAB] === newTabKebab
-      && (tabValue !== GroupEventEditTab.EVENT_DETAILS || this.route.snapshot.queryParams[StoredValue.SUB_TAB])) {
-      return;
+    if (currentTabKebab !== newTabKebab
+      || urlTab !== tabValue
+      || (tabValue === GroupEventEditTab.EVENT_DETAILS && !urlSubTab)) {
+      this.currentTab = tabValue;
+      this.router.navigate([], {
+        queryParams: encodedQueryParams({
+          [StoredValue.TAB]: tabValue,
+          ...(addSubTab ? {[StoredValue.SUB_TAB]: GroupEventDetailsSection.ALL} : {})
+        }, QUERY_SPECS),
+        queryParamsHandling: "merge",
+        fragment: this.route.snapshot.fragment
+      });
     }
-    this.currentTab = tabValue;
-    this.router.navigate([], {
-      queryParams,
-      queryParamsHandling: "merge",
-      fragment: this.route.snapshot.fragment
-    });
   }
 
   tabActive(tab: GroupEventEditTab): boolean {

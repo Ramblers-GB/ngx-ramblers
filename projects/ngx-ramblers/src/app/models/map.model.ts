@@ -3,6 +3,8 @@ import { MapRoute } from "./content-text.model";
 import { GeocodeMatchType } from "./address.model";
 import { values } from "es-toolkit/compat";
 import { KeyValue } from "../functions/enums";
+import { QUERY_KEBAB, QueryParamSpecs } from "../functions/query-params";
+import { StoredValue } from "./ui-actions.model";
 import { EventEventField } from "./walk.model";
 
 export enum MapProvider {
@@ -232,6 +234,12 @@ export interface LineSimplificationSegment {
 export interface SimplifiableMapPolyline extends Polyline {
   _parts: Point[][];
 }
+
+export const MAXIMISE_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CONVERSATION_MAXIMISE]: QUERY_KEBAB,
+  [StoredValue.EXPANDED]: QUERY_KEBAB,
+  [StoredValue.MAXIMISE]: QUERY_KEBAB
+};
 
 export interface MaximisableMapState {
   expanded: boolean;

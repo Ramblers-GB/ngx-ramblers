@@ -1,7 +1,7 @@
 import { Component, inject, OnInit } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router } from "@angular/router";
-import { values } from "es-toolkit/compat";
+import { encodedQueryParams, QUERY_ID, queryEnum, QueryParamSpecs, QueryParamValues, queryValueFrom } from "../../../functions/query-params";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { sortBy } from "../../../functions/arrays";
 import { NgxLoggerLevel } from "ngx-logger";
@@ -33,6 +33,11 @@ import { emptyModifyOptions, EnvironmentModify, modifyOptionsFromStatus } from "
 import { EnvironmentModifySteps } from "./environment-modify-steps";
 import { EnvironmentFlyOrgMigrate } from "./environment-fly-org-migrate";
 import { EnvironmentDestroy } from "./environment-destroy";
+
+const ENVIRONMENT_MANAGEMENT_QUERY_SPECS = {
+  [StoredValue.MANAGE_ACTION]: queryEnum(ManageAction),
+  [StoredValue.ENVIRONMENT]: QUERY_ID
+} satisfies QueryParamSpecs;
 
 @Component({
   selector: "app-environment-management",
@@ -369,12 +374,12 @@ export class EnvironmentManagement implements OnInit {
   }
 
   private async applyStateFromQueryParams(): Promise<void> {
-    const params = this.activatedRoute.snapshot.queryParams;
-    const manageActionParameter = params[StoredValue.MANAGE_ACTION];
-    if (manageActionParameter && values(ManageAction).includes(manageActionParameter)) {
-      this.manageAction = manageActionParameter;
+    const params = this.activatedRoute.snapshot.queryParamMap;
+    const manageActionParameter = queryValueFrom(params, StoredValue.MANAGE_ACTION, ENVIRONMENT_MANAGEMENT_QUERY_SPECS[StoredValue.MANAGE_ACTION]);
+    if (manageActionParameter && ENVIRONMENT_MANAGEMENT_QUERY_SPECS[StoredValue.MANAGE_ACTION].values.includes(manageActionParameter)) {
+      this.manageAction = manageActionParameter as ManageAction;
     }
-    const environmentParameter = params[StoredValue.ENVIRONMENT];
+    const environmentParameter = queryValueFrom(params, StoredValue.ENVIRONMENT, QUERY_ID);
     const matched = this.existingEnvironments.find(environment => environment.name === environmentParameter);
     if (matched) {
       this.selectedExistingEnv = matched;
@@ -382,8 +387,8 @@ export class EnvironmentManagement implements OnInit {
     }
   }
 
-  private updateQueryParams(queryParams: Record<string, string | null>): void {
-    this.router.navigate([], { queryParams, queryParamsHandling: "merge" });
+  private updateQueryParams(queryValues: QueryParamValues): void {
+    this.router.navigate([], { queryParams: encodedQueryParams(queryValues, ENVIRONMENT_MANAGEMENT_QUERY_SPECS), queryParamsHandling: "merge" });
   }
 
   private async probeEnvironmentStatus(environmentName: string): Promise<void> {

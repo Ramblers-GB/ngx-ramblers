@@ -2,10 +2,12 @@ import { nativeWalkingStorageKey } from "../functions/native-walking";
 import { inject, Injectable } from "@angular/core";
 import { Router } from "@angular/router";
 import { NgxLoggerLevel } from "ngx-logger";
-import { isNumber, isObject, isString, kebabCase, toPairs } from "es-toolkit/compat";
+import { isNumber, isObject, isString, toPairs } from "es-toolkit/compat";
 import { StoredValue, StoredValueQueryParameters } from "../models/ui-actions.model";
 import { Logger, LoggerFactory } from "./logger-factory.service";
 import { booleanOf as sharedBooleanOf, toKebabCase } from "../functions/strings";
+import { encodedQueryParams, QueryParamSpecs, QueryParamValues, queryValueFrom, queryValuesFrom } from "../functions/query-params";
+import { QueryValueSpec } from "../models/query-value.model";
 
 @Injectable({
   providedIn: "root"
@@ -19,17 +21,9 @@ export class UiActionsService {
     return toKebabCase(parameter, isNumber(index) && index > 0 ? index : null);
   }
 
-  queryParameter(parameter: StoredValue, index?: number): string | null {
-    return this.router.routerState.snapshot.root.queryParamMap.get(this.queryParameterName(parameter, index));
-  }
-
-  updateQueryParameter(parameter: StoredValue, value: string | number | boolean | null, replaceUrl = true, index?: number): Promise<boolean> {
-    return this.updateQueryParameters({[parameter]: value}, replaceUrl, index);
-  }
-
   private queryParameterNavigation: Promise<boolean> = Promise.resolve(true);
 
-  updateQueryParameters(parameters: StoredValueQueryParameters, replaceUrl = true, index?: number): Promise<boolean> {
+  private updateQueryParameters(parameters: StoredValueQueryParameters, replaceUrl = true, index?: number): Promise<boolean> {
     const queryParams = toPairs(parameters).reduce((acc, [parameter, value]) => {
       acc[this.queryParameterName(parameter as StoredValue, index)] = value;
       return acc;
@@ -41,12 +35,16 @@ export class UiActionsService {
     return this.queryParameterNavigation;
   }
 
-  queryValueAliasFor(value: string): string {
-    return kebabCase(value);
+  queryValue(parameter: StoredValue, spec: QueryValueSpec, index?: number): string | null {
+    return queryValueFrom(this.router.routerState.snapshot.root.queryParamMap, this.queryParameterName(parameter, index), spec);
   }
 
-  queryValueForAlias(alias: string | null, allowedValues: string[]): string | null {
-    return alias ? allowedValues.find(value => value === alias || kebabCase(value) === alias) || null : null;
+  queryValues(parameter: StoredValue, spec: QueryValueSpec, index?: number): string[] {
+    return queryValuesFrom(this.router.routerState.snapshot.root.queryParamMap, this.queryParameterName(parameter, index), spec);
+  }
+
+  updateQueryValues(values: QueryParamValues, specs: QueryParamSpecs, replaceUrl = true, index?: number): Promise<boolean> {
+    return this.updateQueryParameters(encodedQueryParams(values, specs) as StoredValueQueryParameters, replaceUrl, index);
   }
 
   private storageKey(parameter: string): string {

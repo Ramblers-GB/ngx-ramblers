@@ -36,6 +36,12 @@ import { StoredValue } from "../../../models/ui-actions.model";
 import { ResizerComponent } from "../../../modules/common/resizer/resizer";
 import { jointWalkLeaderNames } from "../../../functions/walks/joint-walk-leaders";
 import { escapeHtml } from "../../../functions/strings";
+import { QUERY_DATE, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.DATE_FROM]: QUERY_DATE,
+  [StoredValue.DATE_TO]: QUERY_DATE
+};
 
 @Component({
   selector: "app-walks-map-view",
@@ -303,11 +309,11 @@ export class WalksMapView implements OnInit, OnChanges, OnDestroy {
   public areaCenterLatLng: { lat: number; lng: number } | null = null;
 
   get mapDateRange(): string {
-    const queryParams = this.route.snapshot.queryParams || {};
-    const fromDate = queryParams[StoredValue.DATE_FROM];
-    const toDate = queryParams[StoredValue.DATE_TO];
-    const fromLabel = fromDate ? this.dateUtils.displayDate(fromDate) : null;
-    const toLabel = toDate ? this.dateUtils.displayDate(toDate) : null;
+    const queryParamMap = this.route.snapshot.queryParamMap;
+    const fromDate = queryValueFrom(queryParamMap, StoredValue.DATE_FROM, QUERY_SPECS[StoredValue.DATE_FROM]);
+    const toDate = queryValueFrom(queryParamMap, StoredValue.DATE_TO, QUERY_SPECS[StoredValue.DATE_TO]);
+    const fromLabel = fromDate ? this.dateUtils.displayDate(Number(fromDate)) : null;
+    const toLabel = toDate ? this.dateUtils.displayDate(Number(toDate)) : null;
     if (fromLabel && toLabel) {
       return `Between ${fromLabel} and ${toLabel}`;
     }

@@ -1,7 +1,7 @@
 import { ThumbnailHeadingFrameComponent } from "../thumbnail-heading-frame/thumbnail-heading-frame";
 import { MemberResourcesReferenceDataService } from "../../../services/member/member-resources-reference-data.service";
 import { Component, inject, Input, OnDestroy, OnInit } from "@angular/core";
-import { ActivatedRoute, Router } from "@angular/router";
+import { ActivatedRoute, Params, Router } from "@angular/router";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subscription } from "rxjs";
 import { first, last } from "es-toolkit/compat";
@@ -15,6 +15,7 @@ import { CommitteeDocumentsData, PageContent, PageContentRow, PathSegment } from
 import { SortDirection } from "../../../models/sort.model";
 import { FALLBACK_MEDIA } from "../../../models/walk.model";
 import { ConfirmType, StoredValue } from "../../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_DATE, QUERY_ID, QUERY_TEXT, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 import { AdminPath } from "../../../models/admin-route-paths.model";
 import { AlertTarget } from "../../../models/alert-target.model";
 import { CommitteeFileService } from "../../../services/committee/committee-file.service";
@@ -34,6 +35,17 @@ import { CommitteeFileEditor } from "../../../pages/committee/edit/committee-fil
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { DateUtilsService } from "../../../services/date-utils.service";
 import { UIDateFormat } from "../../../models/date-format.model";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CALENDAR_DATE]: QUERY_DATE,
+  [StoredValue.COMMITTEE_FILE]: QUERY_ID,
+  [StoredValue.COMMITTEE_FILE_ID]: QUERY_ID,
+  [StoredValue.DOCUMENT_EDIT]: QUERY_ID,
+  [StoredValue.DOCUMENT_MODE]: queryEnum(CommitteeDocumentEditMode),
+  [StoredValue.MEETING_TYPE]: QUERY_TEXT,
+  [StoredValue.PLAN_DATE]: QUERY_DATE,
+  [StoredValue.SOURCE_PAGE]: QUERY_TEXT
+};
 
 @Component({
   selector: "app-committee-documents-row",
@@ -228,8 +240,8 @@ export class CommitteeDocumentsRow implements OnInit, OnDestroy {
       this.loadFiles();
     }));
     this.subscriptions.push(this.route.queryParamMap.subscribe(queryParamMap => {
-      this.requestedDocumentEditSlug = queryParamMap.get(StoredValue.DOCUMENT_EDIT);
-      this.requestedDocumentMode = queryParamMap.get(StoredValue.DOCUMENT_MODE) === CommitteeDocumentEditMode.PREVIEW
+      this.requestedDocumentEditSlug = queryValueFrom(queryParamMap, StoredValue.DOCUMENT_EDIT, QUERY_SPECS[StoredValue.DOCUMENT_EDIT]);
+      this.requestedDocumentMode = queryValueFrom(queryParamMap, StoredValue.DOCUMENT_MODE, QUERY_SPECS[StoredValue.DOCUMENT_MODE]) === CommitteeDocumentEditMode.PREVIEW
         ? CommitteeDocumentEditMode.PREVIEW
         : CommitteeDocumentEditMode.EDIT;
       this.restoreDocumentEditState();
@@ -469,10 +481,10 @@ export class CommitteeDocumentsRow implements OnInit, OnDestroy {
   private updateDocumentEditQueryParams(slug: string, mode: CommitteeDocumentEditMode): Promise<boolean> {
     return this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.DOCUMENT_EDIT]: slug,
         [StoredValue.DOCUMENT_MODE]: mode
-      },
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
@@ -480,10 +492,10 @@ export class CommitteeDocumentsRow implements OnInit, OnDestroy {
   private clearDocumentEditQueryParams(): Promise<boolean> {
     return this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.DOCUMENT_EDIT]: null,
         [StoredValue.DOCUMENT_MODE]: null
-      },
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
@@ -544,10 +556,10 @@ export class CommitteeDocumentsRow implements OnInit, OnDestroy {
 
   sendNotification(committeeFile: CommitteeFile) {
     const slug = this.display.committeeFileSlug(committeeFile);
-    this.urlService.navigateTo([...this.urlService.pathSegments(), PathSegment.EMAIL_COMPOSER], {
+    this.urlService.navigateTo([...this.urlService.pathSegments(), PathSegment.EMAIL_COMPOSER], encodedQueryParams({
       [StoredValue.COMMITTEE_FILE]: slug,
       [StoredValue.SOURCE_PAGE]: this.urlService.urlPath()
-    });
+    }, QUERY_SPECS));
   }
 
   canSendMeetingInvite(committeeFile: CommitteeFile): boolean {
@@ -605,8 +617,17 @@ export class CommitteeDocumentsRow implements OnInit, OnDestroy {
       });
   }
 
-  sendEmailItems(committeeFile: CommitteeFile): ButtonDropdownItem[] {
+  private meetingInviteQueryParams(committeeFile: CommitteeFile): Params {
     const date = this.dateUtils.yearMonthDayWithDashes(committeeFile.eventDate);
+    return encodedQueryParams({
+      [StoredValue.PLAN_DATE]: date,
+      [StoredValue.CALENDAR_DATE]: date,
+      [StoredValue.MEETING_TYPE]: this.display.fileTitle(committeeFile),
+      [StoredValue.COMMITTEE_FILE_ID]: committeeFile.id
+    }, QUERY_SPECS);
+  }
+
+  sendEmailItems(committeeFile: CommitteeFile): ButtonDropdownItem[] {
     return [
       {
         id: CommitteeFileEmailAction.WRITE_EMAIL,
@@ -618,12 +639,7 @@ export class CommitteeDocumentsRow implements OnInit, OnDestroy {
         label: "Send a meeting invite",
         icon: faCalendarDays,
         routerLink: "/" + AdminPath.MEETING_PLAN,
-        queryParams: {
-          [StoredValue.PLAN_DATE]: date,
-          [StoredValue.CALENDAR_DATE]: date,
-          [StoredValue.MEETING_TYPE]: this.display.fileTitle(committeeFile),
-          [StoredValue.COMMITTEE_FILE_ID]: committeeFile.id
-        }
+        queryParams: this.meetingInviteQueryParams(committeeFile)
       }
     ];
   }
@@ -635,15 +651,7 @@ export class CommitteeDocumentsRow implements OnInit, OnDestroy {
   }
 
   sendMeetingInvite(committeeFile: CommitteeFile) {
-    const date = this.dateUtils.yearMonthDayWithDashes(committeeFile.eventDate);
-    this.router.navigate(["/" + AdminPath.MEETING_PLAN], {
-      queryParams: {
-        [StoredValue.PLAN_DATE]: date,
-        [StoredValue.CALENDAR_DATE]: date,
-        [StoredValue.MEETING_TYPE]: this.display.fileTitle(committeeFile),
-        [StoredValue.COMMITTEE_FILE_ID]: committeeFile.id
-      }
-    });
+    this.router.navigate(["/" + AdminPath.MEETING_PLAN], {queryParams: this.meetingInviteQueryParams(committeeFile)});
   }
 
   deleteCommitteeFile() {

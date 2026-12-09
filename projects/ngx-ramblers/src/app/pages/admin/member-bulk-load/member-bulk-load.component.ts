@@ -3,10 +3,22 @@ import { HttpErrorResponse } from "@angular/common/http";
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { faEnvelopesBulk, faSearch, faCloudArrowDown, faTrash, faPaperPlane, faCircleExclamation, faXmark } from "@fortawesome/free-solid-svg-icons";
-import { first, isArray, isNumber, isString, groupBy, map, max, min, reduce, kebabCase, values } from "es-toolkit/compat";
+import { first, isArray, isNumber, isString, groupBy, keys, map, max, min, reduce, values } from "es-toolkit/compat";
 import { extractErrorMessage } from "../../../functions/strings";
 import { MemberBulkApplyResult } from "../../../models/member-bulk-apply.model";
-import { sortDirectionParam } from "../../../functions/sort-direction";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
+import {
+  encodedQueryParams,
+  QUERY_DATE,
+  QUERY_KEBAB,
+  QUERY_TEXT,
+  queryEnum,
+  QueryParamSpecs,
+  QueryParamValues,
+  queryValueFrom
+} from "../../../functions/query-params";
+import { valueForKebab } from "../../../functions/query-value-codec";
+import { uploadSessionParamFrom, uploadSessionTimeUrlParam } from "../../../functions/upload-session";
 import { enumKeyValues, KeyValue } from "../../../functions/enums";
 import { FileUploader, FileUploadModule } from "ng2-file-upload";
 import { BsModalService } from "ngx-bootstrap/modal";
@@ -41,7 +53,6 @@ import {
   MemberUpdateAuditTableFilter,
   NOT_RECEIVED_IN_LAST_RAMBLERS_BULK_LOAD
 } from "../../../models/table-filtering.model";
-import { SortDirection } from "../../../models/sort.model";
 import { SortableTableColumn, SortableTableSortState } from "../../../modules/common/sortable-table/sortable-table.model";
 import { SortableTableComponent } from "../../../modules/common/sortable-table/sortable-table.component";
 import { SortableTableCellDirective } from "../../../modules/common/sortable-table/sortable-table-cell.directive";
@@ -50,7 +61,6 @@ import { memberBulkLoadDigestCountsLabel } from "../../../functions/member-bulk-
 import { ComposerExternalRecipient } from "../../../models/email-composer.model";
 import { RecipientFieldComponent } from "../../../modules/common/recipient-field/recipient-field";
 import { EmailPreviewComponent } from "../../../modules/common/email-preview/email-preview.component";
-import { UIDateFormat } from "../../../models/date-format.model";
 import { EditMode, StoredValue } from "../../../models/ui-actions.model";
 import { SearchFilterPipe } from "../../../pipes/search-filter.pipe";
 import { DateUtilsService } from "../../../services/date-utils.service";
@@ -123,6 +133,70 @@ export enum MemberBulkLoadHistoryPreset {
 export enum MemberBulkLoadSubTab {
   MEMBERS_UPLOADED = "Members Uploaded",
   MEMBER_ACTIONS = "Member Actions",
+}
+
+const UPLOADED_MEMBER_COLUMNS: SortableTableColumn<MemberBulkLoadUploadedRow>[] = [
+  {key: "memberAction", label: "Member Action", sortKey: "memberAction", cellClass: "nowrap"},
+  {key: "membershipNumber", label: "Membership Number", sortKey: "membershipNumber", cellGetter: row => row.membershipNumber},
+  {key: "mobileNumber", label: "Mobile Number", sortKey: "mobileNumber", cellGetter: row => row.mobileNumber},
+  {key: "email", label: "Email", sortKey: "email", cellGetter: row => row.email},
+  {key: "firstName", label: "First Name", sortKey: "firstName", cellGetter: row => row.firstName},
+  {key: "lastName", label: "Last Name", sortKey: "lastName", cellGetter: row => row.lastName},
+  {key: "postcode", label: "Postcode", sortKey: "postcode", cellGetter: row => row.postcode}
+];
+
+const MEMBER_AUDIT_COLUMNS: SortableTableColumn<MemberUpdateAuditRow>[] = [
+  {key: "updateTime", label: "Update Time", sortKey: "updateTime", cellClass: "nowrap"},
+  {key: "memberAction", label: "Member Action", sortKey: "memberAction", cellClass: "nowrap"},
+  {key: "rowNumber", label: "Row Number", sortKey: "rowNumber", cellGetter: row => row.rowNumber},
+  {key: "memberName", label: "Member Name", sortKey: "memberName", cellGetter: row => row.memberName},
+  {key: "changes", label: "Changes", sortKey: "changes", cellGetter: row => row.changes},
+  {key: "fieldChanges", label: "Fields Changed"}
+];
+
+function columnSortKeys(columns: SortableTableColumn<unknown>[]): string[] {
+  return columns.map(column => column.sortKey).filter(sortKey => !!sortKey);
+}
+
+const MEMBER_BULK_LOAD_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum([...values(MemberBulkLoadTab), ...values(LegacyMemberBulkLoadTabSlug)]),
+  [StoredValue.SUB_TAB]: queryEnum(MemberBulkLoadSubTab),
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.SESSION]: QUERY_KEBAB,
+  [StoredValue.STATUS]: QUERY_KEBAB,
+  [StoredValue.SORT]: queryEnum(columnSortKeys(UPLOADED_MEMBER_COLUMNS)),
+  [StoredValue.SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.AUDIT_SORT]: queryEnum(columnSortKeys(MEMBER_AUDIT_COLUMNS)),
+  [StoredValue.AUDIT_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.DATE_RANGE_PRESET]: queryEnum(MemberBulkLoadHistoryPreset),
+  [StoredValue.DATE_FROM]: QUERY_DATE,
+  [StoredValue.DATE_TO]: QUERY_DATE
+};
+
+const SYSTEM_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(SystemSettingsTab),
+  [StoredValue.SUB_TAB]: queryEnum(ExternalSystemsSubTab)
+};
+
+const UPLOAD_HISTORY_QUERY_KEYS: StoredValue[] = [
+  StoredValue.SUB_TAB,
+  StoredValue.SESSION,
+  StoredValue.SEARCH,
+  StoredValue.STATUS,
+  StoredValue.SORT,
+  StoredValue.SORT_ORDER,
+  StoredValue.AUDIT_SORT,
+  StoredValue.AUDIT_SORT_ORDER
+];
+
+const MANAGE_HISTORY_QUERY_KEYS: StoredValue[] = [
+  StoredValue.DATE_RANGE_PRESET,
+  StoredValue.DATE_FROM,
+  StoredValue.DATE_TO
+];
+
+function memberBulkLoadQueryValue(params: Record<string, string>, key: StoredValue): string | null {
+  return queryValueFrom(params, key, MEMBER_BULK_LOAD_QUERY_SPECS[key]);
 }
 
 @Component({
@@ -776,23 +850,8 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   public uploadedMembersSortDirection = DESCENDING;
   public memberAuditSortKey = "updateTime";
   public memberAuditSortDirection = DESCENDING;
-  public uploadedMemberColumns: SortableTableColumn<MemberBulkLoadUploadedRow>[] = [
-    {key: "memberAction", label: "Member Action", sortKey: "memberAction", cellClass: "nowrap"},
-    {key: "membershipNumber", label: "Membership Number", sortKey: "membershipNumber", cellGetter: row => row.membershipNumber},
-    {key: "mobileNumber", label: "Mobile Number", sortKey: "mobileNumber", cellGetter: row => row.mobileNumber},
-    {key: "email", label: "Email", sortKey: "email", cellGetter: row => row.email},
-    {key: "firstName", label: "First Name", sortKey: "firstName", cellGetter: row => row.firstName},
-    {key: "lastName", label: "Last Name", sortKey: "lastName", cellGetter: row => row.lastName},
-    {key: "postcode", label: "Postcode", sortKey: "postcode", cellGetter: row => row.postcode}
-  ];
-  public memberAuditColumns: SortableTableColumn<MemberUpdateAuditRow>[] = [
-    {key: "updateTime", label: "Update Time", sortKey: "updateTime", cellClass: "nowrap"},
-    {key: "memberAction", label: "Member Action", sortKey: "memberAction", cellClass: "nowrap"},
-    {key: "rowNumber", label: "Row Number", sortKey: "rowNumber", cellGetter: row => row.rowNumber},
-    {key: "memberName", label: "Member Name", sortKey: "memberName", cellGetter: row => row.memberName},
-    {key: "changes", label: "Changes", sortKey: "changes", cellGetter: row => row.changes},
-    {key: "fieldChanges", label: "Fields Changed"}
-  ];
+  public uploadedMemberColumns: SortableTableColumn<MemberBulkLoadUploadedRow>[] = UPLOADED_MEMBER_COLUMNS;
+  public memberAuditColumns: SortableTableColumn<MemberUpdateAuditRow>[] = MEMBER_AUDIT_COLUMNS;
   public filters: {
     membersUploaded: MemberBulkLoadUploadedTableFilter;
     memberUpdateAudit: MemberUpdateAuditTableFilter;
@@ -844,12 +903,12 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   protected readonly MemberBulkLoadSubTab = MemberBulkLoadSubTab;
   protected readonly ALERT_WARNING = ALERT_WARNING;
   adminSettingsSystemSettingsPath = AdminSettingsPath.SYSTEM_SETTINGS;
-  protected readonly salesforceSettingsQueryParams = {
-    [StoredValue.TAB]: kebabCase(SystemSettingsTab.EXTERNAL_SYSTEMS),
-    [StoredValue.SUB_TAB]: kebabCase(ExternalSystemsSubTab.RAMBLERS_TEAM_EMAILS)
-  };
-  public tab: string = kebabCase(MemberBulkLoadTab.INSIGHT_HUB_IMPORT);
-  public subTab: string = kebabCase(MemberBulkLoadSubTab.MEMBERS_UPLOADED);
+  protected readonly salesforceSettingsQueryParams = encodedQueryParams({
+    [StoredValue.TAB]: SystemSettingsTab.EXTERNAL_SYSTEMS,
+    [StoredValue.SUB_TAB]: ExternalSystemsSubTab.RAMBLERS_TEAM_EMAILS
+  }, SYSTEM_SETTINGS_LINK_QUERY_SPECS);
+  public tab: MemberBulkLoadTab = MemberBulkLoadTab.INSIGHT_HUB_IMPORT;
+  public subTab: MemberBulkLoadSubTab = MemberBulkLoadSubTab.MEMBERS_UPLOADED;
   private pendingSessionParam: string | null = null;
   private applyingQueryParams = false;
 
@@ -890,7 +949,7 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
     this.subscriptions.push(this.salesforceConfigService.events().subscribe(salesforceConfig => {
       this.logger.info("subscribing to salesforceConfigService events:", salesforceConfig);
       this.salesforceConfig = salesforceConfig;
-      this.tab = kebabCase(this.availableTab(this.tab));
+      this.tab = this.availableTab(this.tab);
     }));
     this.salesforceConfigService.refresh();
     this.subscriptions.push(this.route.queryParams.subscribe(params => {
@@ -1108,10 +1167,10 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
     this.historyMaxDate = this.dateUtils.asDateTime(latest).startOf("day");
     if (this.historyPreset === MemberBulkLoadHistoryPreset.CUSTOM) {
       const pendingFrom = this.pendingHistoryFrom
-        ? this.dateUtils.asValue(this.pendingHistoryFrom, UIDateFormat.YEAR_MONTH_DAY_WITH_DASHES)
+        ? Number(this.pendingHistoryFrom)
         : this.historyRange?.from;
       const pendingTo = this.pendingHistoryTo
-        ? this.dateUtils.asValue(this.pendingHistoryTo, UIDateFormat.YEAR_MONTH_DAY_WITH_DASHES)
+        ? Number(this.pendingHistoryTo)
         : this.historyRange?.to;
       this.pendingHistoryFrom = null;
       this.pendingHistoryTo = null;
@@ -1319,19 +1378,16 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
     }
     const statusTitle = this.filters?.memberUpdateAudit?.query?.title;
     const isDefaultStatus = !statusTitle || statusTitle === this.uploadSessionStatuses[0].title;
-    this.uiActionsService.updateQueryParameters({
+    this.updateMemberBulkLoadQueryValues({
       [StoredValue.TAB]: this.tab,
       [StoredValue.SUB_TAB]: this.subTab,
       [StoredValue.SEARCH]: this.quickSearch?.trim() || null,
-      [StoredValue.SESSION]: this.sessionToUrlParam(this.uploadSession?.createdDate) || null,
-      [StoredValue.STATUS]: isDefaultStatus ? null : kebabCase(statusTitle),
+      [StoredValue.SESSION]: uploadSessionTimeUrlParam(this.uploadSession?.createdDate),
+      [StoredValue.STATUS]: isDefaultStatus ? null : statusTitle,
       [StoredValue.SORT]: this.uploadedMembersSortIsDefault() ? null : this.uploadedMembersSortKey,
       [StoredValue.SORT_ORDER]: this.uploadedMembersSortIsDefault() ? null : sortDirectionParam(this.uploadedMembersSortDirection),
       [StoredValue.AUDIT_SORT]: this.memberAuditSortIsDefault() ? null : this.memberAuditSortKey,
-      [StoredValue.AUDIT_SORT_ORDER]: this.memberAuditSortIsDefault() ? null : sortDirectionParam(this.memberAuditSortDirection),
-      [StoredValue.DATE_RANGE_PRESET]: null,
-      [StoredValue.DATE_FROM]: null,
-      [StoredValue.DATE_TO]: null
+      [StoredValue.AUDIT_SORT_ORDER]: this.memberAuditSortIsDefault() ? null : sortDirectionParam(this.memberAuditSortDirection)
     });
   }
 
@@ -1340,48 +1396,21 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
       return;
     }
     const isCustom = this.historyPreset === MemberBulkLoadHistoryPreset.CUSTOM;
-    this.uiActionsService.updateQueryParameters({
+    this.updateMemberBulkLoadQueryValues({
       [StoredValue.TAB]: this.tab,
-      [StoredValue.SUB_TAB]: null,
-      [StoredValue.SEARCH]: null,
-      [StoredValue.SESSION]: null,
-      [StoredValue.STATUS]: null,
-      [StoredValue.SORT]: null,
-      [StoredValue.SORT_ORDER]: null,
-      [StoredValue.AUDIT_SORT]: null,
-      [StoredValue.AUDIT_SORT_ORDER]: null,
       [StoredValue.DATE_RANGE_PRESET]: this.historyPreset,
-      [StoredValue.DATE_FROM]: isCustom && this.historyRange
-        ? this.dateUtils.yearMonthDayWithDashes(this.historyRange.from)
-        : null,
-      [StoredValue.DATE_TO]: isCustom && this.historyRange
-        ? this.dateUtils.yearMonthDayWithDashes(this.historyRange.to)
-        : null
+      [StoredValue.DATE_FROM]: isCustom && this.historyRange ? this.historyRange.from : null,
+      [StoredValue.DATE_TO]: isCustom && this.historyRange ? this.historyRange.to : null
     });
   }
 
-  private clearTabScopedQueryParams(tab: string): void {
-    this.uiActionsService.updateQueryParameters({
-      [StoredValue.TAB]: tab,
-      [StoredValue.SUB_TAB]: null,
-      [StoredValue.SEARCH]: null,
-      [StoredValue.SESSION]: null,
-      [StoredValue.STATUS]: null,
-      [StoredValue.SORT]: null,
-      [StoredValue.SORT_ORDER]: null,
-      [StoredValue.AUDIT_SORT]: null,
-      [StoredValue.AUDIT_SORT_ORDER]: null,
-      [StoredValue.DATE_RANGE_PRESET]: null,
-      [StoredValue.DATE_FROM]: null,
-      [StoredValue.DATE_TO]: null
-    });
+  private clearTabScopedQueryParams(tab: MemberBulkLoadTab): void {
+    this.updateMemberBulkLoadQueryValues({[StoredValue.TAB]: tab});
   }
 
-  private sessionToUrlParam(createdDate?: number): string {
-    if (!createdDate) {
-      return "";
-    }
-    return this.dateUtils.asString(createdDate, undefined, UIDateFormat.YEAR_MONTH_DAY_T_HHMM);
+  private updateMemberBulkLoadQueryValues(queryValues: QueryParamValues): void {
+    const cleared: QueryParamValues = keys(MEMBER_BULK_LOAD_QUERY_SPECS).reduce((result, key) => ({...result, [key]: null}), {});
+    this.uiActionsService.updateQueryValues({...cleared, ...queryValues}, MEMBER_BULK_LOAD_QUERY_SPECS);
   }
 
   private applyPendingSessionSelection(): void {
@@ -1390,7 +1419,7 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
     }
     if (this.pendingSessionParam) {
       const match = this.memberBulkLoadAudits.find(audit =>
-        this.sessionToUrlParam(audit.createdDate) === this.pendingSessionParam
+        uploadSessionTimeUrlParam(audit.createdDate) === this.pendingSessionParam
         || audit.id === this.pendingSessionParam);
       this.uploadSession = match || first(this.memberBulkLoadAudits);
     } else if (!this.uploadSession) {
@@ -1402,16 +1431,16 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
     this.applyingQueryParams = true;
     try {
       const previousSessionId = this.uploadSession?.id || null;
-      this.applyTabsFromQueryParams(params[StoredValue.TAB], params[StoredValue.SUB_TAB]);
+      this.applyTabsFromQueryParams(memberBulkLoadQueryValue(params, StoredValue.TAB), memberBulkLoadQueryValue(params, StoredValue.SUB_TAB));
       const onUploadHistory = this.tabActive(MemberBulkLoadTab.UPLOAD_HISTORY);
       const onManageHistory = this.tabActive(MemberBulkLoadTab.MANAGE_HISTORY);
-      this.quickSearch = onUploadHistory ? (params[StoredValue.SEARCH] || "") : "";
-      const statusParam = onUploadHistory ? params[StoredValue.STATUS] : null;
-      const resolvedStatus = this.uiActionsService.queryValueForAlias(statusParam ?? null, this.memberActionStatusTitles());
+      this.quickSearch = onUploadHistory ? (memberBulkLoadQueryValue(params, StoredValue.SEARCH) || "") : "";
+      const statusParam = onUploadHistory ? memberBulkLoadQueryValue(params, StoredValue.STATUS) : null;
+      const resolvedStatus = statusParam ? valueForKebab(statusParam, this.memberActionStatusTitles()) : null;
       this.filters.memberUpdateAudit.query = resolvedStatus
         ? this.uploadSessionStatuses.find(status => status.title === resolvedStatus) || this.uploadSessionStatuses[0]
         : this.uploadSessionStatuses[0];
-      this.pendingSessionParam = onUploadHistory ? (params[StoredValue.SESSION] || null) : null;
+      this.pendingSessionParam = onUploadHistory ? uploadSessionParamFrom(memberBulkLoadQueryValue(params, StoredValue.SESSION)) : null;
       this.applySortFromQueryParams(onUploadHistory ? params : {});
       this.applyPendingSessionSelection();
       if (onManageHistory) {
@@ -1429,23 +1458,10 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
           this.filterLists();
         }
       } else if (onManageHistory) {
-        if (params[StoredValue.SUB_TAB] || params[StoredValue.SESSION] || params[StoredValue.SEARCH] || params[StoredValue.STATUS]
-          || params[StoredValue.SORT] || params[StoredValue.SORT_ORDER] || params[StoredValue.AUDIT_SORT] || params[StoredValue.AUDIT_SORT_ORDER]) {
+        if (UPLOAD_HISTORY_QUERY_KEYS.some(key => memberBulkLoadQueryValue(params, key))) {
           this.syncManageHistoryQueryParams();
         }
-      } else if (
-        params[StoredValue.SUB_TAB]
-        || params[StoredValue.SESSION]
-        || params[StoredValue.SEARCH]
-        || params[StoredValue.STATUS]
-        || params[StoredValue.SORT]
-        || params[StoredValue.SORT_ORDER]
-        || params[StoredValue.AUDIT_SORT]
-        || params[StoredValue.AUDIT_SORT_ORDER]
-        || params[StoredValue.DATE_RANGE_PRESET]
-        || params[StoredValue.DATE_FROM]
-        || params[StoredValue.DATE_TO]
-      ) {
+      } else if ([...UPLOAD_HISTORY_QUERY_KEYS, ...MANAGE_HISTORY_QUERY_KEYS].some(key => memberBulkLoadQueryValue(params, key))) {
         this.clearTabScopedQueryParams(this.tab);
       }
     } finally {
@@ -1457,14 +1473,14 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   }
 
   private applyManageHistoryFromQueryParams(params: Record<string, string>): void {
-    const presetParam = params[StoredValue.DATE_RANGE_PRESET];
+    const presetParam = memberBulkLoadQueryValue(params, StoredValue.DATE_RANGE_PRESET);
     const matchedPreset = this.historyPresetOptions.find(option => option.value === presetParam)?.value;
     if (matchedPreset) {
       this.historyPreset = matchedPreset as MemberBulkLoadHistoryPreset;
     }
     if (this.historyPreset === MemberBulkLoadHistoryPreset.CUSTOM) {
-      this.pendingHistoryFrom = params[StoredValue.DATE_FROM] || null;
-      this.pendingHistoryTo = params[StoredValue.DATE_TO] || null;
+      this.pendingHistoryFrom = memberBulkLoadQueryValue(params, StoredValue.DATE_FROM);
+      this.pendingHistoryTo = memberBulkLoadQueryValue(params, StoredValue.DATE_TO);
     } else {
       this.pendingHistoryFrom = null;
       this.pendingHistoryTo = null;
@@ -1569,17 +1585,17 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
 
   private applySortFromQueryParams(params: Record<string, string>): void {
     if (this.filters) {
-      const uploadedSortKey = params[StoredValue.SORT];
-      const uploadedSortOrder = params[StoredValue.SORT_ORDER];
+      const uploadedSortKey = memberBulkLoadQueryValue(params, StoredValue.SORT);
+      const uploadedSortOrder = memberBulkLoadQueryValue(params, StoredValue.SORT_ORDER);
       this.uploadedMembersSortKey = uploadedSortKey || "email";
-      this.uploadedMembersSortDirection = uploadedSortOrder === SortDirection.ASC ? ASCENDING : DESCENDING;
+      this.uploadedMembersSortDirection = sortDirectionFromParam(uploadedSortOrder, DESCENDING);
       this.filters.membersUploaded.sortField = this.uploadedMembersSortKey;
       this.filters.membersUploaded.sortDirection = this.uploadedMembersSortDirection;
       this.filters.membersUploaded.reverseSort = this.uploadedMembersSortDirection === DESCENDING;
-      const auditSortKey = params[StoredValue.AUDIT_SORT];
-      const auditSortOrder = params[StoredValue.AUDIT_SORT_ORDER];
+      const auditSortKey = memberBulkLoadQueryValue(params, StoredValue.AUDIT_SORT);
+      const auditSortOrder = memberBulkLoadQueryValue(params, StoredValue.AUDIT_SORT_ORDER);
       this.memberAuditSortKey = auditSortKey || "updateTime";
-      this.memberAuditSortDirection = auditSortOrder === SortDirection.ASC ? ASCENDING : DESCENDING;
+      this.memberAuditSortDirection = sortDirectionFromParam(auditSortOrder, DESCENDING);
       this.filters.memberUpdateAudit.sortField = this.memberAuditSortKey;
       this.filters.memberUpdateAudit.sortDirection = this.memberAuditSortDirection;
       this.filters.memberUpdateAudit.reverseSort = this.memberAuditSortDirection === DESCENDING;
@@ -1616,36 +1632,34 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   }
 
   tabActive(tab: MemberBulkLoadTab): boolean {
-    return kebabCase(this.tab) === kebabCase(tab);
+    return this.tab === tab;
   }
 
   subTabActive(subTab: MemberBulkLoadSubTab): boolean {
-    return kebabCase(this.subTab) === kebabCase(subTab);
+    return this.subTab === subTab;
   }
 
   selectTab(tab: MemberBulkLoadTab): void {
-    const nextTab = kebabCase(tab);
-    if (this.tab === nextTab) {
-      return;
-    }
-    const leavingManageHistory = this.tabActive(MemberBulkLoadTab.MANAGE_HISTORY);
-    this.tab = nextTab;
-    if (leavingManageHistory) {
-      this.deleteSelectedArmed = false;
-      this.notify.hide();
-    }
-    const onUploadHistory = this.tabActive(MemberBulkLoadTab.UPLOAD_HISTORY);
-    const onManageHistory = this.tabActive(MemberBulkLoadTab.MANAGE_HISTORY);
-    if (onUploadHistory && !this.subTab) {
-      this.subTab = kebabCase(MemberBulkLoadSubTab.MEMBERS_UPLOADED);
-    }
-    if (onUploadHistory) {
-      this.ensureUploadHistoryPopulated();
-      this.syncUploadHistoryQueryParams();
-    } else if (onManageHistory) {
-      this.syncManageHistoryQueryParams();
-    } else {
-      this.clearTabScopedQueryParams(this.tab);
+    if (!this.tabActive(tab)) {
+      const leavingManageHistory = this.tabActive(MemberBulkLoadTab.MANAGE_HISTORY);
+      this.tab = tab;
+      if (leavingManageHistory) {
+        this.deleteSelectedArmed = false;
+        this.notify.hide();
+      }
+      const onUploadHistory = this.tabActive(MemberBulkLoadTab.UPLOAD_HISTORY);
+      const onManageHistory = this.tabActive(MemberBulkLoadTab.MANAGE_HISTORY);
+      if (onUploadHistory && !this.subTab) {
+        this.subTab = MemberBulkLoadSubTab.MEMBERS_UPLOADED;
+      }
+      if (onUploadHistory) {
+        this.ensureUploadHistoryPopulated();
+        this.syncUploadHistoryQueryParams();
+      } else if (onManageHistory) {
+        this.syncManageHistoryQueryParams();
+      } else {
+        this.clearTabScopedQueryParams(this.tab);
+      }
     }
   }
 
@@ -1684,18 +1698,17 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   }
 
   selectSubTab(subTab: MemberBulkLoadSubTab): void {
-    this.subTab = kebabCase(subTab);
-    if (!this.tabActive(MemberBulkLoadTab.UPLOAD_HISTORY)) {
-      return;
+    this.subTab = subTab;
+    if (this.tabActive(MemberBulkLoadTab.UPLOAD_HISTORY)) {
+      this.syncUploadHistoryQueryParams();
     }
-    this.syncUploadHistoryQueryParams();
   }
 
   private applyTabsFromQueryParams(tabParam: string | null | undefined, subTabParam: string | null | undefined): void {
     const resolvedTab = this.resolveMainTab(tabParam);
-    const resolvedSubTab = this.uiActionsService.queryValueForAlias(subTabParam ?? null, values(MemberBulkLoadSubTab));
-    this.tab = kebabCase(this.availableTab(resolvedTab));
-    this.subTab = kebabCase(resolvedSubTab || MemberBulkLoadSubTab.MEMBERS_UPLOADED);
+    const resolvedSubTab = values(MemberBulkLoadSubTab).find(subTab => subTab === subTabParam);
+    this.tab = this.availableTab(resolvedTab);
+    this.subTab = resolvedSubTab || MemberBulkLoadSubTab.MEMBERS_UPLOADED;
     this.logger.debug("applyTabsFromQueryParams:", {tabParam, subTabParam, tab: this.tab, subTab: this.subTab});
   }
 
@@ -1703,8 +1716,8 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
     return insightHubMemberImportTurnedOff(this.salesforceConfig);
   }
 
-  private availableTab(tab: string): string {
-    return this.insightHubMemberImportOff() && kebabCase(tab) === kebabCase(MemberBulkLoadTab.INSIGHT_HUB_IMPORT)
+  private availableTab(tab: MemberBulkLoadTab): MemberBulkLoadTab {
+    return this.insightHubMemberImportOff() && tab === MemberBulkLoadTab.INSIGHT_HUB_IMPORT
       ? MemberBulkLoadTab.RAMBLERS_TEAM_EMAILS
       : tab;
   }
@@ -1723,8 +1736,7 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
     if (tabParam === LegacyMemberBulkLoadTabSlug.SYNC_NOTIFICATIONS) {
       return MemberBulkLoadTab.MEMBER_SYNC_NOTIFICATIONS;
     }
-    const resolved = this.uiActionsService.queryValueForAlias(tabParam, values(MemberBulkLoadTab));
-    return (resolved as MemberBulkLoadTab) || MemberBulkLoadTab.INSIGHT_HUB_IMPORT;
+    return values(MemberBulkLoadTab).find(tab => tab === tabParam) || MemberBulkLoadTab.INSIGHT_HUB_IMPORT;
   }
 
   uploadSessionChanged() {

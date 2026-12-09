@@ -5,7 +5,12 @@ import { BehaviorSubject, firstValueFrom } from "rxjs";
 import { documentationFeaturePath, documentationFeatureUrl } from "../functions/documentation-links";
 import { DocumentationSite } from "../models/documentation-links.model";
 import { StoredValue } from "../models/ui-actions.model";
+import { QUERY_ID, QueryParamSpecs } from "../functions/query-params";
 import { UiActionsService } from "./ui-actions.service";
+
+export const DOCUMENTATION_LINKS_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.DOCUMENTATION_SITE]: QUERY_ID
+};
 
 @Injectable({providedIn: "root"})
 export class DocumentationLinksService {
@@ -44,6 +49,6 @@ export class DocumentationLinksService {
       this.uiActions.removeItemFor(StoredValue.DOCUMENTATION_SITE);
     }
     this.selection.next(name || null);
-    void this.uiActions.updateQueryParameter(StoredValue.DOCUMENTATION_SITE, name || null);
+    void this.uiActions.updateQueryValues({[StoredValue.DOCUMENTATION_SITE]: name || null}, DOCUMENTATION_LINKS_QUERY_SPECS);
   }
 }

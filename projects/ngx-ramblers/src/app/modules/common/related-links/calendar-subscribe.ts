@@ -12,6 +12,13 @@ import { browserCalendarClientHints, localCalendarHref, outlookPlatformTabs } fr
 import { FormsModule } from "@angular/forms";
 import { CalendarSubscriptionScope, OutlookCalendarPlatform } from "../../../models/walk-programme.model";
 import { ClipboardService } from "../../../services/clipboard.service";
+import { values } from "es-toolkit/compat";
+import { encodedQueryParams, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+
+const CALENDAR_SUBSCRIBE_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CALENDAR_APP]: queryEnum([...values(CalendarApp), ...values(OutlookCalendarPlatform)]),
+  [StoredValue.CALENDAR_SUBSCRIPTION_SCOPE]: queryEnum(CalendarSubscriptionScope)
+};
 
 @Component({
   selector: "app-calendar-subscribe",
@@ -145,11 +152,10 @@ export class CalendarSubscribeComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.subscriptions.push(this.route.queryParams.subscribe(params => {
-      const selected = params[StoredValue.CALENDAR_APP] === CalendarApp.OUTLOOK
-        ? OutlookCalendarPlatform.MAC
-        : params[StoredValue.CALENDAR_APP];
+      const calendarApp = queryValueFrom(params, StoredValue.CALENDAR_APP, CALENDAR_SUBSCRIBE_QUERY_SPECS[StoredValue.CALENDAR_APP]);
+      const selected = calendarApp === CalendarApp.OUTLOOK ? OutlookCalendarPlatform.MAC : calendarApp;
       const app = this.calendarTabs.find(tab => tab.value === selected);
-      const scope = params[StoredValue.CALENDAR_SUBSCRIPTION_SCOPE];
+      const scope = queryValueFrom(params, StoredValue.CALENDAR_SUBSCRIPTION_SCOPE, CALENDAR_SUBSCRIBE_QUERY_SPECS[StoredValue.CALENDAR_SUBSCRIPTION_SCOPE]);
       this.scope.set(scope === CalendarSubscriptionScope.OWN ? CalendarSubscriptionScope.OWN : CalendarSubscriptionScope.EVERYONE);
       this.expanded.set(!!app);
       if (app) {
@@ -168,10 +174,10 @@ export class CalendarSubscribeComponent implements OnInit, OnDestroy {
     this.copyMessage.set("");
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.CALENDAR_APP]: expanded ? this.selectedCalendar() : null,
         [StoredValue.CALENDAR_SUBSCRIPTION_SCOPE]: expanded ? this.scope() : null
-      },
+      }, CALENDAR_SUBSCRIBE_QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
@@ -181,7 +187,7 @@ export class CalendarSubscribeComponent implements OnInit, OnDestroy {
     this.copyMessage.set("");
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {[StoredValue.CALENDAR_SUBSCRIPTION_SCOPE]: scope},
+      queryParams: encodedQueryParams({[StoredValue.CALENDAR_SUBSCRIPTION_SCOPE]: scope}, CALENDAR_SUBSCRIBE_QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }

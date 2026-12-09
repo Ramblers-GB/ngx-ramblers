@@ -50,7 +50,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { StepperModule } from "primeng/stepper";
 import { StoredValue } from "../../../../models/ui-actions.model";
-import { isUndefined, kebabCase } from "es-toolkit/compat";
+import { isUndefined } from "es-toolkit/compat";
 import { Subject, Subscription } from "rxjs";
 import { InboxVisibilityComponent } from "./inbox-visibility";
 import { SectionToggle } from "../../../../shared/components/section-toggle";
@@ -59,8 +59,17 @@ import { CommitteeConfig, CommitteeMember, RoleType } from "../../../../models/c
 import { debounceTime } from "rxjs/operators";
 import { SystemConfigService } from "../../../../services/system/system-config.service";
 import { MailSettingsTab } from "../../../../models/mail.model";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_ID, QUERY_NUMBER, QUERY_TEXT, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../../functions/query-params";
 import { MemberLoginService } from "../../../../services/member/member-login.service";
 
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(MailSettingsTab),
+  [StoredValue.STEP]: QUERY_NUMBER,
+  [StoredValue.SETUP_STARTED]: QUERY_BOOLEAN,
+  [StoredValue.OAUTH_ERROR]: QUERY_TEXT,
+  [StoredValue.CONNECTED]: QUERY_ID
+};
 
 @Component({
   selector: "app-system-gmail-inbox-settings",
@@ -532,7 +541,7 @@ import { MemberLoginService } from "../../../../services/member/member-login.ser
 })
 export class SystemGmailInboxSettingsComponent implements OnInit, OnDestroy {
   protected readonly mailSettingsPath = AdminPath.MAIL_SETTINGS;
-  protected readonly domainSettingsQueryParams = {[StoredValue.TAB]: kebabCase(MailSettingsTab.DOMAINS)};
+  protected readonly domainSettingsQueryParams = encodedQueryParams({[StoredValue.TAB]: MailSettingsTab.DOMAINS}, QUERY_SPECS);
   adminInboxPath = AdminPath.INBOX;
   committeeSettingsPath = AdminSettingsPath.COMMITTEE_SETTINGS;
   committeeSettingsQueryParams = committeeMembersSettingsQueryParams();
@@ -614,26 +623,24 @@ export class SystemGmailInboxSettingsComponent implements OnInit, OnDestroy {
 
   constructor() {
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
-    if (!isUndefined(window)) {
-      const url = new URL(window.location.href);
-      const step = url.searchParams.get(StoredValue.STEP);
-      if (step !== null && !isNaN(+step)) {
-        this.stepperActiveIndex = Math.min(Math.max(+step, 0), GMAIL_INBOX_STEPS.length - 1);
-      }
-      const setupStarted = url.searchParams.get(StoredValue.SETUP_STARTED);
-      if (setupStarted) {
-        this.showSetupRun = true;
-        this.setupInProgress = true;
-        this.stepperActiveIndex = 0;
-      }
-      const oauthError = url.searchParams.get(StoredValue.OAUTH_ERROR);
-      if (oauthError) {
-        this.errorMessage = oauthError;
-      }
-      const connectedParam = url.searchParams.get(StoredValue.CONNECTED);
-      if (connectedParam) {
-        this.stepperActiveIndex = 1;
-      }
+    const params = this.router.routerState.snapshot.root.queryParamMap;
+    const step = queryValueFrom(params, StoredValue.STEP, QUERY_SPECS[StoredValue.STEP]);
+    if (step !== null && !isNaN(+step)) {
+      this.stepperActiveIndex = Math.min(Math.max(+step, 0), GMAIL_INBOX_STEPS.length - 1);
+    }
+    const setupStarted = queryValueFrom(params, StoredValue.SETUP_STARTED, QUERY_SPECS[StoredValue.SETUP_STARTED]);
+    if (setupStarted) {
+      this.showSetupRun = true;
+      this.setupInProgress = true;
+      this.stepperActiveIndex = 0;
+    }
+    const oauthError = queryValueFrom(params, StoredValue.OAUTH_ERROR, QUERY_SPECS[StoredValue.OAUTH_ERROR]);
+    if (oauthError) {
+      this.errorMessage = oauthError;
+    }
+    const connectedParam = queryValueFrom(params, StoredValue.CONNECTED, QUERY_SPECS[StoredValue.CONNECTED]);
+    if (connectedParam) {
+      this.stepperActiveIndex = 1;
     }
   }
 
@@ -771,8 +778,8 @@ export class SystemGmailInboxSettingsComponent implements OnInit, OnDestroy {
   }
 
   private clearSetupStartedParam(): void {
-    if (!isUndefined(window) && new URL(window.location.href).searchParams.has(StoredValue.SETUP_STARTED)) {
-      void this.router.navigate([], {relativeTo: this.route, queryParams: {[StoredValue.SETUP_STARTED]: null}, queryParamsHandling: "merge", replaceUrl: true});
+    if (queryValueFrom(this.router.routerState.snapshot.root.queryParamMap, StoredValue.SETUP_STARTED, QUERY_SPECS[StoredValue.SETUP_STARTED]) !== null) {
+      void this.router.navigate([], {relativeTo: this.route, queryParams: encodedQueryParams({[StoredValue.SETUP_STARTED]: null}, QUERY_SPECS), queryParamsHandling: "merge", replaceUrl: true});
     }
   }
 
@@ -836,7 +843,7 @@ export class SystemGmailInboxSettingsComponent implements OnInit, OnDestroy {
     this.stepperActiveIndex = index;
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {[StoredValue.STEP]: index},
+      queryParams: encodedQueryParams({[StoredValue.STEP]: index}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }

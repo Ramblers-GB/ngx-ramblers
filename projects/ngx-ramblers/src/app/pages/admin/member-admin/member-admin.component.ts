@@ -31,6 +31,7 @@ import {
 } from "../../../models/table-filtering.model";
 import { SortDirection } from "../../../models/sort.model";
 import { Confirm, ConfirmType, EditMode, StoredValue } from "../../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_ID, QUERY_KEBAB, QUERY_TEXT, queryEnum, QueryParamSpecs, QueryParamValues, queryValueFrom } from "../../../functions/query-params";
 import { SearchFilterPipe } from "../../../pipes/search-filter.pipe";
 import { ignoredMember } from "../../../functions/team-emails-membership";
 
@@ -94,6 +95,16 @@ import { WebSocketClientService } from "../../../services/websockets/websocket-c
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { SearchInputComponent } from "../../../modules/common/search-input/search-input";
 
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.SORT]: QUERY_KEBAB,
+  [StoredValue.SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.MEMBER]: QUERY_ID,
+  [StoredValue.MEMBER_ID]: QUERY_ID,
+  [StoredValue.MODAL_TAB]: queryEnum(MemberAdminModalTab),
+  [StoredValue.SHOW_IGNORED_MEMBERS]: QUERY_BOOLEAN,
+  [StoredValue.FILTER]: QUERY_KEBAB
+};
 
 @Component({
     selector: "app-member-admin",
@@ -188,10 +199,10 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
 
   async ngOnInit() {
     this.subscriptions.push(this.route.queryParamMap.subscribe(params => {
-      const searchParam = params.get(this.stringUtilsService.kebabCase(StoredValue.SEARCH));
-      const sortFieldParam = params.get(this.stringUtilsService.kebabCase(StoredValue.SORT));
-      const sortOrderParam = params.get(this.stringUtilsService.kebabCase(StoredValue.SORT_ORDER));
-      const membershipNumberParam = params.get(this.stringUtilsService.kebabCase(StoredValue.MEMBER_ID));
+      const searchParam = queryValueFrom(params, StoredValue.SEARCH, QUERY_SPECS[StoredValue.SEARCH]);
+      const sortFieldParam = queryValueFrom(params, StoredValue.SORT, QUERY_SPECS[StoredValue.SORT]);
+      const sortOrderParam = queryValueFrom(params, StoredValue.SORT_ORDER, QUERY_SPECS[StoredValue.SORT_ORDER]);
+      const membershipNumberParam = queryValueFrom(params, StoredValue.MEMBER_ID, QUERY_SPECS[StoredValue.MEMBER_ID]);
       if (!membershipNumberParam) {
         this.lastOpenedMembershipNumber = null;
       } else if (membershipNumberParam !== this.lastOpenedMembershipNumber) {
@@ -210,11 +221,11 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
       const storedSortOrder = sortOrderParam || this.uiActionsService.initialValueFor(StoredValue.SORT_ORDER, "") as string;
       this.storedSortParamField = sortFieldParam || "";
       this.parseStoredSort(storedSortField, storedSortOrder);
-      const showIgnoredParam = params.get(this.stringUtilsService.kebabCase(StoredValue.SHOW_IGNORED_MEMBERS));
+      const showIgnoredParam = queryValueFrom(params, StoredValue.SHOW_IGNORED_MEMBERS, QUERY_SPECS[StoredValue.SHOW_IGNORED_MEMBERS]);
       this.showIgnoredMembers = isNull(showIgnoredParam)
         ? this.uiActionsService.initialBooleanValueFor(StoredValue.SHOW_IGNORED_MEMBERS, false)
         : showIgnoredParam === "true";
-      this.storedFilterTitleParam = params.get(this.stringUtilsService.kebabCase(StoredValue.FILTER)) || "";
+      this.storedFilterTitleParam = queryValueFrom(params, StoredValue.FILTER, QUERY_SPECS[StoredValue.FILTER]) || "";
       this.applySelectedFilterFromParam();
     }));
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
@@ -565,17 +576,17 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
     const pendingMembershipNumber = this.pendingMembershipNumberToOpen;
     this.pendingMembershipNumberToOpen = null;
     const target = this.members.find(candidate => candidate.membershipNumber === pendingMembershipNumber || candidate.id === pendingMembershipNumber);
-    if (!target) {
+    if (target) {
+      void this.showMemberDialog(target, EditMode.EDIT);
+    } else {
       this.logger.warn("openPendingMemberIfReady: no member with membershipNumber", pendingMembershipNumber);
       this.router.navigate([], {
         relativeTo: this.route,
-        queryParams: { [this.stringUtilsService.kebabCase(StoredValue.MEMBER_ID)]: null },
+        queryParams: encodedQueryParams({[StoredValue.MEMBER_ID]: null}, QUERY_SPECS),
         queryParamsHandling: "merge",
         replaceUrl: true
       });
-      return;
     }
-    void this.showMemberDialog(target, EditMode.EDIT);
   }
 
   async showMemberDialog(member: Member, editMode: EditMode) {
@@ -594,18 +605,14 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
   private async openMemberDialog(member: Member, fullMember: Member, editMode: EditMode) {
     const memberIdentifier = member.membershipNumber || member.id;
     this.lastOpenedMembershipNumber = memberIdentifier || null;
-    const needsModalTab = !this.route.snapshot.queryParamMap.get(StoredValue.MODAL_TAB);
+    const needsModalTab = !queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.MODAL_TAB, QUERY_SPECS[StoredValue.MODAL_TAB]);
     if (memberIdentifier || needsModalTab) {
-      const queryParams: Record<string, string> = {};
-      if (memberIdentifier) {
-        queryParams[this.stringUtilsService.kebabCase(StoredValue.MEMBER_ID)] = memberIdentifier;
-      }
-      if (needsModalTab) {
-        queryParams[StoredValue.MODAL_TAB] = MemberAdminModalTab.CONTACT;
-      }
       await this.router.navigate([], {
         relativeTo: this.route,
-        queryParams,
+        queryParams: encodedQueryParams({
+          ...(memberIdentifier ? {[StoredValue.MEMBER_ID]: memberIdentifier} : {}),
+          ...(needsModalTab ? {[StoredValue.MODAL_TAB]: MemberAdminModalTab.CONTACT} : {})
+        }, QUERY_SPECS),
         queryParamsHandling: "merge"
       });
     }
@@ -649,7 +656,7 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
 
   composeEmailToMember(memberId: string) {
     this.notify.hide();
-    void this.urlService.navigateTo([...this.urlService.pathSegments(), PathSegment.EMAIL_COMPOSER], { [StoredValue.MEMBER]: memberId });
+    void this.urlService.navigateTo([...this.urlService.pathSegments(), PathSegment.EMAIL_COMPOSER], encodedQueryParams({[StoredValue.MEMBER]: memberId}, QUERY_SPECS));
   }
 
 applySortTo(field: string, filterSource: MemberTableFilter) {
@@ -1002,8 +1009,8 @@ applySortTo(field: string, filterSource: MemberTableFilter) {
     }
   }
 
-  private replaceQueryParams(params: Record<string, any>) {
-    this.router.navigate([], {queryParams: params, queryParamsHandling: "merge"});
+  private replaceQueryParams(queryValues: QueryParamValues) {
+    this.router.navigate([], {queryParams: encodedQueryParams(queryValues, QUERY_SPECS), queryParamsHandling: "merge"});
   }
 
   private persistFilters() {
@@ -1021,11 +1028,11 @@ applySortTo(field: string, filterSource: MemberTableFilter) {
     this.uiActionsService.saveValueFor(StoredValue.FILTER, filterTitleKebab);
     this.uiActionsService.saveValueFor(StoredValue.SHOW_IGNORED_MEMBERS, this.showIgnoredMembers);
     this.replaceQueryParams({
-      [this.stringUtilsService.kebabCase(StoredValue.SEARCH)]: this.quickSearch || null,
-      [this.stringUtilsService.kebabCase(StoredValue.SORT)]: this.stringUtilsService.kebabCase(sortField) || null,
-      [this.stringUtilsService.kebabCase(StoredValue.SORT_ORDER)]: sortOrder,
-      [this.stringUtilsService.kebabCase(StoredValue.FILTER)]: filterTitleKebab || null,
-      [this.stringUtilsService.kebabCase(StoredValue.SHOW_IGNORED_MEMBERS)]: this.showIgnoredMembers ? "true" : null
+      [StoredValue.SEARCH]: this.quickSearch || null,
+      [StoredValue.SORT]: this.stringUtilsService.kebabCase(sortField) || null,
+      [StoredValue.SORT_ORDER]: sortOrder,
+      [StoredValue.FILTER]: filterTitleKebab || null,
+      [StoredValue.SHOW_IGNORED_MEMBERS]: this.showIgnoredMembers ? true : null
     });
   }
 

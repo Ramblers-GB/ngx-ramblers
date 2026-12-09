@@ -38,7 +38,9 @@ import { EM_DASH_WITH_SPACES } from "../../../models/content-text.model";
 import { enumValues } from "../../../functions/enums";
 import {groupEventIdsCriteria} from "../../../functions/group-event-id-criteria";
 import { UiActionsService } from "../../../services/ui-actions.service";
-import { StoredValue, StoredValueQueryParameters } from "../../../models/ui-actions.model";
+import { StoredValue } from "../../../models/ui-actions.model";
+import { EVENT_LIST_QUERY_SPECS, eventListQueryValue, searchTermFromQuery } from "../../../functions/walks/advanced-search";
+import { QueryParamValues } from "../../../functions/query-params";
 
 @Component({
     selector: "app-events",
@@ -256,11 +258,11 @@ export class Events implements OnInit, OnDestroy {
   }
 
   private applyFilterQueryParams(params: ParamMap): void {
-    const type = params.get(this.uiActionsService.queryParameterName(StoredValue.WALK_SELECT_TYPE, this.queryIndex));
-    const sort = params.get(this.uiActionsService.queryParameterName(StoredValue.WALK_SORT_ASC, this.queryIndex));
-    const search = params.get(this.uiActionsService.queryParameterName(StoredValue.SEARCH, this.queryIndex));
+    const type = eventListQueryValue(params, StoredValue.WALK_SELECT_TYPE, this.uiActionsService.queryParameterName(StoredValue.WALK_SELECT_TYPE, this.queryIndex));
+    const sort = eventListQueryValue(params, StoredValue.WALK_SORT_ASC, this.uiActionsService.queryParameterName(StoredValue.WALK_SORT_ASC, this.queryIndex));
+    const search = searchTermFromQuery(params, this.filterParameters.quickSearch, this.uiActionsService.queryParameterName(StoredValue.SEARCH, this.queryIndex));
     if (type) {
-      this.filterParameters.selectType = type.replace(/-/g, "_").toUpperCase() as FilterCriteria;
+      this.filterParameters.selectType = type as FilterCriteria;
     }
     if (sort !== null) {
       this.filterParameters.fieldSort = sort === "false" ? MongoSort.DESCENDING : MongoSort.ASCENDING;
@@ -278,17 +280,14 @@ export class Events implements OnInit, OnDestroy {
     this.uiActionsService.saveValueFor(StoredValue.WALK_SELECT_TYPE, selectType, this.queryIndex);
     this.uiActionsService.saveValueFor(StoredValue.WALK_SORT_ASC, ascending, this.queryIndex);
     this.uiActionsService.saveValueFor(StoredValue.SEARCH, this.filterParameters.quickSearch || "", this.queryIndex);
-    const queryParams: StoredValueQueryParameters = {};
-    if (this.eventsData?.allow?.allowFilterChange) {
-      queryParams[StoredValue.WALK_SELECT_TYPE] = selectType === defaultSelect ? null : this.stringUtils.kebabCase(selectType);
-    }
-    if (this.eventsData?.allow?.allowSortChange) {
-      queryParams[StoredValue.WALK_SORT_ASC] = ascending === defaultAscending ? null : (ascending ? "true" : "false");
-    }
     const term = (this.filterParameters.quickSearch || "").trim();
-    queryParams[StoredValue.SEARCH] = term ? term : null;
-    if (keys(queryParams).length > 0) {
-      this.uiActionsService.updateQueryParameters(queryParams, true, this.queryIndex).then(() => this.urlService.rememberListUrl());
+    const queryValues: QueryParamValues = {
+      ...(this.eventsData?.allow?.allowFilterChange ? {[StoredValue.WALK_SELECT_TYPE]: selectType === defaultSelect ? null : selectType} : {}),
+      ...(this.eventsData?.allow?.allowSortChange ? {[StoredValue.WALK_SORT_ASC]: ascending === defaultAscending ? null : ascending} : {}),
+      [StoredValue.SEARCH]: term ? term : null
+    };
+    if (keys(queryValues).length > 0) {
+      this.uiActionsService.updateQueryValues(queryValues, EVENT_LIST_QUERY_SPECS, true, this.queryIndex).then(() => this.urlService.rememberListUrl());
     } else {
       this.urlService.rememberListUrl();
     }

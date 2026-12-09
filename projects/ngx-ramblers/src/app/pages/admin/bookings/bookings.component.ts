@@ -55,8 +55,9 @@ import {
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { StickyControlsDirective } from "../../../modules/common/tiptap-editor/sticky-controls.directive";
 import { StoredValue } from "../../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_ID, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
-import { kebabCase, values } from "es-toolkit/compat";
+import { values } from "es-toolkit/compat";
 import { enumKeyValues } from "../../../functions/enums";
 import { BookingConfigService } from "../../../services/system/booking-config.service";
 import { NotificationConfigService } from "../../../services/notification-config.service";
@@ -71,6 +72,17 @@ export enum BookingTab {
   PER_EVENT_DETAIL = "Per-Event Detail",
   CONFIGURATION = "Configuration"
 }
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(BookingTab),
+  [StoredValue.EMAIL_TYPE]: queryEnum(BookingEmailType),
+  [StoredValue.EVENT_ID]: QUERY_ID
+};
+
+const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CONFIGURATION]: QUERY_KEBAB,
+  [StoredValue.TAB]: QUERY_KEBAB
+};
 
 @Component({
     selector: "app-bookings-admin",
@@ -641,7 +653,7 @@ export class BookingsComponent implements OnInit, OnDestroy {
   bookingPreviewVisible = false;
   bookingConfig: BookingConfig = this.bookingConfigService.default();
   bookingEventTypes = enabledBookingEventTypes(this.bookingConfig);
-  protected readonly bookingNotificationQueryParams = {[StoredValue.TAB]: "email-configurations", [StoredValue.CONFIGURATION]: "booking-notification"};
+  protected readonly bookingNotificationQueryParams = encodedQueryParams({[StoredValue.TAB]: "email-configurations", [StoredValue.CONFIGURATION]: "booking-notification"}, MAIL_SETTINGS_LINK_QUERY_SPECS);
   protected readonly BookingScope = BookingScope;
   protected readonly StoredValue = StoredValue;
   protected readonly BOOKING_MERGE_FIELD_CATALOGUE = BOOKING_MERGE_FIELD_CATALOGUE;
@@ -705,13 +717,14 @@ export class BookingsComponent implements OnInit, OnDestroy {
 
   ngOnInit() {
     this.reportDate = this.dateUtils.dateTimeNowAsValue();
-    this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      this.tab = params[StoredValue.TAB] || kebabCase(BookingTab.SUMMARY);
-      const emailTypeParam = params[StoredValue.EMAIL_TYPE];
+    this.subscriptions.push(this.activatedRoute.queryParamMap.subscribe(params => {
+      const tabParam = queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]) as BookingTab;
+      this.tab = values(BookingTab).includes(tabParam) ? tabParam : BookingTab.SUMMARY;
+      const emailTypeParam = queryValueFrom(params, StoredValue.EMAIL_TYPE, QUERY_SPECS[StoredValue.EMAIL_TYPE]) as BookingEmailType;
       if (emailTypeParam && values(BookingEmailType).includes(emailTypeParam)) {
         this.selectedEventEmailOverrideType = emailTypeParam;
       }
-      const eventSlugParam = params[StoredValue.EVENT_ID];
+      const eventSlugParam = queryValueFrom(params, StoredValue.EVENT_ID, QUERY_SPECS[StoredValue.EVENT_ID]);
       if (eventSlugParam) {
         const resolvedEventId = this.resolveEventIdFromSlug(eventSlugParam);
         if (resolvedEventId && resolvedEventId !== this.selectedEventId) {
@@ -732,12 +745,12 @@ export class BookingsComponent implements OnInit, OnDestroy {
   }
 
   tabActive(tab: BookingTab): boolean {
-    return kebabCase(this.tab) === kebabCase(tab);
+    return this.tab === tab;
   }
 
   selectTab(tab: BookingTab) {
     this.router.navigate([], {
-      queryParams: {[StoredValue.TAB]: kebabCase(tab)},
+      queryParams: encodedQueryParams({[StoredValue.TAB]: tab}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
@@ -760,7 +773,7 @@ export class BookingsComponent implements OnInit, OnDestroy {
     await this.loadSummary();
     await this.loadFutureEvents();
     await notificationConfigLoad;
-    const urlEventParam = this.activatedRoute.snapshot.queryParams[StoredValue.EVENT_ID];
+    const urlEventParam = queryValueFrom(this.activatedRoute.snapshot.queryParamMap, StoredValue.EVENT_ID, QUERY_SPECS[StoredValue.EVENT_ID]);
     if (urlEventParam && !this.selectedEventId) {
       const resolvedEventId = this.resolveEventIdFromSlug(urlEventParam);
       if (resolvedEventId) {
@@ -922,18 +935,18 @@ export class BookingsComponent implements OnInit, OnDestroy {
     this.selectedEventId = eventId;
     this.onSelectedEventChange();
     this.router.navigate([], {
-      queryParams: {
-        [StoredValue.TAB]: kebabCase(BookingTab.PER_EVENT_DETAIL),
+      queryParams: encodedQueryParams({
+        [StoredValue.TAB]: BookingTab.PER_EVENT_DETAIL,
         [StoredValue.EVENT_ID]: this.slugForEventId(eventId)
-      },
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
-    this.tab = kebabCase(BookingTab.PER_EVENT_DETAIL) as BookingTab;
+    this.tab = BookingTab.PER_EVENT_DETAIL;
   }
 
   private syncSelectedEventToUrl() {
     this.router.navigate([], {
-      queryParams: {[StoredValue.EVENT_ID]: this.slugForEventId(this.selectedEventId)},
+      queryParams: encodedQueryParams({[StoredValue.EVENT_ID]: this.slugForEventId(this.selectedEventId)}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
@@ -959,7 +972,7 @@ export class BookingsComponent implements OnInit, OnDestroy {
     this.selectedBookingIds = [];
     this.buildPerEventNotifConfig();
     this.router.navigate([], {
-      queryParams: {[StoredValue.EMAIL_TYPE]: emailType},
+      queryParams: encodedQueryParams({[StoredValue.EMAIL_TYPE]: emailType}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
     if (this.bookingPreviewVisible) {

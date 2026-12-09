@@ -61,9 +61,8 @@ export class CarouselStoryNavigatorComponent implements OnInit {
   ngOnInit() {
     this.logger.info("imageTags:", this.imageTags);
     this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      const parameterName = this.imageTagDataService.storyParameterName(this.index);
-      this.story = params[parameterName];
-      this.logger.info("received story value of:", this.story, "from parameter:", parameterName, "activeTag:", this.activeTag);
+      this.story = this.imageTagDataService.storyFrom(params, this.index);
+      this.logger.info("received story value of:", this.story, "for index:", this.index, "activeTag:", this.activeTag);
       this.selectActiveTag();
     }));
   }

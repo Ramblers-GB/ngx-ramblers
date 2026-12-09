@@ -32,7 +32,9 @@ import {
   SharedDistrictStyle,
   SystemConfig
 } from "../../../../models/system.model";
-import { SortDirection } from "../../../../models/sort.model";
+import { ASCENDING, DESCENDING } from "../../../../models/table-filtering.model";
+import { QUERY_KEBAB, QUERY_TEXT, queryEnum, QueryParamSpecs } from "../../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../../functions/sort-direction";
 import { ContentTextEditor } from "../../../../modules/common/tiptap-editor/content-text-editor";
 import { NgHeaderTemplateDirective, NgSelectComponent } from "@ng-select/ng-select";
 import { SelectAllHeaderComponent } from "../../../../modules/common/selectors/select-all-header";
@@ -67,6 +69,12 @@ interface GroupBoundaryUploadResult {
   coordinateTransform: string;
   details: { groupCode: string; groupName: string; featureIndex: number; matched: boolean }[];
 }
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.SORT]: queryEnum(AreaGroupSortField),
+  [StoredValue.SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.FILTER]: QUERY_TEXT
+};
 
 @Component({
   selector: "app-area-map-sync-settings",
@@ -939,11 +947,11 @@ export class SystemAreaMapSyncComponent implements OnInit {
   }
 
   private updateQueryParams() {
-    this.uiActionsService.updateQueryParameters({
+    this.uiActionsService.updateQueryValues({
       [StoredValue.FILTER]: this.filterText || null,
-      [StoredValue.SORT]: this.sortField !== AreaGroupSortField.GroupCode ? this.uiActionsService.queryValueAliasFor(this.sortField) : null,
-      [StoredValue.SORT_ORDER]: this.sortAsc ? null : SortDirection.DESC
-    });
+      [StoredValue.SORT]: this.sortField !== AreaGroupSortField.GroupCode ? this.sortField : null,
+      [StoredValue.SORT_ORDER]: this.sortAsc ? null : sortDirectionParam(DESCENDING)
+    }, QUERY_SPECS);
   }
 
   uploadingShapefile = false;
@@ -966,9 +974,10 @@ export class SystemAreaMapSyncComponent implements OnInit {
     this.loadAvailableDistricts();
     this.loadAvailableNeighboringAreas();
     this.loadParishAllocations();
-    this.filterText = this.uiActionsService.queryParameter(StoredValue.FILTER) || "";
-    this.sortField = (this.uiActionsService.queryValueForAlias(this.uiActionsService.queryParameter(StoredValue.SORT), values(AreaGroupSortField)) as AreaGroupSortField) || AreaGroupSortField.GroupCode;
-    this.sortAsc = this.uiActionsService.queryParameter(StoredValue.SORT_ORDER) !== SortDirection.DESC;
+    this.filterText = this.uiActionsService.queryValue(StoredValue.FILTER, QUERY_SPECS[StoredValue.FILTER]) || "";
+    const sortField = this.uiActionsService.queryValue(StoredValue.SORT, QUERY_SPECS[StoredValue.SORT]) as AreaGroupSortField;
+    this.sortField = values(AreaGroupSortField).includes(sortField) ? sortField : AreaGroupSortField.GroupCode;
+    this.sortAsc = sortDirectionFromParam(this.uiActionsService.queryValue(StoredValue.SORT_ORDER, QUERY_SPECS[StoredValue.SORT_ORDER]), ASCENDING) === ASCENDING;
     this.systemConfigService.events().subscribe(config => {
       this.config = config;
       this.loadAreaGroups();

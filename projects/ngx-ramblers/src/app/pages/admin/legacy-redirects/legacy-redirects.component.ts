@@ -10,14 +10,12 @@ import {
   LegacyUrlMapping,
   LegacyUrlMappingApiResponse,
   RedirectConfidence,
-  RedirectMappingStatus,
-  SortDirection
+  RedirectMappingStatus
 } from "../../../models/legacy-url-redirect.model";
 import { ActivatedRoute } from "@angular/router";
-import { StoredValue, StoredValueQueryParameters } from "../../../models/ui-actions.model";
+import { StoredValue } from "../../../models/ui-actions.model";
 import { UiActionsService } from "../../../services/ui-actions.service";
-import { StringUtilsService } from "../../../services/string-utils.service";
-import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
+import { ASCENDING } from "../../../models/table-filtering.model";
 import { PageComponent } from "../../../page/page.component";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective } from "ngx-bootstrap/dropdown";
@@ -47,6 +45,8 @@ import { AlertInstance, NotifierService } from "../../../services/notifier.servi
 import { AlertTarget } from "../../../models/alert-target.model";
 import { isArray, values } from "es-toolkit/compat";
 import { DateUtilsService } from "../../../services/date-utils.service";
+import { QUERY_KEBAB, QUERY_TEXT, queryEnum, QueryParamSpecs, QueryParamValues, queryValueFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
 
 @Component({
   selector: "app-legacy-redirects",
@@ -395,7 +395,6 @@ export class LegacyRedirectsComponent implements OnInit, OnDestroy {
   private notifierService = inject(NotifierService);
   private uiActions = inject(UiActionsService);
   private activatedRoute = inject(ActivatedRoute);
-  private stringUtils = inject(StringUtilsService);
   dateUtils = inject(DateUtilsService);
   private subscriptions: Subscription[] = [];
   private notifyTarget: AlertTarget = {};
@@ -435,6 +434,13 @@ export class LegacyRedirectsComponent implements OnInit, OnDestroy {
     {key: "hits", label: "Hits", sortKey: "hitCount", align: SortableTableAlignment.CENTER},
     {key: "actions", label: "Actions"}
   ];
+  private readonly querySpecs: QueryParamSpecs = {
+    [StoredValue.CONFIDENCE]: queryEnum(RedirectConfidence),
+    [StoredValue.SEARCH]: QUERY_TEXT,
+    [StoredValue.SORT]: queryEnum(this.mappingColumns.map(column => column.sortKey).filter(Boolean)),
+    [StoredValue.SORT_ORDER]: QUERY_KEBAB,
+    [StoredValue.STATUS]: queryEnum(RedirectMappingStatus)
+  };
 
   editingId: string | null = null;
   editTargetPath = "";
@@ -560,25 +566,19 @@ export class LegacyRedirectsComponent implements OnInit, OnDestroy {
   }
 
   private restoreStateFromUrl(): void {
-    const queryParams = this.activatedRoute.snapshot.queryParams;
-    this.filterStatus = queryParams[StoredValue.STATUS] || null;
-    this.filterConfidence = queryParams[StoredValue.CONFIDENCE] || null;
-    this.searchText = queryParams[StoredValue.SEARCH] || "";
-    const sortParam = queryParams[StoredValue.SORT];
-    const matchedSortKey = this.mappingColumns
-      .map(column => column.sortKey)
-      .filter(Boolean)
-      .find(key => this.stringUtils.kebabCase(key) === sortParam);
-    if (matchedSortKey) {
-      this.sortKey = matchedSortKey;
+    const queryParams = this.activatedRoute.snapshot.queryParamMap;
+    this.filterStatus = queryValueFrom(queryParams, StoredValue.STATUS, this.querySpecs[StoredValue.STATUS]);
+    this.filterConfidence = queryValueFrom(queryParams, StoredValue.CONFIDENCE, this.querySpecs[StoredValue.CONFIDENCE]);
+    this.searchText = queryValueFrom(queryParams, StoredValue.SEARCH, this.querySpecs[StoredValue.SEARCH]) || "";
+    const sortParam = queryValueFrom(queryParams, StoredValue.SORT, this.querySpecs[StoredValue.SORT]);
+    if (this.mappingColumns.some(column => column.sortKey && column.sortKey === sortParam)) {
+      this.sortKey = sortParam;
     }
-    if (queryParams[StoredValue.SORT_ORDER] === SortDirection.DESC) {
-      this.sortDirection = DESCENDING;
-    }
+    this.sortDirection = sortDirectionFromParam(queryValueFrom(queryParams, StoredValue.SORT_ORDER, this.querySpecs[StoredValue.SORT_ORDER]), ASCENDING);
   }
 
-  private replaceQueryParams(params: StoredValueQueryParameters): void {
-    this.uiActions.updateQueryParameters(params);
+  private replaceQueryParams(values: QueryParamValues): void {
+    this.uiActions.updateQueryValues(values, this.querySpecs);
   }
 
   filtersChanged(): void {
@@ -594,8 +594,8 @@ export class LegacyRedirectsComponent implements OnInit, OnDestroy {
     this.sortKey = sortState.key;
     this.sortDirection = sortState.direction;
     this.replaceQueryParams({
-      [StoredValue.SORT]: sortState.key ? this.stringUtils.kebabCase(sortState.key) : null,
-      [StoredValue.SORT_ORDER]: sortState.direction === DESCENDING ? SortDirection.DESC : SortDirection.ASC
+      [StoredValue.SORT]: sortState.key,
+      [StoredValue.SORT_ORDER]: sortDirectionParam(sortState.direction)
     });
   }
 

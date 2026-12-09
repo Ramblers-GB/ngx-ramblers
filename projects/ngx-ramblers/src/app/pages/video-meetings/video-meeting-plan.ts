@@ -1,6 +1,6 @@
 import { AfterViewInit, Component, inject, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { FormsModule } from "@angular/forms";
-import { ActivatedRoute, Router } from "@angular/router";
+import { ActivatedRoute, Params, Router } from "@angular/router";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faCircleCheck, faEllipsis, faFileLines, faFloppyDisk, faPaperPlane, faRightToBracket, faSpinner, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { ButtonDropdownComponent } from "../../modules/common/button-dropdown/button-dropdown";
@@ -66,7 +66,8 @@ import { AdminPath } from "../../models/admin-route-paths.model";
 import { videoMeetingCancellationPeople } from "../../functions/video-meeting-cancellation";
 import { videoMeetingRsvpLabel, videoMeetingRsvpPeople } from "../../functions/video-meeting-rsvp";
 import { ASCENDING, DESCENDING } from "../../models/table-filtering.model";
-import { SortDirection } from "../../models/sort.model";
+import { encodedQueryParams, QUERY_DATE, QUERY_ID, QUERY_KEBAB, QUERY_TEXT, queryEnum, QueryParamSpecs } from "../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../functions/sort-direction";
 import { StoredValue } from "../../models/ui-actions.model";
 import { ButtonDropdownItem } from "../../models/button-dropdown.model";
 import { UiActionsService } from "../../services/ui-actions.service";
@@ -82,6 +83,19 @@ import { extractErrorMessage } from "../../functions/strings";
 import { isString } from "es-toolkit/compat";
 import { committeeMeetingAgendaMarkdown, committeeMeetingLocationLine, numberedAgendaItemsFromGenerated, withCommitteeMeetingDateLine, withCommitteeMeetingLink, withCommitteeMeetingLocationLine } from "../../functions/committee-meeting-agenda";
 import { storedMeetingVenue, venueMarkdownLink, venueSearchLabel } from "../../functions/venue";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CALENDAR_DATE]: QUERY_DATE,
+  [StoredValue.COMMITTEE_FILE_ID]: QUERY_ID,
+  [StoredValue.DOCUMENT]: QUERY_ID,
+  [StoredValue.FILE]: QUERY_ID,
+  [StoredValue.INVITE_SECTION]: queryEnum(MeetingInviteSection),
+  [StoredValue.MEETING_RSVP_SORT]: queryEnum(VideoMeetingRsvpTableColumn),
+  [StoredValue.MEETING_RSVP_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.MEETING_TITLE]: QUERY_TEXT,
+  [StoredValue.MEETING_TYPE]: QUERY_TEXT,
+  [StoredValue.PLAN_DATE]: QUERY_DATE
+};
 
 @Component({
   selector: "app-video-meeting-plan",
@@ -421,8 +435,8 @@ export class VideoMeetingPlanComponent implements OnInit, AfterViewInit, OnDestr
       this.applyInviteQuery();
     }));
     this.applyRsvpSortFromUrl(
-      this.uiActions.queryParameter(StoredValue.MEETING_RSVP_SORT),
-      this.uiActions.queryParameter(StoredValue.MEETING_RSVP_SORT_ORDER)
+      this.uiActions.queryValue(StoredValue.MEETING_RSVP_SORT, QUERY_SPECS[StoredValue.MEETING_RSVP_SORT]),
+      this.uiActions.queryValue(StoredValue.MEETING_RSVP_SORT_ORDER, QUERY_SPECS[StoredValue.MEETING_RSVP_SORT_ORDER])
     );
     this.applyMailLists(this.mailMessagingService.currentConfig());
     this.subscriptions.push(this.mailMessagingService.events().subscribe(config => {
@@ -433,6 +447,7 @@ export class VideoMeetingPlanComponent implements OnInit, AfterViewInit, OnDestr
       this.committeeRoles = committeeConfig?.roles ?? [];
       this.committeeAddresses = composerCommitteeRecipients(this.committeeRoles);
       this.meetingTypes = committeeConfig?.meetingTypes ?? [];
+      this.meetingType = this.knownMeetingType(this.meetingType);
       if (!this.sendToRoleAddressesTouched) {
         this.sendToRoleAddresses = this.committeeRoleSendOffered();
       }
@@ -685,10 +700,8 @@ export class VideoMeetingPlanComponent implements OnInit, AfterViewInit, OnDestr
   }
 
   private applyInviteSectionFromUrl(): void {
-    const matched = this.uiActions.queryValueForAlias(
-      this.uiActions.queryParameter(StoredValue.INVITE_SECTION),
-      this.inviteSectionValues()
-    );
+    const requested = this.uiActions.queryValue(StoredValue.INVITE_SECTION, QUERY_SPECS[StoredValue.INVITE_SECTION]);
+    const matched = this.inviteSectionValues().find(section => section === requested);
     if (matched) {
       this.inviteSection = matched as MeetingInviteSection;
     }
@@ -697,16 +710,16 @@ export class VideoMeetingPlanComponent implements OnInit, AfterViewInit, OnDestr
   private applyInviteQuery(): void {
     if (!this.applyingInviteQuery) {
     this.applyInviteSectionFromUrl();
-    const planDate = this.uiActions.queryParameter(StoredValue.PLAN_DATE);
+    const planDate = this.uiActions.queryValue(StoredValue.PLAN_DATE, QUERY_SPECS[StoredValue.PLAN_DATE]);
     if (!planDate) {
       if (this.showInvite) {
         this.showInvite = false;
         this.clearEditing();
       }
     } else {
-      const dateValue = this.dateUtils.asValueNoTime(planDate);
-      const committeeFileId = this.uiActions.queryParameter(StoredValue.COMMITTEE_FILE_ID);
-      const meetingType = this.uiActions.queryParameter(StoredValue.MEETING_TYPE);
+      const dateValue = this.dateUtils.asValueNoTime(Number(planDate));
+      const committeeFileId = this.uiActions.queryValue(StoredValue.COMMITTEE_FILE_ID, QUERY_SPECS[StoredValue.COMMITTEE_FILE_ID]);
+      const meetingType = this.knownMeetingType(this.uiActions.queryValue(StoredValue.MEETING_TYPE, QUERY_SPECS[StoredValue.MEETING_TYPE]));
       this.calendar?.showDate(dateValue);
       if (committeeFileId) {
         if (this.loadingEntryId !== committeeFileId && this.editingFile?.id !== committeeFileId) {
@@ -782,24 +795,24 @@ export class VideoMeetingPlanComponent implements OnInit, AfterViewInit, OnDestr
   private writeInviteUrl(): void {
     const date = this.selectedDate ? this.dateUtils.yearMonthDayWithDashes(this.selectedDate) : null;
     this.applyingInviteQuery = true;
-    void this.uiActions.updateQueryParameters({
+    void this.uiActions.updateQueryValues({
       [StoredValue.PLAN_DATE]: date,
       [StoredValue.CALENDAR_DATE]: date,
       [StoredValue.MEETING_TYPE]: this.meetingType || this.title || null,
       [StoredValue.COMMITTEE_FILE_ID]: this.editingFile?.id || this.loadingEntryId || null
-    }).finally(() => {
+    }, QUERY_SPECS).finally(() => {
       this.applyingInviteQuery = false;
     });
   }
 
   private clearInviteQuery(): void {
     this.applyingInviteQuery = true;
-    void this.uiActions.updateQueryParameters({
+    void this.uiActions.updateQueryValues({
       [StoredValue.PLAN_DATE]: null,
       [StoredValue.MEETING_TYPE]: null,
       [StoredValue.COMMITTEE_FILE_ID]: null,
       [StoredValue.INVITE_SECTION]: null
-    }).finally(() => {
+    }, QUERY_SPECS).finally(() => {
       this.applyingInviteQuery = false;
     });
   }
@@ -841,13 +854,13 @@ export class VideoMeetingPlanComponent implements OnInit, AfterViewInit, OnDestr
     }
   }
 
-  existingCommitteeQuery(): Record<string, string> {
+  existingCommitteeQuery(): Params {
     if (!this.editingCommitteeSlug) {
       return {};
     } else if (this.editingComposedDocument) {
-      return {[StoredValue.DOCUMENT]: this.editingCommitteeSlug};
+      return encodedQueryParams({[StoredValue.DOCUMENT]: this.editingCommitteeSlug}, QUERY_SPECS);
     } else {
-      return {[StoredValue.FILE]: this.editingCommitteeSlug};
+      return encodedQueryParams({[StoredValue.FILE]: this.editingCommitteeSlug}, QUERY_SPECS);
     }
   }
 
@@ -872,7 +885,7 @@ export class VideoMeetingPlanComponent implements OnInit, AfterViewInit, OnDestr
   joinFromInvite(): void {
     if (this.editingMeetingRoom) {
       this.router.navigate(["/" + AdminPath.MEETING_ROOM, this.editingMeetingRoom], {
-        queryParams: {[StoredValue.MEETING_TITLE]: this.title}
+        queryParams: encodedQueryParams({[StoredValue.MEETING_TITLE]: this.title}, QUERY_SPECS)
       });
     }
   }
@@ -905,6 +918,10 @@ export class VideoMeetingPlanComponent implements OnInit, AfterViewInit, OnDestr
     this.location = "";
     this.meetingVenue = null;
     this.applyMailLists(this.mailMessagingService.currentConfig());
+  }
+
+  private knownMeetingType(value: string | null): string | null {
+    return this.meetingTypes.find(type => type.description?.toLowerCase() === value?.toLowerCase())?.description ?? value;
   }
 
   private meetingTypeFromFile(file: CommitteeFile | null): string | null {
@@ -1015,25 +1032,17 @@ export class VideoMeetingPlanComponent implements OnInit, AfterViewInit, OnDestr
   onRsvpSortChange(state: SortableTableSortState): void {
     this.rsvpSortKey = state.key || VideoMeetingRsvpTableColumn.NAME;
     this.rsvpSortDirection = state.direction === DESCENDING ? DESCENDING : ASCENDING;
-    this.uiActions.updateQueryParameters({
-      [StoredValue.MEETING_RSVP_SORT]: this.rsvpSortKey ? this.stringUtils.kebabCase(this.rsvpSortKey) : null,
-      [StoredValue.MEETING_RSVP_SORT_ORDER]: this.rsvpSortDirection === DESCENDING ? SortDirection.DESC : SortDirection.ASC
-    });
+    this.uiActions.updateQueryValues({
+      [StoredValue.MEETING_RSVP_SORT]: this.rsvpSortKey,
+      [StoredValue.MEETING_RSVP_SORT_ORDER]: sortDirectionParam(this.rsvpSortDirection)
+    }, QUERY_SPECS);
   }
 
   private applyRsvpSortFromUrl(sortParam: string | null, sortOrderParam: string | null): void {
-    const matchedSortKey = this.rsvpColumns
-      .map(column => column.sortKey)
-      .filter(Boolean)
-      .find(key => this.stringUtils.kebabCase(key) === sortParam);
-    if (matchedSortKey) {
-      this.rsvpSortKey = matchedSortKey;
+    if (this.rsvpColumns.some(column => column.sortKey && column.sortKey === sortParam)) {
+      this.rsvpSortKey = sortParam;
     }
-    if (sortOrderParam === SortDirection.DESC) {
-      this.rsvpSortDirection = DESCENDING;
-    } else if (sortOrderParam === SortDirection.ASC) {
-      this.rsvpSortDirection = ASCENDING;
-    }
+    this.rsvpSortDirection = sortDirectionFromParam(sortOrderParam, this.rsvpSortDirection);
   }
 
   private applyMailLists(config: MailMessagingConfig): void {

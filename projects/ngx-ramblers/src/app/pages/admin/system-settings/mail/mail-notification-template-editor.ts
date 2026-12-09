@@ -58,6 +58,7 @@ import { RootFolder } from "../../../../models/system.model";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { Location } from "@angular/common";
 import { StoredValue } from "../../../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_ID, QUERY_KEBAB, QUERY_TEXT, QueryParamSpecs, queryValueFrom } from "../../../../functions/query-params";
 import { DateRangeUnit } from "../../../../models/search.model";
 import { PathSegment } from "../../../../models/content-text.model";
 import { ContentBlockEditorComponent } from "./content-block-editor";
@@ -68,6 +69,16 @@ import { toKebabCase } from "../../../../functions/strings";
 import { ImageActionsDropdownComponent } from "../../../../modules/common/dynamic-content/image-actions-dropdown";
 import { ThumbnailHeadingFrameComponent } from "../../../../modules/common/thumbnail-heading-frame/thumbnail-heading-frame";
 import { MemberSelectionActionsComponent } from "./member-selection-actions";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CONFIG_ID]: QUERY_ID,
+  [StoredValue.CONFIGURATION]: QUERY_KEBAB,
+  [StoredValue.SOURCE_PAGE]: QUERY_TEXT
+};
+
+const BOOKINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: QUERY_KEBAB
+};
 
 @Component({
     selector: "app-mail-notification-template-mapping-editor",
@@ -478,7 +489,7 @@ export class MailNotificationTemplateEditor implements OnInit, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("MailNotificationTemplateEditor", NgxLoggerLevel.ERROR);
   protected readonly composerRoleDefaults = ComposerRoleDefaults;
 
-  protected readonly perEventDetailQueryParams = {[StoredValue.TAB]: "per-event-detail"};
+  protected readonly perEventDetailQueryParams = encodedQueryParams({[StoredValue.TAB]: "per-event-detail"}, BOOKINGS_LINK_QUERY_SPECS);
 
   private subscriptions: Subscription[] = [];
   @Output() configDeleted: EventEmitter<string> = new EventEmitter();
@@ -533,7 +544,7 @@ export class MailNotificationTemplateEditor implements OnInit, OnDestroy {
 
   async ngOnInit() {
     this.logger.info("ngOnInit:start");
-    this.configurationParam = this.activatedRoute.snapshot.queryParams[StoredValue.CONFIGURATION] || null;
+    this.configurationParam = queryValueFrom(this.activatedRoute.snapshot.queryParamMap, StoredValue.CONFIGURATION, QUERY_SPECS[StoredValue.CONFIGURATION]);
     this.subscriptions.push(this.mailMessagingService.events().subscribe(mailMessagingConfig => {
       this.logger.info("mailMessagingConfig:", mailMessagingConfig, "configurationParam:", this.configurationParam);
       this.mailMessagingConfig = mailMessagingConfig;
@@ -669,10 +680,10 @@ export class MailNotificationTemplateEditor implements OnInit, OnDestroy {
 
   composeEmail() {
     if (this.notificationConfig?.id && !this.isWorkflowConfig) {
-      this.urlService.navigateTo([...this.urlService.pathSegments(), PathSegment.EMAIL_COMPOSER], {
+      this.urlService.navigateTo([...this.urlService.pathSegments(), PathSegment.EMAIL_COMPOSER], encodedQueryParams({
         [StoredValue.CONFIG_ID]: this.notificationConfig.id,
         [StoredValue.SOURCE_PAGE]: this.urlService.urlPath()
-      });
+      }, QUERY_SPECS));
     }
   }
 
@@ -701,7 +712,12 @@ export class MailNotificationTemplateEditor implements OnInit, OnDestroy {
     if (slug !== this.configurationParam) {
       this.configurationParam = slug;
       const params = new URLSearchParams(window.location.search);
-      params.set(StoredValue.CONFIGURATION, slug);
+      const encoded = encodedQueryParams({[StoredValue.CONFIGURATION]: slug}, QUERY_SPECS)[StoredValue.CONFIGURATION];
+      if (encoded) {
+        params.set(StoredValue.CONFIGURATION, encoded);
+      } else {
+        params.delete(StoredValue.CONFIGURATION);
+      }
       this.location.replaceState(window.location.pathname, params.toString());
     }
   }

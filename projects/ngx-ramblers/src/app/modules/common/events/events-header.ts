@@ -21,6 +21,7 @@ import { ExtendedGroupEvent, HasStartAndEndTime } from "../../../models/group-ev
 import { UrlService } from "../../../services/url.service";
 import { UiActionsService } from "../../../services/ui-actions.service";
 import { StoredValue } from "../../../models/ui-actions.model";
+import { EVENT_LIST_QUERY_SPECS } from "../../../functions/walks/advanced-search";
 
 @Component({
   selector: "app-events-header",
@@ -169,7 +170,7 @@ export class EventsHeader implements OnInit, OnDestroy {
       .subscribe(searchTerm => {
         const term = (searchTerm || "").trim();
         this.uiActionsService.saveValueFor(StoredValue.SEARCH, term, this.queryIndex);
-        this.uiActionsService.updateQueryParameter(StoredValue.SEARCH, term || null, true, this.queryIndex);
+        void this.uiActionsService.updateQueryValues({[StoredValue.SEARCH]: term || null}, EVENT_LIST_QUERY_SPECS, true, this.queryIndex);
         this.broadcastService.broadcast(NamedEvent.withData(NamedEventType.APPLY_FILTER, searchTerm));
       }));
   }

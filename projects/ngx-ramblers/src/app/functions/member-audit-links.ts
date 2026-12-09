@@ -7,13 +7,14 @@ import {
   MemberAuditSubTab
 } from "../models/mail.model";
 import { StoredValue } from "../models/ui-actions.model";
+import { QUERY_ID, queryValueFrom } from "./query-params";
 
 function legacyAuditSubTab(params: Params): MemberAuditSubTab | null {
-  const modalTab = params?.[StoredValue.MODAL_TAB];
+  const modalTab = queryValueFrom(params ?? {}, StoredValue.MODAL_TAB, QUERY_ID);
   if (modalTab === LEGACY_MEMBER_RAW_DATA_TAB) {
     return MemberAuditSubTab.RAW_DATA;
   } else if (modalTab === MemberAdminModalTab.BREVO) {
-    return LEGACY_BREVO_SECTION_AUDIT_SUB_TABS[params?.[LEGACY_BREVO_SECTION_QUERY_PARAM]] ?? null;
+    return LEGACY_BREVO_SECTION_AUDIT_SUB_TABS[queryValueFrom(params ?? {}, LEGACY_BREVO_SECTION_QUERY_PARAM, QUERY_ID)] ?? null;
   } else {
     return null;
   }

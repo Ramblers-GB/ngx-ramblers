@@ -1,4 +1,4 @@
-import { branchMarkers, composeRoute, routeBranches, viaFromQuery } from "./route-branches";
+import { branchMarkers, composeRoute, routeBranches, viaFromQuery, viaQueryValue } from "./route-branches";
 import { cumulativeDistances } from "./route-geometry";
 import { RouteFollowPoint } from "../models/route-follow.model";
 
@@ -81,6 +81,9 @@ describe("branchMarkers", () => {
 describe("viaFromQuery", () => {
   it("reads a comma-separated list of branch numbers", () => {
     expect(viaFromQuery("1,3")).toEqual([1, 3]);
+    expect(viaFromQuery("1--3")).toEqual([1, 3]);
+    expect(viaQueryValue([1, 3])).toBe("1--3");
+    expect(viaQueryValue([])).toBeNull();
     expect(viaFromQuery("")).toEqual([]);
     expect(viaFromQuery("0,x")).toEqual([]);
   });

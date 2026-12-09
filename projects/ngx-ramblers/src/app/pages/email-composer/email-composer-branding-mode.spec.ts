@@ -97,7 +97,7 @@ describe("composer branding mode", () => {
     expect(instance.session.state.addresseeType).toEqual(AddresseeType.FIRST_NAME);
     expect(instance.session.state.introMarkdown).toEqual("Hosting disruption note");
     expect(instance.session.state.subject).toEqual("Website hosting disruption on 16 October");
-    expect(instance.session.syncStateToUrl).toHaveBeenCalledWith({[StoredValue.BRANDING]: BrandingMode.UNBRANDED, [StoredValue.CONFIG_ID]: null});
+    expect(instance.session.syncStateToUrl).toHaveBeenCalledWith({[StoredValue.BRANDING]: BrandingMode.UNBRANDED, [StoredValue.CONFIG_ID]: null}, expect.anything());
     expect(instance.uiActions.saveValueFor).toHaveBeenCalledWith(StoredValue.BRANDING, BrandingMode.UNBRANDED);
   });
 
@@ -112,7 +112,7 @@ describe("composer branding mode", () => {
       [StoredValue.EMAIL_TYPE]: "selected-members",
       [StoredValue.LIST_ID]: null,
       [StoredValue.PRE_FILTER]: null
-    });
+    }, expect.anything());
     expect(instance.session.state.subject).toBe("Website hosting disruption on 16 October");
   });
 
@@ -160,7 +160,7 @@ describe("composer branding mode", () => {
     expect(instance.session.state.selectedListId).toEqual(13);
     expect(instance.session.state.externalRecipients).toEqual([{email: "alex.reed@example.com", name: "Alex Reed"}]);
     expect(instance.session.state.introMarkdown).toEqual("Hosting disruption note");
-    expect(instance.session.syncStateToUrl).toHaveBeenCalledWith({[StoredValue.BRANDING]: BrandingMode.BRANDED});
+    expect(instance.session.syncStateToUrl).toHaveBeenCalledWith({[StoredValue.BRANDING]: BrandingMode.BRANDED}, expect.anything());
   });
 
   it("ignores an inherited first-name salutation for unbranded mail while keeping it available in branded mode", () => {

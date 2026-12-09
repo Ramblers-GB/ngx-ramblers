@@ -22,7 +22,6 @@ import { normaliseEmail } from "../../../../functions/strings";
 import { Sender, SenderListRow, SenderListScope, SenderSortField, SendersResponse } from "../../../../models/mail.model";
 import { ALERT_ERROR } from "../../../../models/alert-target.model";
 import { StringUtilsService } from "../../../../services/string-utils.service";
-import { SortDirection } from "../../../../models/sort.model";
 import { ASCENDING, DESCENDING } from "../../../../models/table-filtering.model";
 import { StoredValue } from "../../../../models/ui-actions.model";
 import { FormsModule } from "@angular/forms";
@@ -37,6 +36,17 @@ import {
 import { SortableTableAlignment, SortableTableColumn, SortableTableSortState } from "../../../../modules/common/sortable-table/sortable-table.model";
 import { SectionToggle } from "../../../../shared/components/section-toggle";
 import { SectionToggleTab } from "../../../../models/section-toggle.model";
+import { encodedQueryParams, QUERY_KEBAB, QUERY_TEXT, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../../functions/sort-direction";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.SENDERS_SORT]: queryEnum(SenderSortField),
+  [StoredValue.SENDERS_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.SORT]: queryEnum(SenderSortField),
+  [StoredValue.SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.SENDERS_SEARCH]: QUERY_TEXT,
+  [StoredValue.SEARCH]: QUERY_TEXT
+};
 
 @Component({
   selector: "app-mail-senders-list",
@@ -233,21 +243,17 @@ export class MailSendersListComponent implements OnInit, OnDestroy {
 
   async ngOnInit() {
     this.subscriptions.push(
-      this.activatedRoute.queryParams.subscribe(params => {
-        const search = params[this.searchParam()];
-        const sort = params[this.sortParam()];
-        const sortOrder = params[this.sortOrderParam()];
+      this.activatedRoute.queryParamMap.subscribe(params => {
+        const search = queryValueFrom(params, this.searchParam(), QUERY_SPECS[this.searchParam()]);
+        const sort = queryValueFrom(params, this.sortParam(), QUERY_SPECS[this.sortParam()]);
+        const sortOrder = queryValueFrom(params, this.sortOrderParam(), QUERY_SPECS[this.sortOrderParam()]);
         if (search && !this.searchTerm) {
           this.searchTerm = search;
         }
         if (enumValues(SenderSortField).includes(sort)) {
           this.sortField = sort as SenderSortField;
         }
-        if (sortOrder === DESCENDING || sortOrder === SortDirection.DESC) {
-          this.sortDirection = DESCENDING;
-        } else if (sortOrder === ASCENDING || sortOrder === SortDirection.ASC) {
-          this.sortDirection = ASCENDING;
-        }
+        this.sortDirection = sortDirectionFromParam(sortOrder, this.sortDirection);
         this.rebuildRows();
       }),
       this.committeeConfigService.committeeConfigEvents().subscribe(config => {
@@ -370,11 +376,11 @@ export class MailSendersListComponent implements OnInit, OnDestroy {
   updateQueryParams() {
     this.router.navigate([], {
       relativeTo: this.activatedRoute,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [this.searchParam()]: this.searchTerm || null,
-        [this.sortParam()]: this.sortField || null,
-        [this.sortOrderParam()]: this.sortDirection || null
-      },
+        [this.sortParam()]: this.sortField,
+        [this.sortOrderParam()]: this.sortDirection ? sortDirectionParam(this.sortDirection) : null
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }

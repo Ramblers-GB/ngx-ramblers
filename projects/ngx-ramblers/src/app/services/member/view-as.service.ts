@@ -1,5 +1,6 @@
 import { ViewAsSelection } from "../../models/view-as.model";
-import { isString } from "es-toolkit/compat";
+import { isNil, isString, pickBy } from "es-toolkit/compat";
+import { DefaultUrlSerializer, ParamMap, UrlTree } from "@angular/router";
 import { inject, Injectable, Injector, OnDestroy } from "@angular/core";
 import { BehaviorSubject, Subscription } from "rxjs";
 import { AuthService } from "../../auth/auth.service";
@@ -10,6 +11,22 @@ import { MemberService } from "./member.service";
 import { canViewAsMember, toMemberCookie, VIEW_AS_MEMBER_HEADER } from "../../functions/member-cookie";
 import { roleRecipientMemberIds } from "../../models/committee.model";
 import { viewAsLooksLikeMemberId, viewAsSlug, viewAsSlugCandidates } from "../../functions/view-as-slug";
+import { encodedQueryParams, QUERY_ID, QueryParamSpecs, queryValueFrom } from "../../functions/query-params";
+
+const VIEW_AS_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.VIEW_AS]: QUERY_ID,
+  [StoredValue.VIEW_AS_ROLE]: QUERY_ID
+};
+
+const urlSerialiser = new DefaultUrlSerializer();
+
+function locationUrlTree(): UrlTree {
+  return urlSerialiser.parse(`${window.location.pathname}${window.location.search}${window.location.hash}`);
+}
+
+function viewAsQueryValue(queryParamMap: ParamMap, key: StoredValue): string | null {
+  return queryValueFrom(queryParamMap, key, VIEW_AS_QUERY_SPECS[key]);
+}
 
 
 @Injectable({providedIn: "root"})
@@ -95,13 +112,13 @@ export class ViewAsService implements OnDestroy {
   }
 
   memberIdFromLocation(): string | null {
-    return new URLSearchParams(window.location.search).get(StoredValue.VIEW_AS) || this.storedSelection()?.memberSlug || null;
+    return viewAsQueryValue(locationUrlTree().queryParamMap, StoredValue.VIEW_AS) || this.storedSelection()?.memberSlug || null;
   }
 
   roleTypeFromLocation(): string | null {
-    const params = new URLSearchParams(window.location.search);
-    return params.get(StoredValue.VIEW_AS)
-      ? params.get(StoredValue.VIEW_AS_ROLE)
+    const queryParamMap = locationUrlTree().queryParamMap;
+    return viewAsQueryValue(queryParamMap, StoredValue.VIEW_AS)
+      ? viewAsQueryValue(queryParamMap, StoredValue.VIEW_AS_ROLE)
       : this.storedSelection()?.roleType || null;
   }
 
@@ -168,21 +185,15 @@ export class ViewAsService implements OnDestroy {
   }
 
   private assignViewAs(slug: string | null, roleType: string | null): void {
-    const url = new URL(window.location.href);
+    const urlTree = locationUrlTree();
     const actorId = this.injector.get(AuthService).parseAuthToken()?.memberId;
     this.storeSelection(slug && this.enabled() ? {actorId, memberSlug: slug, roleType} : null);
     this.viewedMember = null;
-    if (slug) {
-      url.searchParams.set(StoredValue.VIEW_AS, slug);
-    } else {
-      url.searchParams.delete(StoredValue.VIEW_AS);
-    }
-    if (roleType) {
-      url.searchParams.set(StoredValue.VIEW_AS_ROLE, roleType);
-    } else {
-      url.searchParams.delete(StoredValue.VIEW_AS_ROLE);
-    }
-    window.location.assign(url.toString());
+    urlTree.queryParams = pickBy({
+      ...urlTree.queryParams,
+      ...encodedQueryParams({[StoredValue.VIEW_AS]: slug, [StoredValue.VIEW_AS_ROLE]: roleType}, VIEW_AS_QUERY_SPECS)
+    }, value => !isNil(value));
+    window.location.assign(urlSerialiser.serialize(urlTree));
   }
 
   private async memberForViewAsSlug(slug: string): Promise<Member | null> {

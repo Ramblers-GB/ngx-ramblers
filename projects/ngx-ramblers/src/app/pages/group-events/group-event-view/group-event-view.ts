@@ -45,6 +45,11 @@ import { eventSlug } from "../../../functions/walks/event-slug";
 
 import { AlbumEditRole, AlbumPanelPresentation } from "../../../models/content-metadata.model";
 import { StoredValue } from "../../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_BOOLEAN, QueryParamSpecs } from "../../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ALBUM_WORKFLOW]: QUERY_BOOLEAN
+};
 
 @Component({
   selector: "app-group-event-view",
@@ -424,7 +429,7 @@ export class GroupEventView implements OnInit {
       }
       await this.urlService.navigateUnconditionallyTo(
         albumPath.split("/").filter(Boolean),
-        {[StoredValue.ALBUM_WORKFLOW]: "1"},
+        encodedQueryParams({[StoredValue.ALBUM_WORKFLOW]: true}, QUERY_SPECS),
         "",
         {onSameUrlNavigation: "reload"}
       );

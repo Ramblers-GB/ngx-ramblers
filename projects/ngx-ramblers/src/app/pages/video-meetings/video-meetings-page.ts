@@ -1,7 +1,6 @@
 import { Component, inject, OnInit, ViewChild } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { Router, RouterLink } from "@angular/router";
-import { kebabCase } from "es-toolkit/compat";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faCalendarDays, faFileLines, faRightToBracket, faRotateRight, faTrash, faVideo } from "@fortawesome/free-solid-svg-icons";
 import { TooltipModule } from "ngx-bootstrap/tooltip";
@@ -12,7 +11,6 @@ import { CommitteeFileService } from "../../services/committee/committee-file.se
 import { CommitteeMeetingFormat } from "../../models/committee.model";
 import { MemberLoginService } from "../../services/member/member-login.service";
 import { DateUtilsService } from "../../services/date-utils.service";
-import { StringUtilsService } from "../../services/string-utils.service";
 import { UiActionsService } from "../../services/ui-actions.service";
 import { PageComponent } from "../../page/page.component";
 import { AlertPanelComponent } from "../../modules/common/alert-panel/alert-panel";
@@ -27,13 +25,29 @@ import { AdminPath, AdminSettingsPath } from "../../models/admin-route-paths.mod
 import { SystemSettingsTab } from "../../models/system.model";
 import { StoredValue } from "../../models/ui-actions.model";
 import { UIDateFormat } from "../../models/date-format.model";
-import { SortDirection } from "../../models/sort.model";
 import { ASCENDING, DESCENDING } from "../../models/table-filtering.model";
 import { suggestedVideoMeetingTitle, videoMeetingDateSlug } from "../../functions/video-meeting-join";
 import { meetingMinutesDateLabel } from "../../functions/video-meeting-minutes";
 import { rememberActiveMeetingRoom } from "../../functions/video-meeting-client";
 import { recentVideoCalls } from "../../functions/upcoming-booked-meetings";
 import { AlertPanelVariant } from "../../models/alert-panel.model";
+import { encodedQueryParams, QUERY_DATE, QUERY_ID, QUERY_KEBAB, QUERY_TEXT, queryEnum, QueryParamSpecs } from "../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../functions/sort-direction";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CALENDAR_DATE]: QUERY_DATE,
+  [StoredValue.COMMITTEE_FILE_ID]: QUERY_ID,
+  [StoredValue.MEETING_MINUTES_SORT]: queryEnum(MeetingMinutesTableColumn),
+  [StoredValue.MEETING_MINUTES_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.MEETING_RECORDINGS_SORT]: queryEnum(MeetingMinutesTableColumn),
+  [StoredValue.MEETING_RECORDINGS_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.MEETING_TITLE]: QUERY_TEXT,
+  [StoredValue.MEETING_TYPE]: QUERY_TEXT,
+  [StoredValue.MEETING_VIDEO_CALLS_SORT]: queryEnum(MeetingMinutesTableColumn),
+  [StoredValue.MEETING_VIDEO_CALLS_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.PLAN_DATE]: QUERY_DATE,
+  [StoredValue.TAB]: queryEnum(SystemSettingsTab)
+};
 
 @Component({
   selector: "app-video-meetings-page",
@@ -54,7 +68,7 @@ import { AlertPanelVariant } from "../../models/alert-panel.model";
             @if (config && !config.enabled) {
               <app-alert-panel title="Video meetings are switched off">
                 An administrator can enable them in
-                <a [routerLink]="'/' + systemSettingsPath" [queryParams]="{tab: videoMeetingsTab}">System Settings</a>.
+                <a [routerLink]="'/' + systemSettingsPath" [queryParams]="systemSettingsQueryParams">System Settings</a>.
               </app-alert-panel>
             } @else {
               <p>Spin up a private meeting room now and share the link, or join one. It runs in the browser, with
@@ -85,7 +99,7 @@ import { AlertPanelVariant } from "../../models/alert-panel.model";
               @if (config?.publicHost) {
                 <app-alert-panel class="mt-3" title="Meetings open in a public room">
                   The first person signs in to start the room. To keep meetings on this site, set a host in
-                  <a [routerLink]="'/' + systemSettingsPath" [queryParams]="{tab: videoMeetingsTab}">System Settings</a>.
+                  <a [routerLink]="'/' + systemSettingsPath" [queryParams]="systemSettingsQueryParams">System Settings</a>.
                 </app-alert-panel>
               }
             }
@@ -252,7 +266,6 @@ export class VideoMeetingsPageComponent implements OnInit {
   private memberLoginService = inject(MemberLoginService);
   private dateUtils = inject(DateUtilsService);
   private uiActions = inject(UiActionsService);
-  private stringUtils = inject(StringUtilsService);
 
   config: VideoMeetingRuntimeConfig;
   joinRoom = "";
@@ -280,7 +293,7 @@ export class VideoMeetingsPageComponent implements OnInit {
   protected readonly faRotateRight = faRotateRight;
   protected readonly faTrash = faTrash;
   protected readonly systemSettingsPath = AdminSettingsPath.SYSTEM_SETTINGS;
-  protected readonly videoMeetingsTab = kebabCase(SystemSettingsTab.VIDEO_MEETINGS);
+  protected readonly systemSettingsQueryParams = encodedQueryParams({[StoredValue.TAB]: SystemSettingsTab.VIDEO_MEETINGS}, QUERY_SPECS);
   protected readonly minutesPath = AdminPath.MEETING_MINUTES;
   protected readonly minutesTableColumn = MeetingMinutesTableColumn;
   protected readonly minutesColumns: SortableTableColumn<MeetingMinutesSummary>[] = [
@@ -331,18 +344,12 @@ export class VideoMeetingsPageComponent implements OnInit {
   videoCallsSortDirection = DESCENDING;
 
   async ngOnInit(): Promise<void> {
-    this.applyMinutesSortFromUrl(
-      this.uiActions.queryParameter(StoredValue.MEETING_MINUTES_SORT),
-      this.uiActions.queryParameter(StoredValue.MEETING_MINUTES_SORT_ORDER)
-    );
-    this.applyRecordingsSortFromUrl(
-      this.uiActions.queryParameter(StoredValue.MEETING_RECORDINGS_SORT),
-      this.uiActions.queryParameter(StoredValue.MEETING_RECORDINGS_SORT_ORDER)
-    );
-    this.applyVideoCallsSortFromUrl(
-      this.uiActions.queryParameter(StoredValue.MEETING_VIDEO_CALLS_SORT),
-      this.uiActions.queryParameter(StoredValue.MEETING_VIDEO_CALLS_SORT_ORDER)
-    );
+    this.minutesSortKey = this.sortKeyFromUrl(StoredValue.MEETING_MINUTES_SORT, this.minutesColumns, this.minutesSortKey);
+    this.minutesSortDirection = this.sortDirectionFromUrl(StoredValue.MEETING_MINUTES_SORT_ORDER, this.minutesSortDirection);
+    this.recordingsSortKey = this.sortKeyFromUrl(StoredValue.MEETING_RECORDINGS_SORT, this.minutesColumns, this.recordingsSortKey);
+    this.recordingsSortDirection = this.sortDirectionFromUrl(StoredValue.MEETING_RECORDINGS_SORT_ORDER, this.recordingsSortDirection);
+    this.videoCallsSortKey = this.sortKeyFromUrl(StoredValue.MEETING_VIDEO_CALLS_SORT, this.videoCallColumns, this.videoCallsSortKey);
+    this.videoCallsSortDirection = this.sortDirectionFromUrl(StoredValue.MEETING_VIDEO_CALLS_SORT_ORDER, this.videoCallsSortDirection);
     this.meetingTitle = this.defaultMeetingTitle();
     void this.loadRecentMinutes();
     void this.loadRecordingsNeedingMinutes();
@@ -457,73 +464,37 @@ export class VideoMeetingsPageComponent implements OnInit {
   onMinutesSortChange(state: SortableTableSortState): void {
     this.minutesSortKey = state.key || MeetingMinutesTableColumn.STARTED_AT;
     this.minutesSortDirection = state.direction === DESCENDING ? DESCENDING : ASCENDING;
-    this.uiActions.updateQueryParameters({
-      [StoredValue.MEETING_MINUTES_SORT]: this.minutesSortKey ? this.stringUtils.kebabCase(this.minutesSortKey) : null,
-      [StoredValue.MEETING_MINUTES_SORT_ORDER]: this.minutesSortDirection === DESCENDING ? SortDirection.DESC : SortDirection.ASC
-    });
+    this.uiActions.updateQueryValues({
+      [StoredValue.MEETING_MINUTES_SORT]: this.minutesSortKey,
+      [StoredValue.MEETING_MINUTES_SORT_ORDER]: sortDirectionParam(this.minutesSortDirection)
+    }, QUERY_SPECS);
   }
 
   onRecordingsSortChange(state: SortableTableSortState): void {
     this.recordingsSortKey = state.key || MeetingMinutesTableColumn.STARTED_AT;
     this.recordingsSortDirection = state.direction === DESCENDING ? DESCENDING : ASCENDING;
-    this.uiActions.updateQueryParameters({
-      [StoredValue.MEETING_RECORDINGS_SORT]: this.recordingsSortKey ? this.stringUtils.kebabCase(this.recordingsSortKey) : null,
-      [StoredValue.MEETING_RECORDINGS_SORT_ORDER]: this.recordingsSortDirection === DESCENDING ? SortDirection.DESC : SortDirection.ASC
-    });
+    this.uiActions.updateQueryValues({
+      [StoredValue.MEETING_RECORDINGS_SORT]: this.recordingsSortKey,
+      [StoredValue.MEETING_RECORDINGS_SORT_ORDER]: sortDirectionParam(this.recordingsSortDirection)
+    }, QUERY_SPECS);
   }
 
   onVideoCallsSortChange(state: SortableTableSortState): void {
     this.videoCallsSortKey = state.key || MeetingMinutesTableColumn.STARTED_AT;
     this.videoCallsSortDirection = state.direction === DESCENDING ? DESCENDING : ASCENDING;
-    this.uiActions.updateQueryParameters({
-      [StoredValue.MEETING_VIDEO_CALLS_SORT]: this.videoCallsSortKey ? this.stringUtils.kebabCase(this.videoCallsSortKey) : null,
-      [StoredValue.MEETING_VIDEO_CALLS_SORT_ORDER]: this.videoCallsSortDirection === DESCENDING ? SortDirection.DESC : SortDirection.ASC
-    });
+    this.uiActions.updateQueryValues({
+      [StoredValue.MEETING_VIDEO_CALLS_SORT]: this.videoCallsSortKey,
+      [StoredValue.MEETING_VIDEO_CALLS_SORT_ORDER]: sortDirectionParam(this.videoCallsSortDirection)
+    }, QUERY_SPECS);
   }
 
-  private applyMinutesSortFromUrl(sortParam: string | null, sortOrderParam: string | null): void {
-    const matchedSortKey = this.minutesColumns
-      .map(column => column.sortKey)
-      .filter(Boolean)
-      .find(key => this.stringUtils.kebabCase(key) === sortParam);
-    if (matchedSortKey) {
-      this.minutesSortKey = matchedSortKey;
-    }
-    if (sortOrderParam === SortDirection.DESC) {
-      this.minutesSortDirection = DESCENDING;
-    } else if (sortOrderParam === SortDirection.ASC) {
-      this.minutesSortDirection = ASCENDING;
-    }
+  private sortKeyFromUrl(parameter: StoredValue, columns: SortableTableColumn[], fallback: string): string {
+    const sortKey = this.uiActions.queryValue(parameter, QUERY_SPECS[parameter]);
+    return columns.some(column => column.sortKey && column.sortKey === sortKey) ? sortKey : fallback;
   }
 
-  private applyRecordingsSortFromUrl(sortParam: string | null, sortOrderParam: string | null): void {
-    const matchedSortKey = this.minutesColumns
-      .map(column => column.sortKey)
-      .filter(Boolean)
-      .find(key => this.stringUtils.kebabCase(key) === sortParam);
-    if (matchedSortKey) {
-      this.recordingsSortKey = matchedSortKey;
-    }
-    if (sortOrderParam === SortDirection.DESC) {
-      this.recordingsSortDirection = DESCENDING;
-    } else if (sortOrderParam === SortDirection.ASC) {
-      this.recordingsSortDirection = ASCENDING;
-    }
-  }
-
-  private applyVideoCallsSortFromUrl(sortParam: string | null, sortOrderParam: string | null): void {
-    const matchedSortKey = this.videoCallColumns
-      .map(column => column.sortKey)
-      .filter(Boolean)
-      .find(key => this.stringUtils.kebabCase(key) === sortParam);
-    if (matchedSortKey) {
-      this.videoCallsSortKey = matchedSortKey;
-    }
-    if (sortOrderParam === SortDirection.DESC) {
-      this.videoCallsSortDirection = DESCENDING;
-    } else if (sortOrderParam === SortDirection.ASC) {
-      this.videoCallsSortDirection = ASCENDING;
-    }
+  private sortDirectionFromUrl(parameter: StoredValue, fallback: string): string {
+    return sortDirectionFromParam(this.uiActions.queryValue(parameter, QUERY_SPECS[parameter]), fallback);
   }
 
   joinVideoCall(item: RecentVideoCall): void {
@@ -661,7 +632,7 @@ export class VideoMeetingsPageComponent implements OnInit {
     }
     this.rememberRoom(room);
     this.router.navigate(["/" + AdminPath.MEETING_ROOM, room], {
-      queryParams: {[StoredValue.MEETING_TITLE]: title}
+      queryParams: encodedQueryParams({[StoredValue.MEETING_TITLE]: title}, QUERY_SPECS)
     });
   }
 
@@ -674,12 +645,12 @@ export class VideoMeetingsPageComponent implements OnInit {
 
   openPlannedMeeting(meeting: UpcomingBookedMeeting): void {
     const date = meeting?.startTime ? this.dateUtils.yearMonthDayWithDashes(meeting.startTime) : null;
-    const queryParams = date ? {
+    const queryParams = date ? encodedQueryParams({
       [StoredValue.PLAN_DATE]: date,
       [StoredValue.CALENDAR_DATE]: date,
       ...(meeting.title ? {[StoredValue.MEETING_TYPE]: meeting.title} : {}),
       ...(meeting.committeeFileId ? {[StoredValue.COMMITTEE_FILE_ID]: meeting.committeeFileId} : {})
-    } : {};
+    }, QUERY_SPECS) : {};
     this.router.navigate(["/" + AdminPath.MEETING_PLAN], date ? {queryParams} : {});
   }
 

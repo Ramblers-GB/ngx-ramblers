@@ -1,4 +1,5 @@
-import { Component, EventEmitter, Input, Output } from "@angular/core";
+import { Component, EventEmitter, inject, Input, Output } from "@angular/core";
+import { Router } from "@angular/router";
 import { faExternalLinkAlt, faFileImage, faFilePdf, faFileExcel, faFileWord, faFile } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { FormsModule } from "@angular/forms";
@@ -13,6 +14,12 @@ import {
 import { StatusIconComponent } from "../../status-icon";
 import { VisibilityToggleButton } from "../../../../shared/components/visibility-toggle-button";
 import { AdminContentPath } from "../../../../models/admin-route-paths.model";
+import { StoredValue } from "../../../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_KEBAB, QueryParamSpecs } from "../../../../functions/query-params";
+
+const CAROUSEL_LINK_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CAROUSEL]: QUERY_KEBAB
+};
 
 @Component({
   selector: "app-content-migration-group",
@@ -224,6 +231,7 @@ import { AdminContentPath } from "../../../../models/admin-route-paths.model";
   ]
 })
 export class ContentMigrationGroupComponent {
+  private router = inject(Router);
   @Input() group!: ContentMigrationGroup;
   @Output() groupChanged = new EventEmitter<ContentMigrationGroup>();
 
@@ -285,7 +293,7 @@ export class ContentMigrationGroupComponent {
     }
     switch (group.sourceType) {
       case ContentMigrationSourceType.CONTENT_METADATA:
-        return `/${AdminContentPath.CAROUSEL_EDITOR}?carousel=${encodeURIComponent(group.sourceTitle)}`;
+        return this.router.serializeUrl(this.router.createUrlTree([`/${AdminContentPath.CAROUSEL_EDITOR}`], {queryParams: encodedQueryParams({[StoredValue.CAROUSEL]: group.sourceTitle}, CAROUSEL_LINK_QUERY_SPECS)}));
       case ContentMigrationSourceType.PAGE_CONTENT:
         return `/${group.sourcePath}`;
       case ContentMigrationSourceType.GROUP_EVENT:

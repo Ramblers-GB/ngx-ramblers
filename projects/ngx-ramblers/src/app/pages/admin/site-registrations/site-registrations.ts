@@ -1,5 +1,4 @@
 import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
-import { UiActionsService } from "../../../services/ui-actions.service";
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { NgClass } from "@angular/common";
@@ -10,7 +9,9 @@ import { faArrowUpRightFromSquare, faChevronDown, faChevronRight, faCircleExclam
 import { TooltipModule } from "ngx-bootstrap/tooltip";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { NgSelectComponent } from "@ng-select/ng-select";
-import { kebabCase, values } from "es-toolkit/compat";
+import { values } from "es-toolkit/compat";
+import { encodedQueryParams, QUERY_ID, QueryParamSpecs, queryEnum, queryList, queryValueFrom, queryValuesFrom } from "../../../functions/query-params";
+import { SortDirection } from "../../../models/sort.model";
 import { PageComponent } from "../../../page/page.component";
 import { SiteRegistrationService } from "../../../services/site-registration.service";
 import { EnvironmentSetupService } from "../../../services/environment-setup/environment-setup.service";
@@ -37,6 +38,19 @@ import { RegistrationProgressLogComponent } from "../../../modules/common/regist
 import { latestBuildSpan, registrationHistoryRows } from "../../../functions/registration-history";
 import { DateUtilsService } from "../../../services/date-utils.service";
 import { RegistrationStepperComponent } from "../../../modules/common/registration-stepper/registration-stepper";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(RegistrationAdminTab),
+  [StoredValue.STATUS]: queryList(queryEnum(RegistrationState)),
+  [StoredValue.SORT_ORDER]: queryEnum(SortDirection),
+  [StoredValue.REGISTRATION_EMAIL_SORT_ORDER]: queryEnum(SortDirection)
+};
+
+const SETUP_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(EnvironmentSetupTab),
+  [StoredValue.SETUP_MODE]: queryEnum(SetupMode),
+  [StoredValue.ENVIRONMENT]: QUERY_ID
+};
 
 @Component({
   selector: "app-site-registrations",
@@ -275,7 +289,6 @@ export class SiteRegistrationsComponent implements OnInit, OnDestroy {
   private setup = inject(EnvironmentSetupService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
-  private readonly uiActions = inject(UiActionsService);
   private stringUtils = inject(StringUtilsService);
   private subscriptions: Subscription[] = [];
   readonly State = RegistrationState;
@@ -323,12 +336,18 @@ export class SiteRegistrationsComponent implements OnInit, OnDestroy {
     {key: "recipients", label: "Approved people", cellGetter: row => approvalRecipientNames(row)},
     {key: "actions", label: "Actions"}
   ];
+  private readonly querySpecs: QueryParamSpecs = {
+    ...QUERY_SPECS,
+    [StoredValue.SORT]: queryEnum(this.columns.map(column => column.sortKey).filter(Boolean)),
+    [StoredValue.REGISTRATION_EMAIL_SORT]: queryEnum(this.approvalColumns.map(column => column.sortKey).filter(Boolean))
+  };
 
   async ngOnInit(): Promise<void> {
-    this.tab = values(RegistrationAdminTab).find(tab => kebabCase(tab) === this.route.snapshot.queryParamMap.get(StoredValue.TAB)) || RegistrationAdminTab.REGISTRATION_REQUESTS;
-    this.selectedStates = (this.route.snapshot.queryParamMap.get(StoredValue.STATUS) || "").split(",").map(value => value.trim()).filter(value => this.states.includes(value as RegistrationState)) as RegistrationState[];
-    this.sort = {key: this.uiActions.queryValueForAlias(this.route.snapshot.queryParamMap.get(StoredValue.SORT), this.columns.map(column => column.sortKey).filter(Boolean)) || "group.name", direction: sortDirectionFromParam(this.route.snapshot.queryParamMap.get(StoredValue.SORT_ORDER), ASCENDING)};
-    this.approvalSort = {key: this.uiActions.queryValueForAlias(this.route.snapshot.queryParamMap.get(StoredValue.REGISTRATION_EMAIL_SORT), this.approvalColumns.map(column => column.sortKey).filter(Boolean)) || "groupCode", direction: sortDirectionFromParam(this.route.snapshot.queryParamMap.get(StoredValue.REGISTRATION_EMAIL_SORT_ORDER), ASCENDING)};
+    const params = this.route.snapshot.queryParamMap;
+    this.tab = (queryValueFrom(params, StoredValue.TAB, this.querySpecs[StoredValue.TAB]) as RegistrationAdminTab) || RegistrationAdminTab.REGISTRATION_REQUESTS;
+    this.selectedStates = queryValuesFrom(params, StoredValue.STATUS, this.querySpecs[StoredValue.STATUS]).filter(value => this.states.includes(value as RegistrationState)) as RegistrationState[];
+    this.sort = {key: queryValueFrom(params, StoredValue.SORT, this.querySpecs[StoredValue.SORT]) || "group.name", direction: sortDirectionFromParam(queryValueFrom(params, StoredValue.SORT_ORDER, this.querySpecs[StoredValue.SORT_ORDER]), ASCENDING)};
+    this.approvalSort = {key: queryValueFrom(params, StoredValue.REGISTRATION_EMAIL_SORT, this.querySpecs[StoredValue.REGISTRATION_EMAIL_SORT]) || "groupCode", direction: sortDirectionFromParam(queryValueFrom(params, StoredValue.REGISTRATION_EMAIL_SORT_ORDER, this.querySpecs[StoredValue.REGISTRATION_EMAIL_SORT_ORDER]), ASCENDING)};
     await this.perform(async () => {
       this.settings = await this.service.settings();
       this.registrations = await this.service.list();
@@ -368,11 +387,11 @@ export class SiteRegistrationsComponent implements OnInit, OnDestroy {
   }
   siteUnreachable = (row: SiteRegistration) => row.siteHealth?.advertisedReachable === false;
   openSiteUrl = (row: SiteRegistration) => row.siteHealth?.advertisedUrl || row.siteUrl || row.siteHealth?.workingUrl;
-  setupQuery = (row: SiteRegistration) => ({
-    [StoredValue.TAB]: kebabCase(EnvironmentSetupTab.CREATE),
+  setupQuery = (row: SiteRegistration) => encodedQueryParams({
+    [StoredValue.TAB]: EnvironmentSetupTab.CREATE,
     [StoredValue.SETUP_MODE]: SetupMode.MANAGE,
     [StoredValue.ENVIRONMENT]: row.environmentName
-  });
+  }, SETUP_QUERY_SPECS);
   buildLogOpen = (row: SiteRegistration) => this.openBuildLogs.has(row.id) || (this.inFlight(row) && !this.closedBuildLogs.has(row.id));
   rowExpanded = (_row: SiteRegistration) => true;
   detailsText(row: SiteRegistration): string {
@@ -548,12 +567,12 @@ export class SiteRegistrationsComponent implements OnInit, OnDestroy {
     await this.saveSettings();
   }
   filterChanged(): void {
-    this.router.navigate([], {queryParams: {[StoredValue.STATUS]: this.selectedStates?.length ? this.selectedStates.join(",") : null}, queryParamsHandling: "merge"});
+    this.router.navigate([], {queryParams: encodedQueryParams({[StoredValue.STATUS]: this.selectedStates}, this.querySpecs), queryParamsHandling: "merge"});
   }
   tabActive(tab: RegistrationAdminTab): boolean { return this.tab === tab; }
-  selectTab(tab: RegistrationAdminTab): void { this.tab = tab; this.router.navigate([], {queryParams: {[StoredValue.TAB]: kebabCase(tab)}, queryParamsHandling: "merge"}); }
-  sortChanged(sort: SortableTableSortState): void { this.sort = sort; this.router.navigate([], {queryParams: {[StoredValue.SORT]: this.uiActions.queryValueAliasFor(sort.key), [StoredValue.SORT_ORDER]: sortDirectionParam(sort.direction)}, queryParamsHandling: "merge"}); }
-  approvalSortChanged(sort: SortableTableSortState): void { this.approvalSort = sort; this.router.navigate([], {queryParams: {[StoredValue.REGISTRATION_EMAIL_SORT]: this.uiActions.queryValueAliasFor(sort.key), [StoredValue.REGISTRATION_EMAIL_SORT_ORDER]: sortDirectionParam(sort.direction)}, queryParamsHandling: "merge"}); }
+  selectTab(tab: RegistrationAdminTab): void { this.tab = tab; this.router.navigate([], {queryParams: encodedQueryParams({[StoredValue.TAB]: tab}, this.querySpecs), queryParamsHandling: "merge"}); }
+  sortChanged(sort: SortableTableSortState): void { this.sort = sort; this.router.navigate([], {queryParams: encodedQueryParams({[StoredValue.SORT]: sort.key, [StoredValue.SORT_ORDER]: sortDirectionParam(sort.direction)}, this.querySpecs), queryParamsHandling: "merge"}); }
+  approvalSortChanged(sort: SortableTableSortState): void { this.approvalSort = sort; this.router.navigate([], {queryParams: encodedQueryParams({[StoredValue.REGISTRATION_EMAIL_SORT]: sort.key, [StoredValue.REGISTRATION_EMAIL_SORT_ORDER]: sortDirectionParam(sort.direction)}, this.querySpecs), queryParamsHandling: "merge"}); }
 
   rowBusy(row: SiteRegistration): boolean {
     return this.busyRowId ? this.busyRowId === row.id : this.busy;

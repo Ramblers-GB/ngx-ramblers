@@ -88,3 +88,10 @@ export interface PageEntry {
   breadcrumb: string;
   segments: SearchableSegment[];
 }
+
+export interface SiteSearchQuery {
+  query: string;
+  scopePath: string;
+  scopeActive: boolean;
+  phraseMode: boolean;
+}

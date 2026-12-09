@@ -14,6 +14,7 @@ import { DateRange } from "../../../components/date-range-slider/date-range-slid
 import { DateRangeSelector } from "../../../components/date-range-selector/date-range-selector";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { DATE_RANGE_DIRECTION_TABS, DateRangeDirection, defaultProgrammeRange } from "../../../models/search.model";
+import { WALK_PROGRAMME_QUERY_SPECS } from "../walk-programme-overview/walk-programme-overview";
 import {
   displayedWalkProgrammeStatus,
   ProgrammeOverviewStatus,
@@ -105,7 +106,7 @@ export class WalkProgrammeMapComponent implements OnInit, OnDestroy {
   }
 
   private applyDefaultRangeIfUnset() {
-    const datesInUrl = this.uiActions.queryParameter(StoredValue.DATE_FROM) || this.uiActions.queryParameter(StoredValue.DATE_TO);
+    const datesInUrl = this.uiActions.queryValue(StoredValue.DATE_FROM, WALK_PROGRAMME_QUERY_SPECS[StoredValue.DATE_FROM]) || this.uiActions.queryValue(StoredValue.DATE_TO, WALK_PROGRAMME_QUERY_SPECS[StoredValue.DATE_TO]);
     if (datesInUrl) {
       this.logger.debug("applyDefaultRangeIfUnset: dates already set in the web address");
     } else {
@@ -114,15 +115,15 @@ export class WalkProgrammeMapComponent implements OnInit, OnDestroy {
   }
 
   private loadFromUrl() {
-    const fromParam = this.uiActions.queryParameter(StoredValue.DATE_FROM);
-    const toParam = this.uiActions.queryParameter(StoredValue.DATE_TO);
-    const directionParam = this.uiActions.queryParameter(StoredValue.DATE_RANGE_DIRECTION);
+    const fromParam = this.uiActions.queryValue(StoredValue.DATE_FROM, WALK_PROGRAMME_QUERY_SPECS[StoredValue.DATE_FROM]);
+    const toParam = this.uiActions.queryValue(StoredValue.DATE_TO, WALK_PROGRAMME_QUERY_SPECS[StoredValue.DATE_TO]);
+    const directionParam = this.uiActions.queryValue(StoredValue.DATE_RANGE_DIRECTION, WALK_PROGRAMME_QUERY_SPECS[StoredValue.DATE_RANGE_DIRECTION]);
     const startOfToday = this.dateUtils.dateTimeNowNoTime();
-    const fromMillis = fromParam ? this.dateUtils.asValueNoTime(fromParam) : startOfToday.valueOf();
-    const toMillis = toParam ? this.dateUtils.asValueNoTime(toParam) : startOfToday.plus({weeks: this.defaultWeeks()}).valueOf();
+    const fromMillis = fromParam ? this.dateUtils.asValueNoTime(Number(fromParam)) : startOfToday.valueOf();
+    const toMillis = toParam ? this.dateUtils.asValueNoTime(Number(toParam)) : startOfToday.plus({weeks: this.defaultWeeks()}).valueOf();
     this.range = {from: fromMillis, to: toMillis};
     this.dateRangeDirection = DATE_RANGE_DIRECTION_TABS.find(tab => tab.value === directionParam)?.value || DateRangeDirection.FUTURE;
-    this.status = this.validStatus(this.uiActions.queryParameter(StoredValue.STATUS));
+    this.status = this.validStatus(this.uiActions.queryValue(StoredValue.STATUS, WALK_PROGRAMME_QUERY_SPECS[StoredValue.STATUS]));
     this.reload();
   }
 
@@ -137,11 +138,11 @@ export class WalkProgrammeMapComponent implements OnInit, OnDestroy {
   }
 
   onRangeChange(range: DateRange) {
-    this.uiActions.updateQueryParameters({
-      [StoredValue.DATE_FROM]: this.dateUtils.asString(range.from, null, this.dateUtils.formats.yearMonthDayWithDashes),
-      [StoredValue.DATE_TO]: this.dateUtils.asString(range.to, null, this.dateUtils.formats.yearMonthDayWithDashes),
+    this.uiActions.updateQueryValues({
+      [StoredValue.DATE_FROM]: String(range.from),
+      [StoredValue.DATE_TO]: String(range.to),
       [StoredValue.DATE_RANGE_DIRECTION]: this.dateRangeDirection
-    });
+    }, WALK_PROGRAMME_QUERY_SPECS);
   }
 
   ngOnDestroy(): void {
@@ -210,6 +211,6 @@ export class WalkProgrammeMapComponent implements OnInit, OnDestroy {
 
   selectStatus(status: ProgrammeOverviewStatus | null) {
     const nextStatus = this.status === status ? null : status;
-    this.uiActions.updateQueryParameters({[StoredValue.STATUS]: nextStatus});
+    this.uiActions.updateQueryValues({[StoredValue.STATUS]: nextStatus}, WALK_PROGRAMME_QUERY_SPECS);
   }
 }

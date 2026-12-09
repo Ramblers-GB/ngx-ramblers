@@ -5,9 +5,10 @@ import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faPlus, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { NgxLoggerLevel } from "ngx-logger";
-import { kebabCase, uniq } from "es-toolkit/compat";
+import { uniq } from "es-toolkit/compat";
 import { Subscription } from "rxjs";
 import { sortDirectionFromParam, sortDirectionParam } from "../../../../functions/sort-direction";
+import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../../functions/query-params";
 import { assignVolunteerRoleCategory, volunteerRoleCategoryFor, volunteerRoleCounts } from "../../../../functions/volunteer-roles";
 import { committeeVolunteerRoles } from "../../../../functions/committee-ramblers-roles";
 import { areaSite } from "../../../../functions/site-membership";
@@ -141,6 +142,10 @@ export class VolunteerRoleCategories implements OnInit, OnDestroy {
     {key: VolunteerRoleField.CATEGORY, label: "Category", sortKey: VolunteerRoleField.CATEGORY},
     {key: VolunteerRoleField.COMMITTEE, label: "Committee role", sortKey: VolunteerRoleField.COMMITTEE, align: SortableTableAlignment.CENTER, cellGetter: row => row.committee ? 1 : 0}
   ];
+  private readonly querySpecs: QueryParamSpecs = {
+    [StoredValue.VOLUNTEER_ROLE_SORT]: queryEnum(this.roleColumns.map(column => column.sortKey).filter(Boolean)),
+    [StoredValue.VOLUNTEER_ROLE_SORT_ORDER]: QUERY_KEBAB
+  };
   @Input() config: SystemConfig;
   public newCategoryName = "";
   public roleRows: VolunteerRoleRow[] = [];
@@ -149,10 +154,11 @@ export class VolunteerRoleCategories implements OnInit, OnDestroy {
   public loading = true;
 
   async ngOnInit() {
-    this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      const sortKey = this.roleColumns.find(column => kebabCase(column.sortKey) === params[StoredValue.VOLUNTEER_ROLE_SORT])?.sortKey;
+    this.subscriptions.push(this.activatedRoute.queryParamMap.subscribe(params => {
+      const requestedSortKey = queryValueFrom(params, StoredValue.VOLUNTEER_ROLE_SORT, this.querySpecs[StoredValue.VOLUNTEER_ROLE_SORT]);
+      const sortKey = this.roleColumns.find(column => column.sortKey && column.sortKey === requestedSortKey)?.sortKey;
       this.roleSortKey = sortKey ?? VolunteerRoleField.ROLE;
-      this.roleSortDirection = sortDirectionFromParam(params[StoredValue.VOLUNTEER_ROLE_SORT_ORDER], ASCENDING);
+      this.roleSortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.VOLUNTEER_ROLE_SORT_ORDER, this.querySpecs[StoredValue.VOLUNTEER_ROLE_SORT_ORDER]), ASCENDING);
     }));
     try {
       this.roleCounts = volunteerRoleCounts(await this.memberService.all({select: {volunteerRoles: 1, ramblersVolunteerRoles: 1}}));
@@ -223,10 +229,10 @@ export class VolunteerRoleCategories implements OnInit, OnDestroy {
   }
 
   roleSortChanged(state: SortableTableSortState) {
-    this.router.navigate([], {relativeTo: this.activatedRoute, queryParamsHandling: "merge", replaceUrl: true, queryParams: {
-      [StoredValue.VOLUNTEER_ROLE_SORT]: kebabCase(state.key),
+    this.router.navigate([], {relativeTo: this.activatedRoute, queryParamsHandling: "merge", replaceUrl: true, queryParams: encodedQueryParams({
+      [StoredValue.VOLUNTEER_ROLE_SORT]: state.key,
       [StoredValue.VOLUNTEER_ROLE_SORT_ORDER]: sortDirectionParam(state.direction)
-    }});
+    }, this.querySpecs)});
   }
 
   private updateCategories(categories: VolunteerRoleCategory[]) {

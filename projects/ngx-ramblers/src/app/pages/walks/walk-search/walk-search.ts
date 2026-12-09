@@ -11,12 +11,12 @@ import {
   TemplateRef,
   ViewChild
 } from "@angular/core";
-import { ActivatedRoute, ParamMap, RouterLink } from "@angular/router";
+import { ActivatedRoute, ParamMap, Params, RouterLink } from "@angular/router";
 import { NgTemplateOutlet } from "@angular/common";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subject, Subscription } from "rxjs";
 import { debounceTime, distinctUntilChanged } from "rxjs/operators";
-import { isNumber, isUndefined, toPairs } from "es-toolkit/compat";
+import { isNumber, isUndefined, keys, toPairs } from "es-toolkit/compat";
 import { AlertTarget } from "../../../models/alert-target.model";
 import { RouteParam } from "../../../models/content-text.model";
 import { NamedEvent, NamedEventType } from "../../../models/broadcast.model";
@@ -45,15 +45,18 @@ import {
   WalkLeaderOption
 } from "../../../models/search.model";
 import { UiActionsService } from "../../../services/ui-actions.service";
-import { StoredValue, StoredValueQueryParameters } from "../../../models/ui-actions.model";
+import { StoredValue } from "../../../models/ui-actions.model";
 import { StringUtilsService } from "../../../services/string-utils.service";
 import { AdvancedSearchPane } from "./advanced-search-pane";
 import {
-  advancedCriteriaQueryParams,
+  advancedCriteriaQuery,
   advancedCriteriaToSavedCriteria,
   advancedSearchCriteriaFromParams,
+  EVENT_LIST_QUERY_SPECS,
+  eventListQueryValue,
   hasAdvancedCriteria
 } from "../../../functions/walks/advanced-search";
+import { QUERY_ID, QueryParamSpecs, QueryParamValues, queryEnum, queryValueFrom } from "../../../functions/query-params";
 import { NgSelectModule } from "@ng-select/ng-select";
 import { FilterCriteria } from "../../../models/api-request.model";
 import { DateTime } from "luxon";
@@ -442,9 +445,9 @@ export class WalkSearch implements OnInit, OnDestroy, AfterViewChecked {
     if (this.queryParamsActive) {
       const ascending = this.stringUtils.asBoolean(this.filterParameters.ascending);
       this.replaceQueryParams({
-        [this.stringUtils.kebabCase(StoredValue.WALK_SELECT_TYPE)]: this.stringUtils.kebabCase(this.filterParameters.selectType),
-        [this.stringUtils.kebabCase(StoredValue.WALK_SORT_ASC)]: ascending ? null : "false"
-      });
+        [StoredValue.WALK_SELECT_TYPE]: this.filterParameters.selectType,
+        [StoredValue.WALK_SORT_ASC]: ascending ? null : false
+      }, EVENT_LIST_QUERY_SPECS);
     }
     this.broadcastService.broadcast(NamedEvent.withData(NamedEventType.REFRESH, selectType));
     this.emitFilterState();
@@ -453,16 +456,14 @@ export class WalkSearch implements OnInit, OnDestroy, AfterViewChecked {
   toggleAdvancedSearch() {
     this.updateAdvancedSearchExpanded(!this.advancedSearchExpanded);
     this.queryParamsActive = true;
-    const paramValue = this.advancedSearchExpanded ? "true" : "false";
     this.replaceQueryParams({
-      [this.stringUtils.kebabCase(StoredValue.ADVANCED_SEARCH)]: paramValue
-    });
+      [StoredValue.ADVANCED_SEARCH]: this.advancedSearchExpanded
+    }, EVENT_LIST_QUERY_SPECS);
     this.logger.info("Advanced search expanded:", this.advancedSearchExpanded);
   }
 
   private applyAdvancedSearchQueryParam(params: ParamMap) {
-    const value = params.get(this.stringUtils.kebabCase(StoredValue.ADVANCED_SEARCH));
-    this.updateAdvancedSearchExpanded(this.ui.booleanOf(value));
+    this.updateAdvancedSearchExpanded(this.ui.booleanOf(eventListQueryValue(params, StoredValue.ADVANCED_SEARCH)));
   }
 
   private updateAdvancedSearchExpanded(expanded: boolean): void {
@@ -472,7 +473,7 @@ export class WalkSearch implements OnInit, OnDestroy, AfterViewChecked {
 
   private applyQueryDrivenSearchState(params: ParamMap) {
     this.applyAdvancedSearchQueryParam(params);
-    const presetParam = params.get(this.stringUtils.kebabCase(StoredValue.DATE_RANGE_PRESET));
+    const presetParam = eventListQueryValue(params, StoredValue.DATE_RANGE_PRESET);
     if (presetParam) {
       this.queryParamsActive = true;
       this.initialiseSelectedDateRangePreset();
@@ -493,16 +494,17 @@ export class WalkSearch implements OnInit, OnDestroy, AfterViewChecked {
       this.resetToDefaultPreset();
     }
     this.queryParamsActive = true;
-    const queryParams = advancedCriteriaQueryParams(this.advancedCriteria, this.stringUtils, this.dateUtils, event.leaderOptions);
-    queryParams[this.stringUtils.kebabCase(StoredValue.DATE_RANGE_PRESET)] = this.selectedDateRangePreset?.label
-      ? this.stringUtils.kebabCase(this.selectedDateRangePreset.label)
-      : null;
     if (this.selectedDateRangePreset?.filterType) {
       this.filterParameters.selectType = this.selectedDateRangePreset.filterType;
-      queryParams[this.stringUtils.kebabCase(StoredValue.WALK_SELECT_TYPE)] = this.stringUtils.kebabCase(this.filterParameters.selectType);
     }
-    this.logger.info("onAdvancedSearchChange: writing query params:", queryParams);
-    this.replaceQueryParams(queryParams);
+    const criteriaQuery = advancedCriteriaQuery(this.advancedCriteria, this.stringUtils, event.leaderOptions);
+    const queryValues: QueryParamValues = {
+      ...criteriaQuery.values,
+      [StoredValue.DATE_RANGE_PRESET]: this.selectedDateRangePreset?.label || null,
+      ...(this.selectedDateRangePreset?.filterType ? {[StoredValue.WALK_SELECT_TYPE]: this.filterParameters.selectType} : {})
+    };
+    this.logger.info("onAdvancedSearchChange: writing query values:", queryValues);
+    this.replaceQueryParams(queryValues, {...EVENT_LIST_QUERY_SPECS, ...criteriaQuery.specs});
     this.advancedSearchChange.emit(criteria);
     this.emitFilterState();
   }
@@ -577,10 +579,11 @@ export class WalkSearch implements OnInit, OnDestroy, AfterViewChecked {
     });
   }
 
-  private replaceQueryParams(params: Record<string, string | number | null>) {
-    this.logger.info("replaceQueryParams called with:", params, "queryParamsActive:", this.queryParamsActive);
-    void this.ui.updateQueryParameters(params as StoredValueQueryParameters);
+  private replaceQueryParams(values: QueryParamValues, specs: QueryParamSpecs) {
+    this.logger.info("replaceQueryParams called with:", values, "queryParamsActive:", this.queryParamsActive);
+    void this.ui.updateQueryValues(values, specs);
   }
+
 
   showAlertInline(): boolean {
     const inline = window.innerWidth >= DeviceSize.EXTRA_LARGE;
@@ -647,9 +650,9 @@ export class WalkSearch implements OnInit, OnDestroy, AfterViewChecked {
   }
 
   private initialiseSelectedDateRangePreset() {
-    const presetParam = this.route.snapshot.queryParamMap.get(this.stringUtils.kebabCase(StoredValue.DATE_RANGE_PRESET));
-    if (presetParam) {
-      const match = this.dateRangePresets.find(p => this.stringUtils.kebabCase(p.label) === presetParam);
+    const presetLabel = queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.DATE_RANGE_PRESET, queryEnum(this.dateRangePresets.map(preset => preset.label)));
+    if (presetLabel) {
+      const match = this.dateRangePresets.find(preset => preset.label === presetLabel);
       if (match) {
         this.selectedDateRangePreset = match;
         if (match.filterType) {
@@ -676,10 +679,8 @@ export class WalkSearch implements OnInit, OnDestroy, AfterViewChecked {
     this.logger.info("Date range preset changed:", preset);
     this.queryParamsActive = true;
 
-    const allParams: Record<string, string | number | null> = {
-      [StoredValue.DATE_RANGE_PRESET]: preset.label === DateRangePresetLabel.ALL_FUTURE_DATES
-        ? null
-        : this.stringUtils.kebabCase(preset.label),
+    const presetValues: QueryParamValues = {
+      [StoredValue.DATE_RANGE_PRESET]: preset.label === DateRangePresetLabel.ALL_FUTURE_DATES ? null : preset.label,
       [StoredValue.PAGE]: 1
     };
 
@@ -692,21 +693,19 @@ export class WalkSearch implements OnInit, OnDestroy, AfterViewChecked {
       };
       this.advancedCriteria = criteria;
       this.advancedSearchChange.emit(criteria);
-      Object.assign(allParams, advancedCriteriaQueryParams(criteria, this.stringUtils, this.dateUtils, []));
     }
+    const criteria = preset.preset ? advancedCriteriaQuery(this.advancedCriteria, this.stringUtils, []) : {values: {}, specs: {}};
 
     if (preset.filterType) {
       this.filterParameters.selectType = preset.filterType;
       this.ui.saveValueFor(StoredValue.WALK_SELECT_TYPE, this.filterParameters.selectType);
       this.ui.saveValueFor(StoredValue.WALK_SORT_ASC, this.filterParameters.ascending);
       const ascending = this.stringUtils.asBoolean(this.filterParameters.ascending);
-      allParams[StoredValue.WALK_SELECT_TYPE] = this.filterParameters.selectType === FilterCriteria.FUTURE_EVENTS
-        ? null
-        : this.stringUtils.kebabCase(this.filterParameters.selectType);
-      allParams[StoredValue.WALK_SORT_ASC] = ascending ? null : "false";
+      presetValues[StoredValue.WALK_SELECT_TYPE] = this.filterParameters.selectType === FilterCriteria.FUTURE_EVENTS ? null : this.filterParameters.selectType;
+      presetValues[StoredValue.WALK_SORT_ASC] = ascending ? null : false;
     }
 
-    this.replaceQueryParams(allParams);
+    this.replaceQueryParams({...criteria.values, ...presetValues}, {...EVENT_LIST_QUERY_SPECS, ...criteria.specs});
     this.emitFilterState();
     this.broadcastService.broadcast(NamedEvent.withData(NamedEventType.REFRESH, "date-range-preset-change"));
   }

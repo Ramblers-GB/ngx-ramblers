@@ -10,7 +10,7 @@ import {
   TableTextFilterTerm
 } from "../models/table-text-filter.model";
 import { enumValues } from "./enums";
-import { toKebabCase } from "./strings";
+import { kebabValue, valueForKebab } from "./query-value-codec";
 
 const TOKEN_PATTERN = /(-?)(?:([\w-]+):)?(=?)(?:"([^"]*)"|(\S+))/g;
 
@@ -27,7 +27,7 @@ export function tableTextFilterQuery(tokens: string[]): string {
 }
 
 function headingField(heading: string): string {
-  return toKebabCase(heading);
+  return kebabValue(heading);
 }
 
 const MAX_OPTIONS_PER_COLUMN = 100;
@@ -82,8 +82,8 @@ function fieldMatchesName(field: TableTextFilterField, name: string): boolean {
 function textMatches(fieldText: string, term: TableTextFilterTerm): boolean {
   const text = searchable(fieldText);
   return term.exact
-    ? text === term.text || toKebabCase(text) === term.text
-    : text.includes(term.text) || toKebabCase(text).includes(term.text);
+    ? text === term.text || kebabValue(text) === term.text
+    : text.includes(term.text) || kebabValue(text).includes(term.text);
 }
 
 function termMatches(fields: TableTextFilterField[], term: TableTextFilterTerm): boolean {
@@ -156,11 +156,11 @@ export function tableFilterChips(query: string, headings: string[], options: Tab
       const field = match[2] ? normalised(match[2]) : null;
       const heading = field ? headings.find(candidate => normalised(candidate) === field) || headings.find(candidate => headingWords(candidate).some(word => word.startsWith(field))) || match[2] : null;
       const value = (match[4] ?? match[5] ?? "").trim();
-      const option = options.find(candidate => (!heading || candidate.group === heading) && toKebabCase(candidate.label) === value);
+      const label = valueForKebab(value, options.filter(candidate => !heading || candidate.group === heading).map(candidate => candidate.label));
       return {
         heading,
         operator: tableFilterOperatorFor(match[1] === "-", !!heading && match[3] === "="),
-        value: option?.label || value
+        value: label || value
       };
     })
     .filter(chip => chip.value.length > 0);

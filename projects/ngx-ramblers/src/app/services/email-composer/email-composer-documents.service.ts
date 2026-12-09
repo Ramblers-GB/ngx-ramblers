@@ -97,9 +97,11 @@ export class EmailComposerDocumentsService {
     }
 
   committeeFileEmailUrl(file: CommitteeFile): string {
-      const url = this.committeeDisplayService.fileUrl(file, this.committeeFileLinkPath(file));
+      const sourcePagePath = this.committeeFileLinkPath(file);
       const key = this.emailedAccessKeyById.get(file.id);
-      return url && key && this.committeeDisplayService.fileUrlOpensDocumentPage(file) ? `${url}&${StoredValue.ACCESS}=${key}` : url;
+      return key && this.committeeDisplayService.fileUrlOpensDocumentPage(file)
+        ? this.committeeDisplayService.documentPageUrl(file, sourcePagePath, this.urlService.baseUrl(), {[StoredValue.ACCESS]: key})
+        : this.committeeDisplayService.fileUrl(file, sourcePagePath);
     }
 
   committeeFilePagePathById = new Map<string, string>();

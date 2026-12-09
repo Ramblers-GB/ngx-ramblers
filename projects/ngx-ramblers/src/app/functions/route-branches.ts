@@ -2,8 +2,14 @@ import { MapMarker } from "../models/content-text.model";
 import { ROUTE_BRANCH_JOIN_METRES, ROUTE_SHORT_CUT_MIN_SAVING, RouteBranch, RouteComposition, RouteFollowPoint, RouteTurnStepKind, RouteWaypointKind } from "../models/route-follow.model";
 import { cumulativeDistances, pointAlongRoute, snapToRoute } from "./route-geometry";
 import { routeTurnSteps } from "./route-turns";
+import { QUERY_NUMBER, queryList } from "./query-params";
+import { decodeQueryValue, encodeQueryValue } from "./query-value-codec";
+import { QueryValueSpec } from "../models/query-value.model";
+import { castArray } from "es-toolkit/compat";
 
 const METRES_PER_MILE = 1609.344;
+
+export const VIA_QUERY_SPEC: QueryValueSpec = queryList(QUERY_NUMBER);
 
 export function routeBranches(tracks: {points: RouteFollowPoint[]}[], joinMetres = ROUTE_BRANCH_JOIN_METRES): RouteBranch[] {
   const main = tracks[0]?.points || [];
@@ -80,5 +86,9 @@ export function branchChoiceLabel(branch: RouteBranch): {shortCut: string; mainR
 }
 
 export function viaFromQuery(value: string | null | undefined): number[] {
-  return (value || "").split(",").map(item => Number(item.trim())).filter(item => Number.isInteger(item) && item > 0);
+  return castArray(value ? decodeQueryValue(value, VIA_QUERY_SPEC) : []).map(item => Number(String(item).trim())).filter(item => Number.isInteger(item) && item > 0);
+}
+
+export function viaQueryValue(via: number[] | null | undefined): string | null {
+  return via?.length ? encodeQueryValue(via.map(String), VIA_QUERY_SPEC) : null;
 }

@@ -1,5 +1,4 @@
 import { enumValues } from "../../../functions/enums";
-import { UiActionsService } from "../../../services/ui-actions.service";
 import { CommonModule } from "@angular/common";
 import { Component, inject, OnInit } from "@angular/core";
 import { FormsModule } from "@angular/forms";
@@ -15,7 +14,6 @@ import {
   faRotate,
   faSpinner,
 } from "@fortawesome/free-solid-svg-icons";
-import { isString, kebabCase } from "es-toolkit/compat";
 import { NgxLoggerLevel } from "ngx-logger";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { TooltipModule } from "ngx-bootstrap/tooltip";
@@ -54,12 +52,19 @@ import { EnvironmentConfigService } from "../../../services/environment-config.s
 import { EnvironmentMigrationService } from "../../../services/environment-migration.service";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
 import { StoredValue } from "../../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_ID, QueryParamSpecs, queryEnum, queryValueFrom } from "../../../functions/query-params";
 import { AdminPlatformPath } from "../../../models/admin-route-paths.model";
 import { DisplayDateAbbreviatedTimePipe } from "../../../pipes/display-date-abbreviated-time.pipe";
 import { DESCENDING } from "../../../models/table-filtering.model";
 import { AWS_DEFAULTS, EnvironmentsConfig } from "../../../models/environment-config.model";
 import { AlertPanelVariant } from "../../../models/alert-panel.model";
 import { AlertPanelComponent } from "../../../modules/common/alert-panel/alert-panel";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(EnvironmentMigrationTab),
+  [StoredValue.ENVIRONMENT]: QUERY_ID,
+  [StoredValue.MIGRATION_MODE]: queryEnum(EnvironmentMigrationMode)
+};
 
 @Component({
   selector: "app-environment-migration",
@@ -372,7 +377,6 @@ export class EnvironmentMigrationComponent implements OnInit {
   private router = inject(Router);
   private tab: EnvironmentMigrationTab | string = EnvironmentMigrationTab.PLAN;
 
-  private readonly uiActions = inject(UiActionsService);
   protected readonly EnvironmentMigrationStatus = EnvironmentMigrationStatus;
   protected readonly EnvironmentMigrationTab = EnvironmentMigrationTab;
   protected readonly EnvironmentMigrationStepKey = EnvironmentMigrationStepKey;
@@ -448,14 +452,14 @@ export class EnvironmentMigrationComponent implements OnInit {
 
   async ngOnInit(): Promise<void> {
     this.rememberHowWeArrived();
-    const initialEnvironment = this.activatedRoute.snapshot.queryParams[StoredValue.ENVIRONMENT];
-    if (isString(initialEnvironment) && initialEnvironment) {
+    const initialEnvironment = queryValueFrom(this.activatedRoute.snapshot.queryParams, StoredValue.ENVIRONMENT, QUERY_SPECS[StoredValue.ENVIRONMENT]);
+    if (initialEnvironment) {
       this.request.environment = initialEnvironment;
     }
     this.activatedRoute.queryParams.subscribe(params => {
-      this.tab = params[StoredValue.TAB] || kebabCase(EnvironmentMigrationTab.PLAN);
-      const environment = params[StoredValue.ENVIRONMENT];
-      if (isString(environment) && environment !== this.request.environment) {
+      this.tab = queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]) || EnvironmentMigrationTab.PLAN;
+      const environment = queryValueFrom(params, StoredValue.ENVIRONMENT, QUERY_SPECS[StoredValue.ENVIRONMENT]);
+      if (environment && environment !== this.request.environment) {
         this.request.environment = environment;
         void this.onEnvironmentChange();
       } else if (!environment && this.request.environment) {
@@ -547,10 +551,10 @@ export class EnvironmentMigrationComponent implements OnInit {
 
   selectTab(tab: EnvironmentMigrationTab) {
     this.router.navigate([], {
-      queryParams: {
-        [StoredValue.TAB]: kebabCase(tab),
+      queryParams: encodedQueryParams({
+        [StoredValue.TAB]: tab,
         [StoredValue.ENVIRONMENT]: this.request.environment || null
-      },
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
@@ -572,7 +576,7 @@ export class EnvironmentMigrationComponent implements OnInit {
   }
 
   tabActive(tab: EnvironmentMigrationTab): boolean {
-    return kebabCase(this.tab) === kebabCase(tab);
+    return this.tab === tab;
   }
 
   async onEnvironmentChange(): Promise<void> {
@@ -584,10 +588,10 @@ export class EnvironmentMigrationComponent implements OnInit {
     this.request.targetAws = this.emptyTargetAws();
     this.request.confirmEnvironment = "";
     await this.router.navigate([], {
-      queryParams: {
-        [StoredValue.TAB]: kebabCase(this.tab),
+      queryParams: encodedQueryParams({
+        [StoredValue.TAB]: this.tab,
         [StoredValue.ENVIRONMENT]: this.request.environment || null
-      },
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
     await this.loadHistory();
@@ -828,7 +832,8 @@ export class EnvironmentMigrationComponent implements OnInit {
   }
 
   private requestedMigrationMode(): EnvironmentMigrationMode | null {
-    return this.uiActions.queryValueForAlias(this.activatedRoute.snapshot.queryParams[StoredValue.MIGRATION_MODE], enumValues(EnvironmentMigrationMode)) as EnvironmentMigrationMode | null;
+    const mode = queryValueFrom(this.activatedRoute.snapshot.queryParams, StoredValue.MIGRATION_MODE, QUERY_SPECS[StoredValue.MIGRATION_MODE]);
+    return enumValues(EnvironmentMigrationMode).find(candidate => candidate === mode) ?? null;
   }
 
   moveHint(): string {

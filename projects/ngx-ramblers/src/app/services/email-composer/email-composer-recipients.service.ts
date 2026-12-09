@@ -1,6 +1,6 @@
 import { inject } from "@angular/core";
 import { committeeRoleEmailDiffersFromPersonal, memberHoldsCommitteeRole } from "../../functions/committee-members";
-import { isEqual, isNumber, kebabCase } from "es-toolkit/compat";
+import { isEqual, isNumber } from "es-toolkit/compat";
 import { Member } from "../../models/member.model";
 import { BrandingMode, ComposerExternalRecipient, RecipientAddressMode, RecipientField, RecipientMode, SendingChannel } from "../../models/email-composer.model";
 import { COMPOSER_VISIBLE_RECIPIENT_CHIP_LIMIT, composerCcFieldAvailable, composerCommitteeRecipients, appendUniqueRecipients, composerEveryoneFilterToken, composerFilterToken, COMPOSER_EVERYONE_FILTER_EMAIL, composerListToken, composerRecipientFromMember, composerRecipientIsSamePerson, composerRecipientsForAddressMode, composerRecipientIsExpandableSet, composerRecipientSetCanExpand, syncedRecipientAddressMode } from "../../functions/email-composer";
@@ -8,10 +8,17 @@ import { ListInfo, MemberSelection, NotificationConfig } from "../../models/mail
 import { MailListUpdaterService } from "../mail/mail-list-updater.service";
 import { ExternalRecipient } from "../../models/external-recipient.model";
 import { StoredValue } from "../../models/ui-actions.model";
+import { QUERY_NUMBER, queryEnum, QueryParamSpecs } from "../../functions/query-params";
 import { Injectable } from "@angular/core";
 import { EmailComposerSessionService } from "./email-composer-session.service";
 import { EmailComposerRecipientSourcesService } from "./email-composer-recipient-sources.service";
 import { EmailComposerRecipientResolutionService } from "./email-composer-recipient-resolution.service";
+export const EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.EMAIL_TYPE]: queryEnum(RecipientMode),
+  [StoredValue.LIST_ID]: QUERY_NUMBER,
+  [StoredValue.PRE_FILTER]: queryEnum(MemberSelection)
+};
+
 @Injectable()
 export class EmailComposerRecipientsService {
     private session = inject(EmailComposerSessionService);
@@ -96,18 +103,18 @@ export class EmailComposerRecipientsService {
             this.session.state.selectedListId = list.id;
             this.onUnbrandedToChange([composerListToken(list.id, list.name, this.pool.subscribedMemberCount(list))]);
             this.session.syncStateToUrl({
-                [StoredValue.EMAIL_TYPE]: kebabCase(RecipientMode.ENTIRE_LIST),
-                [StoredValue.LIST_ID]: list.id.toString()
-            });
+                [StoredValue.EMAIL_TYPE]: RecipientMode.ENTIRE_LIST,
+                [StoredValue.LIST_ID]: list.id
+            }, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
         }
         else {
             this.session.state.recipientMode = RecipientMode.SELECTED_MEMBERS;
             this.session.state.selectedListId = null;
             this.onUnbrandedToChange((this.session.state.externalRecipients ?? []).filter(recipient => !recipient.listId));
             this.session.syncStateToUrl({
-                [StoredValue.EMAIL_TYPE]: kebabCase(RecipientMode.SELECTED_MEMBERS),
+                [StoredValue.EMAIL_TYPE]: RecipientMode.SELECTED_MEMBERS,
                 [StoredValue.LIST_ID]: null
-            });
+            }, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
         }
     }
     campaignRoleAddressMembers(): Member[] {
@@ -315,13 +322,13 @@ export class EmailComposerRecipientsService {
                 this.userPickedRecipientMode = true;
                 this.setRecipientMode(RecipientMode.SELECTED_MEMBERS);
                 this.session.state.selectedListId = null;
-                this.session.syncStateToUrl({[StoredValue.LIST_ID]: null});
+                this.session.syncStateToUrl({[StoredValue.LIST_ID]: null}, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
             } else {
                 this.session.state.narrowListId = listId;
                 this.session.state.selectedMemberIds = selectedMemberIds;
                 this.userPickedRecipientMode = true;
                 this.setRecipientMode(RecipientMode.SELECTED_MEMBERS);
-                this.session.syncStateToUrl({[StoredValue.LIST_ID]: listId.toString()});
+                this.session.syncStateToUrl({[StoredValue.LIST_ID]: listId}, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
             }
         }
     }
@@ -392,9 +399,9 @@ export class EmailComposerRecipientsService {
             this.session.state.selectedListId = null;
             this.session.state.narrowListId = listId;
             this.session.syncStateToUrl({
-                [StoredValue.EMAIL_TYPE]: kebabCase(RecipientMode.SELECTED_MEMBERS),
-                [StoredValue.LIST_ID]: listId?.toString() ?? null
-            });
+                [StoredValue.EMAIL_TYPE]: RecipientMode.SELECTED_MEMBERS,
+                [StoredValue.LIST_ID]: listId ?? null
+            }, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
         }
         this.syncRecipientAddressMode();
         this.syncSelectedMembersToHeaders();
@@ -562,7 +569,7 @@ export class EmailComposerRecipientsService {
         this.recipientAddressModeTouched = false;
         this.userPickedRecipientMode = true;
         this.setRecipientMode(RecipientMode.SELECTED_MEMBERS);
-        this.session.syncStateToUrl({[StoredValue.LIST_ID]: null});
+        this.session.syncStateToUrl({[StoredValue.LIST_ID]: null}, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
     }
     clearUnsupportedUnbrandedBulkRecipients(): void {
         const allowedListIds = new Set(this.pool.unbrandedCommitteeLists().map(list => list.id));
@@ -630,7 +637,7 @@ export class EmailComposerRecipientsService {
         if (this.session.state.recipientMode === RecipientMode.SELECTED_MEMBERS && listId !== null) {
             await this.addAllFromSelectedList(this.unbrandedPopulateField, true);
         }
-        this.session.syncStateToUrl({ [StoredValue.LIST_ID]: listId?.toString() ?? null });
+        this.session.syncStateToUrl({ [StoredValue.LIST_ID]: listId ?? null }, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
     }
     expandedRecipientListIds = new Set<number>();
     expandedRecipientFilterKeys = new Set<MemberSelection>();
@@ -649,9 +656,9 @@ export class EmailComposerRecipientsService {
         this.syncSendingChannel();
         this.syncRecipientAddressMode();
         this.session.syncStateToUrl({
-            [StoredValue.EMAIL_TYPE]: kebabCase(mode),
+            [StoredValue.EMAIL_TYPE]: mode,
             [StoredValue.PRE_FILTER]: mode === RecipientMode.SELECTED_MEMBERS ? this.session.state.preFilterKey ?? null : null
-        });
+        }, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
     }
     onSendToCommitteeRoleAddressesChange(mode: RecipientAddressMode): void {
         this.recipientAddressModeTouched = true;
@@ -695,7 +702,7 @@ export class EmailComposerRecipientsService {
         this.syncRecipientAddressMode();
         this.syncSendingChannel();
         this.ensureSelectedListIsOnTo();
-        this.session.syncStateToUrl({ [StoredValue.LIST_ID]: list.id?.toString() });
+        this.session.syncStateToUrl({ [StoredValue.LIST_ID]: list.id ?? null }, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
     }
     onSelectedMemberIdsChange(ids: string[]): void {
         this.session.state.selectedMemberIds = ids;
@@ -759,12 +766,12 @@ export class EmailComposerRecipientsService {
         void this.pool.loadMemberBulkLoadDateMapIfNeeded();
         if (key && this.session.state.narrowListId !== null) {
             this.session.state.narrowListId = null;
-            this.session.syncStateToUrl({[StoredValue.LIST_ID]: null});
+            this.session.syncStateToUrl({[StoredValue.LIST_ID]: null}, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
         }
         this.expandedRecipientFilterKeys.clear();
         this.expandedEveryoneSet = false;
         this.applyPreFilterAudienceToTo();
-        this.session.syncStateToUrl({ [StoredValue.PRE_FILTER]: key ?? null });
+        this.session.syncStateToUrl({ [StoredValue.PRE_FILTER]: key ?? null }, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
     }
     applyRecipientDefaultsFrom(config: NotificationConfig | null, replaceExisting = false): void {
         if (config) {

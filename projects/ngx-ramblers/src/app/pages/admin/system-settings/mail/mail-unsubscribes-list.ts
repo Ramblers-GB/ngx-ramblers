@@ -1,6 +1,5 @@
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
-import { values } from "es-toolkit/compat";
 import {
   faBan,
   faCheck,
@@ -54,9 +53,22 @@ import { DateRange, DateRangeSlider } from "../../../../components/date-range-sl
 import { UIDateFormat } from "../../../../models/date-format.model";
 import { DateTime } from "luxon";
 import { UiActionsService } from "../../../../services/ui-actions.service";
+import { QUERY_DATE, QUERY_KEBAB, QUERY_TEXT, QueryParamSpecs, queryEnum, queryValueFrom } from "../../../../functions/query-params";
+import { valueForKebab } from "../../../../functions/query-value-codec";
 
 const ALL_REASONS = "all";
 const ALL_SENDERS = "all";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.SORT]: queryEnum(UnsubscribeSortField),
+  [StoredValue.SORT_ORDER]: queryEnum(SortDirection),
+  [StoredValue.STATUS]: queryEnum(BlockedContactReasonCode),
+  [StoredValue.SUB_TAB]: queryEnum(UnsubscribesListMode),
+  [StoredValue.START_DATE]: QUERY_DATE,
+  [StoredValue.END_DATE]: QUERY_DATE,
+  [StoredValue.SENDER]: QUERY_KEBAB
+};
 
 @Component({
   selector: "app-mail-unsubscribes-list",
@@ -578,22 +590,22 @@ export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
     this.initialiseDateFilterDefaults();
     this.subscriptions.push(
       this.activatedRoute.queryParams.subscribe(params => {
-        const search = params[StoredValue.SEARCH];
-        const sort = this.uiActions.queryValueForAlias(params[StoredValue.SORT], values(UnsubscribeSortField));
-        const sortOrder = params[StoredValue.SORT_ORDER];
-        const status = params[StoredValue.STATUS];
-        const subTab = params[StoredValue.SUB_TAB];
-        const startDate = params[StoredValue.START_DATE];
-        const endDate = params[StoredValue.END_DATE];
-        const sender = params[StoredValue.SENDER];
-        if (search !== undefined && search !== null) {
-          this.searchTerm = search || "";
+        const search = queryValueFrom(params, StoredValue.SEARCH, QUERY_SPECS[StoredValue.SEARCH]);
+        const sort = queryValueFrom(params, StoredValue.SORT, QUERY_SPECS[StoredValue.SORT]);
+        const sortOrder = queryValueFrom(params, StoredValue.SORT_ORDER, QUERY_SPECS[StoredValue.SORT_ORDER]);
+        const status = queryValueFrom(params, StoredValue.STATUS, QUERY_SPECS[StoredValue.STATUS]);
+        const subTab = queryValueFrom(params, StoredValue.SUB_TAB, QUERY_SPECS[StoredValue.SUB_TAB]);
+        const startDate = queryValueFrom(params, StoredValue.START_DATE, QUERY_SPECS[StoredValue.START_DATE]);
+        const endDate = queryValueFrom(params, StoredValue.END_DATE, QUERY_SPECS[StoredValue.END_DATE]);
+        const sender = queryValueFrom(params, StoredValue.SENDER, QUERY_SPECS[StoredValue.SENDER]);
+        if (search !== null) {
+          this.searchTerm = search;
         }
         if (sort) {
           this.sortField = sort as UnsubscribeSortField;
         }
         if (sortOrder === SortDirection.ASC || sortOrder === SortDirection.DESC) {
-          this.sortDirection = sortOrder;
+          this.sortDirection = sortOrder as SortDirection;
         }
         if (status) {
           this.reasonFilter = status;
@@ -610,14 +622,14 @@ export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
           }
         }
         if (startDate || endDate) {
-          const fromMs = startDate ? this.dateUtils.asDateTime(startDate).startOf("day").toMillis() : this.dateFilterRange?.from;
-          const toMs = endDate ? this.dateUtils.asDateTime(endDate).endOf("day").toMillis() : this.dateFilterRange?.to;
+          const fromMs = startDate ? this.dateUtils.asDateTime(Number(startDate)).startOf("day").toMillis() : this.dateFilterRange?.from;
+          const toMs = endDate ? this.dateUtils.asDateTime(Number(endDate)).endOf("day").toMillis() : this.dateFilterRange?.to;
           if (Number.isFinite(fromMs) || Number.isFinite(toMs)) {
             this.dateFilterRange = { from: fromMs, to: toMs };
           }
         }
         if (sender) {
-          this.senderFilter = sender;
+          this.senderFilter = this.senderForQueryValue(sender);
         }
       })
     );
@@ -651,6 +663,11 @@ export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
       this.logger.error("loadAvailableSenders:failed", error);
       this.availableSenders = [];
     }
+    this.senderFilter = this.senderForQueryValue(this.senderFilter);
+  }
+
+  private senderForQueryValue(sender: string): string {
+    return valueForKebab(sender, this.availableSenders.map(available => available.email).filter(Boolean)) ?? sender;
   }
 
   private rebuildListNameMap(lists: ListInfo[] | undefined): void {
@@ -867,16 +884,20 @@ export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
 
   updateQueryParams() {
     const dateRangeOverridden = this.dateRangeOverridesDefault();
-    this.uiActions.updateQueryParameters({
+    this.uiActions.updateQueryValues({
       [StoredValue.SEARCH]: this.searchTerm || null,
-      [StoredValue.SORT]: this.sortField ? this.uiActions.queryValueAliasFor(this.sortField) : null,
+      [StoredValue.SORT]: this.sortField || null,
       [StoredValue.SORT_ORDER]: this.sortDirection || null,
       [StoredValue.STATUS]: this.reasonFilter === ALL_REASONS ? null : this.reasonFilter,
       [StoredValue.SUB_TAB]: this.mode || null,
-      [StoredValue.START_DATE]: dateRangeOverridden ? this.formatRangeDate(this.dateFilterRange?.from) : null,
-      [StoredValue.END_DATE]: dateRangeOverridden ? this.formatRangeDate(this.dateFilterRange?.to) : null,
+      [StoredValue.START_DATE]: dateRangeOverridden ? this.rangeMillis(this.dateFilterRange?.from) : null,
+      [StoredValue.END_DATE]: dateRangeOverridden ? this.rangeMillis(this.dateFilterRange?.to) : null,
       [StoredValue.SENDER]: this.senderFilter && this.senderFilter !== ALL_SENDERS ? this.senderFilter : null
-    });
+    }, QUERY_SPECS);
+  }
+
+  private rangeMillis(millis: number | undefined): string | null {
+    return millis && Number.isFinite(millis) ? String(millis) : null;
   }
 
   reasonLabel(code: string | undefined): string {

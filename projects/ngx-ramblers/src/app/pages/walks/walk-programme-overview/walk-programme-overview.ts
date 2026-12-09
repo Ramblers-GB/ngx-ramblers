@@ -12,6 +12,7 @@ import { DateRangeSelector } from "../../../components/date-range-selector/date-
 import { DateValue } from "../../../models/date.model";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { DATE_RANGE_DIRECTION_TABS, DateRangeDirection, defaultProgrammeRange } from "../../../models/search.model";
+import { QUERY_DATE, QUERY_NUMBER, QueryParamSpecs, queryEnum } from "../../../functions/query-params";
 import {
   ProgrammeOverviewStatus,
   ProgrammeSortDirection,
@@ -34,6 +35,14 @@ import { WalksConfigService } from "../../../services/system/walks-config.servic
 import { StringUtilsService } from "../../../services/string-utils.service";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
 import { WalkProgrammeRowComponent } from "../walk-programme-row/walk-programme-row";
+
+export const WALK_PROGRAMME_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.STATUS]: queryEnum(ProgrammeOverviewStatus),
+  [StoredValue.DATE_RANGE_DIRECTION]: queryEnum(DateRangeDirection),
+  [StoredValue.DATE_FROM]: QUERY_DATE,
+  [StoredValue.DATE_TO]: QUERY_DATE,
+  [StoredValue.PAGE]: QUERY_NUMBER
+};
 
 @Component({
   selector: "app-walk-programme-overview",
@@ -173,7 +182,7 @@ export class WalkProgrammeOverviewComponent implements OnInit, OnDestroy {
   }
 
   private applyDefaultRangeIfUnset() {
-    const datesInUrl = this.uiActions.queryParameter(StoredValue.DATE_FROM) || this.uiActions.queryParameter(StoredValue.DATE_TO);
+    const datesInUrl = this.uiActions.queryValue(StoredValue.DATE_FROM, WALK_PROGRAMME_QUERY_SPECS[StoredValue.DATE_FROM]) || this.uiActions.queryValue(StoredValue.DATE_TO, WALK_PROGRAMME_QUERY_SPECS[StoredValue.DATE_TO]);
     if (datesInUrl) {
       this.logger.debug("applyDefaultRangeIfUnset: dates already set in the web address");
     } else {
@@ -182,14 +191,14 @@ export class WalkProgrammeOverviewComponent implements OnInit, OnDestroy {
   }
 
   private loadFromUrl() {
-    const fromParam = this.uiActions.queryParameter(StoredValue.DATE_FROM);
-    const toParam = this.uiActions.queryParameter(StoredValue.DATE_TO);
-    const statusParam = this.uiActions.queryParameter(StoredValue.STATUS);
-    const pageParam = this.uiActions.queryParameter(StoredValue.PAGE);
-    const directionParam = this.uiActions.queryParameter(StoredValue.DATE_RANGE_DIRECTION);
+    const fromParam = this.uiActions.queryValue(StoredValue.DATE_FROM, WALK_PROGRAMME_QUERY_SPECS[StoredValue.DATE_FROM]);
+    const toParam = this.uiActions.queryValue(StoredValue.DATE_TO, WALK_PROGRAMME_QUERY_SPECS[StoredValue.DATE_TO]);
+    const statusParam = this.uiActions.queryValue(StoredValue.STATUS, WALK_PROGRAMME_QUERY_SPECS[StoredValue.STATUS]);
+    const pageParam = this.uiActions.queryValue(StoredValue.PAGE, WALK_PROGRAMME_QUERY_SPECS[StoredValue.PAGE]);
+    const directionParam = this.uiActions.queryValue(StoredValue.DATE_RANGE_DIRECTION, WALK_PROGRAMME_QUERY_SPECS[StoredValue.DATE_RANGE_DIRECTION]);
     const startOfToday = this.dateUtils.dateTimeNowNoTime();
-    const fromMillis = fromParam ? this.dateUtils.asValueNoTime(fromParam) : startOfToday.valueOf();
-    const toMillis = toParam ? this.dateUtils.asValueNoTime(toParam) : startOfToday.plus({weeks: this.defaultWeeks()}).valueOf();
+    const fromMillis = fromParam ? this.dateUtils.asValueNoTime(Number(fromParam)) : startOfToday.valueOf();
+    const toMillis = toParam ? this.dateUtils.asValueNoTime(Number(toParam)) : startOfToday.plus({weeks: this.defaultWeeks()}).valueOf();
     this.dateFrom = this.dateUtils.asDateValue(fromMillis);
     this.dateTo = this.dateUtils.asDateValue(toMillis);
     this.range = {from: fromMillis, to: toMillis};
@@ -254,14 +263,14 @@ export class WalkProgrammeOverviewComponent implements OnInit, OnDestroy {
 
   selectStatus(status: ProgrammeOverviewStatus) {
     const nextStatus = this.status === status ? null : status;
-    this.uiActions.updateQueryParameters({
+    this.uiActions.updateQueryValues({
       [StoredValue.STATUS]: nextStatus,
       [StoredValue.PAGE]: null
-    });
+    }, WALK_PROGRAMME_QUERY_SPECS);
   }
 
   clearStatus() {
-    this.uiActions.updateQueryParameters({[StoredValue.STATUS]: null, [StoredValue.PAGE]: null});
+    this.uiActions.updateQueryValues({[StoredValue.STATUS]: null, [StoredValue.PAGE]: null}, WALK_PROGRAMME_QUERY_SPECS);
   }
 
   onDirectionChange(direction: DateRangeDirection) {
@@ -269,17 +278,17 @@ export class WalkProgrammeOverviewComponent implements OnInit, OnDestroy {
   }
 
   onRangeChange(range: DateRange) {
-    this.uiActions.updateQueryParameters({
-      [StoredValue.DATE_FROM]: this.dateUtils.asString(range.from, null, this.dateUtils.formats.yearMonthDayWithDashes),
-      [StoredValue.DATE_TO]: this.dateUtils.asString(range.to, null, this.dateUtils.formats.yearMonthDayWithDashes),
+    this.uiActions.updateQueryValues({
+      [StoredValue.DATE_FROM]: String(range.from),
+      [StoredValue.DATE_TO]: String(range.to),
       [StoredValue.DATE_RANGE_DIRECTION]: this.dateRangeDirection,
       [StoredValue.PAGE]: null
-    });
+    }, WALK_PROGRAMME_QUERY_SPECS);
   }
 
   goToPage(page: number) {
     this.scrollPosition.retain();
-    this.uiActions.updateQueryParameters({[StoredValue.PAGE]: page});
+    this.uiActions.updateQueryValues({[StoredValue.PAGE]: page}, WALK_PROGRAMME_QUERY_SPECS);
   }
 
   allowEdit(): boolean {

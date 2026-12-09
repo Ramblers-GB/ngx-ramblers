@@ -91,6 +91,21 @@ import { MobileAppAccessService } from "../../../services/maps/mobile-app-access
 import { RouteFollowPayloadService } from "../../../services/maps/route-follow-payload.service";
 import { generateUid } from "../../../functions/numbers";
 import { deviceCanRecordRoutes } from "../../../functions/route-recording-device";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_POSTCODE, queryEnum, QueryParamSpecs, QueryParamValues, queryValueFrom } from "../../../functions/query-params";
+import { ROUTE_FOLLOW_QUERY_SPECS } from "../../../functions/route-follow-link";
+
+const WALK_VIEW_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ALBUM_SHARE]: QUERY_BOOLEAN,
+  [StoredValue.ALBUM_WORKFLOW]: QUERY_BOOLEAN,
+  [StoredValue.FROM_POSTCODE]: QUERY_POSTCODE,
+  [StoredValue.MAP_DISPLAY]: queryEnum(MapDisplay),
+  [StoredValue.MAP_PROVIDER]: queryEnum(WalkDetailsMapProvider),
+  [StoredValue.TAB]: queryEnum(WalkExportTab)
+};
+
+function walkViewQueryValue(paramMap: ParamMap, key: StoredValue): string | null {
+  return queryValueFrom(paramMap, key, WALK_VIEW_QUERY_SPECS[key]);
+}
 
 @Component({
   selector: "app-walk-view",
@@ -491,7 +506,7 @@ export class WalkViewComponent implements OnInit, OnDestroy {
   public showPublishToRamblers = false;
   public publishTooltip = "Open Walks export to publish changes to Ramblers";
   public publishExportLink: string[] = [];
-  public publishExportQueryParams = {tab: WalkExportTab.WALK_UPLOAD_SELECTION};
+  public publishExportQueryParams = encodedQueryParams({[StoredValue.TAB]: WalkExportTab.WALK_UPLOAD_SELECTION}, WALK_VIEW_QUERY_SPECS);
   private ramblersWalksAndEventsService = inject(RamblersWalksAndEventsService);
   private mobileAccess = inject(MobileAppAccessService);
   private payloadService = inject(RouteFollowPayloadService);
@@ -665,7 +680,7 @@ export class WalkViewComponent implements OnInit, OnDestroy {
   }
 
   openAlbumShare(): void {
-    void this.urlService.navigateUnconditionallyTo(this.walkAlbumPath.split("/").filter(Boolean), {[StoredValue.ALBUM_SHARE]: "1"}, "");
+    void this.urlService.navigateUnconditionallyTo(this.walkAlbumPath.split("/").filter(Boolean), encodedQueryParams({[StoredValue.ALBUM_SHARE]: true}, WALK_VIEW_QUERY_SPECS), "");
   }
 
   openSocialPublish(): void {
@@ -753,7 +768,7 @@ export class WalkViewComponent implements OnInit, OnDestroy {
       }
       await this.urlService.navigateUnconditionallyTo(
         albumPath.split("/").filter(Boolean),
-        {[StoredValue.ALBUM_WORKFLOW]: "1"},
+        encodedQueryParams({[StoredValue.ALBUM_WORKFLOW]: true}, WALK_VIEW_QUERY_SPECS),
         "",
         {onSameUrlNavigation: "reload"}
       );
@@ -825,7 +840,7 @@ export class WalkViewComponent implements OnInit, OnDestroy {
       this.walkDetailsMapHeight = walksConfig?.walkDetailsMapHeight || 380;
       this.configuredMapProvider = walksConfig?.walkDetailsMapProvider || WalkDetailsMapProvider.OS_MAPS;
       if (!this.mapProviderTouched) {
-        const requestedProvider = this.mapOptionsFollowUrl ? this.route.snapshot.queryParamMap.get(StoredValue.MAP_PROVIDER) : null;
+        const requestedProvider = this.mapOptionsFollowUrl ? walkViewQueryValue(this.route.snapshot.queryParamMap, StoredValue.MAP_PROVIDER) : null;
         const showGoogleMaps = requestedProvider ? requestedProvider === WalkDetailsMapProvider.GOOGLE_MAPS : walksConfig?.walkDetailsMapProvider === WalkDetailsMapProvider.GOOGLE_MAPS;
         if (showGoogleMaps !== this.showGoogleMapsView) {
           this.showGoogleMapsView = showGoogleMaps;
@@ -1082,15 +1097,15 @@ export class WalkViewComponent implements OnInit, OnDestroy {
   }
 
   plotRoute() {
-    this.openRouteFollow({[StoredValue.EDIT_ROUTE]: "true"});
+    this.openRouteFollow({[StoredValue.EDIT_ROUTE]: true});
   }
 
-  private openRouteFollow(extraQuery: Record<string, string> = {}) {
+  private openRouteFollow(extraQuery: QueryParamValues = {}) {
     const slug = this.display.walkSlug(this.displayedWalk?.walk);
     if (slug) {
       this.display.rememberFollowReturnUrl();
       void this.router.navigate(["/" + AppPath.ROOT + "/" + AppPath.ROUTE], {
-        queryParams: {[StoredValue.WALK_ID]: slug, ...extraQuery}
+        queryParams: encodedQueryParams({[StoredValue.WALK_ID]: slug, ...extraQuery}, ROUTE_FOLLOW_QUERY_SPECS)
       });
     }
   }
@@ -1105,18 +1120,18 @@ export class WalkViewComponent implements OnInit, OnDestroy {
 
   private applyMapOptionsFromQuery(paramMap: ParamMap) {
     if (this.mapOptionsFollowUrl) {
-      const requestedDisplay = values(MapDisplay).find(mapDisplay => mapDisplay === paramMap.get(StoredValue.MAP_DISPLAY));
+      const requestedDisplay = values(MapDisplay).find(mapDisplay => mapDisplay === walkViewQueryValue(paramMap, StoredValue.MAP_DISPLAY));
       if (requestedDisplay) {
         this.mapDisplay = requestedDisplay;
         if (requestedDisplay === MapDisplay.SHOW_DRIVING_DIRECTIONS_FROM_HERE && !this.fromLocation) {
           void this.driveFromMyLocation();
         }
       }
-      const requestedPostcode = paramMap.get(StoredValue.FROM_POSTCODE);
+      const requestedPostcode = walkViewQueryValue(paramMap, StoredValue.FROM_POSTCODE);
       if (requestedPostcode && requestedPostcode !== this.fromPostcode) {
         this.fromPostcode = requestedPostcode;
       }
-      this.showGoogleMapsView = paramMap.get(StoredValue.MAP_PROVIDER) === WalkDetailsMapProvider.GOOGLE_MAPS;
+      this.showGoogleMapsView = walkViewQueryValue(paramMap, StoredValue.MAP_PROVIDER) === WalkDetailsMapProvider.GOOGLE_MAPS;
     }
   }
 
@@ -1135,11 +1150,11 @@ export class WalkViewComponent implements OnInit, OnDestroy {
   private syncMapOptionsToUrl() {
     if (this.mapOptionsFollowUrl) {
       const postcodeDiffersFromHome = this.validFromPostcodeEntered() && this.fromPostcode !== this.homePostcode();
-      this.uiActions.updateQueryParameters({
+      this.uiActions.updateQueryValues({
         [StoredValue.MAP_DISPLAY]: this.mapDisplay === this.defaultMapDisplay() ? null : this.mapDisplay,
         [StoredValue.FROM_POSTCODE]: postcodeDiffersFromHome ? this.fromPostcode : null,
         [StoredValue.MAP_PROVIDER]: this.currentMapProvider() === this.configuredMapProvider ? null : this.currentMapProvider()
-      });
+      }, WALK_VIEW_QUERY_SPECS);
     }
   }
 

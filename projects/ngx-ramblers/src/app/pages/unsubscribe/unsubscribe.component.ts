@@ -7,6 +7,7 @@ import { Logger, LoggerFactory } from "../../services/logger-factory.service";
 import { UnsubscribeService } from "./unsubscribe.service";
 import { UnsubscribeState } from "../../models/mail.model";
 import { StoredValue } from "../../models/ui-actions.model";
+import { QUERY_ID, queryValueFrom } from "../../functions/query-params";
 
 @Component({
   selector: "app-unsubscribe",
@@ -175,7 +176,7 @@ export class UnsubscribeComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.subscriptions.push(this.route.queryParamMap.subscribe(params => {
-      this.token = params.get(StoredValue.UNSUBSCRIBE_TOKEN) || "";
+      this.token = queryValueFrom(params, StoredValue.UNSUBSCRIBE_TOKEN, QUERY_ID) || "";
       this.confirm();
     }));
   }

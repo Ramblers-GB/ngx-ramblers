@@ -92,7 +92,7 @@ describe("shared Cloudflare workers list", () => {
     const fixture = createComponent();
     fixture.componentInstance.sortChanged({key: CloudflareWorkerSortField.MAPPING, direction: DESCENDING});
     expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({
-      queryParams: {[StoredValue.CLOUDFLARE_WORKER_SORT]: CloudflareWorkerSortField.MAPPING, [StoredValue.CLOUDFLARE_WORKER_SORT_ORDER]: DESCENDING},
+      queryParams: {[StoredValue.CLOUDFLARE_WORKER_SORT]: CloudflareWorkerSortField.MAPPING, [StoredValue.CLOUDFLARE_WORKER_SORT_ORDER]: "desc"},
       queryParamsHandling: "merge"
     }));
   });

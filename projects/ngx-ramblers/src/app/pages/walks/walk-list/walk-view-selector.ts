@@ -21,6 +21,13 @@ import { filter } from "rxjs/operators";
 import { GroupEventViewPage } from "../../group-events/group-event-view-page/group-event-view-page";
 import { CommitteeDocumentPage } from "../../committee/document/committee-document-page";
 import { StoredValue } from "../../../models/ui-actions.model";
+import { QUERY_BOOLEAN, QUERY_ID, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ALBUM_WORKFLOW]: QUERY_BOOLEAN,
+  [StoredValue.DOCUMENT]: QUERY_ID,
+  [StoredValue.FILE]: QUERY_ID
+};
 
 @Component({
   selector: "app-walks-selector",
@@ -84,7 +91,7 @@ export class WalksViewSelector implements OnInit, OnDestroy {
   async ngOnInit(): Promise<void> {
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
     this.queryParamSubscription = this.route.queryParamMap.subscribe(queryParamMap => {
-      this.committeeFileViewActive = !!(queryParamMap.get(StoredValue.DOCUMENT) || queryParamMap.get(StoredValue.FILE));
+      this.committeeFileViewActive = !!(queryValueFrom(queryParamMap, StoredValue.DOCUMENT, QUERY_SPECS[StoredValue.DOCUMENT]) || queryValueFrom(queryParamMap, StoredValue.FILE, QUERY_SPECS[StoredValue.FILE]));
     });
     this.currentPath = this.router.url.split("?")[0].split("#")[0];
     await this.loadEventView();
@@ -93,7 +100,7 @@ export class WalksViewSelector implements OnInit, OnDestroy {
       .subscribe((event: NavigationEnd) => {
         const newPath = event.urlAfterRedirects.split("?")[0].split("#")[0];
         const openingAlbum = this.eventView?.eventView === EventViewDispatch.VIEW
-          && this.route.snapshot.queryParamMap.get(StoredValue.ALBUM_WORKFLOW) === "1";
+          && queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.ALBUM_WORKFLOW, QUERY_SPECS[StoredValue.ALBUM_WORKFLOW]) === "true";
         if (newPath !== this.currentPath || openingAlbum) {
           this.currentPath = newPath;
           void this.loadEventView();

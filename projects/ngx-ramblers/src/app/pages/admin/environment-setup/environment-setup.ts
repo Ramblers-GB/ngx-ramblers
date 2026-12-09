@@ -3,7 +3,7 @@ import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { NgxLoggerLevel } from "ngx-logger";
 import { firstValueFrom, Subscription } from "rxjs";
-import { kebabCase, values } from "es-toolkit/compat";
+import { values } from "es-toolkit/compat";
 import { sortBy } from "../../../functions/arrays";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { AlertTarget } from "../../../models/alert-target.model";
@@ -35,6 +35,7 @@ import { ATLAS_CLUSTER_BUSY_DATABASE_COUNT } from "../../../models/atlas-cluster
 import { AdminPlatformPath } from "../../../models/admin-route-paths.model";
 import { enumKeyValues } from "../../../functions/enums";
 import { StoredValue } from "../../../models/ui-actions.model";
+import { encodedQueryParams, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 import { SystemConfigService } from "../../../services/system/system-config.service";
 import { AvailableArea, SystemConfig } from "../../../models/system.model";
 import { RamblersGroupsApiResponse, RamblersGroupWithLabel } from "../../../models/ramblers-walks-manager.model";
@@ -81,6 +82,11 @@ import { MongoUriInputComponent, MongoUriParseResult } from "../../../modules/co
 import { AreaSelector } from "../../walks/walk-edit/area-selector";
 import { AlertPanelVariant } from "../../../models/alert-panel.model";
 import { AlertPanelComponent } from "../../../modules/common/alert-panel/alert-panel";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(EnvironmentSetupTab),
+  [StoredValue.SETUP_MODE]: queryEnum(SetupMode)
+};
 
 @Component({
   selector: "app-environment-setup",
@@ -1230,11 +1236,11 @@ export class EnvironmentSetupComponent implements OnInit, OnDestroy {
 
   async ngOnInit() {
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
-    this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      const defaultValue = kebabCase(EnvironmentSetupTab.CREATE);
-      const tabParameter = params[StoredValue.TAB];
-      this.tab = tabParameter || defaultValue;
-      const setupModeParameter = params[StoredValue.SETUP_MODE];
+    this.subscriptions.push(this.activatedRoute.queryParamMap.subscribe(params => {
+      const defaultValue = EnvironmentSetupTab.CREATE;
+      const tabParameter = queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]) as EnvironmentSetupTab;
+      this.tab = values(EnvironmentSetupTab).includes(tabParameter) ? tabParameter : defaultValue;
+      const setupModeParameter = queryValueFrom(params, StoredValue.SETUP_MODE, QUERY_SPECS[StoredValue.SETUP_MODE]) as SetupMode;
       if (setupModeParameter && values(SetupMode).includes(setupModeParameter)) {
         this.setupMode = setupModeParameter;
       }
@@ -1263,13 +1269,13 @@ export class EnvironmentSetupComponent implements OnInit, OnDestroy {
 
   selectTab(tab: EnvironmentSetupTab) {
     this.router.navigate([], {
-      queryParams: { [StoredValue.TAB]: kebabCase(tab) },
+      queryParams: encodedQueryParams({[StoredValue.TAB]: tab}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
 
   tabActive(tab: EnvironmentSetupTab): boolean {
-    return kebabCase(this.tab) === kebabCase(tab);
+    return this.tab === tab;
   }
 
   private async connectWebSocket(): Promise<void> {
@@ -1379,11 +1385,10 @@ export class EnvironmentSetupComponent implements OnInit, OnDestroy {
       this.loadExistingEnvironments();
     }
     this.router.navigate([], {
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.SETUP_MODE]: mode,
-        [StoredValue.ENVIRONMENT]: mode === SetupMode.MANAGE ? this.activatedRoute.snapshot.queryParams[StoredValue.ENVIRONMENT] || null : null,
-        [StoredValue.MANAGE_ACTION]: mode === SetupMode.MANAGE ? this.activatedRoute.snapshot.queryParams[StoredValue.MANAGE_ACTION] || null : null
-      },
+        ...(mode === SetupMode.MANAGE ? {} : {[StoredValue.ENVIRONMENT]: null, [StoredValue.MANAGE_ACTION]: null})
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }

@@ -9,6 +9,7 @@ import { BatchSendEntryStatus, BatchSendStatus } from "../../models/email-compos
 import { UiActionsService } from "../../services/ui-actions.service";
 import { StoredValue } from "../../models/ui-actions.model";
 import { SortableTableComponent } from "../../modules/common/sortable-table/sortable-table.component";
+import { encodedQueryParams, QueryParamSpecs, QueryParamValues } from "../../functions/query-params";
 
 describe("email send recipient detail at scale", () => {
   afterEach(() => TestBed.resetTestingModule());
@@ -21,7 +22,7 @@ describe("email send recipient detail at scale", () => {
       providers: [
         provideRouter([]),
         {provide: ActivatedRoute, useValue: {queryParamMap: params}},
-        {provide: UiActionsService, useValue: {initialObjectValueFor: () => ({}), updateQueryParameters}}
+        {provide: UiActionsService, useValue: {initialObjectValueFor: () => ({}), updateQueryParameters, updateQueryValues: (values: QueryParamValues, specs: QueryParamSpecs) => updateQueryParameters(encodedQueryParams(values, specs))}}
       ]
     }).compileComponents();
     const fixture = TestBed.createComponent(EmailComposerSendDetailsComponent);
@@ -37,8 +38,8 @@ describe("email send recipient detail at scale", () => {
     expect(fixture.nativeElement.querySelector("tbody").textContent).toContain("alex.7999@example.com");
     const table = fixture.debugElement.query(By.directive(SortableTableComponent)).componentInstance;
     table.sortChange.emit({key: "status", direction: ASCENDING});
-    expect(updateQueryParameters).toHaveBeenCalledWith({[StoredValue.BATCH_SEND_SORT]: "status", [StoredValue.BATCH_SEND_SORT_ORDER]: ASCENDING});
-    params.next(convertToParamMap({[StoredValue.BATCH_SEND_SORT]: "email", [StoredValue.BATCH_SEND_SORT_ORDER]: ASCENDING}));
+    expect(updateQueryParameters).toHaveBeenCalledWith({[StoredValue.BATCH_SEND_SORT]: "status", [StoredValue.BATCH_SEND_SORT_ORDER]: "asc"});
+    params.next(convertToParamMap({[StoredValue.BATCH_SEND_SORT]: "email", [StoredValue.BATCH_SEND_SORT_ORDER]: "asc"}));
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector("tbody").textContent).toContain("alex.0000@example.com");
     fixture.destroy();

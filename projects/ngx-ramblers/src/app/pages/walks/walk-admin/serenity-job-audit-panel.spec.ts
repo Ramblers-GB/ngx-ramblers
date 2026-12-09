@@ -21,12 +21,12 @@ describe("Serenity job progress summary", () => {
   const progressMessages = new Subject<RamblersUploadAuditProgressResponse>();
   const completeMessages = new Subject<RamblersUploadAuditProgressResponse>();
   const queryParams = new BehaviorSubject(convertToParamMap({}));
-  const updateQueryParameters = vi.fn();
+  const updateQueryValues = vi.fn().mockResolvedValue(true);
 
   beforeEach(async () => {
     vi.useFakeTimers();
     queryParams.next(convertToParamMap({}));
-    updateQueryParameters.mockReset();
+    updateQueryValues.mockReset();
     await TestBed.configureTestingModule({
       imports: [SerenityJobAuditPanelComponent, LoggerTestingModule],
       providers: [
@@ -34,7 +34,7 @@ describe("Serenity job progress summary", () => {
         {provide: ActivatedRoute, useValue: {queryParamMap: queryParams}},
         {provide: DateUtilsService, useValue: {formatDuration: () => "1s"}},
         {provide: StringUtilsService, useValue: {kebabCase: (value: string) => value}},
-        {provide: UiActionsService, useValue: {updateQueryParameters}},
+        {provide: UiActionsService, useValue: {updateQueryValues}},
         {provide: RamblersUploadAuditService, useValue: {all: async () => ({response: []}), uniqueUploadSessions: async () => []}},
         {provide: WebSocketClientService, useValue: {
           connect: async () => null,
@@ -80,11 +80,11 @@ describe("Serenity job progress summary", () => {
     component.toggleDetails();
     state.fixture.detectChanges();
     expect(state.fixture.nativeElement.querySelector("app-sortable-table")).not.toBeNull();
-    expect(updateQueryParameters).toHaveBeenCalledWith({[StoredValue.EXPANDED]: "true"});
+    expect(updateQueryValues).toHaveBeenCalledWith({[StoredValue.EXPANDED]: true}, expect.anything());
     component.toggleDetails();
     state.fixture.detectChanges();
     expect(state.fixture.nativeElement.querySelector("app-sortable-table")).toBeNull();
-    expect(updateQueryParameters).toHaveBeenLastCalledWith({[StoredValue.EXPANDED]: null});
+    expect(updateQueryValues).toHaveBeenLastCalledWith({[StoredValue.EXPANDED]: null}, expect.anything());
   });
 
   it("restores the detailed view from the URL", () => {

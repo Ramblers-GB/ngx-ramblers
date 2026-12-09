@@ -45,6 +45,15 @@ import { AlbumTimelineComponent } from "./album-timeline";
 import { CarouselComponent } from "../../carousel/view/carousel";
 import { AlbumBackgroundsComponent } from "./album-backgrounds";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_NUMBER, queryEnum, QueryParamSpecs, queryValueFrom } from "../../functions/query-params";
+
+const ALBUM_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ALBUM_VIEW]: queryEnum(AlbumView),
+  [StoredValue.GRID_COLUMNS]: QUERY_NUMBER,
+  [StoredValue.GRID_GAP]: QUERY_NUMBER,
+  [StoredValue.GRID_LAYOUT_MODE]: queryEnum(GridLayoutMode),
+  [StoredValue.GRID_SHOW_TITLES]: QUERY_BOOLEAN
+};
 
 @Component({
     selector: "app-album",
@@ -393,16 +402,16 @@ export class AlbumComponent implements OnInit {
   }
 
   private initFromUrlParams() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const albumViewParam = urlParams.get(StoredValue.ALBUM_VIEW);
+    const queryParamMap = this.activatedRoute.snapshot.queryParamMap;
+    const albumViewParam = queryValueFrom(queryParamMap, StoredValue.ALBUM_VIEW, ALBUM_QUERY_SPECS[StoredValue.ALBUM_VIEW]);
     if (albumViewParam) {
       this.albumView = albumViewParam as AlbumView;
     }
     if (!this.preview) {
-      const columns = urlParams.get(StoredValue.GRID_COLUMNS);
-      const gap = urlParams.get(StoredValue.GRID_GAP);
-      const layoutMode = urlParams.get(StoredValue.GRID_LAYOUT_MODE);
-      const showTitles = urlParams.get(StoredValue.GRID_SHOW_TITLES);
+      const columns = queryValueFrom(queryParamMap, StoredValue.GRID_COLUMNS, ALBUM_QUERY_SPECS[StoredValue.GRID_COLUMNS]);
+      const gap = queryValueFrom(queryParamMap, StoredValue.GRID_GAP, ALBUM_QUERY_SPECS[StoredValue.GRID_GAP]);
+      const layoutMode = queryValueFrom(queryParamMap, StoredValue.GRID_LAYOUT_MODE, ALBUM_QUERY_SPECS[StoredValue.GRID_LAYOUT_MODE]);
+      const showTitles = queryValueFrom(queryParamMap, StoredValue.GRID_SHOW_TITLES, ALBUM_QUERY_SPECS[StoredValue.GRID_SHOW_TITLES]);
 
       if (columns) {
         this.runtimeColumns = parseInt(columns, 10);
@@ -421,19 +430,13 @@ export class AlbumComponent implements OnInit {
 
   private updateUrlParams() {
     if (this.initialised) {
-      const queryParams: Record<string, string | null> = {};
-
-      queryParams[StoredValue.ALBUM_VIEW] = this.albumView;
-      if (this.runtimeColumns !== null) {
-        queryParams[StoredValue.GRID_COLUMNS] = this.runtimeColumns.toString();
-      }
-      if (this.runtimeGap !== null) {
-        queryParams[StoredValue.GRID_GAP] = this.runtimeGap.toString();
-      }
-      if (this.gridViewOptions?.layoutMode) {
-        queryParams[StoredValue.GRID_LAYOUT_MODE] = this.gridViewOptions.layoutMode;
-      }
-      queryParams[StoredValue.GRID_SHOW_TITLES] = this.gridViewOptions?.showTitles?.toString() || "false";
+      const queryParams = encodedQueryParams({
+        [StoredValue.ALBUM_VIEW]: this.albumView,
+        ...(this.runtimeColumns !== null ? {[StoredValue.GRID_COLUMNS]: this.runtimeColumns} : {}),
+        ...(this.runtimeGap !== null ? {[StoredValue.GRID_GAP]: this.runtimeGap} : {}),
+        ...(this.gridViewOptions?.layoutMode ? {[StoredValue.GRID_LAYOUT_MODE]: this.gridViewOptions.layoutMode} : {}),
+        [StoredValue.GRID_SHOW_TITLES]: !!this.gridViewOptions?.showTitles
+      }, ALBUM_QUERY_SPECS);
 
       const urlTree = this.router.createUrlTree([], {
         queryParams,

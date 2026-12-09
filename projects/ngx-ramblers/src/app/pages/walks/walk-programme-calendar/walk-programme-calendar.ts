@@ -68,6 +68,14 @@ import { CommitteeFile, CommitteeFileType, isBookedMeetingFile } from "../../../
 import { CommitteeConfigService } from "../../../services/committee/commitee-config.service";
 import { videoMeetingDisplayName } from "../../../functions/video-meeting-join";
 import { committeeFileMeetingTitle } from "../../../functions/committee-meeting-agenda";
+import { QUERY_BOOLEAN, QUERY_DATE, queryEnum, QueryParamSpecs } from "../../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CALENDAR_COLOUR_BY]: queryEnum(CalendarColourBy),
+  [StoredValue.CALENDAR_DATE]: QUERY_DATE,
+  [StoredValue.CALENDAR_VIEW]: queryEnum(CalendarViewMode),
+  [StoredValue.WALKS_ONLY]: QUERY_BOOLEAN
+};
 
 const UNASSIGNED_CALENDAR_COLOUR = "rgb(153, 153, 153)";
 
@@ -293,24 +301,24 @@ export class WalkProgrammeCalendarComponent implements OnInit, OnDestroy, OnChan
   }
 
   private applyDefaultsAndReload() {
-    if (!this.uiActions.queryParameter(StoredValue.CALENDAR_COLOUR_BY)) {
+    if (!this.uiActions.queryValue(StoredValue.CALENDAR_COLOUR_BY, QUERY_SPECS[StoredValue.CALENDAR_COLOUR_BY])) {
       this.colourBy = this.walksConfigService.walksConfig()?.calendarDefaultColourBy || CalendarColourBy.STATUS;
     }
     this.reload();
   }
 
   private applyFromUrl() {
-    const viewParam = this.uiActions.queryParameter(StoredValue.CALENDAR_VIEW);
-    const colourParam = this.uiActions.queryParameter(StoredValue.CALENDAR_COLOUR_BY);
-    const dateParam = this.uiActions.queryParameter(StoredValue.CALENDAR_DATE);
-    const walksOnlyParam = this.uiActions.queryParameter(StoredValue.WALKS_ONLY);
+    const viewParam = this.uiActions.queryValue(StoredValue.CALENDAR_VIEW, QUERY_SPECS[StoredValue.CALENDAR_VIEW]);
+    const colourParam = this.uiActions.queryValue(StoredValue.CALENDAR_COLOUR_BY, QUERY_SPECS[StoredValue.CALENDAR_COLOUR_BY]);
+    const dateParam = this.uiActions.queryValue(StoredValue.CALENDAR_DATE, QUERY_SPECS[StoredValue.CALENDAR_DATE]);
+    const walksOnlyParam = this.uiActions.queryValue(StoredValue.WALKS_ONLY, QUERY_SPECS[StoredValue.WALKS_ONLY]);
     this.viewMode = viewParam === CalendarViewMode.WEEK ? CalendarViewMode.WEEK : CalendarViewMode.MONTH;
     this.colourBy = this.validColourBy(colourParam) || this.walksConfigService.walksConfig()?.calendarDefaultColourBy || CalendarColourBy.STATUS;
-    this.anchor = dateParam ? this.dateUtils.asValueNoTime(dateParam) : this.dateUtils.dateTimeNowNoTime().valueOf();
+    this.anchor = dateParam ? this.dateUtils.asValueNoTime(Number(dateParam)) : this.dateUtils.dateTimeNowNoTime().valueOf();
     this.clampAnchorToRange();
     this.walksOnly = walksOnlyParam === "true";
     if (this.selectMode) {
-      this.suggestedDate = dateParam ? this.dateUtils.asValueNoTime(dateParam) : null;
+      this.suggestedDate = dateParam ? this.dateUtils.asValueNoTime(Number(dateParam)) : null;
     }
     this.reload();
   }
@@ -731,13 +739,14 @@ export class WalkProgrammeCalendarComponent implements OnInit, OnDestroy, OnChan
     const date = this.dateUtils.asString(value, null, this.dateUtils.formats.yearMonthDayWithDashes);
     const today = this.dateUtils.asString(this.dateUtils.dateTimeNowNoTime().valueOf(), null, this.dateUtils.formats.yearMonthDayWithDashes);
     const dateParam = date === today ? null : date;
-    if (this.uiActions.queryParameter(StoredValue.CALENDAR_DATE) === dateParam) {
+    const currentAnchor = this.uiActions.queryValue(StoredValue.CALENDAR_DATE, QUERY_SPECS[StoredValue.CALENDAR_DATE]);
+    if (currentAnchor === (dateParam ? String(this.dateUtils.asValueNoTime(value)) : null)) {
       return Promise.resolve(true);
     } else {
       this.scrollPosition.retain();
-      return this.uiActions.updateQueryParameters({
+      return this.uiActions.updateQueryValues({
         [StoredValue.CALENDAR_DATE]: dateParam
-      });
+      }, QUERY_SPECS);
     }
   }
 
@@ -753,14 +762,14 @@ export class WalkProgrammeCalendarComponent implements OnInit, OnDestroy, OnChan
   }
 
   setViewMode(viewMode: CalendarViewMode) {
-    this.uiActions.updateQueryParameters({[StoredValue.CALENDAR_VIEW]: viewMode});
+    this.uiActions.updateQueryValues({[StoredValue.CALENDAR_VIEW]: viewMode}, QUERY_SPECS);
   }
 
   setColourBy(colourBy: CalendarColourBy) {
-    this.uiActions.updateQueryParameters({[StoredValue.CALENDAR_COLOUR_BY]: colourBy});
+    this.uiActions.updateQueryValues({[StoredValue.CALENDAR_COLOUR_BY]: colourBy}, QUERY_SPECS);
   }
 
   setWalksOnly(walksOnly: boolean) {
-    this.uiActions.updateQueryParameters({[StoredValue.WALKS_ONLY]: walksOnly});
+    this.uiActions.updateQueryValues({[StoredValue.WALKS_ONLY]: walksOnly}, QUERY_SPECS);
   }
 }

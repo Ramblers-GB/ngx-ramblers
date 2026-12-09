@@ -30,6 +30,7 @@ import {
   VolunteerAudienceLaunch,
   VolunteerAudienceType,
   VolunteerDirectoryColumn,
+  VolunteerLetterType,
   VolunteerReport,
   VolunteerReportType,
   VolunteerStatistics,
@@ -56,6 +57,9 @@ import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
 import { SortDirection } from "../../../models/sort.model";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { kebabCase } from "es-toolkit/compat";
+import { encodedQueryParams, QUERY_ID, QUERY_KEBAB, QUERY_TEXT, queryEnum, QueryParamSpecs } from "../../../functions/query-params";
+import { valueForKebab } from "../../../functions/query-value-codec";
+import { sortDirectionFromParam } from "../../../functions/sort-direction";
 import { VOLUNTEER_NOTIFICATION_SUBJECT_TEXT } from "../../../models/mail.model";
 import { UiActionsService } from "../../../services/ui-actions.service";
 import { VolunteerAssignmentEditor } from "./volunteer-assignment-editor";
@@ -91,6 +95,26 @@ import {
   ExternalRecipient
 } from "../../../models/external-recipient.model";
 import { externalContactRows, externalContactTypeLabel, filterExternalContacts } from "../../../functions/external-contacts";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.AUDIENCE]: queryEnum(VolunteerAudienceType),
+  [StoredValue.AUTHORITY]: QUERY_ID,
+  [StoredValue.CONFIG_ID]: QUERY_ID,
+  [StoredValue.CONTACT_TYPE]: queryEnum(ExternalContactType),
+  [StoredValue.COPY_OF]: QUERY_ID,
+  [StoredValue.COVERAGE]: queryEnum(VolunteerAssignmentCoverage),
+  [StoredValue.FILTER]: queryEnum(VolunteerSummaryFilter),
+  [StoredValue.GROUP]: QUERY_ID,
+  [StoredValue.LETTER]: queryEnum(VolunteerLetterType),
+  [StoredValue.REPORT]: queryEnum(VolunteerReportType),
+  [StoredValue.ROLE]: queryEnum(VolunteerRoleType),
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.SECTOR]: QUERY_ID,
+  [StoredValue.SORT]: QUERY_KEBAB,
+  [StoredValue.SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.STATUS]: queryEnum(VolunteerAssignmentStatusFilter),
+  [StoredValue.TAB]: queryEnum(VolunteerWorkspaceView)
+};
 
 @Component({
   selector: "app-volunteer-management",
@@ -606,6 +630,7 @@ export class VolunteerManagementComponent implements OnInit {
         next: result => {
           this.members = result.members;
           this.contacts = result.contacts;
+          this.groupFilter = this.groupCodeFor(this.groupFilter, result.snapshot);
           this.applyScope(result.snapshot.scope);
           this.applySnapshot(result.snapshot);
           this.loading = false;
@@ -746,19 +771,19 @@ export class VolunteerManagementComponent implements OnInit {
 
   launchEmailComposer(launch: VolunteerAudienceLaunch): void {
     this.router.navigate([AdminPath.EMAIL_COMPOSER], {
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.AUDIENCE]: launch.criteria.audienceType,
         [StoredValue.AUTHORITY]: launch.criteria.localAuthorityCode || null,
         [StoredValue.SECTOR]: launch.criteria.sectorCode || null,
         [StoredValue.GROUP]: launch.criteria.rightsOfWayGroupCode || null,
         [StoredValue.LETTER]: launch.letterType || null,
         [StoredValue.CONFIG_ID]: kebabCase(VOLUNTEER_NOTIFICATION_SUBJECT_TEXT)
-      }
+      }, QUERY_SPECS)
     });
   }
 
   followUpCorrespondence(compositionId: string): void {
-    this.router.navigate([AdminPath.EMAIL_COMPOSER], {queryParams: {[StoredValue.COPY_OF]: compositionId}});
+    this.router.navigate([AdminPath.EMAIL_COMPOSER], {queryParams: encodedQueryParams({[StoredValue.COPY_OF]: compositionId}, QUERY_SPECS)});
   }
 
   onReportTypeChange(reportType: VolunteerReportType): void {
@@ -1117,7 +1142,7 @@ export class VolunteerManagementComponent implements OnInit {
     const volunteersView = this.view === VolunteerWorkspaceView.VOLUNTEERS;
     const contactsView = this.view === VolunteerWorkspaceView.CONTACTS;
     const parishesView = this.view === VolunteerWorkspaceView.PARISHES;
-    this.uiActions.updateQueryParameters({
+    this.uiActions.updateQueryValues({
       [StoredValue.TAB]: this.view,
       [StoredValue.SEARCH]: this.searchText || null,
       [StoredValue.GROUP]: this.groupFilterAvailable ? this.groupFilter : null,
@@ -1127,9 +1152,9 @@ export class VolunteerManagementComponent implements OnInit {
       [StoredValue.CONTACT_TYPE]: contactsView ? this.contactTypeFilter : null,
       [StoredValue.REPORT]: this.view === VolunteerWorkspaceView.REPORTS ? this.reportType : null,
       [StoredValue.FILTER]: parishesView ? this.summaryFilter : null,
-      [StoredValue.SORT]: this.uiActions.queryValueAliasFor(this.currentSortField),
+      [StoredValue.SORT]: this.currentSortField || null,
       [StoredValue.SORT_ORDER]: this.currentSortDirection === DESCENDING ? SortDirection.DESC : SortDirection.ASC
-    });
+    }, QUERY_SPECS);
   }
 
   private get currentSortField(): string {
@@ -1156,30 +1181,43 @@ export class VolunteerManagementComponent implements OnInit {
     }
   }
 
+  private queryEnumValue<T extends string>(key: StoredValue, allowed: T[]): T | null {
+    const value = this.uiActions.queryValue(key, QUERY_SPECS[key]);
+    return allowed.find(candidate => candidate === value) ?? null;
+  }
+
+  private sortFieldFrom<T extends string>(sortParam: string | null, allowed: T[], defaultValue: T): string {
+    return (sortParam ? valueForKebab(sortParam, allowed) : null) || defaultValue;
+  }
+
+  private groupCodeFor(value: string | null, snapshot: VolunteerManagementSnapshot | null = this.snapshot): string | null {
+    const codes = uniq([...(snapshot?.scope?.rightsOfWayGroupCodes ?? []), ...(snapshot?.parishes ?? []).map(parish => (parish.rightsOfWayGroupCode || "").trim())]).filter(code => !!code);
+    return value ? valueForKebab(value, codes) ?? value : null;
+  }
+
   private restoreFromUrl(): void {
-    this.view = this.uiActions.queryValueForAlias(this.uiActions.queryParameter(StoredValue.TAB), values(VolunteerWorkspaceView)) as VolunteerWorkspaceView
-      || VolunteerWorkspaceView.PARISHES;
-    this.searchText = this.uiActions.queryParameter(StoredValue.SEARCH) ?? "";
-    this.groupFilter = this.uiActions.queryParameter(StoredValue.GROUP) || null;
-    this.roleFilter = this.uiActions.queryValueForAlias(this.uiActions.queryParameter(StoredValue.ROLE), values(VolunteerRoleType)) as VolunteerRoleType;
-    this.statusFilter = this.uiActions.queryValueForAlias(this.uiActions.queryParameter(StoredValue.STATUS), values(VolunteerAssignmentStatusFilter)) as VolunteerAssignmentStatusFilter;
-    this.coverageFilter = this.uiActions.queryValueForAlias(this.uiActions.queryParameter(StoredValue.COVERAGE), values(VolunteerAssignmentCoverage)) as VolunteerAssignmentCoverage;
-    this.contactTypeFilter = this.uiActions.queryValueForAlias(this.uiActions.queryParameter(StoredValue.CONTACT_TYPE), values(ExternalContactType)) as ExternalContactType;
-    this.summaryFilter = this.uiActions.queryValueForAlias(this.uiActions.queryParameter(StoredValue.FILTER), values(VolunteerSummaryFilter)) as VolunteerSummaryFilter;
-    const sortAlias = this.uiActions.queryParameter(StoredValue.SORT);
-    const descending = this.uiActions.queryParameter(StoredValue.SORT_ORDER) === SortDirection.DESC;
+    this.view = this.queryEnumValue(StoredValue.TAB, values(VolunteerWorkspaceView)) || VolunteerWorkspaceView.PARISHES;
+    this.searchText = this.uiActions.queryValue(StoredValue.SEARCH, QUERY_SPECS[StoredValue.SEARCH]) ?? "";
+    this.groupFilter = this.groupCodeFor(this.uiActions.queryValue(StoredValue.GROUP, QUERY_SPECS[StoredValue.GROUP]));
+    this.roleFilter = this.queryEnumValue(StoredValue.ROLE, values(VolunteerRoleType));
+    this.statusFilter = this.queryEnumValue(StoredValue.STATUS, values(VolunteerAssignmentStatusFilter));
+    this.coverageFilter = this.queryEnumValue(StoredValue.COVERAGE, values(VolunteerAssignmentCoverage));
+    this.contactTypeFilter = this.queryEnumValue(StoredValue.CONTACT_TYPE, values(ExternalContactType));
+    this.summaryFilter = this.queryEnumValue(StoredValue.FILTER, values(VolunteerSummaryFilter));
+    const sortParam = this.uiActions.queryValue(StoredValue.SORT, QUERY_SPECS[StoredValue.SORT]);
+    const descending = sortDirectionFromParam(this.uiActions.queryValue(StoredValue.SORT_ORDER, QUERY_SPECS[StoredValue.SORT_ORDER]), ASCENDING) === DESCENDING;
     if (this.view === VolunteerWorkspaceView.VOLUNTEERS) {
-      this.supporterSortField = this.uiActions.queryValueForAlias(sortAlias, values(VolunteerSupporterSortField)) || VolunteerSupporterSortField.DISPLAY_NAME;
+      this.supporterSortField = this.sortFieldFrom(sortParam, values(VolunteerSupporterSortField), VolunteerSupporterSortField.DISPLAY_NAME);
       this.supporterSortDirection = descending ? DESCENDING : ASCENDING;
     } else if (this.view === VolunteerWorkspaceView.CONTACTS) {
-      this.contactSortField = this.uiActions.queryValueForAlias(sortAlias, values(ExternalContactSortField)) || ExternalContactSortField.DISPLAY_NAME;
+      this.contactSortField = this.sortFieldFrom(sortParam, values(ExternalContactSortField), ExternalContactSortField.DISPLAY_NAME);
       this.contactSortDirection = descending ? DESCENDING : ASCENDING;
     } else if (this.view === VolunteerWorkspaceView.REPORTS) {
-      this.reportType = this.uiActions.queryValueForAlias(this.uiActions.queryParameter(StoredValue.REPORT), values(VolunteerReportType)) as VolunteerReportType || VolunteerReportType.VACANCIES;
-      this.reportSortField = sortAlias;
+      this.reportType = this.queryEnumValue(StoredValue.REPORT, values(VolunteerReportType)) || VolunteerReportType.VACANCIES;
+      this.reportSortField = sortParam ? valueForKebab(sortParam, this.report.columns.map(column => column.key)) ?? sortParam : null;
       this.reportSortDirection = descending ? DESCENDING : ASCENDING;
     } else {
-      this.parishSortField = this.uiActions.queryValueForAlias(sortAlias, values(VolunteerParishSortField)) || VolunteerParishSortField.PARISH_NAME;
+      this.parishSortField = this.sortFieldFrom(sortParam, values(VolunteerParishSortField), VolunteerParishSortField.PARISH_NAME);
       this.parishSortDirection = descending ? DESCENDING : ASCENDING;
     }
   }

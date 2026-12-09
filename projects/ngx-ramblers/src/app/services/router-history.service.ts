@@ -1,6 +1,6 @@
 import { inject, Injectable } from "@angular/core";
 import { NavigationEnd, Params, Router } from "@angular/router";
-import { first, isArray, isString } from "es-toolkit/compat";
+import { first, isArray, isEmpty, isString } from "es-toolkit/compat";
 import { NgxLoggerLevel } from "ngx-logger";
 import { filter } from "rxjs/operators";
 import { Logger, LoggerFactory } from "./logger-factory.service";
@@ -123,12 +123,9 @@ export class RouterHistoryService {
     if (!lastPage) {
       return;
     }
-    const queryIndex = lastPage.indexOf("?");
-    const path = queryIndex >= 0 ? lastPage.substring(0, queryIndex) : lastPage;
-    const queryString = queryIndex >= 0 ? lastPage.substring(queryIndex + 1) : "";
-    const queryParams: Params | undefined = queryString
-      ? Object.fromEntries(new URLSearchParams(queryString))
-      : undefined;
+    const path = first(lastPage.split(/[?#]/));
+    const parsedQueryParams = this.router.parseUrl(lastPage).queryParams;
+    const queryParams: Params | undefined = isEmpty(parsedQueryParams) ? undefined : parsedQueryParams;
     if (unconditionally) {
       this.urlService.navigateUnconditionallyTo([path], queryParams);
     } else {

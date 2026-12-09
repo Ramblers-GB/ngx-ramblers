@@ -1,4 +1,5 @@
-import { followRouteLink, followRouteQuery } from "../../functions/route-follow-link";
+import { followRouteLink, followRouteQuery, ROUTE_FOLLOW_QUERY_SPECS } from "../../functions/route-follow-link";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_ID, QUERY_NUMBER, QUERY_TEXT, queryEnum, QueryParamSpecs, queryValueFrom } from "../../functions/query-params";
 import { coordinateValue } from "../../functions/locate";
 import { CompassCalibrationHelpComponent } from "../../shared/components/compass-calibration-help";
 import { RouteNearbyService } from "../../services/maps/route-nearby.service";
@@ -13,7 +14,7 @@ import { generateUid } from "../../functions/numbers";
 import { deviceCanRecordRoutes } from "../../functions/route-recording-device";
 import { Component, ElementRef, inject, Input, NgZone, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { coerceBooleanProperty } from "@angular/cdk/coercion";
-import { ActivatedRoute, Router, RouterLink } from "@angular/router";
+import { ActivatedRoute, ParamMap, Params, Router, RouterLink } from "@angular/router";
 import { NgTemplateOutlet } from "@angular/common";
 import { NgSelectModule } from "@ng-select/ng-select";
 import { FormsModule } from "@angular/forms";
@@ -92,6 +93,23 @@ import { StringUtilsService } from "../../services/string-utils.service";
 import { ScrollPositionService } from "../../services/scroll-position.service";
 
 const MAP_LIST_BATCH_SIZE = 20;
+
+const MAPS_LIBRARY_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.APP_SETTINGS]: QUERY_BOOLEAN,
+  [StoredValue.CREATOR]: QUERY_ID,
+  [StoredValue.FAVOURITES]: QUERY_BOOLEAN,
+  [StoredValue.NEARBY]: QUERY_BOOLEAN,
+  [StoredValue.NEARBY_MILES]: QUERY_NUMBER,
+  [StoredValue.NEARBY_PLACE]: QUERY_TEXT,
+  [StoredValue.PROXIMITY_LAT]: QUERY_NUMBER,
+  [StoredValue.PROXIMITY_LNG]: QUERY_NUMBER,
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.TAB]: queryEnum(AppHomeView)
+};
+
+function mapsLibraryQueryValue(params: ParamMap, key: StoredValue): string | null {
+  return queryValueFrom(params, key, MAPS_LIBRARY_QUERY_SPECS[key]);
+}
 
 @Component({
   selector: "app-home, app-maps-library",
@@ -828,7 +846,7 @@ export class MapsLibraryComponent implements OnInit, OnDestroy {
       this.customising = false;
       requestAnimationFrame(() => scroller?.scrollTo({top: this.browseScrollTop, behavior: "auto"}));
     }
-    void this.uiActions.updateQueryParameter(StoredValue.APP_SETTINGS, this.customising ? true : null);
+    void this.uiActions.updateQueryValues({[StoredValue.APP_SETTINGS]: this.customising ? true : null}, MAPS_LIBRARY_QUERY_SPECS);
   }
 
   siteDirectoryLoadFailed(message: string): void {
@@ -933,21 +951,22 @@ export class MapsLibraryComponent implements OnInit, OnDestroy {
     this.previewHeight = Number(this.uiActions.initialValueFor(StoredValue.OS_MAPS_ROUTE_PREVIEW_HEIGHT)) || this.defaultPreviewHeight;
     void this.listPreferences.refresh();
     this.subscriptions.push(this.activatedRoute.queryParamMap.subscribe(params => {
-      this.customising = params.get(StoredValue.APP_SETTINGS) === "true";
-      this.view = this.embeddedLibrary || params.get(StoredValue.TAB) === AppHomeView.MAPS
+      this.customising = queryValueFrom(params, StoredValue.APP_SETTINGS, MAPS_LIBRARY_QUERY_SPECS[StoredValue.APP_SETTINGS]) === "true";
+      this.view = this.embeddedLibrary || queryValueFrom(params, StoredValue.TAB, MAPS_LIBRARY_QUERY_SPECS[StoredValue.TAB]) === AppHomeView.MAPS
         ? AppHomeView.MAPS
         : AppHomeView.UPCOMING;
     }));
-    this.creator = this.activatedRoute.snapshot.queryParamMap.get(StoredValue.CREATOR) || "";
-    this.favouritesOnly = this.activatedRoute.snapshot.queryParamMap.get(StoredValue.FAVOURITES) === "true";
-    this.routeSearch = this.activatedRoute.snapshot.queryParamMap.get(StoredValue.SEARCH) || "";
-    this.nearbyOnly = this.activatedRoute.snapshot.queryParamMap.get(StoredValue.NEARBY) === "true";
-    this.nearbyPlaceName = this.activatedRoute.snapshot.queryParamMap.get(StoredValue.NEARBY_PLACE);
-    const storedMiles = Number(this.activatedRoute.snapshot.queryParamMap.get(StoredValue.NEARBY_MILES));
+    const query = this.activatedRoute.snapshot.queryParamMap;
+    this.creator = mapsLibraryQueryValue(query, StoredValue.CREATOR) || "";
+    this.favouritesOnly = mapsLibraryQueryValue(query, StoredValue.FAVOURITES) === "true";
+    this.routeSearch = mapsLibraryQueryValue(query, StoredValue.SEARCH) || "";
+    this.nearbyOnly = mapsLibraryQueryValue(query, StoredValue.NEARBY) === "true";
+    this.nearbyPlaceName = mapsLibraryQueryValue(query, StoredValue.NEARBY_PLACE);
+    const storedMiles = Number(mapsLibraryQueryValue(query, StoredValue.NEARBY_MILES));
     this.nearbyMiles = storedMiles > 0 ? storedMiles : APP_NEARBY_MILES;
     this.nearbyRange = {min: 1, max: this.nearbyMiles, unit: DistanceUnit.MILES};
-    const searchedLat = coordinateValue(this.activatedRoute.snapshot.queryParamMap.get(StoredValue.PROXIMITY_LAT));
-    const searchedLng = coordinateValue(this.activatedRoute.snapshot.queryParamMap.get(StoredValue.PROXIMITY_LNG));
+    const searchedLat = coordinateValue(mapsLibraryQueryValue(query, StoredValue.PROXIMITY_LAT));
+    const searchedLng = coordinateValue(mapsLibraryQueryValue(query, StoredValue.PROXIMITY_LNG));
     if (searchedLat !== null && searchedLng !== null) {
       this.here = {latitude: searchedLat, longitude: searchedLng};
     } else if (this.nearbyOnly) {
@@ -1076,7 +1095,7 @@ export class MapsLibraryComponent implements OnInit, OnDestroy {
         this.importError = "You do not have permission to record routes.";
       } else {
         void this.followService.requestCompassPermission().catch(error => this.logger.info("Compass permission was not granted", error));
-        const queryParams = this.activeSession ? this.routeQuery(this.activeSession) : {[StoredValue.RECORD_ROUTE]: generateUid()};
+        const queryParams = this.activeSession ? this.routeQuery(this.activeSession) : encodedQueryParams({[StoredValue.RECORD_ROUTE]: generateUid()}, ROUTE_FOLLOW_QUERY_SPECS);
         void this.router.navigate(["/app/route"], {queryParams});
       }
     });
@@ -1101,7 +1120,7 @@ export class MapsLibraryComponent implements OnInit, OnDestroy {
 
   chooseView(view: AppHomeView): void {
     this.view = view;
-    void this.uiActions.updateQueryParameter(StoredValue.TAB, view === AppHomeView.UPCOMING ? null : view);
+    void this.uiActions.updateQueryValues({[StoredValue.TAB]: view === AppHomeView.UPCOMING ? null : view}, MAPS_LIBRARY_QUERY_SPECS);
   }
 
   showHiddenMaps(): void {
@@ -1154,7 +1173,7 @@ export class MapsLibraryComponent implements OnInit, OnDestroy {
 
   chooseCreator(value: string): void {
     this.creator = value;
-    void this.uiActions.updateQueryParameter(StoredValue.CREATOR, value || null);
+    void this.uiActions.updateQueryValues({[StoredValue.CREATOR]: value || null}, MAPS_LIBRARY_QUERY_SPECS);
   }
 
   visibleRoutes(): RouteFollowSummary[] {
@@ -1238,12 +1257,12 @@ export class MapsLibraryComponent implements OnInit, OnDestroy {
 
   onRouteSearch(value: string): void {
     this.routeSearch = value;
-    void this.uiActions.updateQueryParameter(StoredValue.SEARCH, value.trim() ? value : null);
+    void this.uiActions.updateQueryValues({[StoredValue.SEARCH]: value.trim() ? value : null}, MAPS_LIBRARY_QUERY_SPECS);
   }
 
   onNearbyRange(range: DistanceRange): void {
     this.onNearbyRangeInput(range);
-    void this.uiActions.updateQueryParameter(StoredValue.NEARBY_MILES, this.nearbyMiles);
+    void this.uiActions.updateQueryValues({[StoredValue.NEARBY_MILES]: this.nearbyMiles}, MAPS_LIBRARY_QUERY_SPECS);
   }
 
   onNearbyRangeInput(range: DistanceRange): void {
@@ -1253,7 +1272,7 @@ export class MapsLibraryComponent implements OnInit, OnDestroy {
 
   chooseFavourites(): void {
     this.favouritesOnly = !this.favouritesOnly;
-    void this.uiActions.updateQueryParameter(StoredValue.FAVOURITES, this.favouritesOnly ? "true" : null);
+    void this.uiActions.updateQueryValues({[StoredValue.FAVOURITES]: this.favouritesOnly ? true : null}, MAPS_LIBRARY_QUERY_SPECS);
   }
 
   async chooseNearby(): Promise<void> {
@@ -1261,18 +1280,12 @@ export class MapsLibraryComponent implements OnInit, OnDestroy {
       this.nearbyOnly = false;
       this.nearbyPlaceName = null;
       this.locationError = null;
-      void this.uiActions.updateQueryParameter(StoredValue.NEARBY, null);
-      void this.uiActions.updateQueryParameter(StoredValue.NEARBY_PLACE, null);
-      void this.uiActions.updateQueryParameter(StoredValue.PROXIMITY_LAT, null);
-      void this.uiActions.updateQueryParameter(StoredValue.PROXIMITY_LNG, null);
+      this.updateNearbyQuery(false, null, null, null);
     } else {
       this.nearbyOnly = true;
       this.nearbyPlaceName = null;
       this.locationError = null;
-      void this.uiActions.updateQueryParameter(StoredValue.NEARBY, "true");
-      void this.uiActions.updateQueryParameter(StoredValue.NEARBY_PLACE, null);
-      void this.uiActions.updateQueryParameter(StoredValue.PROXIMITY_LAT, null);
-      void this.uiActions.updateQueryParameter(StoredValue.PROXIMITY_LNG, null);
+      this.updateNearbyQuery(true, null, null, null);
       await this.refreshLocation();
     }
   }
@@ -1285,30 +1298,33 @@ export class MapsLibraryComponent implements OnInit, OnDestroy {
       this.nearbyPlaceName = venue?.name || venue?.enteredName || null;
       this.nearbyOnly = true;
       this.locationError = null;
-      void this.uiActions.updateQueryParameter(StoredValue.NEARBY, "true");
-      void this.uiActions.updateQueryParameter(StoredValue.NEARBY_PLACE, this.nearbyPlaceName);
-      void this.uiActions.updateQueryParameter(StoredValue.PROXIMITY_LAT, String(latitude));
-      void this.uiActions.updateQueryParameter(StoredValue.PROXIMITY_LNG, String(longitude));
+      this.updateNearbyQuery(true, this.nearbyPlaceName, latitude, longitude);
     } else if (!venue) {
       this.nearbyPlaceName = null;
       this.nearbyOnly = false;
-      void this.uiActions.updateQueryParameter(StoredValue.NEARBY, null);
-      void this.uiActions.updateQueryParameter(StoredValue.NEARBY_PLACE, null);
-      void this.uiActions.updateQueryParameter(StoredValue.PROXIMITY_LAT, null);
-      void this.uiActions.updateQueryParameter(StoredValue.PROXIMITY_LNG, null);
+      this.updateNearbyQuery(false, null, null, null);
     }
   }
 
 
+  private updateNearbyQuery(nearby: boolean, placeName: string | null, latitude: number | null, longitude: number | null): void {
+    void this.uiActions.updateQueryValues({
+      [StoredValue.NEARBY]: nearby ? true : null,
+      [StoredValue.NEARBY_PLACE]: placeName,
+      [StoredValue.PROXIMITY_LAT]: latitude,
+      [StoredValue.PROXIMITY_LNG]: longitude
+    }, MAPS_LIBRARY_QUERY_SPECS);
+  }
+
   private openPlotMap(latitude: number | null, longitude: number | null, placeName: string | null): void {
     this.display.rememberFollowReturnUrl();
     void this.router.navigate(["/", AppPath.ROOT, AppPath.ROUTE], {
-      queryParams: {
-        [StoredValue.PLOT_ROUTE]: "true",
-        [StoredValue.LAT]: latitude !== null ? String(latitude) : null,
-        [StoredValue.LON]: longitude !== null ? String(longitude) : null,
+      queryParams: encodedQueryParams({
+        [StoredValue.PLOT_ROUTE]: true,
+        [StoredValue.LAT]: latitude,
+        [StoredValue.LON]: longitude,
         [StoredValue.NEARBY_PLACE]: placeName
-      }
+      }, ROUTE_FOLLOW_QUERY_SPECS)
     });
   }
 
@@ -1400,7 +1416,7 @@ export class MapsLibraryComponent implements OnInit, OnDestroy {
   }
 
   editQuery(route: RouteFollowSummary): Record<string, string> {
-    return {...this.routeQuery(route), [StoredValue.EDIT_ROUTE]: "true"};
+    return {...this.routeQuery(route), ...encodedQueryParams({[StoredValue.EDIT_ROUTE]: true}, ROUTE_FOLLOW_QUERY_SPECS)};
   }
 
   walkReferenceLink(walk: {id: string; slug?: string}): string[] {
@@ -1479,9 +1495,9 @@ export class MapsLibraryComponent implements OnInit, OnDestroy {
     return this.display.walkDetailsComplete(walk) && this.display.allowEdits(walk) && this.payloadService.walkHasStart(walk);
   }
 
-  walkQuery(walk: ExtendedGroupEvent): Record<string, string> {
+  walkQuery(walk: ExtendedGroupEvent): Params {
     const slug = this.display.walkSlug(walk);
-    return slug ? {[StoredValue.WALK_ID]: slug} : {};
+    return slug ? encodedQueryParams({[StoredValue.WALK_ID]: slug}, ROUTE_FOLLOW_QUERY_SPECS) : {};
   }
 
   walkDetailsLink(walk: ExtendedGroupEvent): string[] {

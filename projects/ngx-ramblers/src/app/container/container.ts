@@ -28,6 +28,11 @@ import { StoredValue } from "../models/ui-actions.model";
 import { AppPath, walkingAppName } from "../models/route-follow.model";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Logger, LoggerFactory } from "../services/logger-factory.service";
+import { QUERY_BOOLEAN, QueryParamSpecs, queryValueFrom } from "../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ALBUM_WORKFLOW]: QUERY_BOOLEAN
+};
 
 @Component({
     selector: "app-root",
@@ -121,7 +126,7 @@ export class ContainerComponent implements OnInit, OnDestroy {
   }
 
   private albumWorkflowActive(): boolean {
-    return this.router.parseUrl(this.router.url).queryParams[StoredValue.ALBUM_WORKFLOW] === "1";
+    return queryValueFrom(this.router.parseUrl(this.router.url).queryParams, StoredValue.ALBUM_WORKFLOW, QUERY_SPECS[StoredValue.ALBUM_WORKFLOW]) === "true";
   }
 
   protected navigateFloating(): void {

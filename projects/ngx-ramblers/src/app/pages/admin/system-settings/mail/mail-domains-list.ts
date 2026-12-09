@@ -21,8 +21,9 @@ import {
 import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
 import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
 import { SortableTableAlignment, SortableTableColumn, SortableTableSortState } from "../../../../modules/common/sortable-table/sortable-table.model";
-import { SortDirection } from "../../../../models/sort.model";
-import { ASCENDING, DESCENDING } from "../../../../models/table-filtering.model";
+import { ASCENDING } from "../../../../models/table-filtering.model";
+import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../../functions/sort-direction";
 import { StoredValue } from "../../../../models/ui-actions.model";
 import { StringUtilsService } from "../../../../services/string-utils.service";
 import {
@@ -299,11 +300,15 @@ export class MailDomainsListComponent implements OnInit, OnDestroy {
     {key: "detail", label: "Expected / Current"},
     {key: "status", label: "Status", sortKey: "ok", align: SortableTableAlignment.CENTER}
   ];
+  private readonly querySpecs: QueryParamSpecs = {
+    [StoredValue.MAIL_AUTH_SORT]: queryEnum(this.authColumns.map(column => column.sortKey).filter(Boolean)),
+    [StoredValue.MAIL_AUTH_SORT_ORDER]: QUERY_KEBAB
+  };
 
   constructor() {
-    const params = this.activatedRoute.snapshot.queryParams;
-    this.authSortKey = params[StoredValue.MAIL_AUTH_SORT] || "type";
-    this.authSortDirection = params[StoredValue.MAIL_AUTH_SORT_ORDER] === SortDirection.DESC ? DESCENDING : ASCENDING;
+    const params = this.activatedRoute.snapshot.queryParamMap;
+    this.authSortKey = queryValueFrom(params, StoredValue.MAIL_AUTH_SORT, this.querySpecs[StoredValue.MAIL_AUTH_SORT]) || "type";
+    this.authSortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.MAIL_AUTH_SORT_ORDER, this.querySpecs[StoredValue.MAIL_AUTH_SORT_ORDER]), ASCENDING);
   }
 
   async ngOnInit() {
@@ -521,10 +526,10 @@ export class MailDomainsListComponent implements OnInit, OnDestroy {
     this.authSortDirection = sortState.direction;
     this.router.navigate([], {
       relativeTo: this.activatedRoute,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.MAIL_AUTH_SORT]: this.authSortKey,
-        [StoredValue.MAIL_AUTH_SORT_ORDER]: this.authSortDirection === DESCENDING ? SortDirection.DESC : SortDirection.ASC
-      },
+        [StoredValue.MAIL_AUTH_SORT_ORDER]: sortDirectionParam(this.authSortDirection)
+      }, this.querySpecs),
       queryParamsHandling: "merge"
     });
   }

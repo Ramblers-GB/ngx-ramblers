@@ -27,6 +27,11 @@ import { LazyLoadDirective } from "../../notifications/common/lazy-load.directiv
 import { LazyLoadingMetadataService } from "../../services/lazy-loading-metadata.service";
 import { CarouselStoryNavigatorComponent } from "../../carousel/view/carousel-story-navigator/carousel-story-navigator.component";
 import { dayKey, spacedTimelineLabels, timelineIndexFromQuery, timelineSlides, timelineStartIndex, timelineTicks, TimelineTick, visibleTimelineTicks, wheelScrubsFilm } from "./timeline-film";
+import { QUERY_NUMBER, QueryParamSpecs } from "../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TIMELINE]: QUERY_NUMBER
+};
 
 @Component({
   selector: "app-album-timeline",
@@ -492,7 +497,7 @@ export class AlbumTimelineComponent implements AfterViewInit, OnChanges, OnDestr
     this.current = Math.max(0, Math.min(this.slides.length - 1, this.current));
     if (resetToStart) {
       this.current = this.startIndex();
-    } else if (this.uiActions.queryParameter(StoredValue.TIMELINE, this.index)) {
+    } else if (this.uiActions.queryValue(StoredValue.TIMELINE, QUERY_SPECS[StoredValue.TIMELINE], this.index)) {
       this.applyUrlIndex();
     } else if (!this.hasUserMoved) {
       this.current = this.startIndex();
@@ -543,7 +548,7 @@ export class AlbumTimelineComponent implements AfterViewInit, OnChanges, OnDestr
   }
 
   private applyUrlIndex(): void {
-    const fromUrl = timelineIndexFromQuery(this.uiActions.queryParameter(StoredValue.TIMELINE, this.index), this.slides.length);
+    const fromUrl = timelineIndexFromQuery(this.uiActions.queryValue(StoredValue.TIMELINE, QUERY_SPECS[StoredValue.TIMELINE], this.index), this.slides.length);
     if (fromUrl !== null) {
       this.current = fromUrl;
     }
@@ -551,7 +556,7 @@ export class AlbumTimelineComponent implements AfterViewInit, OnChanges, OnDestr
 
   private syncUrl(): void {
     if (!this.preview && this.slides.length) {
-      this.uiActions.updateQueryParameter(StoredValue.TIMELINE, this.current + 1, true, this.index);
+      this.uiActions.updateQueryValues({[StoredValue.TIMELINE]: this.current + 1}, QUERY_SPECS, true, this.index);
     }
   }
 

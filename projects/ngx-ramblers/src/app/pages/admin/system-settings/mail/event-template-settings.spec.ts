@@ -46,10 +46,8 @@ describe("existing event format settings", () => {
     TestBed.configureTestingModule({imports: [EventTemplateSettingsComponent, LoggerTestingModule],
       providers: [provideRouter([]), {provide: EventTemplateService, useValue: templates},
         {provide: UiActionsService, useValue: {
-          queryParameter: (key: StoredValue) => key === StoredValue.EVENT_FORMAT && formatParam ? formatParam : null,
-          updateQueryParameter: vi.fn().mockResolvedValue(true),
-          queryValueAliasFor: (value: string) => value,
-          queryValueForAlias: (alias: string | null, allowed: string[]) => alias ? allowed.find(value => value === alias) || null : null
+          queryValue: (key: StoredValue) => key === StoredValue.EVENT_FORMAT && formatParam ? formatParam : null,
+          updateQueryValues: vi.fn().mockResolvedValue(true)
         }}]});
     TestBed.overrideComponent(EventTemplateSettingsComponent, {remove: {imports: [TiptapMarkdownEditor, EventTemplatePreviewComponent]},
       add: {imports: [EditorStub, PreviewStub]}});

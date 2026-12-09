@@ -2,7 +2,6 @@ import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { faCheck, faSearch, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { isArray } from "es-toolkit/compat";
 import { sortBy } from "es-toolkit/compat";
-import { toPairs } from "es-toolkit/compat";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subject, Subscription } from "rxjs";
 import { debounceTime, distinctUntilChanged } from "rxjs/operators";
@@ -29,13 +28,22 @@ import { FormsModule } from "@angular/forms";
 import { DatePicker } from "../../../date-and-time/date-picker";
 import { DisplayDateAndTimePipe } from "../../../pipes/display-date-and-time.pipe";
 import { FullNameWithAliasPipe } from "../../../pipes/full-name-with-alias.pipe";
+import { QUERY_KEBAB, queryEnum, QueryParamSpecs } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
+import { SortDirection } from "../../../models/sort.model";
 
-const SORT_FIELD_FOR_ALIAS: Record<string, string> = {
-  "login-time": "loginTime",
-  "user-name": "userName",
-  member: "member",
+const SORT_FIELDS = ["loginTime", "userName", "member", "loginResponse.memberLoggedIn", "loginResponse.alertMessage"];
+
+const LEGACY_SORT_FIELD_FOR_ALIAS: Record<string, string> = {
   "login-successful": "loginResponse.memberLoggedIn",
   "login-response": "loginResponse.alertMessage"
+};
+
+const LEGACY_ASCENDING = "ascending";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.SORT]: queryEnum(SORT_FIELDS),
+  [StoredValue.SORT_ORDER]: QUERY_KEBAB
 };
 
 @Component({
@@ -77,10 +85,10 @@ export class MemberLoginAuditComponent implements OnInit, OnDestroy {
     this.subscriptions.push(this.searchChangeObservable.pipe(debounceTime(250))
       .pipe(distinctUntilChanged())
       .subscribe(searchTerm => this.applyFilterToAudits(searchTerm)));
-    const requestedSortAlias = this.uiActions.queryParameter(StoredValue.SORT);
-    const requestedSortField = (requestedSortAlias && SORT_FIELD_FOR_ALIAS[requestedSortAlias]) || "loginTime";
-    const requestedSortDirection = this.uiActions.queryParameter(StoredValue.SORT_ORDER);
-    const reverseSort = requestedSortDirection ? requestedSortDirection !== "ascending" : true;
+    const requestedSort = this.uiActions.queryValue(StoredValue.SORT, QUERY_SPECS[StoredValue.SORT]);
+    const requestedSortField = LEGACY_SORT_FIELD_FOR_ALIAS[requestedSort] || (SORT_FIELDS.includes(requestedSort) ? requestedSort : "loginTime");
+    const requestedSortDirection = this.uiActions.queryValue(StoredValue.SORT_ORDER, QUERY_SPECS[StoredValue.SORT_ORDER]);
+    const reverseSort = sortDirectionFromParam(requestedSortDirection === LEGACY_ASCENDING ? SortDirection.ASC : requestedSortDirection, DESCENDING) === DESCENDING;
     this.auditFilter = {
       sortField: requestedSortField,
       sortFunction: requestedSortField === "memberName" ? MEMBER_SORT : requestedSortField,
@@ -161,15 +169,11 @@ export class MemberLoginAuditComponent implements OnInit, OnDestroy {
     filterSource.reverseSort = !filterSource.reverseSort;
     filterSource.sortDirection = filterSource.reverseSort ? DESCENDING : ASCENDING;
     this.logger.debug("sorting by field", field, "new value of filterSource", filterSource);
-    this.uiActions.updateQueryParameters({
-      [StoredValue.SORT]: this.sortAliasFor(filterSource.sortField),
-      [StoredValue.SORT_ORDER]: filterSource.reverseSort ? "descending" : "ascending"
-    });
+    this.uiActions.updateQueryValues({
+      [StoredValue.SORT]: filterSource.sortField,
+      [StoredValue.SORT_ORDER]: sortDirectionParam(filterSource.sortDirection)
+    }, QUERY_SPECS);
     this.applyFilterToAudits();
-  }
-
-  private sortAliasFor(sortField: string): string {
-    return toPairs(SORT_FIELD_FOR_ALIAS).find(([, field]) => field === sortField)?.[0] || sortField;
   }
 
   sortMembersUploadedBy(field) {

@@ -1,7 +1,7 @@
 import { ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from "@angular/core";
-import { ActivatedRoute, Router } from "@angular/router";
+import { ActivatedRoute, Params, Router } from "@angular/router";
 import { faCheckCircle, faEnvelope, faExclamationCircle, faRemove } from "@fortawesome/free-solid-svg-icons";
-import { isString, values } from "es-toolkit/compat";
+import { isString, keys, values } from "es-toolkit/compat";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subscription } from "rxjs";
 import { AlertTarget } from "../../../models/alert-target.model";
@@ -54,14 +54,16 @@ import { ApiResponse } from "../../../models/api-response.model";
 import { WebSocketClientService } from "../../../services/websockets/websocket-client.service";
 import { StatusIconComponent } from "../../admin/status-icon";
 import { UploadSessionSelectorComponent } from "../../../modules/common/upload-session-selector/upload-session-selector";
-import { uploadSessionTime, uploadSessionUrlParam } from "../../../functions/upload-session";
+import { uploadSessionParamFrom, uploadSessionTime, uploadSessionUrlParam } from "../../../functions/upload-session";
+import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
 import { ExtendedGroupEvent, InputSource } from "../../../models/group-event.model";
 import { DistanceValidationService } from "../../../services/walks/distance-validation.service";
 import { EventDatesAndTimesPipe } from "../../../pipes/event-times-and-dates.pipe";
 import { ServerDownloadStatusService } from "../../../services/walks/download-status.service";
 import { BroadcastService } from "../../../services/broadcast-service";
 import { NamedEvent, NamedEventType } from "../../../models/broadcast.model";
-import { StoredValue, StoredValueQueryParameters } from "../../../models/ui-actions.model";
+import { StoredValue } from "../../../models/ui-actions.model";
 import { SortDirection } from "../../../models/sort.model";
 import { JointLeaderNamesPipe } from "../../../pipes/joint-leader-names.pipe";
 import { SortableTableComponent } from "../../../modules/common/sortable-table/sortable-table.component";
@@ -75,6 +77,17 @@ const AUDIT_SORT_FIELD_MAPPING: Record<string, string> = {
   [StoredValue.DURATION]: "durationMs",
   [StoredValue.AUDIT_MESSAGE]: "message"
 };
+
+const WALK_EXPORT_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(WalkExportTab),
+  [StoredValue.SORT]: queryEnum(keys(AUDIT_SORT_FIELD_MAPPING)),
+  [StoredValue.SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.SESSION]: QUERY_KEBAB
+};
+
+function walkExportQueryValue(params: Params, key: StoredValue): string | null {
+  return queryValueFrom(params, key, WALK_EXPORT_QUERY_SPECS[key]);
+}
 
 @Component({
   selector: "app-walk-export",
@@ -497,19 +510,16 @@ export class WalkExport implements OnInit, OnDestroy {
     this.auditNotifier = this.notifierService.createAlertInstance(this.auditTarget);
 
     this.subscriptions.push(this.route.queryParams.subscribe(params => {
-      const tabParam = params[StoredValue.TAB];
-      if (tabParam && values(WalkExportTab).includes(tabParam)) {
+      const tabParam = walkExportQueryValue(params, StoredValue.TAB);
+      if (tabParam && values(WalkExportTab).includes(tabParam as WalkExportTab)) {
         this.activeTabId = tabParam as WalkExportTab;
       }
-      this.pendingSessionParam = params[StoredValue.SESSION];
-      const sortParam = params[StoredValue.SORT];
+      this.pendingSessionParam = uploadSessionParamFrom(walkExportQueryValue(params, StoredValue.SESSION));
+      const sortParam = walkExportQueryValue(params, StoredValue.SORT);
       if (sortParam && AUDIT_SORT_FIELD_MAPPING[sortParam]) {
         this.auditSortField = sortParam as StoredValue;
       }
-      const sortOrderParam = params[StoredValue.SORT_ORDER];
-      if (sortOrderParam === SortDirection.ASC || sortOrderParam === SortDirection.DESC) {
-        this.auditSortOrder = sortOrderParam as SortDirection;
-      }
+      this.auditSortOrder = sortDirectionParam(sortDirectionFromParam(walkExportQueryValue(params, StoredValue.SORT_ORDER), this.auditTableSortDirection));
     }));
     this.systemConfigService.events().subscribe(async (_unused: SystemConfig) => {
       if (this.display.walkPopulationWalksManager()) {
@@ -1177,14 +1187,12 @@ export class WalkExport implements OnInit, OnDestroy {
   }
 
   private updateUrl(): void {
-    const queryParams: StoredValueQueryParameters = {
+    const queryParams = encodedQueryParams({
       [StoredValue.TAB]: this.activeTabId,
       [StoredValue.SORT]: this.auditSortField,
-      [StoredValue.SORT_ORDER]: this.auditSortOrder
-    };
-    if (this.fileName?.fileName) {
-      queryParams[StoredValue.SESSION] = uploadSessionUrlParam(this.fileName.fileName, this.dateUtils);
-    }
+      [StoredValue.SORT_ORDER]: this.auditSortOrder,
+      ...(this.fileName?.fileName ? {[StoredValue.SESSION]: uploadSessionUrlParam(this.fileName.fileName, this.dateUtils)} : {})
+    }, WALK_EXPORT_QUERY_SPECS);
     this.logger.info("updateUrl:queryParams:", queryParams);
     this.router.navigate([], {
       relativeTo: this.route,

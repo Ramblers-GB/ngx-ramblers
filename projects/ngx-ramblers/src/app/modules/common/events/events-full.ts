@@ -51,13 +51,14 @@ import { quickSearchCriteria } from "../../../functions/walks/quick-search";
 import { UiActionsService } from "../../../services/ui-actions.service";
 import { WalksConfig } from "../../../models/walks-config.model";
 import { WalksConfigService } from "../../../services/system/walks-config.service";
-import { StoredValue, StoredValueQueryParameters } from "../../../models/ui-actions.model";
+import { StoredValue } from "../../../models/ui-actions.model";
 import { WalkSearch } from "../../../pages/walks/walk-search/walk-search";
 import { WalkCardListComponent } from "../../../pages/walks/walk-view/walk-card-list";
 import { WalksMapView } from "../../../pages/walks/walk-list/walks-map-view";
 import { WalkViewComponent } from "../../../pages/walks/walk-view/walk-view";
 import { EventTableView } from "./event-table-view";
 import {
+  ADVANCED_SEARCH_CRITERIA_FIELDS,
   AdvancedSearchCriteria,
   DateRangePresetLabel,
   DEFAULT_FILTER_PARAMETERS,
@@ -72,12 +73,16 @@ import { DataQueryOptions, FilterCriteria, SortOrder } from "../../../models/api
 import { MAP_VIEW_MAX_EVENTS, MAP_VIEW_SELECT } from "../../../models/map.model";
 import { buildAdvancedSearchCriteria } from "../../../functions/walks/advanced-search-criteria-builder";
 import {
-  advancedCriteriaQueryParams,
   advancedSearchCriteriaFromParams,
+  advancedSearchQuerySpecs,
+  EVENT_LIST_QUERY_SPECS,
+  eventListQueryValue,
+  searchTermFromQuery,
   advancedSearchSummary,
   hasAdvancedCriteria,
   savedCriteriaToAdvancedCriteria
 } from "../../../functions/walks/advanced-search";
+import { QUERY_DATE, QUERY_KEBAB, QueryParamValues, queryValueFrom } from "../../../functions/query-params";
 import { AuthService } from "../../../auth/auth.service";
 import { environment } from "../../../../environments/environment";
 
@@ -246,7 +251,7 @@ export class EventsFull implements OnInit, OnDestroy {
       this.logger.info("eventsData changed:", nextKey, "eventsInitialised:", this.eventsInitialised);
       this.applyEventsDataConfig();
       if (this.eventsInitialised) {
-        const pageFromUrl = this.route.snapshot.queryParamMap.get(this.stringUtils.kebabCase(StoredValue.PAGE));
+        const pageFromUrl = eventListQueryValue(this.route.snapshot.queryParamMap, StoredValue.PAGE);
         if (!pageFromUrl) {
           this.pageNumber = 1;
         }
@@ -292,16 +297,16 @@ export class EventsFull implements OnInit, OnDestroy {
     this.pageSize = 10;
     this.pageNumber = 1;
     this.subscriptions.push(this.route.queryParamMap.subscribe(params => {
-      const q = params.get(this.stringUtils.kebabCase(StoredValue.SEARCH));
-      const type = params.get(this.stringUtils.kebabCase(StoredValue.WALK_SELECT_TYPE));
-      const sort = params.get(this.stringUtils.kebabCase(StoredValue.WALK_SORT_ASC));
-      const view = params.get(this.stringUtils.kebabCase(StoredValue.WALK_LIST_VIEW));
-      const page = params.get(this.stringUtils.kebabCase(StoredValue.PAGE));
-      const advancedSearch = params.get(this.stringUtils.kebabCase(StoredValue.ADVANCED_SEARCH));
-      const dateRangePreset = params.get(this.stringUtils.kebabCase(StoredValue.DATE_RANGE_PRESET));
-      const calendarDate = params.get(this.stringUtils.kebabCase(StoredValue.CALENDAR_DATE));
-      const calendarView = params.get(this.stringUtils.kebabCase(StoredValue.CALENDAR_VIEW));
-      const calendarColour = params.get(this.stringUtils.kebabCase(StoredValue.CALENDAR_COLOUR_BY));
+      const q = searchTermFromQuery(params, this.filterParameters.quickSearch);
+      const type = eventListQueryValue(params, StoredValue.WALK_SELECT_TYPE);
+      const sort = eventListQueryValue(params, StoredValue.WALK_SORT_ASC);
+      const view = eventListQueryValue(params, StoredValue.WALK_LIST_VIEW);
+      const page = eventListQueryValue(params, StoredValue.PAGE);
+      const advancedSearch = eventListQueryValue(params, StoredValue.ADVANCED_SEARCH);
+      const dateRangePreset = eventListQueryValue(params, StoredValue.DATE_RANGE_PRESET);
+      const calendarDate = queryValueFrom(params, StoredValue.CALENDAR_DATE, QUERY_DATE);
+      const calendarView = queryValueFrom(params, StoredValue.CALENDAR_VIEW, QUERY_KEBAB);
+      const calendarColour = queryValueFrom(params, StoredValue.CALENDAR_COLOUR_BY, QUERY_KEBAB);
       const advancedCriteria = advancedSearchCriteriaFromParams(params, this.stringUtils);
       const hasQueryState = [q, type, sort, view, page, advancedSearch, dateRangePreset, calendarDate, calendarView, calendarColour].some(value => !isNull(value)) || !!advancedCriteria;
       this.queryParamsActive = hasQueryState;
@@ -312,7 +317,7 @@ export class EventsFull implements OnInit, OnDestroy {
           this.filterParameters.quickSearch = q;
         }
         if (type) {
-          this.filterParameters.selectType = type.replace(/-/g, "_").toUpperCase() as any;
+          this.filterParameters.selectType = type as FilterCriteria;
         }
         if (!isNull(sort)) {
           this.filterParameters.ascending = sort !== "false";
@@ -436,8 +441,8 @@ export class EventsFull implements OnInit, OnDestroy {
       this.pageNumber = 1;
       this.queryParamsActive = true;
       this.replaceQueryParams({
-        [this.stringUtils.kebabCase(StoredValue.PAGE)]: 1,
-        [this.stringUtils.kebabCase(StoredValue.SEARCH)]: this.filterParameters.quickSearch || null
+        [StoredValue.PAGE]: 1,
+        [StoredValue.SEARCH]: this.filterParameters.quickSearch || null
       });
     }
     this.performServerSideSearch();
@@ -613,7 +618,7 @@ export class EventsFull implements OnInit, OnDestroy {
           if (displayedWalks.length > 0 && this.pageNumber > pageCount) {
             this.pageNumber = pageCount;
             if (this.queryParamsActive) {
-              this.replaceQueryParams({[this.stringUtils.kebabCase(StoredValue.PAGE)]: this.pageNumber});
+              this.replaceQueryParams({[StoredValue.PAGE]: this.pageNumber});
             }
           }
           const startIndex = (this.pageNumber - 1) * this.pageSize;
@@ -624,7 +629,7 @@ export class EventsFull implements OnInit, OnDestroy {
           if (this.serverSideTotalItems > 0 && this.pageNumber > totalPages) {
             this.pageNumber = totalPages;
             if (this.queryParamsActive) {
-              this.replaceQueryParams({[this.stringUtils.kebabCase(StoredValue.PAGE)]: this.pageNumber});
+              this.replaceQueryParams({[StoredValue.PAGE]: this.pageNumber});
             }
             this.notify.clearBusy();
             await this.performServerSideSearch();
@@ -677,7 +682,7 @@ export class EventsFull implements OnInit, OnDestroy {
       if (totalItems > 0 && this.pageNumber > this.pageCount && this.pageCount > 0) {
         this.pageNumber = this.pageCount;
         if (this.queryParamsActive) {
-          this.replaceQueryParams({[this.stringUtils.kebabCase(StoredValue.PAGE)]: this.pageNumber});
+          this.replaceQueryParams({[StoredValue.PAGE]: this.pageNumber});
         }
       }
       this.pages = range(1, this.pageCount + 1);
@@ -702,8 +707,7 @@ export class EventsFull implements OnInit, OnDestroy {
   refreshEvents(_event?: any): void {
     this.advancedSearchCriteria = this.advancedSearchAllowed() ? this.storedAdvancedSearchCriteria : null;
     if (!this.advancedSearchAllowed() && this.queryParamsActive) {
-      const criteriaParams = advancedCriteriaQueryParams(null, this.stringUtils, this.dateUtils);
-      this.replaceQueryParams(criteriaParams);
+      void this.uiActionsService.updateQueryValues(ADVANCED_SEARCH_CRITERIA_FIELDS.reduce((values, field) => ({...values, [field.storedValue]: null}), {} as QueryParamValues), advancedSearchQuerySpecs());
     }
     this.performServerSideSearch();
   }
@@ -716,7 +720,7 @@ export class EventsFull implements OnInit, OnDestroy {
     this.pageNumber = pageNumber;
     this.queryParamsActive = true;
     this.performServerSideSearch();
-    this.replaceQueryParams({[this.stringUtils.kebabCase(StoredValue.PAGE)]: pageNumber});
+    this.replaceQueryParams({[StoredValue.PAGE]: pageNumber});
   }
 
   onMapSelect(displayedWalk: DisplayedWalk) {
@@ -772,9 +776,9 @@ export class EventsFull implements OnInit, OnDestroy {
     };
   }
 
-  private replaceQueryParams(params: Record<string, string | number | null>) {
-    this.logger.info("replaceQueryParams called with:", params, "queryParamsActive:", this.queryParamsActive);
-    void this.uiActionsService.updateQueryParameters(params as StoredValueQueryParameters);
+  private replaceQueryParams(values: QueryParamValues) {
+    this.logger.info("replaceQueryParams called with:", values, "queryParamsActive:", this.queryParamsActive);
+    void this.uiActionsService.updateQueryValues(values, EVENT_LIST_QUERY_SPECS);
   }
 
   private resetQueryDrivenState() {

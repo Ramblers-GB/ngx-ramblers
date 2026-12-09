@@ -13,9 +13,16 @@ import { PageContentActionsService } from "../../../services/page-content-action
 import { ActivatedRoute, Router } from "@angular/router";
 import { UiActionsService } from "../../../services/ui-actions.service";
 import { StoredValue } from "../../../models/ui-actions.model";
-import { toPairs, isNull, isUndefined } from "es-toolkit/compat";
+import { isNull } from "es-toolkit/compat";
+import { encodedQueryParams, QUERY_TEXT, queryEnum, QueryParamSpecs, QueryParamValues, queryValueFrom } from "../../../functions/query-params";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faCircleExclamation, faSpinner } from "@fortawesome/free-solid-svg-icons";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.VIEW_MODE]: queryEnum(ContentTemplateType),
+  [StoredValue.CONTENT_TEMPLATE_VIEW]: queryEnum(ContentTemplateType),
+  [StoredValue.SEARCH]: QUERY_TEXT
+};
 
 const FRAGMENT_ROW_FIELDS = ["rows.fragment", "rows.columns.rows.fragment", "rows.columns.rows.columns.rows.fragment"];
 
@@ -181,14 +188,14 @@ export class ContentTemplatesComponent implements OnInit {
 
   ngOnInit() {
     this.route.queryParamMap.subscribe(params => {
-      const viewParam = params.get(StoredValue.VIEW_MODE) ||
-        params.get(StoredValue.CONTENT_TEMPLATE_VIEW);
+      const viewParam = queryValueFrom(params, StoredValue.VIEW_MODE, QUERY_SPECS[StoredValue.VIEW_MODE]) ||
+        queryValueFrom(params, StoredValue.CONTENT_TEMPLATE_VIEW, QUERY_SPECS[StoredValue.CONTENT_TEMPLATE_VIEW]);
       const category = this.categories.find(cat => cat.id === viewParam)?.id;
       if (category) {
         this.categorySelection.set(category);
         this.uiActionsService.saveValueFor(StoredValue.CONTENT_TEMPLATE_VIEW, category);
       }
-      const search = params.get(StoredValue.SEARCH);
+      const search = queryValueFrom(params, StoredValue.SEARCH, QUERY_SPECS[StoredValue.SEARCH]);
       if (!isNull(search)) {
         this.searchTerm.set(search);
       }
@@ -365,9 +372,8 @@ export class ContentTemplatesComponent implements OnInit {
     return this.categoryCounts()[categoryId] || 0;
   }
 
-  private replaceQueryParams(params: { [key: string]: any }) {
-    const queryParams = Object.fromEntries(toPairs(params).filter(([, value]) => !isUndefined(value)));
-    this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: "merge" });
+  private replaceQueryParams(params: QueryParamValues) {
+    this.router.navigate([], { relativeTo: this.route, queryParams: encodedQueryParams(params, QUERY_SPECS), queryParamsHandling: "merge" });
   }
 
   private fragmentKey(fragment: PageContent): string {

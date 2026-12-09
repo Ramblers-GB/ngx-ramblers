@@ -1,3 +1,4 @@
+import { decodedLocatePoints } from "../../functions/locate";
 import { TestBed } from "@angular/core/testing";
 import { of, Subject } from "rxjs";
 import { PostcodeNavigationCheckComponent } from "./postcode-navigation-check";
@@ -44,9 +45,9 @@ describe("Postcode navigation feedback", () => {
     expect(fixture.nativeElement.textContent).toContain("0.8 miles");
     expect(fixture.nativeElement.textContent).not.toContain("Omit postcode");
     const url = new URL(fixture.componentInstance.comparisonUrl, "https://group.example.org.uk");
-    const points = JSON.parse(url.searchParams.get(StoredValue.LOCATE_POINTS));
-    expect(points[0].slice(0, 2)).toEqual([51.5, -0.1]);
-    expect(points[1].slice(0, 2)).toEqual([51.5, -0.0812]);
+    const points = decodedLocatePoints(url.searchParams.get(StoredValue.LOCATE_POINTS));
+    expect([points[0].latitude, points[0].longitude]).toEqual([51.5, -0.1]);
+    expect([points[1].latitude, points[1].longitude]).toEqual([51.5, -0.0812]);
     expect(fixture.componentInstance.latitude).toBe(51.5);
     fixture.destroy();
   });

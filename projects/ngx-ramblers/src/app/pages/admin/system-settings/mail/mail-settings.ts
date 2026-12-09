@@ -26,10 +26,12 @@ import { MemberDefaultsService } from "../../../../services/member/member-defaul
 import { Member } from "../../../../models/member.model";
 import { Confirm, StoredValue } from "../../../../models/ui-actions.model";
 import { ActivatedRoute, Router } from "@angular/router";
-import { kebabCase } from "es-toolkit/compat";
 import { NumberUtilsService } from "../../../../services/number-utils.service";
 import { first } from "es-toolkit/compat";
 import { isEmpty } from "es-toolkit/compat";
+import { encodedQueryParams, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../../functions/query-params";
+import { valueForKebab } from "../../../../functions/query-value-codec";
+import { enumValues } from "../../../../functions/enums";
 import { PageComponent } from "../../../../page/page.component";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { MailNotificationTemplateEditor } from "./mail-notification-template-editor";
@@ -57,6 +59,10 @@ import { SystemGmailInboxSettingsComponent } from "../external/system-gmail-inbo
 import { FormSaveActionsComponent } from "../../../../modules/common/form-save-actions/form-save-actions";
 import { FormSaveActions } from "../../../../models/form-save-actions.model";
 import { ramblersRegisteredOfficeAddress } from "../../../../models/ramblers-legal.model";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(MailSettingsTab)
+};
 
 @Component({
     selector: "app-mail-settings",
@@ -593,7 +599,7 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
   private error: any;
   public CREDITS_AVAILABLE = 300;
   public confirm: Confirm = new Confirm();
-  private tab = kebabCase(MailSettingsTab.EMAIL_CONFIGURATIONS);
+  private tab: MailSettingsTab = MailSettingsTab.EMAIL_CONFIGURATIONS;
   public listCreateRequest: ListCreateRequest;
   public listCreateResponse: ListCreateResponse;
   protected readonly MailSettingsTab = MailSettingsTab;
@@ -615,24 +621,26 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
     this.notify.setBusy();
     this.refreshMembers().catch(error => this.broadcastService.broadcast(NamedEvent.withData(NamedEventType.ERROR, error)));
     this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      const defaultValue = kebabCase(MailSettingsTab.EMAIL_CONFIGURATIONS);
-      let tabParameter = params[StoredValue.TAB];
+      const defaultValue = MailSettingsTab.EMAIL_CONFIGURATIONS;
+      const tabParameter = queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]);
       this.logger.info("received tab value of:", tabParameter, "defaultValue:", defaultValue);
       if (tabParameter) {
         const redirect = MAIL_SETTINGS_TAB_REDIRECTS[tabParameter];
         if (redirect) {
-          this.logger.info("redirecting old tab value:", tabParameter, "to:", redirect);
-          tabParameter = redirect;
+          const redirectTab = valueForKebab(redirect, enumValues(MailSettingsTab)) as MailSettingsTab;
+          this.logger.info("redirecting old tab value:", tabParameter, "to:", redirectTab);
+          this.tab = redirectTab;
           this.router.navigate([], {
-            queryParams: {[StoredValue.TAB]: redirect},
+            queryParams: encodedQueryParams({[StoredValue.TAB]: redirectTab}, QUERY_SPECS),
             queryParamsHandling: "merge"
           });
+        } else {
+          this.tab = tabParameter as MailSettingsTab;
         }
-        this.tab = tabParameter;
       } else {
         this.tab = defaultValue;
         this.router.navigate([], {
-          queryParams: {[StoredValue.TAB]: defaultValue},
+          queryParams: encodedQueryParams({[StoredValue.TAB]: defaultValue}, QUERY_SPECS),
           queryParamsHandling: "merge"
         });
       }
@@ -819,18 +827,17 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
   }
 
   public selectTab(tab: MailSettingsTab) {
-    if (kebabCase(this.tab) === kebabCase(tab)) {
-      return;
+    if (!this.tabActive(tab)) {
+      this.tab = tab;
+      this.router.navigate([], {
+        queryParams: encodedQueryParams({[StoredValue.TAB]: tab}, QUERY_SPECS),
+        queryParamsHandling: "merge"
+      });
     }
-    this.tab = tab;
-    this.router.navigate([], {
-      queryParams: {[StoredValue.TAB]: kebabCase(tab)},
-      queryParamsHandling: "merge"
-    });
   }
 
   tabActive(tab: MailSettingsTab): boolean {
-    return kebabCase(this.tab) === kebabCase(tab);
+    return this.tab === tab;
   }
 
   protected readonly faExclamationTriangle = faExclamationTriangle;

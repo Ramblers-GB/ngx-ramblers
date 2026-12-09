@@ -32,8 +32,7 @@ import {
   HostnameSituationKind,
   HostnameStatus
 } from "../../../models/environment-setup.model";
-import { SortDirection } from "../../../models/sort.model";
-import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
+import { ASCENDING } from "../../../models/table-filtering.model";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { LoggerFactory } from "../../../services/logger-factory.service";
 import { AlertInstance, NotifierService } from "../../../services/notifier.service";
@@ -68,6 +67,8 @@ import { leftoverCloudflareAddressRecords } from "../../../functions/cloudflare-
 import { environmentOperationErrorDetail } from "./environment-operation-error";
 import { EnvironmentCustomDomains } from "./environment-custom-domains";
 import { MailMxRecords } from "../../../pages/admin/system-settings/mail/mail-mx-records";
+import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
 
 @Component({
   selector: "app-environment-hostnames",
@@ -514,6 +515,10 @@ export class EnvironmentHostnames implements OnChanges {
     {key: "state", label: "State", sortKey: "healthy"},
     {key: "action", label: "What to do"}
   ];
+  private readonly querySpecs: QueryParamSpecs = {
+    [StoredValue.HOSTNAME_SORT]: queryEnum(this.hostnameColumns.map(column => column.sortKey).filter(Boolean)),
+    [StoredValue.HOSTNAME_SORT_ORDER]: QUERY_KEBAB
+  };
   protected readonly HostnameSituationAlert = HostnameSituationAlert;
   protected readonly HostnameSituationKind = HostnameSituationKind;
   protected readonly ConversionNextStep = ConversionNextStep;
@@ -532,9 +537,9 @@ export class EnvironmentHostnames implements OnChanges {
   protected readonly faWrench = faWrench;
 
   constructor() {
-    const params = this.activatedRoute.snapshot.queryParams;
-    this.hostnameSortKey = params[StoredValue.HOSTNAME_SORT] || "healthy";
-    this.hostnameSortDirection = params[StoredValue.HOSTNAME_SORT_ORDER] === SortDirection.DESC ? DESCENDING : ASCENDING;
+    const params = this.activatedRoute.snapshot.queryParamMap;
+    this.hostnameSortKey = queryValueFrom(params, StoredValue.HOSTNAME_SORT, this.querySpecs[StoredValue.HOSTNAME_SORT]) || "healthy";
+    this.hostnameSortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.HOSTNAME_SORT_ORDER, this.querySpecs[StoredValue.HOSTNAME_SORT_ORDER]), ASCENDING);
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -676,10 +681,10 @@ export class EnvironmentHostnames implements OnChanges {
   onHostnameSortChange(sortState: SortableTableSortState): void {
     this.hostnameSortKey = sortState.key || "healthy";
     this.hostnameSortDirection = sortState.direction;
-    this.updateQueryParams({
+    this.updateQueryParams(encodedQueryParams({
       [StoredValue.HOSTNAME_SORT]: this.hostnameSortKey,
-      [StoredValue.HOSTNAME_SORT_ORDER]: this.hostnameSortDirection === DESCENDING ? SortDirection.DESC : SortDirection.ASC
-    });
+      [StoredValue.HOSTNAME_SORT_ORDER]: sortDirectionParam(this.hostnameSortDirection)
+    }, this.querySpecs));
   }
 
   environmentSubdomainHint(): string {

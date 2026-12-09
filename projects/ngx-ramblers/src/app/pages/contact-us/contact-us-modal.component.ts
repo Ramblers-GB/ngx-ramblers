@@ -2,7 +2,6 @@ import { AfterViewInit, Component, ElementRef, inject, OnDestroy, OnInit, ViewCh
 import { BsModalRef } from "ngx-bootstrap/modal";
 import { LoggerFactory } from "../../services/logger-factory.service";
 import { NgxLoggerLevel } from "ngx-logger";
-import { Params } from "@angular/router";
 import { Subscription } from "rxjs";
 import { CommitteeConfigService } from "../../services/committee/commitee-config.service";
 import { CommitteeReferenceData } from "../../services/committee/committee-reference-data";
@@ -28,7 +27,7 @@ import { DisplayDateAndTimePipe } from "../../pipes/display-date-and-time.pipe";
 import { UrlService } from "../../services/url.service";
 import { ContactInteractionService } from "../../services/contact-interaction.service";
 import { ContactInteractionStatus } from "../../models/booking.model";
-import { StoredValue } from "../../models/ui-actions.model";
+import { ContactUsRequest } from "../../models/contact-us.model";
 import { redirectPathFrom } from "../../functions/redirect-path";
 import { contactUsDeliveryProblem, effectiveContactUsTarget, withContactUsRecipientMergeFields } from "../../functions/contact-us-delivery";
 
@@ -222,7 +221,7 @@ import { contactUsDeliveryProblem, effectiveContactUsTarget, withContactUsRecipi
     imports: [FormsModule, RecaptchaModule, FontAwesomeModule, NotificationDirective, MarkdownComponent, DisplayDateAndTimePipe, SuppressAutofillDirective]
 })
 export class ContactUsModalComponent implements OnInit, OnDestroy, AfterViewInit {
-  queryParams: Params;
+  contactUsRequest: ContactUsRequest;
   committeeMemberOverride: CommitteeMember;
   protected dateUtils: DateUtilsService = inject(DateUtilsService);
   private committeeConfig: CommitteeConfigService = inject(CommitteeConfigService);
@@ -282,17 +281,17 @@ export class ContactUsModalComponent implements OnInit, OnDestroy, AfterViewInit
       if (this.committeeMemberOverride) {
         this.committeeMember = this.committeeMemberOverride;
       } else {
-        this.committeeMember = data.committeeMemberForRole(this.queryParams[StoredValue.ROLE]);
+        this.committeeMember = data.committeeMemberForRole(this.contactUsRequest?.role);
       }
       if (!this.committeeMember) {
         this.notify.error({
           title: "Failed to initialise Contact Us form",
-          message: "No committee member found for role: " + this.queryParams[StoredValue.ROLE]
+          message: "No committee member found for role: " + this.contactUsRequest?.role
         });
       }
 
-      this.contactFormDetails.subject = this.queryParams[StoredValue.SUBJECT] || "Website Enquiry";
-      this.logger.info("ngOnInit - queryParams:", this.queryParams, "bsModalRef:", this.bsModalRef, "committeeMember:", this.committeeMember);
+      this.contactFormDetails.subject = this.contactUsRequest?.subject || "Website Enquiry";
+      this.logger.info("ngOnInit - contactUsRequest:", this.contactUsRequest, "bsModalRef:", this.bsModalRef, "committeeMember:", this.committeeMember);
       this.rejectIfContactDeliveryUnavailable();
     }));
   }
@@ -472,7 +471,7 @@ export class ContactUsModalComponent implements OnInit, OnDestroy, AfterViewInit
   }
 
   pageUrl(): string {
-    const path = this.queryParams?.[StoredValue.REDIRECT] || window.location.pathname;
+    const path = this.contactUsRequest?.redirect || window.location.pathname;
     return `${this.urlService.publicBaseUrl()}${redirectPathFrom(path)}`;
   }
 }

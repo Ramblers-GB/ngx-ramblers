@@ -56,7 +56,6 @@ import { EnvironmentSetupTab } from "../../../models/environment-setup.model";
 import { EnvironmentSettingsSubTab } from "../../../models/system.model";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { AwsRegion, awsRegionLabel } from "../../../models/environment-config.model";
-import { toKebabCase } from "../../../functions/strings";
 import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
 import { SortableTableAlignment, SortableTableColumn, SortableTableSortState } from "../../../modules/common/sortable-table/sortable-table.model";
 import { SortableTableCellDirective } from "../../../modules/common/sortable-table/sortable-table-cell.directive";
@@ -74,6 +73,21 @@ import { AlertTarget } from "../../../models/alert-target.model";
 import { AlertPanelVariant } from "../../../models/alert-panel.model";
 import { AlertPanelComponent } from "../../../modules/common/alert-panel/alert-panel";
 import { DateUtilsService } from "../../../services/date-utils.service";
+import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ATLAS_CLUSTER_SORT]: queryEnum(AtlasClusterSortField),
+  [StoredValue.ATLAS_CLUSTER_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.ATLAS_ENVIRONMENT_SORT]: queryEnum(AtlasEnvironmentSortField),
+  [StoredValue.ATLAS_ENVIRONMENT_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.TAB]: queryEnum(EnvironmentAtlasTab),
+  [StoredValue.SUB_TAB]: QUERY_KEBAB
+};
+
+const ENVIRONMENT_SETUP_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(EnvironmentSetupTab),
+  [StoredValue.SUB_TAB]: queryEnum(EnvironmentSettingsSubTab)
+};
 
 @Component({
   selector: "app-environment-atlas",
@@ -639,7 +653,7 @@ export class EnvironmentAtlasComponent implements OnInit, OnDestroy {
   protected readonly siteDatabaseWarning = siteDatabaseWarning;
   protected readonly AdminPlatformPath = AdminPlatformPath;
   protected readonly EnvironmentAtlasTab = EnvironmentAtlasTab;
-  protected readonly environmentSetupGlobalQueryParams = {[StoredValue.TAB]: toKebabCase(EnvironmentSetupTab.SETTINGS), [StoredValue.SUB_TAB]: EnvironmentSettingsSubTab.GLOBAL};
+  protected readonly environmentSetupGlobalQueryParams = encodedQueryParams({[StoredValue.TAB]: EnvironmentSetupTab.SETTINGS, [StoredValue.SUB_TAB]: EnvironmentSettingsSubTab.GLOBAL}, ENVIRONMENT_SETUP_QUERY_SPECS);
   protected readonly AtlasClusterTier = AtlasClusterTier;
   protected readonly isSharedTier = isSharedTier;
   protected readonly clusterFullness = clusterFullness;
@@ -711,13 +725,16 @@ export class EnvironmentAtlasComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
     this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      this.activeTab = [EnvironmentAtlasTab.NEW_CLUSTER, EnvironmentAtlasTab.ENVIRONMENTS, EnvironmentAtlasTab.PROVISIONING].includes(params[StoredValue.TAB])
-        ? params[StoredValue.TAB]
+      const tab = queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]) as EnvironmentAtlasTab;
+      this.activeTab = [EnvironmentAtlasTab.NEW_CLUSTER, EnvironmentAtlasTab.ENVIRONMENTS, EnvironmentAtlasTab.PROVISIONING].includes(tab)
+        ? tab
         : EnvironmentAtlasTab.CLUSTERS;
-      this.clusterSortKey = this.uiActions.queryValueForAlias(params[StoredValue.ATLAS_CLUSTER_SORT], enumValues(AtlasClusterSortField)) as AtlasClusterSortField || AtlasClusterSortField.DEFAULT_FOR_NEW_SITES;
-      this.clusterSortDirection = sortDirectionFromParam(params[StoredValue.ATLAS_CLUSTER_SORT_ORDER], this.clusterSortKey === AtlasClusterSortField.DEFAULT_FOR_NEW_SITES ? DESCENDING : ASCENDING);
-      this.environmentSortKey = this.uiActions.queryValueForAlias(params[StoredValue.ATLAS_ENVIRONMENT_SORT], enumValues(AtlasEnvironmentSortField)) as AtlasEnvironmentSortField || AtlasEnvironmentSortField.ENVIRONMENT;
-      this.environmentSortDirection = sortDirectionFromParam(params[StoredValue.ATLAS_ENVIRONMENT_SORT_ORDER], ASCENDING);
+      const clusterSort = queryValueFrom(params, StoredValue.ATLAS_CLUSTER_SORT, QUERY_SPECS[StoredValue.ATLAS_CLUSTER_SORT]);
+      const environmentSort = queryValueFrom(params, StoredValue.ATLAS_ENVIRONMENT_SORT, QUERY_SPECS[StoredValue.ATLAS_ENVIRONMENT_SORT]);
+      this.clusterSortKey = enumValues(AtlasClusterSortField).includes(clusterSort) ? clusterSort as AtlasClusterSortField : AtlasClusterSortField.DEFAULT_FOR_NEW_SITES;
+      this.clusterSortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.ATLAS_CLUSTER_SORT_ORDER, QUERY_SPECS[StoredValue.ATLAS_CLUSTER_SORT_ORDER]), this.clusterSortKey === AtlasClusterSortField.DEFAULT_FOR_NEW_SITES ? DESCENDING : ASCENDING);
+      this.environmentSortKey = enumValues(AtlasEnvironmentSortField).includes(environmentSort) ? environmentSort as AtlasEnvironmentSortField : AtlasEnvironmentSortField.ENVIRONMENT;
+      this.environmentSortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.ATLAS_ENVIRONMENT_SORT_ORDER, QUERY_SPECS[StoredValue.ATLAS_ENVIRONMENT_SORT_ORDER]), ASCENDING);
     }));
     this.load();
   }
@@ -733,7 +750,7 @@ export class EnvironmentAtlasComponent implements OnInit, OnDestroy {
     this.activeTab = tab;
     void this.router.navigate([], {
       relativeTo: this.activatedRoute,
-      queryParams: {[StoredValue.TAB]: tab, [StoredValue.SUB_TAB]: null},
+      queryParams: encodedQueryParams({[StoredValue.TAB]: tab, [StoredValue.SUB_TAB]: null}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
@@ -1020,11 +1037,11 @@ export class EnvironmentAtlasComponent implements OnInit, OnDestroy {
   }
 
   private updateQueryParams() {
-    void this.uiActions.updateQueryParameters({
-      [StoredValue.ATLAS_CLUSTER_SORT]: this.uiActions.queryValueAliasFor(this.clusterSortKey),
+    void this.uiActions.updateQueryValues({
+      [StoredValue.ATLAS_CLUSTER_SORT]: this.clusterSortKey,
       [StoredValue.ATLAS_CLUSTER_SORT_ORDER]: sortDirectionParam(this.clusterSortDirection),
-      [StoredValue.ATLAS_ENVIRONMENT_SORT]: this.uiActions.queryValueAliasFor(this.environmentSortKey),
+      [StoredValue.ATLAS_ENVIRONMENT_SORT]: this.environmentSortKey,
       [StoredValue.ATLAS_ENVIRONMENT_SORT_ORDER]: sortDirectionParam(this.environmentSortDirection)
-    });
+    }, QUERY_SPECS);
   }
 }

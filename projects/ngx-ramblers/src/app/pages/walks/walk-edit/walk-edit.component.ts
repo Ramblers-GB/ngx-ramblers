@@ -31,7 +31,7 @@ import { GoogleMapsService } from "../../../services/google-maps.service";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
 import { MemberLoginService } from "../../../services/member/member-login.service";
 import { MemberService } from "../../../services/member/member.service";
-import { enumValueForKey } from "../../../functions/enums";
+import { encodedQueryParams, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 import { AlertInstance, NotifierService } from "../../../services/notifier.service";
 import { ContentTextUnsavedChangesService } from "../../../services/content-text-unsaved-changes.service";
 import { AddressQueryService } from "../../../services/walks/address-query.service";
@@ -90,6 +90,10 @@ import {
   WalkLeaderMatchConfidence,
   WalkLeaderMatchType
 } from "../../../models/walk-leader-match.model";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(WalkEditTab)
+};
 
 @Component({
   selector: "app-walk-edit",
@@ -442,9 +446,9 @@ export class WalkEditComponent implements OnInit, OnDestroy {
   async ngOnInit() {
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
     this.subscriptions.push(this.route.queryParams.subscribe(params => {
-      const defaultValue = this.stringUtils.kebabCase(WalkEditTab.MAIN_DETAILS);
-      const tabParameter = params[StoredValue.TAB];
-      const tab = tabParameter || defaultValue;
+      const defaultValue = WalkEditTab.MAIN_DETAILS;
+      const tabParameter = queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]);
+      const tab = values(WalkEditTab).includes(tabParameter as WalkEditTab) ? tabParameter as WalkEditTab : defaultValue;
       this.logger.info("received tab value of:", tabParameter, "defaultValue:", defaultValue, "selectTab:", tab);
       this.selectTab(tab);
     }));
@@ -1252,48 +1256,26 @@ export class WalkEditComponent implements OnInit, OnDestroy {
     }
   }
 
-  public selectTab(tab: string | WalkEditTab) {
-    let tabValue: WalkEditTab;
-
-    if (enumValueForKey(WalkEditTab, tab)) {
-      tabValue = tab as WalkEditTab;
-    } else {
-      tabValue = this.findTabByKebabCase(tab as string);
-    }
-
-    const newTabKebab = this.stringUtils.kebabCase(tabValue);
-    const currentTabKebab = this.stringUtils.kebabCase(this.currentTab);
-
-    this.logger.info("selectTab:", {tab, tabValue, newTabKebab, currentTabKebab, currentTab: this.currentTab});
-
-    if (tabValue === WalkEditTab.WALK_DETAILS) {
+  public selectTab(tab: WalkEditTab) {
+    this.logger.info("selectTab:", {tab, currentTab: this.currentTab});
+    if (tab === WalkEditTab.WALK_DETAILS) {
       this.renderMapEdit = true;
     }
-
-    if (currentTabKebab === newTabKebab) {
+    if (this.tabActive(tab)) {
       this.logger.info("Tab already selected, skipping navigation");
-      return;
+    } else {
+      this.currentTab = tab;
+      this.logger.info("Navigating to tab:", tab);
+      this.router.navigate([], {
+        queryParams: encodedQueryParams({[StoredValue.TAB]: tab}, QUERY_SPECS),
+        queryParamsHandling: "merge",
+        fragment: this.route.snapshot.fragment
+      });
     }
-
-    this.currentTab = tabValue;
-    this.logger.info("Navigating to tab:", newTabKebab);
-
-    this.router.navigate([], {
-      queryParams: {[StoredValue.TAB]: newTabKebab},
-      queryParamsHandling: "merge",
-      fragment: this.route.snapshot.fragment
-    });
   }
 
   tabActive(tab: WalkEditTab): boolean {
-    return this.stringUtils.kebabCase(this.currentTab) === this.stringUtils.kebabCase(tab);
-  }
-
-  private findTabByKebabCase(kebabValue: string): WalkEditTab {
-    const found = values(WalkEditTab).find(
-      tab => this.stringUtils.kebabCase(tab) === kebabValue
-    );
-    return found || WalkEditTab.MAIN_DETAILS;
+    return this.currentTab === tab;
   }
 
   private persistedWalkDeleted(): boolean {

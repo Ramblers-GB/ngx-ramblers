@@ -120,6 +120,15 @@ import { isArray } from "es-toolkit/compat";
 import { EventType, MessageType, ProgressResponse } from "../../../models/websocket.model";
 import { uploadGroupEventType } from "../../../models/committee.model";
 import { extractErrorMessage } from "../../../functions/strings";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_KEBAB, QUERY_NUMBER, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ADD_PHOTOS]: QUERY_BOOLEAN,
+  [StoredValue.ALBUM_EDIT_PHOTO]: QUERY_NUMBER,
+  [StoredValue.ALBUM_EDIT_VIEW]: queryEnum(AlbumEditorView),
+  [StoredValue.ALBUM_PHOTO_SORT]: queryEnum(AlbumPhotoSort),
+  [StoredValue.STORY]: QUERY_KEBAB
+};
 
 @Component({
   selector: "app-image-list-edit",
@@ -1216,16 +1225,16 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
     this.filterType = ImageFilterType.ALL;
     this.subscriptions.push(this.contentMetadataService.s3Notifications().subscribe(data => this.logger.debug("contentMetadataService.notifications.s3:", data)));
     this.subscriptions.push(this.route.queryParams.subscribe(params => {
-      this.albumEditorView = params[StoredValue.ALBUM_EDIT_VIEW] === AlbumEditorView.DETAILS ? AlbumEditorView.DETAILS : AlbumEditorView.PHOTOS;
-      const selectedSort = params[StoredValue.ALBUM_PHOTO_SORT];
-      this.albumPhotoSort = values(AlbumPhotoSort).includes(selectedSort) ? selectedSort : AlbumPhotoSort.NEWEST;
-      const photoNumber = Number(params[StoredValue.ALBUM_EDIT_PHOTO]);
+      this.albumEditorView = queryValueFrom(params, StoredValue.ALBUM_EDIT_VIEW, QUERY_SPECS[StoredValue.ALBUM_EDIT_VIEW]) === AlbumEditorView.DETAILS ? AlbumEditorView.DETAILS : AlbumEditorView.PHOTOS;
+      const selectedSort = queryValueFrom(params, StoredValue.ALBUM_PHOTO_SORT, QUERY_SPECS[StoredValue.ALBUM_PHOTO_SORT]);
+      this.albumPhotoSort = values(AlbumPhotoSort).find(sort => sort === selectedSort) || AlbumPhotoSort.NEWEST;
+      const photoNumber = Number(queryValueFrom(params, StoredValue.ALBUM_EDIT_PHOTO, QUERY_SPECS[StoredValue.ALBUM_EDIT_PHOTO]));
       this.selectedPhotoIndex = Number.isInteger(photoNumber) && photoNumber > 0 ? photoNumber - 1 : 0;
-      this.story = params[StoredValue.STORY];
+      this.story = queryValueFrom(params, StoredValue.STORY, QUERY_SPECS[StoredValue.STORY]);
       this.logger.info("route.queryParams:", this.story);
       this.syncTagWithStory();
       this.applyFilter();
-      if (params[StoredValue.ADD_PHOTOS] === "1" || params[StoredValue.ADD_PHOTOS] === "true") {
+      if (queryValueFrom(params, StoredValue.ADD_PHOTOS, QUERY_SPECS[StoredValue.ADD_PHOTOS]) === "true") {
         this.promptAddPhotos();
       }
     }));
@@ -1648,7 +1657,7 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
       this.sortByDate();
       void this.router.navigate([], {
         relativeTo: this.route,
-        queryParams: {[StoredValue.ALBUM_PHOTO_SORT]: selected},
+        queryParams: encodedQueryParams({[StoredValue.ALBUM_PHOTO_SORT]: selected}, QUERY_SPECS),
         queryParamsHandling: "merge",
         replaceUrl: true
       });
@@ -1835,10 +1844,10 @@ export class ImageListEditComponent implements OnInit, OnDestroy {
   private updatePhotoViewUrl(): void {
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.ALBUM_EDIT_VIEW]: this.albumEditorView === AlbumEditorView.DETAILS ? this.albumEditorView : null,
         [StoredValue.ALBUM_EDIT_PHOTO]: this.albumEditorView === AlbumEditorView.DETAILS ? this.selectedPhotoIndex + 1 : null
-      },
+      }, QUERY_SPECS),
       queryParamsHandling: "merge",
       replaceUrl: true
     });

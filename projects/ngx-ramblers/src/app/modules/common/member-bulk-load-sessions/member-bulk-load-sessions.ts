@@ -14,6 +14,8 @@ import { UiActionsService } from "../../../services/ui-actions.service";
 import { SortableTableComponent } from "../sortable-table/sortable-table.component";
 import { SortableTableCellDirective, SortableTableHeaderCellDirective } from "../sortable-table/sortable-table-cell.directive";
 import { SortableTableAlignment, SortableTableColumn, SortableTableSortState } from "../sortable-table/sortable-table.model";
+import { QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
 
 @Component({
   selector: "app-member-bulk-load-sessions",
@@ -65,6 +67,10 @@ export class MemberBulkLoadSessionsComponent implements OnInit, OnChanges, OnDes
   ];
 
   protected columns: SortableTableColumn<MemberBulkLoadSessionRow>[] = [];
+  private readonly querySpecs: QueryParamSpecs = {
+    [StoredValue.UPLOAD_SESSION_SORT]: queryEnum(this.dataColumns.map(column => column.sortKey)),
+    [StoredValue.UPLOAD_SESSION_SORT_ORDER]: QUERY_KEBAB
+  };
 
   ngOnChanges(): void {
     this.configureColumns();
@@ -89,9 +95,9 @@ export class MemberBulkLoadSessionsComponent implements OnInit, OnChanges, OnDes
   ngOnInit(): void {
     this.configureColumns();
     this.subscriptions.push(this.route.queryParamMap.subscribe(params => {
-      const key = params.get(StoredValue.UPLOAD_SESSION_SORT);
+      const key = queryValueFrom(params, StoredValue.UPLOAD_SESSION_SORT, this.querySpecs[StoredValue.UPLOAD_SESSION_SORT]);
       this.sortKey = this.dataColumns.some(column => column.sortKey === key) ? key : "createdDate";
-      this.sortDirection = params.get(StoredValue.UPLOAD_SESSION_SORT_ORDER) === ASCENDING ? ASCENDING : DESCENDING;
+      this.sortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.UPLOAD_SESSION_SORT_ORDER, this.querySpecs[StoredValue.UPLOAD_SESSION_SORT_ORDER]), DESCENDING);
       this.changeDetector.markForCheck();
     }));
   }
@@ -103,10 +109,10 @@ export class MemberBulkLoadSessionsComponent implements OnInit, OnChanges, OnDes
   protected onSort(state: SortableTableSortState): void {
     this.sortKey = state.key || "createdDate";
     this.sortDirection = state.direction === ASCENDING ? ASCENDING : DESCENDING;
-    void this.uiActions.updateQueryParameters({
+    void this.uiActions.updateQueryValues({
       [StoredValue.UPLOAD_SESSION_SORT]: this.sortKey,
-      [StoredValue.UPLOAD_SESSION_SORT_ORDER]: this.sortDirection
-    });
+      [StoredValue.UPLOAD_SESSION_SORT_ORDER]: sortDirectionParam(this.sortDirection)
+    }, this.querySpecs);
   }
 
   protected toggleAll(event: Event): void {

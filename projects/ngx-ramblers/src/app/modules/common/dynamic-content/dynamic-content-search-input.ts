@@ -1,14 +1,16 @@
 import { Component, EventEmitter, inject, OnInit, Output } from "@angular/core";
-import { Location } from "@angular/common";
 import { ActivatedRoute } from "@angular/router";
 import { FormsModule } from "@angular/forms";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faSearch } from "@fortawesome/free-solid-svg-icons";
-import { isNull } from "es-toolkit/compat";
 import { PageContentColumn } from "../../../models/content-text.model";
 import { StoredValue } from "../../../models/ui-actions.model";
-import { StringUtilsService } from "../../../services/string-utils.service";
 import { UiActionsService } from "../../../services/ui-actions.service";
+import { QUERY_TEXT, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+
+const DYNAMIC_CONTENT_SEARCH_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.SEARCH]: QUERY_TEXT
+};
 
 @Component({
   selector: "app-dynamic-content-search-input",
@@ -32,9 +34,7 @@ import { UiActionsService } from "../../../services/ui-actions.service";
 })
 export class DynamicContentSearchInputComponent implements OnInit {
 
-  private location = inject(Location);
   private route = inject(ActivatedRoute);
-  private stringUtils = inject(StringUtilsService);
   private ui = inject(UiActionsService);
 
   @Output() searchTextChange = new EventEmitter<string>();
@@ -44,9 +44,8 @@ export class DynamicContentSearchInputComponent implements OnInit {
   private searchDebounce: any;
 
   ngOnInit() {
-    const searchParam = this.stringUtils.kebabCase(StoredValue.SEARCH);
-    const urlSearchValue = this.route.snapshot.queryParamMap.get(searchParam);
-    if (!isNull(urlSearchValue)) {
+    const urlSearchValue = queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.SEARCH, DYNAMIC_CONTENT_SEARCH_QUERY_SPECS[StoredValue.SEARCH]);
+    if (urlSearchValue) {
       this.searchText = urlSearchValue;
       this.ui.saveValueFor(StoredValue.SEARCH, urlSearchValue);
     } else {
@@ -68,17 +67,7 @@ export class DynamicContentSearchInputComponent implements OnInit {
   }
 
   private updateUrlParams() {
-    const searchParam = this.stringUtils.kebabCase(StoredValue.SEARCH);
-    const params = new URLSearchParams(window.location.search);
-    if (this.searchText) {
-      params.set(searchParam, this.searchText);
-    } else {
-      params.delete(searchParam);
-    }
-    const newUrl = params.toString()
-      ? `${window.location.pathname}?${params.toString()}`
-      : window.location.pathname;
-    this.location.replaceState(newUrl);
+    void this.ui.updateQueryValues({[StoredValue.SEARCH]: this.searchText?.trim() || null}, DYNAMIC_CONTENT_SEARCH_QUERY_SPECS);
   }
 }
 

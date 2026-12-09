@@ -1,4 +1,4 @@
-import { EmailComposerEventSelectionService } from "./email-composer-event-selection.service";
+import { EMAIL_COMPOSER_EVENT_QUERY_SPECS, EmailComposerEventSelectionService } from "./email-composer-event-selection.service";
 import { EmailComposerSessionService } from "./email-composer-session.service";
 import { EmailComposerRecipientsService } from "./email-composer-recipients.service";
 import { EmailComposerRecipientSourcesService } from "./email-composer-recipient-sources.service";
@@ -365,7 +365,7 @@ export class EmailComposerDraftingService {
     } else {
       this.applyNewsletterWindow();
     }
-    this.session.syncStateToUrl({[StoredValue.EVENT_INCLUSION]: EventInclusionMode.AUTO_INCLUDE});
+    this.session.syncStateToUrl({[StoredValue.EVENT_INCLUSION]: EventInclusionMode.AUTO_INCLUDE}, EMAIL_COMPOSER_EVENT_QUERY_SPECS);
     await this.events.populateGroupEvents();
     this.session.state.groupEvents = this.session.state.groupEvents.map(event => ({...event, selected: this.selectEventForDraft(event)}));
     this.events.addEventsFragment();

@@ -2,7 +2,6 @@ import {Component, inject, OnDestroy, OnInit, QueryList, ViewChildren} from "@an
 import { faAdd, faArrowUpRightFromSquare, faCircleExclamation, faClose, faCopy, faPaste, faPlay, faSpinner, faTrash, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { NgxLoggerLevel } from "ngx-logger";
 import { AlertTarget } from "../../../../models/alert-target.model";
-import { UIDateFormat } from "../../../../models/date-format.model";
 import { MigrationConfig, ParentPageConfig, ParentPageMode, SiteMigrationConfig } from "../../../../models/migration-config.model";
 import { Logger, LoggerFactory } from "../../../../services/logger-factory.service";
 import { StringUtilsService } from "../../../../services/string-utils.service";
@@ -41,7 +40,7 @@ import { MigrationHistoryService } from "../../../../services/migration/migratio
 import { ContentTemplateType, EM_DASH_WITH_SPACES, PageContent } from "../../../../models/content-text.model";
 import { ClipboardService } from "../../../../services/clipboard.service";
 import { UiActionsService } from "../../../../services/ui-actions.service";
-import { StoredValue, StoredValueQueryParameters } from "../../../../models/ui-actions.model";
+import { StoredValue } from "../../../../models/ui-actions.model";
 import { PageContentService } from "../../../../services/page-content.service";
 import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
 import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
@@ -49,7 +48,23 @@ import { SortableTableColumn, SortableTableSortState } from "../../../../modules
 import { SiteMapViewComponent } from "../../../../modules/common/site-map/site-map-view";
 import { SiteMapViewMode, SitemapNode } from "../../../../models/sitemap.model";
 import { migrationSectionIndex, migrationSectionNodes } from "../../../../functions/migration-section-tree";
-import { ASCENDING, DESCENDING } from "../../../../models/table-filtering.model";
+import { DESCENDING } from "../../../../models/table-filtering.model";
+import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../../functions/sort-direction";
+import { uploadSessionParamFrom, uploadSessionTimeUrlParam } from "../../../../functions/upload-session";
+
+const MIGRATION_LOG_COLUMNS: SortableTableColumn<MigrationActivityLog>[] = [
+  {key: "status", label: "Status", sortKey: "status", cellGetter: log => log.status},
+  {key: "time", label: "Time", sortKey: "time", cellGetter: log => log.time},
+  {key: "message", label: "Message", sortKey: "message", cellGetter: log => log.message}
+];
+
+const MIGRATION_SETTINGS_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.MIGRATION_LOG_SORT]: queryEnum(MIGRATION_LOG_COLUMNS.map(column => column.sortKey)),
+  [StoredValue.MIGRATION_LOG_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.SESSION]: QUERY_KEBAB,
+  [StoredValue.TAB]: queryEnum(MigrationSettingsTab)
+};
 
 type SitePasteState = { active: boolean; value: string; error?: string };
 
@@ -771,11 +786,7 @@ export class MigrationSettingsComponent implements OnInit, OnDestroy {
   public showHistorySelect = false;
   public logSortField = "time";
   public logSortDirection = DESCENDING;
-  public logColumns: SortableTableColumn<MigrationActivityLog>[] = [
-    {key: "status", label: "Status", sortKey: "status", cellGetter: log => log.status},
-    {key: "time", label: "Time", sortKey: "time", cellGetter: log => log.time},
-    {key: "message", label: "Message", sortKey: "message", cellGetter: log => log.message}
-  ];
+  public logColumns: SortableTableColumn<MigrationActivityLog>[] = MIGRATION_LOG_COLUMNS;
   private pendingSessionParam: string | null = null;
   private activeHistorySessionId: string | null = null;
   @ViewChildren(ContentTextEditor) editors: QueryList<ContentTextEditor>;
@@ -810,11 +821,11 @@ export class MigrationSettingsComponent implements OnInit, OnDestroy {
     this.activityNotifier = this.notifierService.createAlertInstance(this.activityTarget);
     this.refreshMigrationNotePages();
     this.route.queryParams.subscribe(params => {
-      const tab = params[StoredValue.TAB];
-      this.activeTabId = tab && values(this.MigrationTab).includes(tab) ? tab as MigrationSettingsTab : this.MigrationTab.SECTIONS;
-      this.pendingSessionParam = params[StoredValue.SESSION];
-      this.logSortField = params[StoredValue.MIGRATION_LOG_SORT] || "time";
-      this.logSortDirection = params[StoredValue.MIGRATION_LOG_SORT_ORDER] === ASCENDING ? ASCENDING : DESCENDING;
+      const tab = queryValueFrom(params, StoredValue.TAB, MIGRATION_SETTINGS_QUERY_SPECS[StoredValue.TAB]);
+      this.activeTabId = tab && values(this.MigrationTab).includes(tab as MigrationSettingsTab) ? tab as MigrationSettingsTab : this.MigrationTab.SECTIONS;
+      this.pendingSessionParam = uploadSessionParamFrom(queryValueFrom(params, StoredValue.SESSION, MIGRATION_SETTINGS_QUERY_SPECS[StoredValue.SESSION]));
+      this.logSortField = queryValueFrom(params, StoredValue.MIGRATION_LOG_SORT, MIGRATION_SETTINGS_QUERY_SPECS[StoredValue.MIGRATION_LOG_SORT]) || "time";
+      this.logSortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.MIGRATION_LOG_SORT_ORDER, MIGRATION_SETTINGS_QUERY_SPECS[StoredValue.MIGRATION_LOG_SORT_ORDER]), DESCENDING);
     });
     this.webSocketClientService.connect().then(() => {
       this.subscriptions.push(this.webSocketClientService.receiveMessages<any>(MessageType.PROGRESS).subscribe((data: any) => {
@@ -836,7 +847,7 @@ export class MigrationSettingsComponent implements OnInit, OnDestroy {
               status: ref.status || "running",
               auditLog: []
             } as any;
-            const exists = this.migrationHistories.some(x => this.sessionToUrlParam(x.createdDate) === this.sessionToUrlParam(ref.createdDate));
+            const exists = this.migrationHistories.some(x => uploadSessionTimeUrlParam(x.createdDate) === uploadSessionTimeUrlParam(ref.createdDate));
             if (!exists) {
               this.migrationHistories = [placeholder, ...this.migrationHistories];
             }
@@ -1141,7 +1152,7 @@ export class MigrationSettingsComponent implements OnInit, OnDestroy {
       this.showHistorySelect = true;
 
       if (this.pendingSessionParam) {
-        const matchingSession = this.migrationHistories.find(h => this.sessionToUrlParam(h.createdDate) === this.pendingSessionParam);
+        const matchingSession = this.migrationHistories.find(h => uploadSessionTimeUrlParam(h.createdDate) === this.pendingSessionParam);
         if (matchingSession) {
           this.selectedHistory = matchingSession;
           this.onHistoryChange();
@@ -1236,23 +1247,18 @@ export class MigrationSettingsComponent implements OnInit, OnDestroy {
   }
 
   private updateUrl(): void {
-    const queryParams: StoredValueQueryParameters = {
+    const queryParams = encodedQueryParams({
       [StoredValue.MIGRATION_LOG_SORT]: this.logSortField,
-      [StoredValue.MIGRATION_LOG_SORT_ORDER]: this.logSortDirection,
-      [StoredValue.SESSION]: this.selectedHistory?.createdDate ? this.sessionToUrlParam(this.selectedHistory.createdDate) : null,
+      [StoredValue.MIGRATION_LOG_SORT_ORDER]: sortDirectionParam(this.logSortDirection),
+      [StoredValue.SESSION]: uploadSessionTimeUrlParam(this.selectedHistory?.createdDate),
       [StoredValue.TAB]: this.activeTabId
-    };
+    }, MIGRATION_SETTINGS_QUERY_SPECS);
 
     this.router.navigate([], {
       relativeTo: this.route,
       queryParams,
       queryParamsHandling: "merge"
     });
-  }
-
-  private sessionToUrlParam(createdDate: number): string {
-    if (!createdDate) return "";
-    return this.dateUtils.asString(createdDate, undefined, UIDateFormat.YEAR_MONTH_DAY_T_HHMM);
   }
 
 }

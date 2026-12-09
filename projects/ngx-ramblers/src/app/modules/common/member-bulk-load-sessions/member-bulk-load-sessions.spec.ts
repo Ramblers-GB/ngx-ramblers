@@ -3,10 +3,11 @@ import { ActivatedRoute, convertToParamMap } from "@angular/router";
 import { BehaviorSubject } from "rxjs";
 import { MemberBulkLoadSessionsComponent } from "./member-bulk-load-sessions";
 import { MemberBulkLoadAudit } from "../../../models/member.model";
-import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
+import { DESCENDING } from "../../../models/table-filtering.model";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { DateUtilsService } from "../../../services/date-utils.service";
 import { UiActionsService } from "../../../services/ui-actions.service";
+import { encodedQueryParams, QueryParamSpecs, QueryParamValues } from "../../../functions/query-params";
 
 describe("upload session table", () => {
   async function setup() {
@@ -16,7 +17,7 @@ describe("upload session table", () => {
       imports: [MemberBulkLoadSessionsComponent],
       providers: [
         {provide: ActivatedRoute, useValue: {queryParamMap: query}},
-        {provide: UiActionsService, useValue: {updateQueryParameters}},
+        {provide: UiActionsService, useValue: {updateQueryParameters, updateQueryValues: (values: QueryParamValues, specs: QueryParamSpecs) => updateQueryParameters(encodedQueryParams(values, specs))}},
         {provide: DateUtilsService, useValue: {displayDateAndTime: (value: number) => `Session ${value}`}}
       ]
     }).compileComponents();
@@ -47,7 +48,7 @@ describe("upload session table", () => {
     heading.click();
     fixture.detectChanges();
     expect(updateQueryParameters).toHaveBeenCalledWith({
-      [StoredValue.UPLOAD_SESSION_SORT]: "memberCount", [StoredValue.UPLOAD_SESSION_SORT_ORDER]: ASCENDING
+      [StoredValue.UPLOAD_SESSION_SORT]: "member-count", [StoredValue.UPLOAD_SESSION_SORT_ORDER]: "asc"
     });
   });
 

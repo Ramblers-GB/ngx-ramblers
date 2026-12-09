@@ -23,7 +23,7 @@ import { aggregateLeaderStats } from "../../../functions/agm-leader-stats";
 import { agmStatsPercentageChange } from "../../../functions/agm-stats-change";
 import { sortBy } from "../../../functions/arrays";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
-import { isNull, isNumber, isUndefined, kebabCase, values } from "es-toolkit/compat";
+import { isNull, isNumber, isUndefined, values } from "es-toolkit/compat";
 import { AGMWalksTabComponent } from "./agm-walks-tab";
 import { AGMSocialsTabComponent } from "./agm-socials-tab";
 import { AGMExpensesTabComponent } from "./agm-expenses-tab";
@@ -54,6 +54,18 @@ import { EmailAttachment } from "../../../models/mail.model";
 import { extractErrorMessage, stripTrailingSlash } from "../../../functions/strings";
 import { downloadBlob } from "../../../functions/file-download";
 import { TiptapMarkdownEditor } from "../../../modules/common/tiptap-editor/tiptap-markdown-editor";
+import { encodedQueryParams, QUERY_DATE, QUERY_KEBAB, queryEnum, QueryParamSpecs, QueryParamValues, queryValueFrom } from "../../../functions/query-params";
+import { kebabWords } from "../../../functions/query-value-codec";
+
+const AGM_STATS_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CHART_TYPE]: queryEnum(AgmChartType),
+  [StoredValue.DATE_FROM]: QUERY_DATE,
+  [StoredValue.DATE_RANGE_PRESET]: queryEnum(AgmStatsPreset),
+  [StoredValue.DATE_TO]: QUERY_DATE,
+  [StoredValue.MEETING_TYPE]: QUERY_KEBAB,
+  [StoredValue.PRESET]: queryEnum(AgmStatsPreset),
+  [StoredValue.TAB]: queryEnum(AGMStatsTab)
+};
 
 Chart.register(...registerables);
 
@@ -353,7 +365,7 @@ export class AGMStatsComponent implements OnInit, OnDestroy {
   protected readonly AGMStatsTab = AGMStatsTab;
   protected readonly AgmChartType = AgmChartType;
   protected readonly AgmStatsPreset = AgmStatsPreset;
-  private tab: string;
+  private tab: AGMStatsTab;
   currencyMetrics = ["Total Cost", "Total Paid", "Total Unpaid"];
 
   fromDate: number;
@@ -453,9 +465,8 @@ export class AGMStatsComponent implements OnInit, OnDestroy {
     this.initializeState();
     this.selectedSliderPreset = this.sliderPresetMatching(this.preset);
     this.rescaleSliderToCurrentDates();
-    const defaultTab = kebabCase(AGMStatsTab.WALKS);
-    const tabParameter = this.route.snapshot.queryParamMap.get(StoredValue.TAB);
-    this.tab = tabParameter || defaultTab;
+    const tabParameter = this.queryValue(StoredValue.TAB) as AGMStatsTab;
+    this.tab = values(AGMStatsTab).includes(tabParameter) ? tabParameter : AGMStatsTab.WALKS;
     this.persistState();
     this.loadCommitteeEvents();
 
@@ -498,7 +509,7 @@ export class AGMStatsComponent implements OnInit, OnDestroy {
           this.fromCommitteeEventDate = this.committeeEvents[1]?.date || this.fromCommitteeEventDate;
         }
       }
-      this.committeeEventCategory = this.committeeEventCategory || this.committeeEventMatching(this.fromCommitteeEventDate)?.meetingCategory || this.committeeEvents[0]?.meetingCategory || null;
+      this.committeeEventCategory = this.matchingMeetingCategory(this.committeeEventCategory) || this.committeeEventMatching(this.fromCommitteeEventDate)?.meetingCategory || this.committeeEvents[0]?.meetingCategory || null;
       if (this.eventPresetSelected()) {
         this.applyCommitteeEventDates();
       } else {
@@ -741,18 +752,17 @@ export class AGMStatsComponent implements OnInit, OnDestroy {
   }
 
   private loadFromQueryParams() {
-    const params = this.route.snapshot.queryParamMap;
-    this.committeeEventCategory = params.get(StoredValue.MEETING_TYPE);
-    this.chartType = this.resolveChartType(params.get(StoredValue.CHART_TYPE), this.chartType);
-    const resolvedPreset = this.resolvePreset(params.get(StoredValue.DATE_RANGE_PRESET) || params.get(StoredValue.PRESET));
+    this.committeeEventCategory = this.queryValue(StoredValue.MEETING_TYPE);
+    this.chartType = this.resolveChartType(this.queryValue(StoredValue.CHART_TYPE), this.chartType);
+    const resolvedPreset = this.resolvePreset(this.queryValue(StoredValue.DATE_RANGE_PRESET) || this.queryValue(StoredValue.PRESET));
     if (resolvedPreset) {
       this.preset = resolvedPreset;
     }
-    const fromParam = params.get(StoredValue.DATE_FROM);
-    const toParam = params.get(StoredValue.DATE_TO);
+    const fromParam = this.queryValue(StoredValue.DATE_FROM);
+    const toParam = this.queryValue(StoredValue.DATE_TO);
     if (fromParam && toParam) {
-      this.fromDate = this.parseDateInput(fromParam, this.fromDate);
-      this.toDate = this.parseDateInput(toParam, this.toDate);
+      this.fromDate = this.parseDateInput(Number(fromParam), this.fromDate);
+      this.toDate = this.parseDateInput(Number(toParam), this.toDate);
       this.datesRestoredFromUrl = true;
     } else if (this.preset === AgmStatsPreset.ALL_TIME) {
       const now = this.dateUtils.dateTimeNow();
@@ -798,18 +808,26 @@ export class AGMStatsComponent implements OnInit, OnDestroy {
     this.uiActions.saveValueFor(StoredValue.CHART_TYPE, this.chartType);
     this.uiActions.saveValueFor(StoredValue.DATE_RANGE_PRESET, this.preset);
     this.replaceQueryParams({
-      [StoredValue.DATE_FROM]: dateFrom,
-      [StoredValue.DATE_TO]: dateTo,
+      [StoredValue.DATE_FROM]: this.fromDate,
+      [StoredValue.DATE_TO]: this.toDate,
       [StoredValue.CHART_TYPE]: this.chartType,
       [StoredValue.DATE_RANGE_PRESET]: this.preset,
-      [StoredValue.TAB]: this.tab || kebabCase(AGMStatsTab.WALKS),
+      [StoredValue.TAB]: this.tab || AGMStatsTab.WALKS,
       [StoredValue.MEETING_TYPE]: this.eventPresetSelected() ? this.committeeEventCategory : null,
-      preset: null
+      [StoredValue.PRESET]: null
     });
   }
 
-  private replaceQueryParams(params: Record<string, string | number | null>) {
-    const queryParams = Object.fromEntries(entries(params).filter(([, value]) => !isUndefined(value)));
+  private queryValue(key: StoredValue): string | null {
+    return queryValueFrom(this.route.snapshot.queryParamMap, key, AGM_STATS_QUERY_SPECS[key]);
+  }
+
+  private matchingMeetingCategory(category: string | null): string | null {
+    return category ? this.committeeEventCategories().find(candidate => kebabWords(candidate) === kebabWords(category)) || null : null;
+  }
+
+  private replaceQueryParams(params: QueryParamValues) {
+    const queryParams = Object.fromEntries(entries(encodedQueryParams(params, AGM_STATS_QUERY_SPECS)).filter(([, value]) => !isUndefined(value)));
     const current = this.route.snapshot.queryParamMap;
     const changed = entries(queryParams).some(([key, value]) => {
       if (value === null) {
@@ -1588,14 +1606,13 @@ export class AGMStatsComponent implements OnInit, OnDestroy {
   }
 
   selectTab(tab: AGMStatsTab) {
-    const next = kebabCase(tab);
-    if (this.tab !== next) {
-      this.tab = next;
-      this.replaceQueryParams({[StoredValue.TAB]: next});
+    if (!this.tabActive(tab)) {
+      this.tab = tab;
+      this.replaceQueryParams({[StoredValue.TAB]: tab});
     }
   }
 
   tabActive(tab: AGMStatsTab): boolean {
-    return kebabCase(this.tab) === kebabCase(tab);
+    return this.tab === tab;
   }
 }

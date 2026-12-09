@@ -31,7 +31,7 @@ describe("walk view route actions", () => {
     expect(instance.canRecordRoute()).toBe(false);
     expect(instance.canPlotRoute()).toBe(true);
     instance.plotRoute();
-    expect(openRouteFollow).toHaveBeenCalledWith({[StoredValue.EDIT_ROUTE]: "true"});
+    expect(openRouteFollow).toHaveBeenCalledWith({[StoredValue.EDIT_ROUTE]: true});
   });
 
   it("offers neither on a desktop to someone who cannot edit the walk", () => {

@@ -35,6 +35,8 @@ import { BulkLoadMemberAndMatchToWalk, Member, MemberAction, MemberWithLabel } f
 import { MemberService } from "../../../services/member/member.service";
 import { sortBy } from "../../../functions/arrays";
 import { ASCENDING } from "../../../models/table-filtering.model";
+import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
 import { ActivatedRoute, Router } from "@angular/router";
 import { EM_DASH_WITH_SPACES } from "../../../models/content-text.model";
 import { InputSource } from "../../../models/group-event.model";
@@ -462,8 +464,6 @@ export class WalkImport implements OnInit, OnDestroy {
   protected stringUtilsService = inject(StringUtilsService);
   private fullNamePipe = inject(FullNamePipe);
   private eventDefaultsService = inject(EventDefaultsService);
-  public matchSortKey: string = this.route.snapshot.queryParamMap.get(StoredValue.SORT) || "event.groupEvent.start_date_time";
-  public matchSortDirection: string = this.route.snapshot.queryParamMap.get(StoredValue.SORT_ORDER) || ASCENDING;
   public matchColumns: SortableTableColumn[] = [
     {key: "include", label: ""},
     {key: "date", label: "Date", sortKey: "event.groupEvent.start_date_time"},
@@ -472,6 +472,12 @@ export class WalkImport implements OnInit, OnDestroy {
     {key: "leader", label: "Walk leader", sortKey: "event.groupEvent.walk_leader.name"},
     {key: "memberAllocation", label: "Member allocation", sortKey: "bulkLoadMemberAndMatch.memberMatch"}
   ];
+  private readonly querySpecs: QueryParamSpecs = {
+    [StoredValue.SORT]: queryEnum(this.matchColumns.map(column => column.sortKey).filter(Boolean)),
+    [StoredValue.SORT_ORDER]: QUERY_KEBAB
+  };
+  public matchSortKey: string = queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.SORT, this.querySpecs[StoredValue.SORT]) || "event.groupEvent.start_date_time";
+  public matchSortDirection: string = sortDirectionFromParam(queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.SORT_ORDER, this.querySpecs[StoredValue.SORT_ORDER]), ASCENDING);
   protected alertTarget: AlertTarget = {};
   protected notify: AlertInstance;
   faRemove = faRemove;
@@ -594,7 +600,7 @@ export class WalkImport implements OnInit, OnDestroy {
     this.matchSortDirection = state.direction;
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {[StoredValue.SORT]: state.key, [StoredValue.SORT_ORDER]: state.direction},
+      queryParams: encodedQueryParams({[StoredValue.SORT]: state.key, [StoredValue.SORT_ORDER]: sortDirectionParam(state.direction)}, this.querySpecs),
       queryParamsHandling: "merge",
       replaceUrl: true
     });

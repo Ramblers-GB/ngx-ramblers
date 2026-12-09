@@ -12,7 +12,7 @@ import {MailListUpdaterService} from "../mail/mail-list-updater.service";
 import {EmailComposerSessionService} from "./email-composer-session.service";
 import {EmailComposerRecipientSourcesService} from "./email-composer-recipient-sources.service";
 import {EmailComposerRecipientResolutionService} from "./email-composer-recipient-resolution.service";
-import {EmailComposerRecipientsService} from "./email-composer-recipients.service";
+import {EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS, EmailComposerRecipientsService} from "./email-composer-recipients.service";
 
 function resolverPrototype(): EmailComposerRecipientResolutionService {
   const resolver = Object.create(EmailComposerRecipientResolutionService.prototype);
@@ -116,8 +116,8 @@ describe("composer list expansion", () => {
     expect(service.expandedRecipientListIds.size).toBe(0);
     expect(service.expandedRecipientFilterKeys.size).toBe(0);
     expect(service.expandedEveryoneSet).toBe(false);
-    expect(syncStateToUrl).toHaveBeenCalledWith({[StoredValue.LIST_ID]: null});
-    expect(syncStateToUrl).toHaveBeenCalledWith({[StoredValue.EMAIL_TYPE]: "selected-members", [StoredValue.PRE_FILTER]: null});
+    expect(syncStateToUrl).toHaveBeenCalledWith({[StoredValue.LIST_ID]: null}, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
+    expect(syncStateToUrl).toHaveBeenCalledWith({[StoredValue.EMAIL_TYPE]: RecipientMode.SELECTED_MEMBERS, [StoredValue.PRE_FILTER]: null}, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
   });
 
   it("does not treat a committee list with a non-committee Cc or Bcc as a committee-only audience", () => {

@@ -1,4 +1,4 @@
-import { toKebabCase } from "./strings";
+import { kebabValue } from "./query-value-codec";
 import { filterRowsByText, parseTableTextFilter, tableFilterChips, tableFilterQueryFromChips, tableFilterSuggestions, tableTextFilterOptions } from "./table-text-filter";
 import { TableFilterOperator, TableFilterSuggestionKind, TableTextFilterField } from "../models/table-text-filter.model";
 
@@ -130,7 +130,7 @@ describe("table filter chips", () => {
   it("uses shared kebab-case aliases in URLs and restores readable choice labels", () => {
     const chips = [{heading: "London move", operator: TableFilterOperator.NOT_EQUALS, value: "Still on old account"}];
     const options = [{group: "London move", label: "Still on old account", count: 1, partial: false}];
-    const query = tableFilterQueryFromChips(chips, toKebabCase);
+    const query = tableFilterQueryFromChips(chips, kebabValue);
     expect(query).toBe('-london-move:="still-on-old-account"');
     expect(tableFilterChips(query, headings, options)).toEqual(chips);
     const rows = ["Still on old account", "Moved"];

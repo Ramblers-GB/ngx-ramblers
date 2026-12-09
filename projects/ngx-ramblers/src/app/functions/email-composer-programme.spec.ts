@@ -207,7 +207,7 @@ describe("editable event programme", () => {
 
   it("takes the most precise available grid reference and opens it in the existing website locator", () => {
     expect(programmeLocation({latitude: 51, longitude: -1, grid_reference_6: "SU123456", grid_reference_10: "SU1234545678"} as LocationDetails))
-      .toEqual({gridReference: "SU1234545678", mapUrl: `/locate?${StoredValue.GRID_REF}=SU1234545678&${StoredValue.LAT}=51.0000000&${StoredValue.LON}=-1.0000000`});
+      .toEqual({gridReference: "SU1234545678", mapUrl: `/locate?${StoredValue.GRID_REF}=su1234545678&${StoredValue.LAT}=51.0000000&${StoredValue.LON}=-1.0000000`});
     expect(programmeLocation(null)).toEqual({gridReference: null, mapUrl: null});
   });
 

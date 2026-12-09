@@ -11,7 +11,6 @@ import { AuditType, FileUploadSummary, RamblersUploadAudit, Status } from "../..
 import { SERENITY_JOB_WAITING_MESSAGES, SerenityFeature } from "../../../models/serenity-feature.model";
 import { isUploadFinishedMessage } from "../../../functions/integration-worker";
 import { OsMapsExportJobResult, OsMapsExportJobStatus, OsMapsExportProgress, osMapsExportProgressFromMessage } from "../../../models/os-maps-export.model";
-import { SortDirection } from "../../../models/sort.model";
 import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { MessageType, RamblersUploadAuditProgressResponse } from "../../../models/websocket.model";
@@ -22,11 +21,12 @@ import { UploadSessionSelectorComponent } from "../../../modules/common/upload-s
 import { DisplayTimeWithSecondsPipe } from "../../../pipes/display-time.pipe-with-seconds";
 import { ValueOrDefaultPipe } from "../../../pipes/value-or-default.pipe";
 import { DateUtilsService } from "../../../services/date-utils.service";
-import { StringUtilsService } from "../../../services/string-utils.service";
 import { UiActionsService } from "../../../services/ui-actions.service";
 import { RamblersUploadAuditService } from "../../../services/walks/ramblers-upload-audit.service";
 import { WebSocketClientService } from "../../../services/websockets/websocket-client.service";
 import { StatusIconComponent } from "../../admin/status-icon";
+import { QUERY_BOOLEAN, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
 
 const MAX_AUDIT_ROWS = 200;
 const SESSION_HISTORY_MONTHS = 6;
@@ -124,7 +124,6 @@ export class SerenityJobAuditPanelComponent implements OnInit, OnChanges, OnDest
   private ramblersUploadAuditService = inject(RamblersUploadAuditService);
   private dateUtils = inject(DateUtilsService);
   private uiActions = inject(UiActionsService);
-  private stringUtils = inject(StringUtilsService);
   private activatedRoute = inject(ActivatedRoute);
   private changeDetector = inject(ChangeDetectorRef);
   private subscriptions: Subscription[] = [];
@@ -140,6 +139,11 @@ export class SerenityJobAuditPanelComponent implements OnInit, OnChanges, OnDest
     {key: "durationMs", label: "Duration", sortKey: "durationMs", cellClass: "nowrap"},
     {key: "message", label: "Audit Message", sortKey: "message"}
   ];
+  private readonly querySpecs: QueryParamSpecs = {
+    [StoredValue.AUDIT_SORT]: queryEnum(this.columns.map(column => column.sortKey).filter(Boolean)),
+    [StoredValue.AUDIT_SORT_ORDER]: QUERY_KEBAB,
+    [StoredValue.EXPANDED]: QUERY_BOOLEAN
+  };
   @Input() fileName: string | null = null;
   @Input() feature: SerenityFeature | null = null;
   @Input() starting = false;
@@ -169,8 +173,8 @@ export class SerenityJobAuditPanelComponent implements OnInit, OnChanges, OnDest
     }));
     this.startRefreshLoop();
     this.subscriptions.push(this.activatedRoute.queryParamMap.subscribe(params => {
-      this.applySortFromUrl(params.get(StoredValue.AUDIT_SORT), params.get(StoredValue.AUDIT_SORT_ORDER));
-      this.showDetails = params.get(StoredValue.EXPANDED) === "true";
+      this.applySortFromUrl(queryValueFrom(params, StoredValue.AUDIT_SORT, this.querySpecs[StoredValue.AUDIT_SORT]), queryValueFrom(params, StoredValue.AUDIT_SORT_ORDER, this.querySpecs[StoredValue.AUDIT_SORT_ORDER]));
+      this.showDetails = queryValueFrom(params, StoredValue.EXPANDED, this.querySpecs[StoredValue.EXPANDED]) === "true";
       this.changeDetector.markForCheck();
     }));
     void this.refreshFromApi();
@@ -219,7 +223,7 @@ export class SerenityJobAuditPanelComponent implements OnInit, OnChanges, OnDest
 
   toggleDetails(): void {
     this.showDetails = !this.showDetails;
-    this.uiActions.updateQueryParameters({[StoredValue.EXPANDED]: this.showDetails ? "true" : null});
+    void this.uiActions.updateQueryValues({[StoredValue.EXPANDED]: this.showDetails ? true : null}, this.querySpecs);
     this.changeDetector.markForCheck();
   }
 
@@ -303,25 +307,17 @@ export class SerenityJobAuditPanelComponent implements OnInit, OnChanges, OnDest
   onSortChange(state: SortableTableSortState): void {
     this.sortKey = state.key || "auditTime";
     this.sortDirection = state.direction === ASCENDING ? ASCENDING : DESCENDING;
-    this.uiActions.updateQueryParameters({
-      [StoredValue.AUDIT_SORT]: this.sortKey ? this.stringUtils.kebabCase(this.sortKey) : null,
-      [StoredValue.AUDIT_SORT_ORDER]: this.sortDirection === DESCENDING ? SortDirection.DESC : SortDirection.ASC
-    });
+    this.uiActions.updateQueryValues({
+      [StoredValue.AUDIT_SORT]: this.sortKey,
+      [StoredValue.AUDIT_SORT_ORDER]: sortDirectionParam(this.sortDirection)
+    }, this.querySpecs);
   }
 
   private applySortFromUrl(sortParam: string | null, sortOrderParam: string | null): void {
-    const matchedSortKey = this.columns
-      .map(column => column.sortKey)
-      .filter(Boolean)
-      .find(key => this.stringUtils.kebabCase(key) === sortParam);
-    if (matchedSortKey) {
-      this.sortKey = matchedSortKey;
+    if (this.columns.some(column => column.sortKey && column.sortKey === sortParam)) {
+      this.sortKey = sortParam;
     }
-    if (sortOrderParam === SortDirection.ASC) {
-      this.sortDirection = ASCENDING;
-    } else if (sortOrderParam === SortDirection.DESC) {
-      this.sortDirection = DESCENDING;
-    }
+    this.sortDirection = sortDirectionFromParam(sortOrderParam, this.sortDirection);
   }
 
   private startRefreshLoop(): void {

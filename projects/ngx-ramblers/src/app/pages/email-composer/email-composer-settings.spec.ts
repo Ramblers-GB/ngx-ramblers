@@ -30,17 +30,17 @@ describe("composer personal settings", () => {
     instance.toggleComposerSettings(event);
     expect(event.stopPropagation).toHaveBeenCalled();
     expect(instance.composerSettingsOpen).toBe(true);
-    expect(instance.session.syncStateToUrl).toHaveBeenCalledWith({[StoredValue.CONFIGURE]: "true"});
+    expect(instance.session.syncStateToUrl).toHaveBeenCalledWith({[StoredValue.CONFIGURE]: true}, expect.anything());
     instance.toggleComposerSettings(event);
     expect(instance.composerSettingsOpen).toBe(false);
-    expect(instance.session.syncStateToUrl).toHaveBeenCalledWith({[StoredValue.CONFIGURE]: null});
+    expect(instance.session.syncStateToUrl).toHaveBeenCalledWith({[StoredValue.CONFIGURE]: null}, expect.anything());
   });
 
   it("closes the panel on escape or a click elsewhere", () => {
     const instance = composer({composerSettingsOpen: true});
     instance.closeComposerSettingsOnEscape();
     expect(instance.composerSettingsOpen).toBe(false);
-    expect(instance.session.syncStateToUrl).toHaveBeenCalledWith({[StoredValue.CONFIGURE]: null});
+    expect(instance.session.syncStateToUrl).toHaveBeenCalledWith({[StoredValue.CONFIGURE]: null}, expect.anything());
     instance.composerSettingsOpen = true;
     instance.closeComposerSettingsOnDocumentClick();
     expect(instance.composerSettingsOpen).toBe(false);

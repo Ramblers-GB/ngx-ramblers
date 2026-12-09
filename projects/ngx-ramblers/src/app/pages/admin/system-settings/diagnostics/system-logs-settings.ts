@@ -1,6 +1,6 @@
 import { Component, inject, Input, OnChanges, OnDestroy, OnInit, SimpleChanges } from "@angular/core";
 import { HttpClient, HttpErrorResponse } from "@angular/common/http";
-import { ActivatedRoute, Router, RouterLink } from "@angular/router";
+import { ActivatedRoute, Params, Router, RouterLink } from "@angular/router";
 import { FormsModule } from "@angular/forms";
 import { NgSelectComponent } from "@ng-select/ng-select";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
@@ -8,7 +8,7 @@ import { faCircleExclamation, faRefresh, faSpinner } from "@fortawesome/free-sol
 import { NgxLoggerLevel } from "ngx-logger";
 import { DateTime } from "luxon";
 import { firstValueFrom, Subscription } from "rxjs";
-import { isArray, isString } from "es-toolkit/compat";
+import { isEqual, isString } from "es-toolkit/compat";
 import { SessionLogsComponent } from "../../../../shared/components/session-logs";
 import { DateRange, DateRangeSlider } from "../../../../components/date-range-slider/date-range-slider";
 import { dateRangeSliderPresets } from "../../../../models/date.model";
@@ -19,6 +19,16 @@ import { SystemLogLine, stripAnsi } from "../../../../models/system-log.model";
 import { MemoryUsageResponse } from "../../../../models/health.model";
 import { DateUtilsService } from "../../../../services/date-utils.service";
 import { Logger, LoggerFactory } from "../../../../services/logger-factory.service";
+import { encodedQueryParams, QUERY_DATE_TIME, QUERY_TEXT, QueryParamSpecs, QueryParamValues, queryList, queryValueFrom, queryValuesFrom } from "../../../../functions/query-params";
+import { valueForKebab } from "../../../../functions/query-value-codec";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.SYSTEM_LOG_FILTER]: queryList(QUERY_TEXT),
+  [StoredValue.START_DATE]: QUERY_DATE_TIME,
+  [StoredValue.END_DATE]: QUERY_DATE_TIME
+};
+
+const MILLIS_IN_ONE_MINUTE = 60 * 1000;
 
 @Component({
   selector: "app-system-logs-settings",
@@ -121,11 +131,11 @@ export class SystemLogsSettingsComponent implements OnInit, OnChanges, OnDestroy
   ngOnInit(): void {
     this.initialiseDateRange();
     this.subscriptions.push(this.route.queryParams.subscribe(params => {
-      const next = this.prefixesFromQuery(params[StoredValue.SYSTEM_LOG_FILTER]);
-      if (next.join(",") !== this.selectedPrefixes.join(",")) {
+      const next = this.prefixesFromQuery(params);
+      if (!isEqual(next, this.selectedPrefixes)) {
         this.selectedPrefixes = next;
       }
-      this.applyDateParams(params[StoredValue.START_DATE], params[StoredValue.END_DATE]);
+      this.applyDateParams(queryValueFrom(params, StoredValue.START_DATE, QUERY_SPECS[StoredValue.START_DATE]), queryValueFrom(params, StoredValue.END_DATE, QUERY_SPECS[StoredValue.END_DATE]));
     }));
     void this.startLogs();
   }
@@ -162,7 +172,7 @@ export class SystemLogsSettingsComponent implements OnInit, OnChanges, OnDestroy
   onPrefixesChange(value: string[]): void {
     this.selectedPrefixes = value || [];
     this.navigateQuery({
-      [StoredValue.SYSTEM_LOG_FILTER]: this.selectedPrefixes.length ? this.selectedPrefixes.join(",") : null
+      [StoredValue.SYSTEM_LOG_FILTER]: this.selectedPrefixes
     });
   }
 
@@ -212,28 +222,29 @@ export class SystemLogsSettingsComponent implements OnInit, OnChanges, OnDestroy
     }
   }
 
-  private applyDateParams(startValue: unknown, endValue: unknown): void {
+  private applyDateParams(startValue: string | null, endValue: string | null): void {
     const from = this.millisFromQuery(startValue);
     const to = this.millisFromQuery(endValue);
-    if (from && to && (from !== this.logDateRange?.from || to !== this.logDateRange?.to)) {
+    if (from && to && (this.minuteOf(from) !== this.minuteOf(this.logDateRange?.from) || this.minuteOf(to) !== this.minuteOf(this.logDateRange?.to))) {
       this.logDateRange = {from, to};
     }
   }
 
-  private millisFromQuery(value: unknown): number | null {
-    if (!isString(value)) {
-      return null;
+  private minuteOf(millis: number | undefined): number | null {
+    return millis ? Math.floor(millis / MILLIS_IN_ONE_MINUTE) : null;
+  }
+
+  private millisFromQuery(value: string | null): number | null {
+    const parsed = Number(value);
+    if (value && Number.isFinite(parsed) && parsed > 0) {
+      return parsed;
     } else {
-      const parsed = Number(value);
-      if (Number.isFinite(parsed) && parsed > 0) {
-        return parsed;
-      } else {
-        return null;
-      }
+      return null;
     }
   }
 
-  private navigateQuery(queryParams: Record<string, string | null>): void {
+  private navigateQuery(values: QueryParamValues): void {
+    const queryParams: Params = encodedQueryParams(values, QUERY_SPECS);
     this.router.navigate([], {
       relativeTo: this.route,
       queryParams,
@@ -251,6 +262,7 @@ export class SystemLogsSettingsComponent implements OnInit, OnChanges, OnDestroy
         return [...prefixes, line.prefix];
       }
     }, []);
+    this.selectedPrefixes = this.selectedPrefixes.map(prefix => valueForKebab(prefix, this.prefixOptions) ?? prefix);
   }
 
   filteredLogMessages(): string[] {
@@ -270,14 +282,11 @@ export class SystemLogsSettingsComponent implements OnInit, OnChanges, OnDestroy
     }
   }
 
-  private prefixesFromQuery(value: unknown): string[] {
-    if (isArray(value)) {
-      return value.filter(item => isString(item) && item.trim());
-    } else if (isString(value) && value.trim()) {
-      return value.split(",").map(item => item.trim()).filter(Boolean);
-    } else {
-      return [];
-    }
+  private prefixesFromQuery(params: Params): string[] {
+    return queryValuesFrom(params, StoredValue.SYSTEM_LOG_FILTER, QUERY_SPECS[StoredValue.SYSTEM_LOG_FILTER])
+      .map(item => item.trim())
+      .filter(Boolean)
+      .map(item => valueForKebab(item, this.prefixOptions) ?? item);
   }
 
   private async startLogs(): Promise<void> {

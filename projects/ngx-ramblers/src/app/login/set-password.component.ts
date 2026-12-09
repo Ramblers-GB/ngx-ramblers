@@ -9,6 +9,7 @@ import { ResetPasswordModalComponent } from "../pages/login/reset-password-modal
 import { Logger, LoggerFactory } from "../services/logger-factory.service";
 import { MemberService } from "../services/member/member.service";
 import { StoredValue } from "../models/ui-actions.model";
+import { QUERY_ID, queryValueFrom } from "../functions/query-params";
 
 @Component({
     selector: "app-set-password",
@@ -30,7 +31,7 @@ export class SetPasswordComponent implements OnInit, OnDestroy {
     this.authService.logout();
     this.subscriptions.push(this.route.paramMap.subscribe((paramMap: ParamMap) => {
       const passwordResetId = paramMap.get("password-reset-id");
-      const redirect = this.route.snapshot.queryParamMap.get(StoredValue.REDIRECT);
+      const redirect = queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.REDIRECT, QUERY_ID);
       this.memberService.getMemberByPasswordResetId(passwordResetId)
         .then(member => {
           this.logger.debug("for password-reset-id", passwordResetId, "member", member);

@@ -1,5 +1,7 @@
 import { inject, Injectable } from "@angular/core";
-import { cloneDeep, toPairs } from "es-toolkit/compat";
+import { cloneDeep, isNil, toPairs } from "es-toolkit/compat";
+import { Params } from "@angular/router";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_ID, QueryParamSpecs, QueryParamValues } from "../../functions/query-params";
 import { last } from "es-toolkit/compat";
 import { ModalOptions } from "ngx-bootstrap/modal";
 import { NgxLoggerLevel } from "ngx-logger";
@@ -23,6 +25,20 @@ import { ExtendedGroupEvent } from "../../models/group-event.model";
 import { committeeDocumentSlug, committeeFileByReference, committeeFileReference, committeeFileReferences, meetingMinutesDocumentSlug } from "../../functions/committee-documents-page";
 import { MEETING_MINUTES_TEMPLATE_ID } from "../../models/video-meeting.model";
 import { officeViewerEmbedUrl, officeViewerUrl } from "../../functions/office-viewer";
+
+export const COMMITTEE_DOCUMENT_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ACCESS]: QUERY_ID,
+  [StoredValue.DOCUMENT]: QUERY_ID,
+  [StoredValue.FILE]: QUERY_ID,
+  [StoredValue.PRINT]: QUERY_BOOLEAN
+};
+
+function committeeDocumentQueryString(queryParams: Params): string {
+  return toPairs(queryParams)
+    .filter(([, value]) => !isNil(value))
+    .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+    .join("&");
+}
 
 @Injectable({
   providedIn: "root"
@@ -105,20 +121,21 @@ export class CommitteeDisplayService {
     return !!committeeFile?.document;
   }
 
-  documentQueryParams(committeeFile: CommitteeFile): Record<string, string> {
+  documentQueryParams(committeeFile: CommitteeFile): Params {
     const slug = this.committeeFileSlug(committeeFile);
     if (committeeFile?.id && slug) {
       const param = this.isComposedDocument(committeeFile) ? StoredValue.DOCUMENT : StoredValue.FILE;
-      return {[param]: slug};
+      return encodedQueryParams({[param]: slug}, COMMITTEE_DOCUMENT_QUERY_SPECS);
     } else {
       return {};
     }
   }
 
-  documentPageUrl(committeeFile: CommitteeFile, sourcePagePath?: string, base: string = this.urlService.baseUrl()): string {
-    const query = toPairs(this.documentQueryParams(committeeFile)).map(([param, slug]) => `${param}=${slug}`).join("&");
-    if (query) {
+  documentPageUrl(committeeFile: CommitteeFile, sourcePagePath?: string, base: string = this.urlService.baseUrl(), extraQueryValues: QueryParamValues = {}): string {
+    const documentParams = this.documentQueryParams(committeeFile);
+    if (toPairs(documentParams).length > 0) {
       const pagePath = sourcePagePath || this.urlService.urlPath();
+      const query = committeeDocumentQueryString({...documentParams, ...encodedQueryParams(extraQueryValues, COMMITTEE_DOCUMENT_QUERY_SPECS)});
       return `${base}/${pagePath}?${query}`;
     } else {
       return "";
@@ -126,8 +143,7 @@ export class CommitteeDisplayService {
   }
 
   composedDocumentPrintUrl(committeeFile: CommitteeFile, sourcePagePath?: string): string {
-    const url = this.documentPageUrl(committeeFile, sourcePagePath);
-    return url ? `${url}&print=true` : "";
+    return this.documentPageUrl(committeeFile, sourcePagePath, this.urlService.baseUrl(), {[StoredValue.PRINT]: true});
   }
 
   fileUrlOpensDocumentPage(committeeFile: CommitteeFile): boolean {

@@ -1,7 +1,7 @@
 import { Component, inject, Input, OnDestroy, OnInit } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { NgSelectComponent } from "@ng-select/ng-select";
-import { ActivatedRoute, Router } from "@angular/router";
+import { ActivatedRoute, Params, Router } from "@angular/router";
 import { Subscription } from "rxjs";
 import {
   ENVIRONMENT_SITE_STATUS_LABELS,
@@ -19,10 +19,20 @@ import { flyAppUrl } from "../../../functions/fly-app-url";
 import { TypedKeyValue } from "../../../functions/enums";
 import { ConsoleAccessLinksComponent } from "../console-access-links/console-access-links";
 import { ConsoleAccessResolvedUrlInfo, ConsoleAccessUrlIconKey } from "../../../models/environment-setup.model";
-import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
+import { ASCENDING } from "../../../models/table-filtering.model";
+import { encodedQueryParams, QueryParamSpecs, QueryParamValues, queryEnum, queryList, queryValueFrom, queryValuesFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
+import { SortDirection } from "../../../models/sort.model";
 import { SortableTableComponent } from "../sortable-table/sortable-table.component";
 import { SortableTableCellDirective, SortableTableExpandedRowDirective } from "../sortable-table/sortable-table-cell.directive";
 import { SortableTableAlignment, SortableTableColumn, SortableTableSortState } from "../sortable-table/sortable-table.model";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.HOSTING_SORT]: queryEnum(EnvironmentHostingSortField),
+  [StoredValue.HOSTING_SORT_ORDER]: queryEnum(SortDirection),
+  [StoredValue.HOSTING_SITE_STATUS]: queryList(queryEnum(ENVIRONMENT_SITE_STATUSES)),
+  [StoredValue.HOSTING_FLY_MACHINE]: queryEnum(FLY_MACHINE_MODES)
+};
 
 @Component({
   selector: "app-environment-hosting-settings",
@@ -178,10 +188,11 @@ export class EnvironmentHostingSettings implements OnInit, OnDestroy {
 
   ngOnInit() {
     this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      this.sortKey = params[StoredValue.HOSTING_SORT] || EnvironmentHostingSortField.ENVIRONMENT;
-      this.sortDirection = params[StoredValue.HOSTING_SORT_ORDER] === DESCENDING ? DESCENDING : ASCENDING;
-      this.selectedStatuses = (params[StoredValue.HOSTING_SITE_STATUS] || "").split(",").filter(status => this.siteStatuses.includes(status as EnvironmentSiteStatus)) as EnvironmentSiteStatus[];
-      this.flyMachineFilter = this.flyMachineModes.includes(params[StoredValue.HOSTING_FLY_MACHINE]) ? params[StoredValue.HOSTING_FLY_MACHINE] : null;
+      this.sortKey = queryValueFrom(params, StoredValue.HOSTING_SORT, QUERY_SPECS[StoredValue.HOSTING_SORT]) || EnvironmentHostingSortField.ENVIRONMENT;
+      this.sortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.HOSTING_SORT_ORDER, QUERY_SPECS[StoredValue.HOSTING_SORT_ORDER]), ASCENDING);
+      this.selectedStatuses = queryValuesFrom(params, StoredValue.HOSTING_SITE_STATUS, QUERY_SPECS[StoredValue.HOSTING_SITE_STATUS]).filter(status => this.siteStatuses.includes(status as EnvironmentSiteStatus)) as EnvironmentSiteStatus[];
+      const flyMachine = queryValueFrom(params, StoredValue.HOSTING_FLY_MACHINE, QUERY_SPECS[StoredValue.HOSTING_FLY_MACHINE]) as FlyMachineMode;
+      this.flyMachineFilter = this.flyMachineModes.includes(flyMachine) ? flyMachine : null;
       this.applyFilters();
     }));
   }
@@ -209,7 +220,7 @@ export class EnvironmentHostingSettings implements OnInit, OnDestroy {
 
   siteStatusFilterChanged(selected: EnvironmentSiteStatus[] | null) {
     const chosen = this.siteStatuses.filter(candidate => (selected || []).includes(candidate));
-    this.updateQueryParams({[StoredValue.HOSTING_SITE_STATUS]: chosen.length ? chosen.join(",") : null});
+    this.updateQueryParams({[StoredValue.HOSTING_SITE_STATUS]: chosen});
   }
 
   flyMachineFilterChanged(mode: FlyMachineMode | null) {
@@ -233,14 +244,15 @@ export class EnvironmentHostingSettings implements OnInit, OnDestroy {
 
   sortChanged(state: SortableTableSortState) {
     this.sortKey = state.key || EnvironmentHostingSortField.ENVIRONMENT;
-    this.sortDirection = state.direction === DESCENDING ? DESCENDING : ASCENDING;
+    this.sortDirection = sortDirectionFromParam(state.direction, ASCENDING);
     this.updateQueryParams({
       [StoredValue.HOSTING_SORT]: this.sortKey,
-      [StoredValue.HOSTING_SORT_ORDER]: this.sortDirection
+      [StoredValue.HOSTING_SORT_ORDER]: sortDirectionParam(this.sortDirection)
     });
   }
 
-  private updateQueryParams(queryParams: Record<string, string | null>) {
+  private updateQueryParams(values: QueryParamValues) {
+    const queryParams: Params = encodedQueryParams(values, QUERY_SPECS);
     void this.router.navigate([], {relativeTo: this.activatedRoute, queryParams, queryParamsHandling: "merge"});
   }
 }

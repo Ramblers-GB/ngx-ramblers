@@ -1,6 +1,6 @@
 import {DeviceKind} from "../../../models/inbox.model";
 import {Component, computed, inject, Input, OnDestroy, OnInit, input, signal} from "@angular/core";
-import {ActivatedRoute, Router} from "@angular/router";
+import {ActivatedRoute, Params, Router} from "@angular/router";
 import {FormsModule} from "@angular/forms";
 import {faApple, faWindows, faLinux} from "@fortawesome/free-brands-svg-icons";
 import {faEnvelope} from "@fortawesome/free-solid-svg-icons";
@@ -13,6 +13,15 @@ import {SectionToggle} from "../../../shared/components/section-toggle";
 import {SecretInputComponent} from "../../../modules/common/secret-input/secret-input.component";
 import {mailClientConnectionForHost, mailClientSetupCopyText} from "../../../functions/mail-client-connection";
 import {browserCalendarClientHints, browserDeviceKind, outlookPlatformTabs} from "../../../functions/calendar-add";
+import {encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom} from "../../../functions/query-params";
+import {valueForKebab} from "../../../functions/query-value-codec";
+import {values} from "es-toolkit/compat";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.MAIL_CLIENT_ADDRESS]: QUERY_KEBAB,
+  [StoredValue.MAIL_CLIENT_APP]: queryEnum([...values(MailClientSetupApp), ...values(OutlookCalendarPlatform)]),
+  [StoredValue.MAIL_CLIENT_PLATFORM]: queryEnum(MailClientSetupPlatform)
+};
 
 @Component({
   selector: "app-mail-client-setup",
@@ -181,7 +190,7 @@ export class MailClientSetupComponent implements OnInit, OnDestroy {
     const overridden = this.currentSettings && previousHost !== this.currentSettings.host;
     this.currentSettings = value;
     this.connection.set(value ? mailClientConnectionForHost(value, overridden ? previousHost : value.host) : null);
-    this.restoreAddress(this.route.snapshot.queryParams[StoredValue.MAIL_CLIENT_ADDRESS]);
+    this.restoreAddress(queryValueFrom(this.route.snapshot.queryParams, StoredValue.MAIL_CLIENT_ADDRESS, QUERY_SPECS[StoredValue.MAIL_CLIENT_ADDRESS]));
   }
 
   get settings(): MailClientConnectionSettings | null {
@@ -190,7 +199,7 @@ export class MailClientSetupComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.subscriptions.push(this.route.queryParams.subscribe(params => {
-      this.restoreAddress(params[StoredValue.MAIL_CLIENT_ADDRESS]);
+      this.restoreAddress(queryValueFrom(params, StoredValue.MAIL_CLIENT_ADDRESS, QUERY_SPECS[StoredValue.MAIL_CLIENT_ADDRESS]));
       this.restoreSelection(params);
     }));
   }
@@ -216,7 +225,7 @@ export class MailClientSetupComponent implements OnInit, OnDestroy {
       this.selectApp(this.appTabs.some(tab => tab.value === this.selectedApp()) ? this.selectedApp() : this.appTabs[0].value);
       this.router.navigate([], {
         relativeTo: this.route,
-        queryParams: {[StoredValue.MAIL_CLIENT_PLATFORM]: this.platform(), [StoredValue.MAIL_CLIENT_APP]: this.selectedApp()},
+        queryParams: encodedQueryParams({[StoredValue.MAIL_CLIENT_PLATFORM]: this.platform(), [StoredValue.MAIL_CLIENT_APP]: this.selectedApp()}, QUERY_SPECS),
         queryParamsHandling: "merge"
       });
     }
@@ -229,9 +238,10 @@ export class MailClientSetupComponent implements OnInit, OnDestroy {
         : browserDeviceKind() === DeviceKind.WINDOWS ? MailClientSetupPlatform.WINDOWS : MailClientSetupPlatform.OTHER;
   }
 
-  private restoreSelection(params: Record<string, string>): void {
-    const requested = params[StoredValue.MAIL_CLIENT_APP];
-    const explicitPlatform = this.platformTabs.find(tab => tab.value === params[StoredValue.MAIL_CLIENT_PLATFORM]);
+  private restoreSelection(params: Params): void {
+    const requested = queryValueFrom(params, StoredValue.MAIL_CLIENT_APP, QUERY_SPECS[StoredValue.MAIL_CLIENT_APP]);
+    const requestedPlatform = queryValueFrom(params, StoredValue.MAIL_CLIENT_PLATFORM, QUERY_SPECS[StoredValue.MAIL_CLIENT_PLATFORM]);
+    const explicitPlatform = this.platformTabs.find(tab => tab.value === requestedPlatform);
     const inferred = requested === OutlookCalendarPlatform.WINDOWS_NEW || requested === OutlookCalendarPlatform.WINDOWS_CLASSIC
       ? MailClientSetupPlatform.WINDOWS : requested === MailClientSetupApp.IOS_MAIL ? MailClientSetupPlatform.IOS
         : requested === OutlookCalendarPlatform.MAC || requested === MailClientSetupApp.APPLE_MAIL ? MailClientSetupPlatform.MAC : this.detectedPlatform();
@@ -261,7 +271,7 @@ export class MailClientSetupComponent implements OnInit, OnDestroy {
     this.restoreAddress(value);
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {[StoredValue.MAIL_CLIENT_ADDRESS]: this.address()},
+      queryParams: encodedQueryParams({[StoredValue.MAIL_CLIENT_ADDRESS]: this.address()}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
@@ -276,6 +286,6 @@ export class MailClientSetupComponent implements OnInit, OnDestroy {
 
   private restoreAddress(value: string | null): void {
     const addresses = this.settings?.allowedFromAddresses ?? [];
-    this.address.set(addresses.includes(value) ? value : addresses[0] ?? "");
+    this.address.set((value ? valueForKebab(value, addresses) : null) ?? addresses[0] ?? "");
   }
 }

@@ -103,7 +103,7 @@ describe("photo workspace", () => {
     expect(editors[0].componentInstance.item).toBe(fixture.componentInstance.filteredFiles[12]);
     expect(router.navigate).toHaveBeenCalledWith([], expect.objectContaining({queryParams: {
       [StoredValue.ALBUM_EDIT_VIEW]: AlbumEditorView.DETAILS,
-      [StoredValue.ALBUM_EDIT_PHOTO]: 13
+      [StoredValue.ALBUM_EDIT_PHOTO]: "13"
     }}));
     expect(fixture.nativeElement.querySelector(".image-reorder-grid")).toBeNull();
   });

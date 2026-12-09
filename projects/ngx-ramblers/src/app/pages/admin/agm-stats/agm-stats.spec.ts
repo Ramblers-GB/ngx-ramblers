@@ -174,7 +174,20 @@ describe("AGM statistics reporting", () => {
     await vi.waitFor(() => expect(statsService.agmStats).toHaveBeenCalledTimes(1));
     expect(component.committeeEventCategory).toBe("Committee Meeting");
     expect(component.filteredCommitteeEvents().every(event => event.meetingCategory === "Committee Meeting")).toBe(true);
-    expect(navigate.mock.calls.some(([, options]) => options.queryParams[StoredValue.MEETING_TYPE] === "Committee Meeting")).toBe(true);
+    expect(navigate.mock.calls.some(([, options]) => options.queryParams[StoredValue.MEETING_TYPE] === "committee-meeting")).toBe(true);
+    component.ngOnDestroy();
+  });
+
+  it("restores the meeting type from a kebab-case link", async () => {
+    const {component, all, statsService} = setup({
+      [StoredValue.DATE_FROM]: "2030-11-19",
+      [StoredValue.DATE_TO]: "2031-08-14",
+      [StoredValue.MEETING_TYPE]: "committee-meeting",
+      [StoredValue.DATE_RANGE_PRESET]: AgmStatsPreset.BETWEEN_COMMITTEE_EVENTS
+    });
+    all.mockResolvedValue([...files, {eventDate: current, fileType: "Committee Agenda"}]);
+    await vi.waitFor(() => expect(statsService.agmStats).toHaveBeenCalledTimes(1));
+    expect(component.committeeEventCategory).toBe("Committee Meeting");
     component.ngOnDestroy();
   });
 

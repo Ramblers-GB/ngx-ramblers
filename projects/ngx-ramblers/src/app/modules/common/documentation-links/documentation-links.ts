@@ -10,7 +10,8 @@ import { PositioningService } from "ngx-bootstrap/positioning";
 import { NgxLoggerLevel } from "ngx-logger";
 import { skip, Subscription } from "rxjs";
 import { uniqBy } from "es-toolkit/compat";
-import { DocumentationLinksService } from "../../../services/documentation-links.service";
+import { DOCUMENTATION_LINKS_QUERY_SPECS, DocumentationLinksService } from "../../../services/documentation-links.service";
+import { queryValueFrom } from "../../../functions/query-params";
 import { DocumentationSite, DOCUMENTATION_SITE_PLACEHOLDER, DOCUMENTATION_SITE_SELECTOR_ID } from "../../../models/documentation-links.model";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { EnvironmentInfo } from "../../../models/backup-session.model";
@@ -111,7 +112,7 @@ export class DocumentationLinksComponent implements AfterViewInit, OnDestroy {
     this.subscriptions.push(this.route.queryParamMap.subscribe(params => {
       queueMicrotask(() => {
         if (!this.destroyed && params.has(StoredValue.DOCUMENTATION_SITE)) {
-          const name = params.get(StoredValue.DOCUMENTATION_SITE);
+          const name = queryValueFrom(params, StoredValue.DOCUMENTATION_SITE, DOCUMENTATION_LINKS_QUERY_SPECS[StoredValue.DOCUMENTATION_SITE]);
           if (name !== this.links.selection.value) {
             this.links.select(name);
           }

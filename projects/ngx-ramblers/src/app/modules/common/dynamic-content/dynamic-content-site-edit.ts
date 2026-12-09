@@ -75,6 +75,7 @@ import { UiActionsService } from "../../../services/ui-actions.service";
 import { RoutePageEditor } from "./route-page-editor";
 import { routeRowIn } from "../../../functions/map-location-markers";
 import { Confirm, StoredValue } from "../../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_BOOLEAN, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { BadgeButtonComponent } from "../badge-button/badge-button";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
@@ -109,6 +110,11 @@ import { StickyControlsDirective } from "../../../modules/common/tiptap-editor/s
 import { faClone } from "@fortawesome/free-solid-svg-icons/faClone";
 import { DynamicContentViewMigrationNote } from "./dynamic-content-view-migration-note";
 import { DateUtilsService } from "../../../services/date-utils.service";
+
+const SITE_EDIT_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ALBUM_WORKFLOW]: QUERY_BOOLEAN,
+  [StoredValue.ROUTE_WORKFLOW]: QUERY_BOOLEAN
+};
 
 @Component({
   selector: "app-dynamic-content-site-edit",
@@ -1113,8 +1119,9 @@ export class DynamicContentSiteEditComponent implements OnInit, OnDestroy {
 
   ngOnInit() {
     this.logger.debug("ngOnInit");
-    this.albumWorkflow = new URLSearchParams(window.location.search).get(StoredValue.ALBUM_WORKFLOW) === "1";
-    this.routeWorkflow = new URLSearchParams(window.location.search).get(StoredValue.ROUTE_WORKFLOW) !== "0";
+    const queryParamMap = this.activatedRoute.snapshot.queryParamMap;
+    this.albumWorkflow = queryValueFrom(queryParamMap, StoredValue.ALBUM_WORKFLOW, SITE_EDIT_QUERY_SPECS[StoredValue.ALBUM_WORKFLOW]) === "true";
+    this.routeWorkflow = queryValueFrom(queryParamMap, StoredValue.ROUTE_WORKFLOW, SITE_EDIT_QUERY_SPECS[StoredValue.ROUTE_WORKFLOW]) !== "false";
     this.systemConfigService.events().subscribe(item => {
       const pageHrefs: string[] = item.group.pages.map(link => link.href).filter(item => item);
       this.logger.debug("pageHrefs received as:", pageHrefs);
@@ -1165,13 +1172,13 @@ export class DynamicContentSiteEditComponent implements OnInit, OnDestroy {
 
   protected toggleRouteWorkflow(): void {
     this.routeWorkflow = !this.routeWorkflow;
-    this.replaceQueryParameter(StoredValue.ROUTE_WORKFLOW, this.routeWorkflow ? null : "0");
+    this.replaceQueryParameter(StoredValue.ROUTE_WORKFLOW, this.routeWorkflow ? null : false);
   }
 
-  private replaceQueryParameter(parameter: StoredValue, value: string | null): void {
+  private replaceQueryParameter(parameter: StoredValue, value: string | boolean | null): void {
     const urlTree = this.router.createUrlTree([], {
       relativeTo: this.activatedRoute,
-      queryParams: {[parameter]: value},
+      queryParams: encodedQueryParams({[parameter]: value}, SITE_EDIT_QUERY_SPECS),
       queryParamsHandling: "merge",
       fragment: this.activatedRoute.snapshot.fragment
     });
@@ -1180,7 +1187,7 @@ export class DynamicContentSiteEditComponent implements OnInit, OnDestroy {
 
   protected toggleAlbumWorkflow(): void {
     this.albumWorkflow = !this.albumWorkflow;
-    this.replaceQueryParameter(StoredValue.ALBUM_WORKFLOW, this.albumWorkflow ? "1" : null);
+    this.replaceQueryParameter(StoredValue.ALBUM_WORKFLOW, this.albumWorkflow ? true : null);
   }
 
   deriveInsertableData() {

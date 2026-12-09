@@ -82,6 +82,7 @@ import {
 } from "../../models/video-meeting.model";
 import { AlertPanelVariant } from "../../models/alert-panel.model";
 import { applyJitsiHostPageTheme, applyJitsiIframeAllow, displayNameFromToken, duplicateOccupantIdsToKick, GUEST_MEETING_TOKEN_PARAM, guestIdentityFromQuery, JITSI_VIDEO_TYPE_DESKTOP, jitsiEmbedConfigOverwrite, jitsiHostPageUrl, jitsiJoinMode, joinedAfterLocal, joinVideoMeetingAsGuest, memberMeetingQueryParams, nameFromEmailAddress, remoteScreenShareParticipant, replacedByNewerCopy, shouldPromptForGuestName, tokenUserFromJwt, usableMeetingDisplayName, videoMeetingPeople } from "../../functions/video-meeting-join";
+import { QUERY_ID, QUERY_TEXT, QueryParamSpecs, queryValueFrom } from "../../functions/query-params";
 import { createSameRoomDetector } from "../../functions/same-room-detector";
 import {
   activeMeetingRoom,
@@ -115,6 +116,10 @@ import { createMicLevelMeter, deviceLabel, meetingCurrentDevices, meetingDeviceL
 
 declare const JitsiMeetExternalAPI: any;
 
+const QUERY_SPECS: QueryParamSpecs = {
+  [GUEST_MEETING_TOKEN_PARAM]: QUERY_ID,
+  [StoredValue.MEETING_TITLE]: QUERY_TEXT
+};
 const MEETING_AUDIO_CHUNK_MS = 20000;
 const SPEAKER_TIMELINE_KEEP_MS = 60000;
 
@@ -1016,23 +1021,23 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
   }
 
   private async meetingSubject(): Promise<string> {
-    const fromQuery = this.route.snapshot.queryParamMap.get(StoredValue.MEETING_TITLE)?.trim();
-    if (fromQuery) {
-      this.displayTitle = fromQuery;
-      return fromQuery;
-    } else {
-      try {
-        const planned = await this.committeeFileService.meetingFileByRoom(this.room);
-        const title = (planned?.document?.title || planned?.meeting?.title)?.trim() || this.config.brandName || "Ramblers video meeting";
-        this.displayTitle = title;
-        return title;
-      } catch (error) {
-        this.logger.info("no planned meeting title for room", this.room, error);
-        const title = this.config.brandName || "Ramblers video meeting";
-        this.displayTitle = title;
-        return title;
-      }
+    const title = await this.plannedMeetingTitle() || this.titleFromQuery() || this.config.brandName || "Ramblers video meeting";
+    this.displayTitle = title;
+    return title;
+  }
+
+  private async plannedMeetingTitle(): Promise<string | null> {
+    try {
+      const planned = await this.committeeFileService.meetingFileByRoom(this.room);
+      return (planned?.document?.title || planned?.meeting?.title)?.trim() || null;
+    } catch (error) {
+      this.logger.info("no planned meeting title for room", this.room, error);
+      return null;
     }
+  }
+
+  private titleFromQuery(): string | null {
+    return queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.MEETING_TITLE, QUERY_SPECS[StoredValue.MEETING_TITLE])?.trim() || null;
   }
 
   private guestIdentityFromLink(): {name: string; email: string} {
@@ -1040,7 +1045,7 @@ export class VideoMeetingRoomComponent implements MeetingRoomLeaveCheck, OnInit,
   }
 
   private async resolveToken(): Promise<string> {
-    const urlToken = this.route.snapshot.queryParamMap.get(GUEST_MEETING_TOKEN_PARAM);
+    const urlToken = queryValueFrom(this.route.snapshot.queryParamMap, GUEST_MEETING_TOKEN_PARAM, QUERY_SPECS[GUEST_MEETING_TOKEN_PARAM]);
     if (this.guest && urlToken) {
       return urlToken;
     } else if (this.guest && this.config.jwtRequired) {

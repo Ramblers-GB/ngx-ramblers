@@ -12,7 +12,8 @@ import { RecaptchaModule } from "ng-recaptcha-2";
 import { ScrollingModule } from "@angular/cdk/scrolling";
 import { AsyncPipe, CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
-import { RouteReuseStrategy, RouterModule } from "@angular/router";
+import { RouteReuseStrategy, RouterModule, UrlSerializer } from "@angular/router";
+import { KebabQueryUrlSerialiser } from "../../services/kebab-query-url-serialiser";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { NgSelectModule } from "@ng-select/ng-select";
 import { FileUploadModule } from "ng2-file-upload";
@@ -136,6 +137,7 @@ import { ViewAsService } from "../../services/member/view-as.service";
   ],
   providers: [
     provideHttpClient(withInterceptorsFromDi()),
+    {provide: UrlSerializer, useClass: KebabQueryUrlSerialiser},
     {provide: TooltipConfig, useFactory: () => tooltipConfig()},
     AuditDeltaChangedItemsPipePipe,
     AuditDeltaValuePipe,

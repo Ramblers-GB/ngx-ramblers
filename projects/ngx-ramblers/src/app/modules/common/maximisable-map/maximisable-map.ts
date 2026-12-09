@@ -9,7 +9,8 @@ import { StoredValue } from "../../../models/ui-actions.model";
 import { UiActionsService } from "../../../services/ui-actions.service";
 
 import { NgSelectComponent } from "@ng-select/ng-select";
-import { MaximisableMapState } from "../../../models/map.model";
+import { MAXIMISE_QUERY_SPECS, MaximisableMapState } from "../../../models/map.model";
+import { queryValueFrom } from "../../../functions/query-params";
 
 export type { MaximisableMapState } from "../../../models/map.model";
 
@@ -306,10 +307,10 @@ export class MaximisableMapComponent implements OnInit, OnDestroy {
 
   private applyFromQuery(paramMap: ParamMap): void {
     const urlValue = this.urlValue;
-    const maximiseParam = paramMap.get(StoredValue.MAXIMISE);
+    const maximiseParam = queryValueFrom(paramMap, StoredValue.MAXIMISE, MAXIMISE_QUERY_SPECS[StoredValue.MAXIMISE]);
     const storedFullScreen = this.persistFullScreen ? this.uiActions.initialBooleanValueFor(this.persistFullScreen) : false;
     const maximised = maximiseParam === urlValue || (!maximiseParam && storedFullScreen);
-    const expanded = !maximised && paramMap.get(StoredValue.EXPANDED) === urlValue;
+    const expanded = !maximised && queryValueFrom(paramMap, StoredValue.EXPANDED, MAXIMISE_QUERY_SPECS[StoredValue.EXPANDED]) === urlValue;
     this.applyState(expanded, maximised);
   }
 
@@ -326,10 +327,10 @@ export class MaximisableMapComponent implements OnInit, OnDestroy {
         this.lockBodyScroll(false);
       }
       if (this.syncToUrl) {
-        this.uiActions.updateQueryParameters({
+        void this.uiActions.updateQueryValues({
           [StoredValue.EXPANDED]: this.expanded ? this.urlValue : null,
           [StoredValue.MAXIMISE]: this.fullScreen ? this.urlValue : null
-        });
+        }, MAXIMISE_QUERY_SPECS);
       }
       if (this.persistFullScreen) {
         this.uiActions.saveValueFor(this.persistFullScreen, this.fullScreen);

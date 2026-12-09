@@ -1,6 +1,6 @@
 import {AuthService} from "../../../../auth/auth.service";
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
-import { ActivatedRoute, RouterLink } from "@angular/router";
+import { ActivatedRoute, Params, RouterLink } from "@angular/router";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faArrowLeft, faCircleExclamation, faPaperPlane, faPenToSquare, faPlus, faSort, faSortDown, faSortUp, faSpinner, faTriangleExclamation, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { SortDirection } from "../../../../models/sort.model";
@@ -21,6 +21,16 @@ import { MailService } from "../../../../services/mail/mail.service";
 import { StringUtilsService } from "../../../../services/string-utils.service";
 import { UiActionsService } from "../../../../services/ui-actions.service";
 import { StoredValue } from "../../../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_DATE, QUERY_NUMBER, QueryParamSpecs, queryEnum, queryValueFrom } from "../../../../functions/query-params";
+
+const CAMPAIGN_EVENT_TYPES = ["delivered", "opened", "clicks", "unsubscribed", "hardBounces", "softBounces"];
+
+export const CAMPAIGN_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CAMPAIGN_ID]: QUERY_NUMBER,
+  [StoredValue.CAMPAIGN_START_DATE]: QUERY_DATE,
+  [StoredValue.CAMPAIGN_END_DATE]: QUERY_DATE,
+  [StoredValue.CAMPAIGN_EVENT_TYPE]: queryEnum(CAMPAIGN_EVENT_TYPES)
+};
 
 
 @Component({
@@ -455,11 +465,11 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
   protected endDate: string | null = null;
   protected readonly adminMembersMemberAdminPath = AdminMembersPath.MEMBER_ADMIN;
 
-  protected backToReportsQueryParams(): Record<string, string | null> {
-    return {[StoredValue.CAMPAIGN_START_DATE]: this.startDate, [StoredValue.CAMPAIGN_END_DATE]: this.endDate};
+  protected backToReportsQueryParams(): Params {
+    return encodedQueryParams({[StoredValue.CAMPAIGN_START_DATE]: this.startDate, [StoredValue.CAMPAIGN_END_DATE]: this.endDate}, CAMPAIGN_QUERY_SPECS);
   }
 
-  private readonly eventTypes = ["delivered", "opened", "clicks", "unsubscribed", "hardBounces", "softBounces"];
+  private readonly eventTypes = CAMPAIGN_EVENT_TYPES;
 
   private readonly eventTypeLabels: Record<string, string> = {
     delivered: "Delivered",
@@ -556,15 +566,15 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
       }
     });
     this.activatedRoute.queryParams.pipe(takeUntil(this.destroy$)).subscribe(params => {
-      this.startDate = params[StoredValue.CAMPAIGN_START_DATE] || null;
-      this.endDate = params[StoredValue.CAMPAIGN_END_DATE] || null;
-      const campaignId = Number(params[StoredValue.CAMPAIGN_ID]);
+      this.startDate = queryValueFrom(params, StoredValue.CAMPAIGN_START_DATE, CAMPAIGN_QUERY_SPECS[StoredValue.CAMPAIGN_START_DATE]);
+      this.endDate = queryValueFrom(params, StoredValue.CAMPAIGN_END_DATE, CAMPAIGN_QUERY_SPECS[StoredValue.CAMPAIGN_END_DATE]);
+      const campaignId = Number(queryValueFrom(params, StoredValue.CAMPAIGN_ID, CAMPAIGN_QUERY_SPECS[StoredValue.CAMPAIGN_ID]));
       if (!Number.isFinite(campaignId)) {
         this.error = "Invalid campaign ID";
         this.loading = false;
         return;
       }
-      const eventType = this.uiActions.queryValueForAlias(params[StoredValue.CAMPAIGN_EVENT_TYPE] || null, this.eventTypes);
+      const eventType = this.eventTypes.find(candidate => candidate === queryValueFrom(params, StoredValue.CAMPAIGN_EVENT_TYPE, CAMPAIGN_QUERY_SPECS[StoredValue.CAMPAIGN_EVENT_TYPE])) || null;
       const campaignChanged = this.campaignId !== campaignId;
       this.campaignId = campaignId;
       if (campaignChanged) {
@@ -580,7 +590,7 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
   }
 
   protected closeRecipients(): void {
-    void this.uiActions.updateQueryParameter(StoredValue.CAMPAIGN_EVENT_TYPE, null);
+    void this.uiActions.updateQueryValues({[StoredValue.CAMPAIGN_EVENT_TYPE]: null}, CAMPAIGN_QUERY_SPECS);
   }
 
   protected memberAdminQueryParams(membershipNumber: string): { [key: string]: string } {
@@ -659,7 +669,7 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
     if (this.selectedEventType === eventType) {
       this.closeRecipients();
     } else {
-      void this.uiActions.updateQueryParameter(StoredValue.CAMPAIGN_EVENT_TYPE, this.uiActions.queryValueAliasFor(eventType));
+      void this.uiActions.updateQueryValues({[StoredValue.CAMPAIGN_EVENT_TYPE]: eventType}, CAMPAIGN_QUERY_SPECS);
     }
   }
 

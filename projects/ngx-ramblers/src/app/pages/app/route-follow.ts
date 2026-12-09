@@ -33,7 +33,7 @@ import { CdkTextareaAutosize } from "@angular/cdk/text-field";
 import { afterNextRender, ChangeDetectorRef, Component, ElementRef, HostListener, effect, inject, Injector, NgZone, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { turnRotationDegrees } from "../../functions/route-turns";
 import { nearestPointIndex, cumulativeDistances, isClosedLoop, loopRestartedAt, snapToRoute } from "../../functions/route-geometry";
-import { ActivatedRoute, Router } from "@angular/router";
+import { ActivatedRoute, Params, Router, RouterLink } from "@angular/router";
 import { LeafletModule } from "@bluehalo/ngx-leaflet";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import {
@@ -153,6 +153,8 @@ import { AppShellService } from "../../services/maps/app-shell.service";
 import { MapTilesService } from "../../services/maps/map-tiles.service";
 import { MapMarkerStyleService } from "../../services/maps/map-marker-style.service";
 import { branchChoiceLabel, viaFromQuery } from "../../functions/route-branches";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_ID, queryEnum, QueryParamSpecs, queryValueFrom } from "../../functions/query-params";
+import { ROUTE_FOLLOW_QUERY_SPECS } from "../../functions/route-follow-link";
 import { RouteFollowPayloadService } from "../../services/maps/route-follow-payload.service";
 import { RamblersLibraryRouteService } from "../../services/maps/ramblers-library-route.service";
 import { RouteFollowCacheService } from "../../services/maps/route-follow-cache.service";
@@ -180,6 +182,13 @@ import { MapLoadingOverlay } from "../../shared/components/map-loading-overlay";
 import { RouterHistoryService } from "../../services/router-history.service";
 import { DateUtilsService } from "../../services/date-utils.service";
 import { SystemConfigService } from "../../services/system/system-config.service";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  ...ROUTE_FOLLOW_QUERY_SPECS,
+  [StoredValue.DISTANCE_UNIT]: queryEnum(DistanceUnit),
+  [StoredValue.DRAW_ROUTE]: QUERY_BOOLEAN,
+  [StoredValue.ROUTE]: QUERY_ID
+};
 
 @Component({
   selector: "app-route-follow",
@@ -845,7 +854,7 @@ import { SystemConfigService } from "../../services/system/system-config.service
             <p class="follow-library-note">Ramblers publish the start of this route. The route itself and the turn-by-turn stay on their site, so this screen will take you to the start.</p>
           }
           @if (loginPrompt) {
-            <p class="follow-library-note">Editing and recording are for walk leaders and admins. <a [href]="loginUrl()">Log in</a> to see those options here.</p>
+            <p class="follow-library-note">Editing and recording are for walk leaders and admins. <a routerLink="/login" [queryParams]="loginQueryParams()">Log in</a> to see those options here.</p>
           }
           @if (hasLine || recordingSession) {
             <div class="follow-metrics">
@@ -1137,7 +1146,7 @@ import { SystemConfigService } from "../../services/system/system-config.service
     </div>
   `,
   styleUrls: ["./route-follow.sass"],
-  imports: [CompassCalibrationHelpComponent, SectionToggle, SwipeableDirective, CdkTextareaAutosize, MapLoadingOverlay, RouteAuditComponent, RouteElevationComponent, RouteDirectionsEditor, WalkGradeSelect, WalkGradingComponent, FormsModule, LeafletModule, FontAwesomeModule, RangeSliderComponent, TooltipDirective, MapRouteStylePaletteComponent, VenueAutocompleteComponent]
+  imports: [CompassCalibrationHelpComponent, SectionToggle, SwipeableDirective, CdkTextareaAutosize, MapLoadingOverlay, RouteAuditComponent, RouteElevationComponent, RouteDirectionsEditor, WalkGradeSelect, WalkGradingComponent, FormsModule, LeafletModule, FontAwesomeModule, RangeSliderComponent, TooltipDirective, MapRouteStylePaletteComponent, VenueAutocompleteComponent, RouterLink]
 })
 export class RouteFollowComponent implements OnInit, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("RouteFollowComponent", NgxLoggerLevel.ERROR);
@@ -1175,7 +1184,7 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
     this.decidedForks = [...this.decidedForks, branch.index];
     if (take) {
       const via = [...this.via, branch.index].sort((left, right) => left - right);
-      void this.uiActions.updateQueryParameter(StoredValue.VIA, via.join(","));
+      void this.uiActions.updateQueryValues({[StoredValue.VIA]: via.map(String)}, ROUTE_FOLLOW_QUERY_SPECS);
     }
   }
   private routeSave = inject(RouteFollowSaveService);
@@ -1454,36 +1463,37 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
     }));
     this.rememberHowWeArrived();
     this.subscriptions.push(combineLatest([this.route.paramMap, this.route.queryParamMap]).subscribe(([pathParams, queryParams]) => {
+      const queryValue = (key: StoredValue): string | null => queryValueFrom(queryParams, key, QUERY_SPECS[key]);
       const routeNumber = followRouteNumberFromParam(pathParams.get(RouteParam.ROUTE_NUMBER));
       const routeKey = routeNumber
         ? String(routeNumber)
-        : followRouteIdFromQuery(queryParams.get(StoredValue.ROUTE)) || queryParams.get(StoredValue.OS_MAPS_ROUTE_ID);
+        : followRouteIdFromQuery(queryValue(StoredValue.ROUTE)) || queryValue(StoredValue.OS_MAPS_ROUTE_ID);
       const selection = JSON.stringify([
         pathParams.get(RouteParam.ROUTE_NUMBER),
         ...[StoredValue.FOLLOW_PATH, StoredValue.ROUTE_ID, StoredValue.WALK_ID, StoredValue.RAMBLERS_SLUG,
           StoredValue.ROUTE, StoredValue.OS_MAPS_ROUTE_ID, StoredValue.TRACK, StoredValue.VIA, StoredValue.RECORD_ROUTE,
           StoredValue.PLOT_ROUTE, StoredValue.DRAW_ROUTE, StoredValue.LAT, StoredValue.LON, StoredValue.NEARBY_PLACE]
-          .map(key => queryParams.get(key) ? (key === StoredValue.DRAW_ROUTE || key === StoredValue.PLOT_ROUTE ? "true" : queryParams.get(key)) : null)
+          .map(key => queryValue(key) ? (key === StoredValue.DRAW_ROUTE || key === StoredValue.PLOT_ROUTE ? "true" : queryValue(key)) : null)
       ]);
       this.followUrl = this.router.url;
-      const unit = queryParams.get(StoredValue.DISTANCE_UNIT);
+      const unit = queryValue(StoredValue.DISTANCE_UNIT);
       if (unit === DistanceUnit.MILES || unit === DistanceUnit.KILOMETRES) {
         this.distanceUnit = unit;
         this.followService.setDistanceUnit(unit);
       }
       if (selection !== this.loadedRouteSelection) {
         this.loadedRouteSelection = selection;
-        const plotting = !queryParams.get(StoredValue.RECORD_ROUTE)
-          && !!(queryParams.get(StoredValue.PLOT_ROUTE) || queryParams.get(StoredValue.DRAW_ROUTE));
+        const plotting = !queryValue(StoredValue.RECORD_ROUTE)
+          && !!(queryValue(StoredValue.PLOT_ROUTE) || queryValue(StoredValue.DRAW_ROUTE));
         void this.load(
-          queryParams.get(StoredValue.FOLLOW_PATH),
-          queryParams.get(StoredValue.ROUTE_ID),
-          queryParams.get(StoredValue.WALK_ID),
-          queryParams.get(StoredValue.RAMBLERS_SLUG),
+          queryValue(StoredValue.FOLLOW_PATH),
+          queryValue(StoredValue.ROUTE_ID),
+          queryValue(StoredValue.WALK_ID),
+          queryValue(StoredValue.RAMBLERS_SLUG),
           routeKey,
-          Number(queryParams.get(StoredValue.TRACK)) || 0,
-          viaFromQuery(queryParams.get(StoredValue.VIA)),
-          this.recordingIdForLoad(queryParams.get(StoredValue.RECORD_ROUTE), plotting),
+          Number(queryValue(StoredValue.TRACK)) || 0,
+          viaFromQuery(queryValueFrom(queryParams, StoredValue.VIA, QUERY_ID)),
+          this.recordingIdForLoad(queryValue(StoredValue.RECORD_ROUTE), plotting),
           plotting
         );
       }
@@ -2698,7 +2708,7 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
     } else if (!this.payload) {
       return;
     } else if (this.payload.source !== RouteFollowSource.RECORDING && !this.canEditRoute) {
-      void this.router.navigate(["/app/route"], {queryParams: {[StoredValue.RECORD_ROUTE]: generateUid()}});
+      void this.router.navigate(["/app/route"], {queryParams: encodedQueryParams({[StoredValue.RECORD_ROUTE]: generateUid()}, QUERY_SPECS)});
     } else {
       this.persistError = null;
       this.persistMessage = "";
@@ -2936,7 +2946,7 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
       this.fitRoute();
       this.clearFollowSession();
       if (this.payload?.source === RouteFollowSource.RECORDING) {
-        void this.router.navigate(["/app"], {replaceUrl: true, queryParams: {[StoredValue.TAB]: AppHomeView.MAPS}});
+        void this.router.navigate(["/app"], {replaceUrl: true, queryParams: encodedQueryParams({[StoredValue.TAB]: AppHomeView.MAPS}, {[StoredValue.TAB]: queryEnum(AppHomeView)})});
       }
     }
   }
@@ -3264,7 +3274,7 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
             if (this.payload.routeNumber) {
               await this.router.navigate(followRouteCommands(this.payload.routeNumber, this.payload.title), {replaceUrl: true});
             } else if (this.payload.osMapsRouteId) {
-              await this.router.navigate(["/app/route"], {queryParams: {[StoredValue.OS_MAPS_ROUTE_ID]: this.payload.osMapsRouteId}, replaceUrl: true});
+              await this.router.navigate(["/app/route"], {queryParams: encodedQueryParams({[StoredValue.OS_MAPS_ROUTE_ID]: this.payload.osMapsRouteId}, QUERY_SPECS), replaceUrl: true});
             }
           }
           void this.saveOffline();
@@ -3888,7 +3898,7 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
   }
 
   private trackIndex(): number {
-    return Number(this.route.snapshot.queryParamMap.get(StoredValue.TRACK)) || 0;
+    return Number(queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.TRACK, ROUTE_FOLLOW_QUERY_SPECS[StoredValue.TRACK])) || 0;
   }
 
   private rememberProgress(): void {
@@ -4043,10 +4053,10 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
       }
     }
     this.drawingFromBlank = drawing;
-    const plotLat = drawing ? coordinateValue(this.route.snapshot.queryParamMap.get(StoredValue.LAT)) : null;
-    const plotLon = drawing ? coordinateValue(this.route.snapshot.queryParamMap.get(StoredValue.LON)) : null;
+    const plotLat = drawing ? coordinateValue(queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.LAT, ROUTE_FOLLOW_QUERY_SPECS[StoredValue.LAT])) : null;
+    const plotLon = drawing ? coordinateValue(queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.LON, ROUTE_FOLLOW_QUERY_SPECS[StoredValue.LON])) : null;
     this.plotCentre = plotLat !== null && plotLon !== null ? {latitude: plotLat, longitude: plotLon} : null;
-    this.nearbyPlaceName = drawing ? this.route.snapshot.queryParamMap.get(StoredValue.NEARBY_PLACE) : null;
+    this.nearbyPlaceName = drawing ? queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.NEARBY_PLACE, ROUTE_FOLLOW_QUERY_SPECS[StoredValue.NEARBY_PLACE]) : null;
     this.placeSearchVenue = this.nearbyPlaceName
       ? {name: this.nearbyPlaceName, lat: this.plotCentre?.latitude, lon: this.plotCentre?.longitude}
       : null;
@@ -4128,8 +4138,8 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
     return !!payload && (payload.source === RouteFollowSource.RECORDING || (payload.points?.length || 0) >= 2 || (payload.waypoints?.length || 0) > 0);
   }
 
-  protected loginUrl(): string {
-    return `/login?${StoredValue.REDIRECT}=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+  protected loginQueryParams(): Params {
+    return encodedQueryParams({[StoredValue.REDIRECT]: window.location.pathname + window.location.search}, {[StoredValue.REDIRECT]: QUERY_ID});
   }
 
   private async cachedPayload(key: string | null): Promise<RouteFollowPayload | null> {
@@ -4291,7 +4301,7 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
 
   private openRequestedEdit(): void {
     const hasRoute = (this.payload?.points?.length || 0) >= 2;
-    if (this.canEditRoute && !hasRoute && this.route?.snapshot?.queryParamMap.get(StoredValue.EDIT_ROUTE) === "true") {
+    if (this.canEditRoute && !hasRoute && queryValueFrom(this.route?.snapshot?.queryParamMap, StoredValue.EDIT_ROUTE, ROUTE_FOLLOW_QUERY_SPECS[StoredValue.EDIT_ROUTE]) === "true") {
       this.editRoute();
     }
   }

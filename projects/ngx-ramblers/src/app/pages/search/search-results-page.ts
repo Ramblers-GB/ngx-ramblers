@@ -15,7 +15,7 @@ import { Logger, LoggerFactory } from "../../services/logger-factory.service";
 import { PageService } from "../../services/page.service";
 import { SiteSearchService } from "../../services/search/site-search.service";
 import { StringUtilsService } from "../../services/string-utils.service";
-import { StoredValue } from "../../models/ui-actions.model";
+import { siteSearchQueryFrom, siteSearchQueryParams } from "../../functions/site-search-query";
 
 const MIN_QUERY_LENGTH = 2;
 const INDEXING_POLL_MS = 1000;
@@ -182,11 +182,12 @@ export class SearchResultsPageComponent implements OnInit, OnDestroy {
     this.pageService.setTitle("Search");
     this.loadStatus();
     this.subscriptions.push(this.route.queryParamMap.subscribe(params => {
-      this.query = params.get(StoredValue.Q) || "";
-      this.scopePath = params.get(StoredValue.SECTION) || "";
+      const search = siteSearchQueryFrom(params);
+      this.query = search.query;
+      this.scopePath = search.scopePath;
       this.scopeLabel = this.scopePath ? this.stringUtils.asTitle(this.stringUtils.lastItemFrom(this.scopePath)) : "";
-      this.scopeActive = params.get(StoredValue.SCOPE) === "1";
-      this.phraseMode = params.get(StoredValue.EXACT) === "1";
+      this.scopeActive = search.scopeActive;
+      this.phraseMode = search.phraseMode;
       this.runSearch(this.query);
     }));
   }
@@ -205,17 +206,7 @@ export class SearchResultsPageComponent implements OnInit, OnDestroy {
   }
 
   private navigateWith(scopeActive: boolean, phraseMode: boolean): void {
-    const queryParams: Record<string, string> = {[StoredValue.Q]: this.query.trim()};
-    if (this.scopePath) {
-      queryParams[StoredValue.SECTION] = this.scopePath;
-      if (scopeActive) {
-        queryParams[StoredValue.SCOPE] = "1";
-      }
-    }
-    if (phraseMode) {
-      queryParams[StoredValue.EXACT] = "1";
-    }
-    this.router.navigate(["/search"], {queryParams});
+    this.router.navigate(["/search"], {queryParams: siteSearchQueryParams({query: this.query, scopePath: this.scopePath, scopeActive, phraseMode})});
   }
 
   ngOnDestroy(): void {

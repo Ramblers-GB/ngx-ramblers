@@ -1,10 +1,13 @@
 import { booleanAttribute, Component, EventEmitter, inject, Input, OnDestroy, OnInit, Output } from "@angular/core";
-import { ActivatedRoute, Router } from "@angular/router";
+import { ActivatedRoute, Params, Router } from "@angular/router";
 import { Subscription } from "rxjs";
-import { isString, kebabCase } from "es-toolkit/compat";
+import { isString } from "es-toolkit/compat";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { StoredValue } from "../../models/ui-actions.model";
 import { SectionToggleTab } from "../../models/section-toggle.model";
+import { QueryValueSpec } from "../../models/query-value.model";
+import { encodedQueryParams, QUERY_ID, queryEnum, queryValueFrom } from "../../functions/query-params";
+import { valueForKebab } from "../../functions/query-value-codec";
 
 @Component({
   selector: "app-section-toggle",
@@ -92,7 +95,7 @@ export class SectionToggle<T extends string> implements OnInit, OnDestroy {
   private router = inject(Router);
   private activatedRoute = inject(ActivatedRoute);
   private subscriptions: Subscription[] = [];
-  private latestQueryParams: Record<string, string> = {};
+  private latestQueryParams: Params = {};
   private _tabs: (T | SectionToggleTab)[] = [];
   private _normalizedTabs: SectionToggleTab[] = [];
   private tabsSignature = "";
@@ -142,23 +145,30 @@ export class SectionToggle<T extends string> implements OnInit, OnDestroy {
     }
   }
 
+  private querySpec(): QueryValueSpec {
+    return queryEnum(this.normalizedTabs.map(tab => tab.value));
+  }
+
+  private tabQueryParams(tabValue: string): Params {
+    return encodedQueryParams({[this.queryParamKey]: tabValue}, {[this.queryParamKey]: this.querySpec()});
+  }
+
   private syncTabFromQueryParams() {
     if (!this.queryParamKey) {
       return;
     }
-    const queryKey = String(this.queryParamKey);
-    const tabParam = this.latestQueryParams[queryKey];
+    const tabParam = queryValueFrom(this.latestQueryParams, this.queryParamKey, QUERY_ID);
     if (!tabParam) {
       return;
     }
-    const matchedTab = this.normalizedTabs.find(tab => {
-      const aliases = (tab.aliases ?? []).map(alias => kebabCase(alias));
-      return kebabCase(tab.value) === tabParam || aliases.includes(tabParam);
-    });
+    const tabValue = queryValueFrom(this.latestQueryParams, this.queryParamKey, this.querySpec());
+    const matchedTab = this.normalizedTabs.find(tab => tab.value === tabValue)
+      ?? this.normalizedTabs.find(tab => valueForKebab(tabParam, tab.aliases ?? []) !== null);
     if (!matchedTab) {
       return;
     }
-    const canonical = kebabCase(matchedTab.value);
+    const canonicalParams = this.tabQueryParams(matchedTab.value);
+    const canonical = canonicalParams[this.queryParamKey];
     if (this.selectedTab === matchedTab.value && canonical === tabParam) {
       return;
     }
@@ -168,7 +178,7 @@ export class SectionToggle<T extends string> implements OnInit, OnDestroy {
     }
     if (canonical !== tabParam) {
       this.router.navigate([], {
-        queryParams: {[queryKey]: canonical},
+        queryParams: canonicalParams,
         queryParamsHandling: "merge",
         replaceUrl: true
       });
@@ -184,7 +194,7 @@ export class SectionToggle<T extends string> implements OnInit, OnDestroy {
     this.selectedTabChange.emit(tabValue as T);
     if (this.queryParamKey) {
       this.router.navigate([], {
-        queryParams: {[String(this.queryParamKey)]: kebabCase(tabValue)},
+        queryParams: this.tabQueryParams(tabValue),
         queryParamsHandling: "merge",
         replaceUrl: true
       });

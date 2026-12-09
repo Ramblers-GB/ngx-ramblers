@@ -78,6 +78,13 @@ export interface LocateSavedPoint {
   description: string;
 }
 
+export interface LocateQueryPoint {
+  latitude: number;
+  longitude: number;
+  name: string;
+  number: number;
+}
+
 export interface LocatePinSelection {
   id: string | null;
   latitude: number;

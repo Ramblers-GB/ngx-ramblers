@@ -9,6 +9,7 @@ import {InboxReplyOutboundContext} from "../../models/inbox.model";
 import {Injectable} from "@angular/core";
 import {StoredValue} from "../../models/ui-actions.model";
 import {UiActionsService} from "../ui-actions.service";
+import {QUERY_ID, QueryParamSpecs, QueryParamValues} from "../../functions/query-params";
 
 @Injectable()
 export class EmailComposerSessionService {
@@ -18,7 +19,8 @@ export class EmailComposerSessionService {
   notifyTarget: AlertTarget = {};
   notify!: AlertInstance;
   private uiActions = inject(UiActionsService);
-  private pendingUrlParams: Record<string, string | null | undefined> = {};
+  private pendingUrlValues: QueryParamValues = {};
+  private pendingUrlSpecs: QueryParamSpecs = {};
   private scheduledUrlSync: Promise<boolean> | null = null;
   readonly requestStep = new Subject<EmailComposerStepKey>();
   readonly contentChanged = new Subject<void>();
@@ -43,15 +45,18 @@ export class EmailComposerSessionService {
     return this.releaseNoteUpdateMode() || this.state.brandingMode === BrandingMode.UNBRANDED || !!this.state.notificationConfig?.omitEventsStep;
   }
 
-  syncStateToUrl(extra: Record<string, string | null | undefined>): Promise<boolean> {
-    const params = this.state.brandingMode === BrandingMode.UNBRANDED ? {...extra, [StoredValue.CONFIG_ID]: null} : extra;
-    this.pendingUrlParams = {...this.pendingUrlParams, ...params};
+  syncStateToUrl(values: QueryParamValues, specs: QueryParamSpecs): Promise<boolean> {
+    const unbranded = this.state.brandingMode === BrandingMode.UNBRANDED;
+    this.pendingUrlValues = {...this.pendingUrlValues, ...values, ...(unbranded ? {[StoredValue.CONFIG_ID]: null} : {})};
+    this.pendingUrlSpecs = {...this.pendingUrlSpecs, ...(unbranded ? {[StoredValue.CONFIG_ID]: QUERY_ID} : {}), ...specs};
     if (!this.scheduledUrlSync) {
       this.scheduledUrlSync = Promise.resolve().then(() => {
-        const queryParams = this.pendingUrlParams;
-        this.pendingUrlParams = {};
+        const pendingValues = this.pendingUrlValues;
+        const pendingSpecs = this.pendingUrlSpecs;
+        this.pendingUrlValues = {};
+        this.pendingUrlSpecs = {};
         this.scheduledUrlSync = null;
-        return this.uiActions.updateQueryParameters(queryParams);
+        return this.uiActions.updateQueryValues(pendingValues, pendingSpecs);
       });
     }
     return this.scheduledUrlSync;

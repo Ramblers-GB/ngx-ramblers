@@ -1,6 +1,5 @@
 import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
 import { enumValues } from "../../../functions/enums";
-import { UiActionsService } from "../../../services/ui-actions.service";
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
@@ -28,7 +27,6 @@ import { StoredValue } from "../../../models/ui-actions.model";
 import { awsRegionLabel } from "../../../models/environment-config.model";
 import { EnvironmentMigrationMode, EnvironmentMigrationTab } from "../../../models/environment-migration.model";
 import { toKebabCase } from "../../../functions/strings";
-import { kebabCase } from "es-toolkit/compat";
 import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
 import { SortableTableColumn, SortableTableSortState } from "../../../modules/common/sortable-table/sortable-table.model";
 import { SortableTableCellDirective } from "../../../modules/common/sortable-table/sortable-table-cell.directive";
@@ -38,11 +36,26 @@ import { ConsoleAccessLinksComponent } from "../../../modules/common/console-acc
 import { AWS_S3_CONSOLE_URLS, ConsoleAccessUrlIconKey } from "../../../models/environment-setup.model";
 import { resolveConsoleUrls } from "../../../functions/console-access-urls";
 import { PageComponent } from "../../../page/page.component";
+import { encodedQueryParams, QUERY_ID, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 import { EnvironmentSetupService } from "../../../services/environment-setup/environment-setup.service";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
 import { NotifierService } from "../../../services/notifier.service";
 import { AlertTarget } from "../../../models/alert-target.model";
 import { EnvironmentSiteLinksComponent } from "../../../modules/common/environment-site-links/environment-site-links";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.AWS_BUCKET_SORT]: queryEnum(AwsS3BucketSortField),
+  [StoredValue.AWS_BUCKET_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.AWS_ENVIRONMENT_SORT]: queryEnum(AwsS3EnvironmentSortField),
+  [StoredValue.AWS_ENVIRONMENT_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.TAB]: queryEnum(EnvironmentAwsTab)
+};
+
+const MOVE_S3_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ENVIRONMENT]: QUERY_ID,
+  [StoredValue.MIGRATION_MODE]: queryEnum(EnvironmentMigrationMode),
+  [StoredValue.TAB]: queryEnum(EnvironmentMigrationTab)
+};
 
 @Component({
   selector: "app-environment-aws",
@@ -301,7 +314,6 @@ export class EnvironmentAwsComponent implements OnInit, OnDestroy {
   private environmentSetupService = inject(EnvironmentSetupService);
   private notifierService = inject(NotifierService);
   private router = inject(Router);
-  private readonly uiActions = inject(UiActionsService);
   private activatedRoute = inject(ActivatedRoute);
   private subscriptions: Subscription[] = [];
   public notifyTarget: AlertTarget = {};
@@ -355,13 +367,16 @@ export class EnvironmentAwsComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.notifierService.createAlertInstance(this.notifyTarget);
     this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      this.activeTab = params[StoredValue.TAB] === EnvironmentAwsTab.PROVISIONING || params[StoredValue.TAB] === EnvironmentAwsTab.ENVIRONMENTS
-        ? params[StoredValue.TAB]
+      const tab = queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]);
+      this.activeTab = tab === EnvironmentAwsTab.PROVISIONING || tab === EnvironmentAwsTab.ENVIRONMENTS
+        ? tab
         : EnvironmentAwsTab.BUCKETS;
-      this.bucketSortKey = this.uiActions.queryValueForAlias(params[StoredValue.AWS_BUCKET_SORT], enumValues(AwsS3BucketSortField)) as AwsS3BucketSortField || AwsS3BucketSortField.STATUS;
-      this.bucketSortDirection = sortDirectionFromParam(params[StoredValue.AWS_BUCKET_SORT_ORDER], ASCENDING);
-      this.environmentSortKey = this.uiActions.queryValueForAlias(params[StoredValue.AWS_ENVIRONMENT_SORT], enumValues(AwsS3EnvironmentSortField)) as AwsS3EnvironmentSortField || AwsS3EnvironmentSortField.STATUS;
-      this.environmentSortDirection = sortDirectionFromParam(params[StoredValue.AWS_ENVIRONMENT_SORT_ORDER], ASCENDING);
+      const bucketSort = queryValueFrom(params, StoredValue.AWS_BUCKET_SORT, QUERY_SPECS[StoredValue.AWS_BUCKET_SORT]);
+      const environmentSort = queryValueFrom(params, StoredValue.AWS_ENVIRONMENT_SORT, QUERY_SPECS[StoredValue.AWS_ENVIRONMENT_SORT]);
+      this.bucketSortKey = enumValues(AwsS3BucketSortField).includes(bucketSort) ? bucketSort as AwsS3BucketSortField : AwsS3BucketSortField.STATUS;
+      this.bucketSortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.AWS_BUCKET_SORT_ORDER, QUERY_SPECS[StoredValue.AWS_BUCKET_SORT_ORDER]), ASCENDING);
+      this.environmentSortKey = enumValues(AwsS3EnvironmentSortField).includes(environmentSort) ? environmentSort as AwsS3EnvironmentSortField : AwsS3EnvironmentSortField.STATUS;
+      this.environmentSortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.AWS_ENVIRONMENT_SORT_ORDER, QUERY_SPECS[StoredValue.AWS_ENVIRONMENT_SORT_ORDER]), ASCENDING);
     }));
     this.load();
   }
@@ -377,7 +392,7 @@ export class EnvironmentAwsComponent implements OnInit, OnDestroy {
     this.activeTab = tab;
     void this.router.navigate([], {
       relativeTo: this.activatedRoute,
-      queryParams: {[StoredValue.TAB]: tab},
+      queryParams: encodedQueryParams({[StoredValue.TAB]: tab}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
@@ -393,11 +408,11 @@ export class EnvironmentAwsComponent implements OnInit, OnDestroy {
   }
 
   moveS3QueryParams(environment: string) {
-    return {
+    return encodedQueryParams({
       [StoredValue.ENVIRONMENT]: environment,
       [StoredValue.MIGRATION_MODE]: EnvironmentMigrationMode.S3_ONLY,
-      [StoredValue.TAB]: kebabCase(EnvironmentMigrationTab.PLAN)
-    };
+      [StoredValue.TAB]: EnvironmentMigrationTab.PLAN
+    }, MOVE_S3_QUERY_SPECS);
   }
 
   consoleHomeLinks() {
@@ -456,13 +471,13 @@ export class EnvironmentAwsComponent implements OnInit, OnDestroy {
   private updateQueryParams() {
     this.router.navigate([], {
       relativeTo: this.activatedRoute,
-      queryParams: {
+      queryParams: encodedQueryParams({
         [StoredValue.TAB]: this.activeTab,
-        [StoredValue.AWS_BUCKET_SORT]: this.uiActions.queryValueAliasFor(this.bucketSortKey),
+        [StoredValue.AWS_BUCKET_SORT]: this.bucketSortKey,
         [StoredValue.AWS_BUCKET_SORT_ORDER]: sortDirectionParam(this.bucketSortDirection),
-        [StoredValue.AWS_ENVIRONMENT_SORT]: this.uiActions.queryValueAliasFor(this.environmentSortKey),
+        [StoredValue.AWS_ENVIRONMENT_SORT]: this.environmentSortKey,
         [StoredValue.AWS_ENVIRONMENT_SORT_ORDER]: sortDirectionParam(this.environmentSortDirection)
-      },
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }

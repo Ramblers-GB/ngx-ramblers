@@ -11,7 +11,8 @@ import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faChevronDown, faChevronRight, faChevronUp, faGripVertical } from "@fortawesome/free-solid-svg-icons";
 import { get, isUndefined, omit } from "es-toolkit/compat";
 import { UiActionsService } from "../../../services/ui-actions.service";
-import { filterRowsByText, tableFilterChips, tableFilterQueryFromChips, tableTextFilterOptions } from "../../../functions/table-text-filter";
+import { filterRowsByText, tableTextFilterOptions } from "../../../functions/table-text-filter";
+import { encodedQueryParams, QUERY_TEXT, queryValueFrom } from "../../../functions/query-params";
 import { TableFilterHeading, TableTextFilterField, TableTextFilterOption } from "../../../models/table-text-filter.model";
 import { TableFilterSelectComponent } from "./table-filter-select";
 import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
@@ -587,11 +588,8 @@ export class SortableTableComponent implements OnInit, OnChanges, AfterContentIn
   ngOnInit(): void {
     if (this.filterable && this.filterStoredValue) {
       this.filterSubscription = this.activatedRoute.queryParams.subscribe(params => {
-        const query = params[this.filterStoredValue] || "";
-        const canonicalQuery = tableFilterQueryFromChips(tableFilterChips(query, this.columns.map(column => column.label)), value => this.uiActionsService.queryValueAliasFor(value));
-        if (query !== canonicalQuery) {
-          this.changeFilter(query);
-        } else if (query !== this.filterQuery) {
+        const query = queryValueFrom(params, this.filterStoredValue, QUERY_TEXT) || "";
+        if (query !== this.filterQuery) {
           this.filterQuery = query;
           this.applySort();
         }
@@ -818,7 +816,7 @@ export class SortableTableComponent implements OnInit, OnChanges, AfterContentIn
     if (this.filterStoredValue) {
       void this.router.navigate([], {
         relativeTo: this.activatedRoute,
-        queryParams: {[this.filterStoredValue]: tableFilterQueryFromChips(tableFilterChips(query, this.filterHeadings.map(heading => heading.heading)), value => this.uiActionsService.queryValueAliasFor(value)) || null},
+        queryParams: encodedQueryParams({[this.filterStoredValue]: query || null}, {[this.filterStoredValue]: QUERY_TEXT}),
         queryParamsHandling: "merge",
         replaceUrl: true
       });

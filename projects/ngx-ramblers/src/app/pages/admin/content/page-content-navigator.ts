@@ -22,8 +22,13 @@ import { ActivatedRoute, Router } from "@angular/router";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { UiActionsService } from "../../../services/ui-actions.service";
 import { sortBy } from "../../../functions/arrays";
-import { toPairs, isNull, isUndefined } from "es-toolkit/compat";
 import { PageContentViewMode } from "../../../models/page-content-navigator.model";
+import { encodedQueryParams, QUERY_TEXT, queryEnum, QueryParamSpecs, QueryParamValues, queryValueFrom } from "../../../functions/query-params";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.VIEW_MODE]: queryEnum(PageContentViewMode)
+};
 
 @Component({
   selector: "app-page-content-navigator",
@@ -197,8 +202,8 @@ export class PageContentNavigatorComponent implements OnInit {
 
   ngOnInit() {
     this.route.queryParamMap.subscribe(params => {
-      const viewMode = params.get(this.stringUtils.kebabCase(StoredValue.VIEW_MODE));
-      const search = params.get(this.stringUtils.kebabCase(StoredValue.SEARCH));
+      const viewMode = queryValueFrom(params, StoredValue.VIEW_MODE, QUERY_SPECS[StoredValue.VIEW_MODE]);
+      const search = queryValueFrom(params, StoredValue.SEARCH, QUERY_SPECS[StoredValue.SEARCH]);
 
       if (viewMode === PageContentViewMode.DUPLICATES || viewMode === PageContentViewMode.ALL) {
         const normalizedViewMode = viewMode as PageContentViewMode;
@@ -206,9 +211,7 @@ export class PageContentNavigatorComponent implements OnInit {
         this.uiActionsService.saveValueFor(StoredValue.VIEW_MODE, normalizedViewMode);
       }
 
-      if (!isNull(search)) {
-        this.searchTerm.set(search);
-      }
+      this.searchTerm.set(search ?? "");
     });
   }
 
@@ -305,19 +308,18 @@ export class PageContentNavigatorComponent implements OnInit {
     }
     this.searchDebounce = setTimeout(() => {
       this.searchTerm.set(v);
-      this.replaceQueryParams({ [this.stringUtils.kebabCase(StoredValue.SEARCH)]: v || undefined });
+      this.replaceQueryParams({[StoredValue.SEARCH]: v || null});
     }, 300);
   }
 
   switchToViewMode(mode: PageContentViewMode) {
     this.viewMode.set(mode);
     this.uiActionsService.saveValueFor(StoredValue.VIEW_MODE, mode);
-    this.replaceQueryParams({ [this.stringUtils.kebabCase(StoredValue.VIEW_MODE)]: mode });
+    this.replaceQueryParams({[StoredValue.VIEW_MODE]: mode});
   }
 
-  private replaceQueryParams(params: { [key: string]: any }) {
-    const queryParams = Object.fromEntries(toPairs(params).filter(([, v]) => !isUndefined(v)));
-    this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: "merge" });
+  private replaceQueryParams(values: QueryParamValues) {
+    this.router.navigate([], {relativeTo: this.route, queryParams: encodedQueryParams(values, QUERY_SPECS), queryParamsHandling: "merge"});
   }
 
   visibilityLabel(item: PageContentGroup, content: PageContent, index: number): string {

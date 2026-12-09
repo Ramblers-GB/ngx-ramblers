@@ -3,10 +3,12 @@ import { ActivatedRoute } from "@angular/router";
 import { Subscription } from "rxjs";
 import { BatchSendDetailRow, BatchSendProgress, ComposerExternalRecipient, RecipientField } from "../../models/email-composer.model";
 import { StoredValue } from "../../models/ui-actions.model";
-import { ASCENDING, DESCENDING } from "../../models/table-filtering.model";
+import { ASCENDING } from "../../models/table-filtering.model";
 import { SortableTableComponent } from "../../modules/common/sortable-table/sortable-table.component";
 import { SortableTableColumn, SortableTableSortState } from "../../modules/common/sortable-table/sortable-table.model";
 import { UiActionsService } from "../../services/ui-actions.service";
+import { QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../functions/sort-direction";
 
 @Component({
   selector: "app-email-composer-send-details",
@@ -33,13 +35,17 @@ export class EmailComposerSendDetailsComponent implements OnChanges, OnInit, OnD
     {key: "status", label: "Status", sortKey: "status", cellGetter: row => row.status},
     {key: "notes", label: "Notes", sortKey: "notes", cellGetter: row => row.notes}
   ];
+  private readonly querySpecs: QueryParamSpecs = {
+    [StoredValue.BATCH_SEND_SORT]: queryEnum(this.columns.map(column => column.sortKey)),
+    [StoredValue.BATCH_SEND_SORT_ORDER]: QUERY_KEBAB
+  };
   protected trackRow = (_index: number, row: BatchSendDetailRow) => row.id;
 
   ngOnInit(): void {
     this.subscriptions.push(this.route.queryParamMap.subscribe(params => {
-      const key = params.get(StoredValue.BATCH_SEND_SORT);
+      const key = queryValueFrom(params, StoredValue.BATCH_SEND_SORT, this.querySpecs[StoredValue.BATCH_SEND_SORT]);
       this.sortKey = this.columns.some(column => column.sortKey === key) ? key : "fullName";
-      this.sortDirection = params.get(StoredValue.BATCH_SEND_SORT_ORDER) === DESCENDING ? DESCENDING : ASCENDING;
+      this.sortDirection = sortDirectionFromParam(queryValueFrom(params, StoredValue.BATCH_SEND_SORT_ORDER, this.querySpecs[StoredValue.BATCH_SEND_SORT_ORDER]), ASCENDING);
     }));
   }
 
@@ -61,7 +67,7 @@ export class EmailComposerSendDetailsComponent implements OnChanges, OnInit, OnD
   protected sortChanged(state: SortableTableSortState): void {
     this.sortKey = state.key ?? "fullName";
     this.sortDirection = state.direction;
-    void this.uiActions.updateQueryParameters({[StoredValue.BATCH_SEND_SORT]: this.sortKey, [StoredValue.BATCH_SEND_SORT_ORDER]: this.sortDirection});
+    void this.uiActions.updateQueryValues({[StoredValue.BATCH_SEND_SORT]: this.sortKey, [StoredValue.BATCH_SEND_SORT_ORDER]: sortDirectionParam(this.sortDirection)}, this.querySpecs);
   }
 
   ngOnDestroy(): void {

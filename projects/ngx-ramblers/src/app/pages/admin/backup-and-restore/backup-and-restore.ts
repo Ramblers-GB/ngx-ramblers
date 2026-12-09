@@ -1,4 +1,3 @@
-import { UiActionsService } from "../../../services/ui-actions.service";
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { CommonModule, DatePipe, DOCUMENT } from "@angular/common";
 import { FormsModule } from "@angular/forms";
@@ -6,7 +5,7 @@ import { ActivatedRoute, Params, Router } from "@angular/router";
 import { NgxLoggerLevel } from "ngx-logger";
 import { firstValueFrom, from, interval, Subscription } from "rxjs";
 import { concatMap, switchMap, tap, toArray } from "rxjs/operators";
-import { isNumber, isString, isUndefined, kebabCase } from "es-toolkit/compat";
+import { isNumber, isString, isUndefined } from "es-toolkit/compat";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
@@ -56,6 +55,7 @@ import { NotifierService } from "../../../services/notifier.service";
 import { AlertTarget } from "../../../models/alert-target.model";
 import { BackupAndRestoreService } from "../../../services/backup-and-restore.service";
 import { Confirm, StoredValue } from "../../../models/ui-actions.model";
+import { encodedQueryParams, QUERY_ID, QueryParamSpecs, queryEnum, queryList, queryValueFrom, queryValuesFrom } from "../../../functions/query-params";
 import { WebSocketClientService } from "../../../services/websockets/websocket-client.service";
 import { EventType, MessageType } from "../../../models/websocket.model";
 import { StringUtilsService } from "../../../services/string-utils.service";
@@ -80,6 +80,14 @@ import { AlertPanelVariant } from "../../../models/alert-panel.model";
 import { AlertPanelComponent } from "../../../modules/common/alert-panel/alert-panel";
 
 const HISTORY_INVOCATION_GAP_MS = 15 * 60 * 1000;
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(BackupRestoreTab),
+  [StoredValue.STATUS]: queryEnum(BACKUP_SESSION_STATUSES),
+  [StoredValue.TRIGGERED_BY]: queryEnum(BackupSessionTrigger),
+  [StoredValue.ENVIRONMENTS]: queryList(QUERY_ID),
+  [StoredValue.EXPANDED_SESSIONS]: queryList(QUERY_ID)
+};
 
 @Component({
   selector: "app-backup-and-restore",
@@ -710,7 +718,6 @@ export class BackupAndRestore implements OnInit, OnDestroy {
   private dateUtils = inject(DateUtilsService);
   private activatedRoute = inject(ActivatedRoute);
   private router = inject(Router);
-  private readonly uiActions = inject(UiActionsService);
   private document = inject(DOCUMENT);
   private pendingScrollToExpanded = false;
   private subscriptions: Subscription[] = [];
@@ -1012,14 +1019,13 @@ export class BackupAndRestore implements OnInit, OnDestroy {
   }
 
   private applyHistoryFiltersFrom(params: Params) {
-    const environmentsParameter: string = params[StoredValue.ENVIRONMENTS] || "";
-    this.environmentNamesFromUrl = environmentsParameter.split(",").filter(name => name.length > 0);
-    this.historyFilterStatus = this.uiActions.queryValueForAlias(params[StoredValue.STATUS], BACKUP_SESSION_STATUSES) as BackupSessionStatus || null;
+    this.environmentNamesFromUrl = queryValuesFrom(params, StoredValue.ENVIRONMENTS, QUERY_SPECS[StoredValue.ENVIRONMENTS]);
+    this.historyFilterStatus = BACKUP_SESSION_STATUSES.find(status => status === queryValueFrom(params, StoredValue.STATUS, QUERY_SPECS[StoredValue.STATUS])) || null;
     this.historyFilterTrigger = [BackupSessionTrigger.SCHEDULED, BackupSessionTrigger.WEB, BackupSessionTrigger.CLI]
-      .find(trigger => trigger === params[StoredValue.TRIGGERED_BY]) || null;
-    const expandedParameter: string = params[StoredValue.EXPANDED_SESSIONS];
-    if (expandedParameter) {
-      this.expandedSessionIds = expandedParameter.split(",").filter(id => id.length > 0);
+      .find(trigger => trigger === queryValueFrom(params, StoredValue.TRIGGERED_BY, QUERY_SPECS[StoredValue.TRIGGERED_BY])) || null;
+    const expandedSessionIds = queryValuesFrom(params, StoredValue.EXPANDED_SESSIONS, QUERY_SPECS[StoredValue.EXPANDED_SESSIONS]);
+    if (expandedSessionIds.length > 0) {
+      this.expandedSessionIds = expandedSessionIds;
       this.pendingScrollToExpanded = true;
       this.loadLogsForExpandedSessions();
     }
@@ -1039,14 +1045,12 @@ export class BackupAndRestore implements OnInit, OnDestroy {
 
   private updateHistoryFilterQueryParams() {
     this.router.navigate([], {
-      queryParams: {
-        [StoredValue.ENVIRONMENTS]: this.selectedEnvironments.length > 0
-          ? this.selectedEnvironments.map(environment => environment.name).join(",")
-          : null,
+      queryParams: encodedQueryParams({
+        [StoredValue.ENVIRONMENTS]: this.selectedEnvironments.map(environment => environment.name),
         [StoredValue.TRIGGERED_BY]: this.historyFilterTrigger,
-        [StoredValue.STATUS]: this.historyFilterStatus ? this.uiActions.queryValueAliasFor(this.historyFilterStatus) : null,
-        [StoredValue.EXPANDED_SESSIONS]: this.expandedSessionIds.length > 0 ? this.expandedSessionIds.join(",") : null
-      },
+        [StoredValue.STATUS]: this.historyFilterStatus,
+        [StoredValue.EXPANDED_SESSIONS]: this.expandedSessionIds
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
@@ -1166,8 +1170,8 @@ export class BackupAndRestore implements OnInit, OnDestroy {
       this.enabled = false;
     }
     this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      const defaultValue = kebabCase(BackupRestoreTab.BACKUP);
-      const tabParameter = params[StoredValue.TAB];
+      const defaultValue = BackupRestoreTab.BACKUP;
+      const tabParameter = queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]) as BackupRestoreTab;
       this.tab = tabParameter || defaultValue;
       this.logger.info("received tab value of:", tabParameter, "defaultValue:", defaultValue);
       this.handleTabChange(this.tab);
@@ -1319,7 +1323,7 @@ export class BackupAndRestore implements OnInit, OnDestroy {
 
   selectTab(tab: BackupRestoreTab) {
     this.router.navigate([], {
-      queryParams: {[StoredValue.TAB]: kebabCase(tab)},
+      queryParams: encodedQueryParams({[StoredValue.TAB]: tab}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
@@ -1329,21 +1333,21 @@ export class BackupAndRestore implements OnInit, OnDestroy {
     this.historyFilterTrigger = null;
     this.refreshHistoryRows();
     this.router.navigate([], {
-      queryParams: {
-        [StoredValue.TAB]: kebabCase(BackupRestoreTab.HISTORY),
+      queryParams: encodedQueryParams({
+        [StoredValue.TAB]: BackupRestoreTab.HISTORY,
         [StoredValue.TRIGGERED_BY]: null,
         [StoredValue.STATUS]: null
-      },
+      }, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
   }
 
   tabActive(tab: BackupRestoreTab): boolean {
-    return kebabCase(this.tab) === kebabCase(tab);
+    return this.tab === tab;
   }
 
-  private handleTabChange(tab: string) {
-    if (kebabCase(tab) === kebabCase(BackupRestoreTab.HISTORY)) {
+  private handleTabChange(tab: BackupRestoreTab) {
+    if (tab === BackupRestoreTab.HISTORY) {
       this.startAutoRefresh();
       this.loadS3Manifests();
     } else {

@@ -1,19 +1,23 @@
 import { inject, Injectable } from "@angular/core";
-import { Router } from "@angular/router";
-import { isUndefined, kebabCase } from "es-toolkit/compat";
+import { Params } from "@angular/router";
+import { isUndefined } from "es-toolkit/compat";
 import { NgxLoggerLevel } from "ngx-logger";
 import { ALL_PHOTOS, ImageTag, RECENT_PHOTOS } from "../models/content-metadata.model";
 import { findTag, tagsSorted } from "../functions/tags";
 import { Logger, LoggerFactory } from "./logger-factory.service";
 import { StoredValue } from "../models/ui-actions.model";
 import { UiActionsService } from "./ui-actions.service";
+import { QUERY_KEBAB, QueryParamSpecs, queryValueFrom } from "../functions/query-params";
+
+const STORY_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.STORY]: QUERY_KEBAB
+};
 
 @Injectable({
   providedIn: "root"
 })
 export class ImageTagDataService {
   private logger: Logger = inject(LoggerFactory).createLogger("ImageTagDataService", NgxLoggerLevel.ERROR);
-  private router = inject(Router);
   private uiActions = inject(UiActionsService);
 
   recentPhotosPlusImageTagsPlusAll(imageTags: ImageTag[]): ImageTag[] {
@@ -58,10 +62,11 @@ export class ImageTagDataService {
   }
 
   public updateUrlWith(tag: ImageTag, index?: number) {
-    this.router.navigate([], {
-      queryParams: {[this.storyParameterName(index)]: kebabCase(tag.subject)},
-      queryParamsHandling: "merge"
-    });
+    void this.uiActions.updateQueryValues({[StoredValue.STORY]: tag.subject}, STORY_QUERY_SPECS, false, index);
+  }
+
+  public storyFrom(params: Params, index?: number): string | null {
+    return queryValueFrom(params, this.storyParameterName(index), STORY_QUERY_SPECS[StoredValue.STORY]);
   }
 
   public storyParameterName(index: number): string {

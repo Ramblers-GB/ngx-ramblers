@@ -6,7 +6,7 @@ import {TooltipDirective} from "ngx-bootstrap/tooltip";
 import {EmailCompositionStatus, EmailCompositionSummary} from "../../../models/email-composer.model";
 import {Member} from "../../../models/member.model";
 import {StoredValue} from "../../../models/ui-actions.model";
-import {DESCENDING, ASCENDING} from "../../../models/table-filtering.model";
+import {DESCENDING} from "../../../models/table-filtering.model";
 import {EmailCompositionsService} from "../../../services/email-composer/email-compositions.service";
 import {MemberLoginService} from "../../../services/member/member-login.service";
 import {DateUtilsService} from "../../../services/date-utils.service";
@@ -14,6 +14,8 @@ import {SortableTableComponent} from "../sortable-table/sortable-table.component
 import {SortableTableCellDirective, SortableTableHeaderCellDirective} from "../sortable-table/sortable-table-cell.directive";
 import {SortableTableColumn, SortableTableSortState} from "../sortable-table/sortable-table.model";
 import {AlertPanelComponent} from "../alert-panel/alert-panel";
+import {encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom} from "../../../functions/query-params";
+import {sortDirectionFromParam, sortDirectionParam} from "../../../functions/sort-direction";
 
 @Component({
   selector: "app-email-composition-list",
@@ -112,17 +114,22 @@ export class EmailCompositionListComponent implements OnInit {
     {key: "actions", label: "Actions"}
   ];
 
+  private readonly querySpecs: QueryParamSpecs = {
+    [StoredValue.COMPOSITION_SORT]: queryEnum(this.columns.map(column => column.sortKey).filter(Boolean)),
+    [StoredValue.COMPOSITION_SORT_ORDER]: QUERY_KEBAB
+  };
+
   protected get visibleColumns(): SortableTableColumn<EmailCompositionSummary>[] {
     return this.showActions ? this.columns : this.columns.filter(column => column.key !== "actions");
   }
 
   ngOnInit(): void {
-    const key = this.route.snapshot.queryParamMap.get(StoredValue.COMPOSITION_SORT);
-    const direction = this.route.snapshot.queryParamMap.get(StoredValue.COMPOSITION_SORT_ORDER);
+    const key = queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.COMPOSITION_SORT, this.querySpecs[StoredValue.COMPOSITION_SORT]);
+    const direction = queryValueFrom(this.route.snapshot.queryParamMap, StoredValue.COMPOSITION_SORT_ORDER, this.querySpecs[StoredValue.COMPOSITION_SORT_ORDER]);
     if (key && this.visibleColumns.some(column => column.sortKey === key)) {
       this.sortKey = key;
     }
-    this.sortDirection = direction === ASCENDING ? ASCENDING : DESCENDING;
+    this.sortDirection = sortDirectionFromParam(direction, DESCENDING);
   }
 
   protected get visibleRecords(): EmailCompositionSummary[] {
@@ -133,7 +140,7 @@ export class EmailCompositionListComponent implements OnInit {
   protected onSortChange(state: SortableTableSortState): void {
     this.sortKey = state.key ?? "savedAt";
     this.sortDirection = state.direction;
-    void this.router.navigate([], {queryParams: {[StoredValue.COMPOSITION_SORT]: this.sortKey, [StoredValue.COMPOSITION_SORT_ORDER]: state.direction}, queryParamsHandling: "merge", replaceUrl: true});
+    void this.router.navigate([], {queryParams: encodedQueryParams({[StoredValue.COMPOSITION_SORT]: this.sortKey, [StoredValue.COMPOSITION_SORT_ORDER]: sortDirectionParam(state.direction)}, this.querySpecs), queryParamsHandling: "merge", replaceUrl: true});
   }
 
   protected ownerLabel(record: EmailCompositionSummary): string {

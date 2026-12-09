@@ -8,6 +8,12 @@ import { ParishFeatureProperties } from "../../models/parish-map.model";
 import { AdminMembersPath } from "../../models/admin-route-paths.model";
 import { StoredValue } from "../../models/ui-actions.model";
 import { VolunteerAssignmentStatus, VolunteerMapAssignment, VolunteerWorkspaceView } from "../../models/volunteer-management.model";
+import { encodedQueryParams, QUERY_TEXT, queryEnum, QueryParamSpecs } from "../../functions/query-params";
+
+const VOLUNTEER_WORKSPACE_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.TAB]: queryEnum(VolunteerWorkspaceView)
+};
 
 @Component({
   selector: "app-parish-popup",
@@ -184,11 +190,11 @@ export class ParishPopup implements OnInit {
     const personName = person ? (person.displayName || [person.firstName, person.lastName].filter(part => !!part).join(" ")) : "";
     if (personName) {
       this.router.navigate([AdminMembersPath.VOLUNTEERS], {
-        queryParams: {[StoredValue.TAB]: VolunteerWorkspaceView.VOLUNTEERS, [StoredValue.SEARCH]: personName}
+        queryParams: encodedQueryParams({[StoredValue.TAB]: VolunteerWorkspaceView.VOLUNTEERS, [StoredValue.SEARCH]: personName}, VOLUNTEER_WORKSPACE_QUERY_SPECS)
       });
     } else {
       this.router.navigate([AdminMembersPath.VOLUNTEERS], {
-        queryParams: {[StoredValue.TAB]: VolunteerWorkspaceView.PARISHES, [StoredValue.SEARCH]: this.props?.PARNCP24NM}
+        queryParams: encodedQueryParams({[StoredValue.TAB]: VolunteerWorkspaceView.PARISHES, [StoredValue.SEARCH]: this.props?.PARNCP24NM}, VOLUNTEER_WORKSPACE_QUERY_SPECS)
       });
     }
   }

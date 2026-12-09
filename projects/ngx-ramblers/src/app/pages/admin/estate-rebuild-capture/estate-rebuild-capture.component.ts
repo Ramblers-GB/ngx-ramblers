@@ -1,7 +1,7 @@
 import { Component, inject, OnDestroy, OnInit, ViewEncapsulation } from "@angular/core";
 import { DOCUMENT, NgClass } from "@angular/common";
 import { FormsModule } from "@angular/forms";
-import { ActivatedRoute, Router } from "@angular/router";
+import { ActivatedRoute, ParamMap, Params, Router } from "@angular/router";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { keys } from "es-toolkit/compat";
 import {
@@ -58,6 +58,9 @@ import { AlertTarget } from "../../../models/alert-target.model";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
 import { toKebabCase } from "../../../functions/strings";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_ID, QUERY_KEBAB, QUERY_TEXT, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
+import { SortDirection } from "../../../models/sort.model";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
 import { EnvironmentSetupService } from "../../../services/environment-setup/environment-setup.service";
 import { ClipboardService } from "../../../services/clipboard.service";
@@ -81,8 +84,8 @@ import {
 const PLATFORM_SCOPE = "platform";
 const CONSOLE_SCOPE_ALL = "all";
 const FULL_WIDTH_BODY_CLASS = "estate-rebuild-full-width";
-const SORT_ORDER_ASC = "asc";
-const SORT_ORDER_DESC = "desc";
+const LEGACY_SORT_ORDER_DESCENDING = "descending";
+const QUERY_TRUE = "true";
 
 enum PageMode {
   INVENTORY = "inventory",
@@ -101,6 +104,24 @@ enum LayoutWidth {
   WIDE = "wide",
   NORMAL = "normal"
 }
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CONFIGURED]: queryEnum(EstateRebuildConfigured),
+  [StoredValue.CONSOLE_SORT]: QUERY_KEBAB,
+  [StoredValue.CONSOLE_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.ENVIRONMENT]: QUERY_ID,
+  [StoredValue.FILLED_ONLY]: QUERY_BOOLEAN,
+  [StoredValue.FILTER]: QUERY_ID,
+  [StoredValue.INCLUDE_SECRETS]: QUERY_BOOLEAN,
+  [StoredValue.LAYER]: queryEnum(EstateRebuildFieldLayer),
+  [StoredValue.LAYOUT_WIDTH]: queryEnum(LayoutWidth),
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.SECTION]: queryEnum(AuditSectionTab),
+  [StoredValue.SORT]: QUERY_KEBAB,
+  [StoredValue.SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.SYSTEM]: QUERY_KEBAB,
+  [StoredValue.TAB]: queryEnum(PageMode)
+};
 
 const AUDIT_SECTION_DEFAULT_SORT: Record<AuditSectionTab, string> = {
   [AuditSectionTab.SYSTEMS]: "name",
@@ -1006,7 +1027,6 @@ export class EstateRebuildCaptureComponent implements OnInit, OnDestroy {
   auditSortDirection = ASCENDING;
   consoleSortKey = "environmentLabel";
   consoleSortDirection = ASCENDING;
-  private readonly queryTrue = "true";
   notifyTarget: AlertTarget = {};
   notify: AlertInstance = this.notifierService.createAlertInstance(this.notifyTarget);
 
@@ -1183,23 +1203,23 @@ export class EstateRebuildCaptureComponent implements OnInit, OnDestroy {
     }
   }
 
-  private applyQueryParams(params: {get: (key: string) => string | null}): void {
-    this.layoutWidth = this.resolveLayoutWidth(params.get(StoredValue.LAYOUT_WIDTH));
-    this.pageMode = this.resolvePageMode(params.get(StoredValue.TAB));
-    this.consoleScope = this.resolveConsoleScope(params.get(StoredValue.ENVIRONMENT));
-    this.auditSectionTab = this.resolveAuditSection(params.get(StoredValue.SECTION));
-    this.auditSortKey = this.resolveAuditSortKey(params.get(StoredValue.SORT), this.auditSectionTab);
-    this.auditSortDirection = this.resolveSortDirection(params.get(StoredValue.SORT_ORDER));
-    this.consoleSortKey = this.resolveConsoleSortKey(params.get(StoredValue.CONSOLE_SORT));
-    this.consoleSortDirection = this.resolveSortDirection(params.get(StoredValue.CONSOLE_SORT_ORDER));
-    this.consoleServiceFilter = this.resolveConsoleServiceFilter(params.get(StoredValue.SYSTEM));
-    this.filterSystem = this.resolveInventorySystemFilter(params.get(StoredValue.SYSTEM));
-    this.consoleFilledOnly = this.resolveBooleanParam(params.get(StoredValue.FILLED_ONLY));
-    this.filterEnvironment = params.get(StoredValue.FILTER) || "";
-    this.filterLayer = params.get(StoredValue.LAYER) || "";
-    this.filterConfigured = params.get(StoredValue.CONFIGURED) || "";
-    this.filterSearch = params.get(StoredValue.SEARCH) || "";
-    this.inventoryIncludeSecrets = this.resolveBooleanParam(params.get(StoredValue.INCLUDE_SECRETS));
+  private applyQueryParams(params: ParamMap): void {
+    this.layoutWidth = this.resolveLayoutWidth(queryValueFrom(params, StoredValue.LAYOUT_WIDTH, QUERY_SPECS[StoredValue.LAYOUT_WIDTH]));
+    this.pageMode = this.resolvePageMode(queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]));
+    this.consoleScope = this.resolveConsoleScope(queryValueFrom(params, StoredValue.ENVIRONMENT, QUERY_SPECS[StoredValue.ENVIRONMENT]));
+    this.auditSectionTab = this.resolveAuditSection(queryValueFrom(params, StoredValue.SECTION, QUERY_SPECS[StoredValue.SECTION]));
+    this.auditSortKey = this.resolveAuditSortKey(queryValueFrom(params, StoredValue.SORT, queryEnum(this.auditSortKeysFor(this.auditSectionTab))), this.auditSectionTab);
+    this.auditSortDirection = this.resolveSortDirection(queryValueFrom(params, StoredValue.SORT_ORDER, QUERY_SPECS[StoredValue.SORT_ORDER]));
+    this.consoleSortKey = this.resolveConsoleSortKey(queryValueFrom(params, StoredValue.CONSOLE_SORT, queryEnum(this.consoleSortKeys())));
+    this.consoleSortDirection = this.resolveSortDirection(queryValueFrom(params, StoredValue.CONSOLE_SORT_ORDER, QUERY_SPECS[StoredValue.CONSOLE_SORT_ORDER]));
+    this.consoleServiceFilter = this.resolveConsoleServiceFilter(params);
+    this.filterSystem = this.resolveInventorySystemFilter(queryValueFrom(params, StoredValue.SYSTEM, QUERY_SPECS[StoredValue.SYSTEM]));
+    this.consoleFilledOnly = queryValueFrom(params, StoredValue.FILLED_ONLY, QUERY_SPECS[StoredValue.FILLED_ONLY]) === QUERY_TRUE;
+    this.filterEnvironment = queryValueFrom(params, StoredValue.FILTER, QUERY_SPECS[StoredValue.FILTER]) || "";
+    this.filterLayer = queryValueFrom(params, StoredValue.LAYER, QUERY_SPECS[StoredValue.LAYER]) || "";
+    this.filterConfigured = queryValueFrom(params, StoredValue.CONFIGURED, QUERY_SPECS[StoredValue.CONFIGURED]) || "";
+    this.filterSearch = queryValueFrom(params, StoredValue.SEARCH, QUERY_SPECS[StoredValue.SEARCH]) || "";
+    this.inventoryIncludeSecrets = queryValueFrom(params, StoredValue.INCLUDE_SECRETS, QUERY_SPECS[StoredValue.INCLUDE_SECRETS]) === QUERY_TRUE;
   }
 
   private resolveLayoutWidth(candidate: string | null): LayoutWidth {
@@ -1244,45 +1264,27 @@ export class EstateRebuildCaptureComponent implements OnInit, OnDestroy {
     }
   }
 
-  private resolveIdentifierFromQuery(candidate: string | null, allowed: string[], fallback: string): string {
-    if (!candidate) {
-      return fallback;
-    } else if (allowed.includes(candidate)) {
-      return candidate;
-    } else {
-      const kebabCandidate = toKebabCase(candidate);
-      const matched = allowed.find(key => toKebabCase(key) === kebabCandidate);
-      if (matched) {
-        return matched;
-      } else {
-        return fallback;
-      }
-    }
+  private resolveAuditSortKey(candidate: string | null, section: AuditSectionTab): string {
+    return this.auditSortKeysFor(section).includes(candidate) ? candidate : AUDIT_SECTION_DEFAULT_SORT[section];
   }
 
-  private resolveAuditSortKey(candidate: string | null, section: AuditSectionTab): string {
-    return this.resolveIdentifierFromQuery(
-      candidate,
-      this.auditSortKeysFor(section),
-      AUDIT_SECTION_DEFAULT_SORT[section]
-    );
+  private consoleSortKeys(): string[] {
+    return this.consoleColumnsAll.map(column => column.sortKey).filter((key): key is string => !!key);
   }
 
   private resolveConsoleSortKey(candidate: string | null): string {
-    const allowed = this.consoleColumnsAll.map(column => column.sortKey).filter((key): key is string => !!key);
-    return this.resolveIdentifierFromQuery(candidate, allowed, "environmentLabel");
+    return this.consoleSortKeys().includes(candidate) ? candidate : "environmentLabel";
   }
 
-  private resolveConsoleServiceFilter(candidate: string | null): string {
-    if (!candidate || candidate === "all") {
-      return "all";
+  private resolveConsoleServiceFilter(params: ParamMap): string {
+    const serviceIds = this.consoleServices.map(service => service.serviceId);
+    const candidate = queryValueFrom(params, StoredValue.SYSTEM, serviceIds.length === 0 ? QUERY_SPECS[StoredValue.SYSTEM] : queryEnum(serviceIds));
+    if (!candidate || candidate === CONSOLE_SCOPE_ALL) {
+      return CONSOLE_SCOPE_ALL;
+    } else if (serviceIds.length === 0) {
+      return this.fromKebabCase(candidate);
     } else {
-      const serviceIds = this.consoleServices.map(service => service.serviceId);
-      if (serviceIds.length === 0) {
-        return this.fromKebabCase(candidate);
-      } else {
-        return this.resolveIdentifierFromQuery(candidate, serviceIds, "all");
-      }
+      return serviceIds.includes(candidate) ? candidate : CONSOLE_SCOPE_ALL;
     }
   }
 
@@ -1290,28 +1292,8 @@ export class EstateRebuildCaptureComponent implements OnInit, OnDestroy {
     return value.replace(/-([a-z0-9])/g, (_match, character: string) => character.toUpperCase());
   }
 
-  private resolveBooleanParam(candidate: string | null): boolean {
-    return candidate === this.queryTrue || candidate === "1";
-  }
-
   private resolveSortDirection(candidate: string | null): string {
-    if (candidate === SORT_ORDER_DESC || candidate === DESCENDING || candidate === "descending") {
-      return DESCENDING;
-    } else {
-      return ASCENDING;
-    }
-  }
-
-  private sortDirectionParam(direction: string): string {
-    if (direction === DESCENDING) {
-      return SORT_ORDER_DESC;
-    } else {
-      return SORT_ORDER_ASC;
-    }
-  }
-
-  private queryIdentifier(value: string): string {
-    return toKebabCase(value);
+    return sortDirectionFromParam(candidate === LEGACY_SORT_ORDER_DESCENDING ? SortDirection.DESC : candidate, ASCENDING);
   }
 
   private applyLayoutWidth(width: LayoutWidth): void {
@@ -1510,13 +1492,13 @@ export class EstateRebuildCaptureComponent implements OnInit, OnDestroy {
       if (this.consoleServiceFilter === "all" || !this.consoleServiceFilter) {
         return null;
       } else {
-        return this.queryIdentifier(this.consoleServiceFilter);
+        return this.consoleServiceFilter;
       }
     } else if (this.pageMode === PageMode.INVENTORY) {
       if (this.filterSystem === "all" || !this.filterSystem) {
         return null;
       } else {
-        return this.queryIdentifier(this.filterSystem);
+        return this.filterSystem;
       }
     } else {
       return null;
@@ -1524,26 +1506,26 @@ export class EstateRebuildCaptureComponent implements OnInit, OnDestroy {
   }
 
   private writePageStateToUrl(): void {
-    const queryParams = {
+    const queryParams: Params = encodedQueryParams({
       [StoredValue.TAB]: this.pageMode,
       [StoredValue.ENVIRONMENT]: this.consoleScope,
       [StoredValue.LAYOUT_WIDTH]: this.layoutWidth,
       [StoredValue.SECTION]: this.auditSectionTab,
-      [StoredValue.SORT]: this.queryIdentifier(this.auditSortKey),
-      [StoredValue.SORT_ORDER]: this.sortDirectionParam(this.auditSortDirection),
-      [StoredValue.CONSOLE_SORT]: this.queryIdentifier(this.consoleSortKey),
-      [StoredValue.CONSOLE_SORT_ORDER]: this.sortDirectionParam(this.consoleSortDirection),
-      [StoredValue.SYSTEM]: this.systemQueryParam(),
-      [StoredValue.FILLED_ONLY]: this.consoleFilledOnly ? this.queryTrue : null,
-      [StoredValue.FILTER]: this.filterEnvironment || null,
       [StoredValue.LAYER]: this.filterLayer || null,
       [StoredValue.CONFIGURED]: this.filterConfigured || null,
       [StoredValue.SEARCH]: this.filterSearch || null,
-      [StoredValue.INCLUDE_SECRETS]: this.inventoryIncludeSecrets ? this.queryTrue : null
-    } as const satisfies Partial<Record<StoredValue, string | null>>;
+      [StoredValue.SORT]: this.auditSortKey,
+      [StoredValue.SORT_ORDER]: sortDirectionParam(this.auditSortDirection),
+      [StoredValue.CONSOLE_SORT]: this.consoleSortKey,
+      [StoredValue.CONSOLE_SORT_ORDER]: sortDirectionParam(this.consoleSortDirection),
+      [StoredValue.SYSTEM]: this.systemQueryParam(),
+      [StoredValue.FILLED_ONLY]: this.consoleFilledOnly || null,
+      [StoredValue.FILTER]: this.filterEnvironment || null,
+      [StoredValue.INCLUDE_SECRETS]: this.inventoryIncludeSecrets || null
+    }, QUERY_SPECS);
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: {...queryParams},
+      queryParams,
       queryParamsHandling: "merge",
       replaceUrl: true
     });

@@ -18,14 +18,14 @@ import {
 } from "../../../models/system.model";
 import { BroadcastService } from "../../../services/broadcast-service";
 import { DateUtilsService } from "../../../services/date-utils.service";
-import { enumKeyValues, enumValueForKey, KeyValue } from "../../../functions/enums";
+import { enumKeyValues, enumValueForKey, enumValues, KeyValue } from "../../../functions/enums";
 import { LoggerFactory } from "../../../services/logger-factory.service";
 import { AlertInstance, NotifierService } from "../../../services/notifier.service";
 import { SystemSocialPublishingSettings } from "./external/system-social-publishing-settings";
 import { StringUtilsService } from "../../../services/string-utils.service";
 import { SystemConfigService } from "../../../services/system/system-config.service";
 import { UrlService } from "../../../services/url.service";
-import { isString, kebabCase } from "es-toolkit/compat";
+import { isString } from "es-toolkit/compat";
 import { ActivatedRoute, Router } from "@angular/router";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { PageComponent } from "../../../page/page.component";
@@ -74,7 +74,12 @@ import { FormSaveActionsComponent } from "../../../modules/common/form-save-acti
 import { FormSaveActions } from "../../../models/form-save-actions.model";
 import { ReleaseNoteUpdateSettings } from "./release-note-updates/release-note-update-settings";
 import { MemberResourcesReferenceDataService } from "../../../services/member/member-resources-reference-data.service";
+import { encodedQueryParams, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(SystemSettingsTab),
+  [StoredValue.SUB_TAB]: queryEnum([...enumValues(ExternalSystemsSubTab), ...RAMBLERS_TEAM_EMAILS_SUB_TAB_ALIASES])
+};
 
 @Component({
     selector: "app-system-settings",
@@ -536,8 +541,8 @@ export class SystemSettingsComponent implements OnInit, OnDestroy {
       this.headerLogoChanged(namedEvent.data);
     });
     this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      const defaultValue = kebabCase(SystemSettingsTab.AREA_AND_GROUP);
-      const tabParameter = params[StoredValue.TAB];
+      const defaultValue = SystemSettingsTab.AREA_AND_GROUP;
+      const tabParameter = queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]);
       const tab = tabParameter || defaultValue;
       const mediaSubTab = this.legacyMediaSubTab(tab);
       this.logger.info("received tab value of:", tabParameter, "defaultValue:", defaultValue, "selectTab:", tab);
@@ -550,7 +555,7 @@ export class SystemSettingsComponent implements OnInit, OnDestroy {
       if (this.tabActive(SystemSettingsTab.MAPS)) {
         this.mapsTabActivated = true;
       }
-      this.rewriteLegacyExternalSystemSubTab(params[StoredValue.SUB_TAB]);
+      this.rewriteLegacyExternalSystemSubTab(queryValueFrom(params, StoredValue.SUB_TAB, QUERY_SPECS[StoredValue.SUB_TAB]));
     }));
     this.subscriptions.push(this.systemConfigService.events()
       .subscribe((config: SystemConfig) => {
@@ -641,19 +646,18 @@ export class SystemSettingsComponent implements OnInit, OnDestroy {
   }
 
   public selectTab(tab: SystemSettingsTab) {
-    if (this.walksManagerSyncBusy) {
-      return;
+    if (!this.walksManagerSyncBusy) {
+      this.tab = tab;
+      this.router.navigate([], {
+        queryParams: encodedQueryParams({[StoredValue.TAB]: tab}, QUERY_SPECS),
+        queryParamsHandling: "merge",
+        fragment: this.activatedRoute.snapshot.fragment
+      });
     }
-    this.tab = tab;
-    this.router.navigate([], {
-      queryParams: {[StoredValue.TAB]: kebabCase(tab)},
-      queryParamsHandling: "merge",
-      fragment: this.activatedRoute.snapshot.fragment
-    });
   }
 
   tabActive(tab: SystemSettingsTab): boolean {
-    return kebabCase(this.tab) === kebabCase(tab);
+    return this.tab === tab;
   }
 
   showSubTab(tab: ExternalSystemsSubTab): boolean {
@@ -661,30 +665,25 @@ export class SystemSettingsComponent implements OnInit, OnDestroy {
   }
 
   private rewriteLegacyExternalSystemSubTab(subTab: string | null | undefined): void {
-    if (!subTab || !this.tabActive(SystemSettingsTab.EXTERNAL_SYSTEMS)) {
-      return;
+    if (subTab && this.tabActive(SystemSettingsTab.EXTERNAL_SYSTEMS) && RAMBLERS_TEAM_EMAILS_SUB_TAB_ALIASES.includes(subTab)) {
+      this.externalSystemSubTab = ExternalSystemsSubTab.RAMBLERS_TEAM_EMAILS;
+      this.router.navigate([], {
+        queryParams: encodedQueryParams({[StoredValue.SUB_TAB]: ExternalSystemsSubTab.RAMBLERS_TEAM_EMAILS}, QUERY_SPECS),
+        queryParamsHandling: "merge",
+        replaceUrl: true
+      });
     }
-    const canonical = kebabCase(ExternalSystemsSubTab.RAMBLERS_TEAM_EMAILS);
-    if (!RAMBLERS_TEAM_EMAILS_SUB_TAB_ALIASES.includes(subTab)) {
-      return;
-    }
-    this.externalSystemSubTab = ExternalSystemsSubTab.RAMBLERS_TEAM_EMAILS;
-    this.router.navigate([], {
-      queryParams: {[StoredValue.SUB_TAB]: canonical},
-      queryParamsHandling: "merge",
-      replaceUrl: true
-    });
   }
 
   private legacyMediaSubTab(tab: string): MediaSubTab | null {
     let mediaSubTab: MediaSubTab | null = null;
-    if (tab === kebabCase(SystemSettingsTab.BACKGROUNDS)) {
+    if (tab === SystemSettingsTab.BACKGROUNDS) {
       mediaSubTab = MediaSubTab.BACKGROUNDS;
-    } else if (tab === kebabCase(SystemSettingsTab.ICONS)) {
+    } else if (tab === SystemSettingsTab.ICONS) {
       mediaSubTab = MediaSubTab.ICONS;
-    } else if (tab === kebabCase(SystemSettingsTab.LOGOS)) {
+    } else if (tab === SystemSettingsTab.LOGOS) {
       mediaSubTab = MediaSubTab.LOGOS;
-    } else if (tab === kebabCase(SystemSettingsTab.IMAGES)) {
+    } else if (tab === SystemSettingsTab.IMAGES) {
       mediaSubTab = MediaSubTab.IMAGES;
     }
     return mediaSubTab;

@@ -3,6 +3,7 @@ import { DEFAULT_MOBILE_APP_CONFIG, MobileAppAction } from "../../../models/walk
 import { ChangeDetectionStrategy, Component, inject, OnDestroy, OnInit, QueryList, ViewChildren } from "@angular/core";
 import { faArrowDown, faArrowUp, faGear, faPlus, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { first, kebabCase } from "es-toolkit/compat";
+import { encodedQueryParams, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subscription } from "rxjs";
@@ -66,6 +67,10 @@ import {
 import { FormSaveActionsComponent } from "../../../modules/common/form-save-actions/form-save-actions";
 import { FormSaveActions } from "../../../models/form-save-actions.model";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.TAB]: queryEnum(WalkConfigTab)
+};
 
 @Component({
   selector: "app-walk-config",
@@ -881,7 +886,7 @@ export class WalkConfigComponent implements OnInit, OnDestroy {
       }
     }));
     this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
-      this.tab = params[StoredValue.TAB] || kebabCase(WalkConfigTab.GENERAL);
+      this.tab = (queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]) as WalkConfigTab) || WalkConfigTab.GENERAL;
     }));
     this.contentTextService.filterByCategory(ContentTextCategory.MEETUP_DESCRIPTION_PREFIX).then(contentTextItems => {
       this.logger.debug("forCategory", ContentTextCategory.MEETUP_DESCRIPTION_PREFIX + ":", contentTextItems);
@@ -1209,12 +1214,12 @@ export class WalkConfigComponent implements OnInit, OnDestroy {
   }
 
   tabActive(tab: WalkConfigTab): boolean {
-    return kebabCase(this.tab) === kebabCase(tab);
+    return this.tab === tab;
   }
 
   selectTab(tab: WalkConfigTab) {
     this.router.navigate([], {
-      queryParams: {[StoredValue.TAB]: kebabCase(tab)},
+      queryParams: encodedQueryParams({[StoredValue.TAB]: tab}, QUERY_SPECS),
       queryParamsHandling: "merge"
     });
     if (tab === WalkConfigTab.WALK_VIEW) {

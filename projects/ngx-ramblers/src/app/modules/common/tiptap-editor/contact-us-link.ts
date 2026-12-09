@@ -1,7 +1,16 @@
-import { isUndefined } from "es-toolkit/compat";
+import { isNil, keys, toPairs } from "es-toolkit/compat";
 import { CommitteeMember } from "../../../models/committee.model";
 import { BuiltInPath } from "../../../models/content-text.model";
 import { StoredValue } from "../../../models/ui-actions.model";
+import { DefaultUrlSerializer } from "@angular/router";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_ID, QUERY_TEXT, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+
+export const CONTACT_US_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.CONTACT_US]: QUERY_BOOLEAN,
+  [StoredValue.REDIRECT]: QUERY_ID,
+  [StoredValue.ROLE]: QUERY_ID,
+  [StoredValue.SUBJECT]: QUERY_TEXT
+};
 
 export interface ContactUsLinkParts {
   role: string;
@@ -11,15 +20,13 @@ export interface ContactUsLinkParts {
 export function buildContactUsHref(roleType: string, redirectPath: string, subject?: string): string {
   const role = (roleType || "").trim();
   const redirect = (redirectPath || "").trim().replace(/^\/+/, "");
-  const base = redirect && redirect !== BuiltInPath.HOME
-    ? `?${StoredValue.CONTACT_US}=true&role=${role}&redirect=${redirect}`
-    : `?${StoredValue.CONTACT_US}=true&role=${role}`;
-  const trimmedSubject = (subject || "").trim();
-  if (trimmedSubject) {
-    return `${base}&subject=${encodeURIComponent(trimmedSubject)}`;
-  } else {
-    return base;
-  }
+  const queryParams = encodedQueryParams({
+    [StoredValue.CONTACT_US]: true,
+    [StoredValue.ROLE]: role,
+    [StoredValue.REDIRECT]: redirect && redirect !== BuiltInPath.HOME ? redirect : null,
+    [StoredValue.SUBJECT]: (subject || "").trim() || null
+  }, CONTACT_US_QUERY_SPECS);
+  return `?${toPairs(queryParams).filter(([, value]) => !isNil(value)).map(([key, value]) => `${key}=${encodeURIComponent(value).replace(/%2F/gi, "/")}`).join("&")}`;
 }
 
 export function parseContactUsHref(href: string): ContactUsLinkParts | null {
@@ -27,12 +34,12 @@ export function parseContactUsHref(href: string): ContactUsLinkParts | null {
   let result: ContactUsLinkParts | null = null;
   if (raw && raw.includes("contact-us")) {
     const query = raw.includes("?") ? raw.slice(raw.indexOf("?") + 1) : raw;
-    const params = new URLSearchParams(query);
-    const role = (params.get(StoredValue.ROLE) || "").trim();
+    const params = new DefaultUrlSerializer().parse(`/?${query}`).queryParamMap;
+    const role = (queryValueFrom(params, StoredValue.ROLE, CONTACT_US_QUERY_SPECS[StoredValue.ROLE]) || "").trim();
     if (role) {
       result = {
         role,
-        redirect: (params.get(StoredValue.REDIRECT) || "").trim()
+        redirect: (queryValueFrom(params, StoredValue.REDIRECT, CONTACT_US_QUERY_SPECS[StoredValue.REDIRECT]) || "").trim()
       };
     }
   }
@@ -47,8 +54,7 @@ export function contactUsRequested(params: Record<string, unknown> | null | unde
   if (!params) {
     return false;
   } else {
-    const value = params[StoredValue.CONTACT_US];
-    return !isUndefined(value) && value !== null;
+    return keys(params).includes(StoredValue.CONTACT_US);
   }
 }
 

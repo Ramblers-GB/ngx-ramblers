@@ -1,12 +1,14 @@
-import { ParamMap } from "@angular/router";
-import { isArray, isBoolean, isNull, isNumber, isUndefined, keys, values } from "es-toolkit/compat";
-import { DateTime } from "luxon";
+import { ParamMap, Params } from "@angular/router";
+import { isArray, isBoolean, isNil, isNumber, keys, values } from "es-toolkit/compat";
+import { DateTime, Info } from "luxon";
 import {
+  AdvancedCriteriaQuery,
   AdvancedSearchCriteria,
   AdvancedSearchFieldType,
   ADVANCED_SEARCH_CRITERIA_FIELDS,
   DateDirection,
   DateRangePresetLabel,
+  LocationMethod,
   RelativeDateRange,
   isUnboundedDateRangeLabel,
   PRESET_MATCH_THRESHOLD_MS,
@@ -16,142 +18,207 @@ import {
 } from "../../models/search.model";
 import { UIDateFormat } from "../../models/date-format.model";
 import { StoredValue } from "../../models/ui-actions.model";
+import { WALK_GRADES, WalkListView, WalkType } from "../../models/walk.model";
+import { FilterCriteria } from "../../models/api-request.model";
+import { FEATURE_CATEGORIES, FeatureCategory } from "../../models/walk-feature.model";
+import { QueryValueSpec } from "../../models/query-value.model";
 import { StringUtilsService } from "../../services/string-utils.service";
 import { DateUtilsService } from "../../services/date-utils.service";
+import {
+  encodedQueryParams,
+  QUERY_BOOLEAN,
+  QUERY_CODE,
+  QUERY_DATE,
+  QUERY_ID,
+  QUERY_KEBAB,
+  QUERY_NUMBER,
+  QUERY_TEXT,
+  queryEnum,
+  queryList,
+  QueryParamSpecs,
+  QueryParamValues,
+  queryValueFrom,
+  queryValuesFrom
+} from "../query-params";
+import { kebabValue } from "../query-value-codec";
 
 const DATE_STORED_VALUES: Set<StoredValue> = new Set([StoredValue.DATE_FROM, StoredValue.DATE_TO]);
 
-function parseDateOrNumber(value: string, endOfDay = false): number | undefined {
-  const numeric = Number(value);
-  if (!Number.isNaN(numeric) && !value.includes("-")) {
-    return numeric;
+function featureDescriptions(category: FeatureCategory): string[] {
+  return FEATURE_CATEGORIES.find(item => item.category === category)?.features.map(feature => feature.description) || [];
+}
+
+export const ADVANCED_SEARCH_DIFFICULTY_OPTIONS: string[] = WALK_GRADES.map(grade => grade.description);
+export const ADVANCED_SEARCH_WALK_TYPE_OPTIONS: string[] = values(WalkType);
+export const ADVANCED_SEARCH_ACCESSIBILITY_OPTIONS: string[] = featureDescriptions(FeatureCategory.ACCESSIBILITY);
+export const ADVANCED_SEARCH_FACILITY_OPTIONS: string[] = featureDescriptions(FeatureCategory.FACILITIES);
+const DAY_OF_WEEK_OPTIONS: string[] = Info.weekdays("long", {locale: "en-GB"});
+
+export const EVENT_LIST_QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.ADVANCED_SEARCH]: QUERY_BOOLEAN,
+  [StoredValue.DATE_RANGE_PRESET]: QUERY_KEBAB,
+  [StoredValue.PAGE]: QUERY_NUMBER,
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.WALK_LIST_VIEW]: queryEnum(WalkListView),
+  [StoredValue.WALK_SELECT_TYPE]: queryEnum(FilterCriteria),
+  [StoredValue.WALK_SORT_ASC]: QUERY_BOOLEAN
+};
+
+export function eventListQueryValue(params: ParamMap | Params, storedValue: StoredValue, queryKey: string = storedValue): string | null {
+  return queryValueFrom(params, queryKey, EVENT_LIST_QUERY_SPECS[storedValue]);
+}
+
+export function eventListQueryParams(values: QueryParamValues): Params {
+  return encodedQueryParams(values, EVENT_LIST_QUERY_SPECS);
+}
+
+function encodedSearch(search: string | null): string | null {
+  return eventListQueryParams({[StoredValue.SEARCH]: search})[StoredValue.SEARCH] ?? null;
+}
+
+export function searchTermFromQuery(params: ParamMap | Params, currentSearch: string | null, queryKey: string = StoredValue.SEARCH): string | null {
+  const decoded = eventListQueryValue(params, StoredValue.SEARCH, queryKey);
+  if (isNil(decoded)) {
+    return null;
+  } else if (encodedSearch(currentSearch) === encodedSearch(decoded)) {
+    return currentSearch;
   } else {
-    const dateOnly = DateTime.fromFormat(value, UIDateFormat.YEAR_MONTH_DAY_WITH_DASHES, {zone: "Europe/London"});
-    if (dateOnly.isValid) {
-      return (endOfDay ? dateOnly.endOf("day") : dateOnly.startOf("day")).toMillis();
-    } else {
-      const parsedDate = DateTime.fromISO(value, {zone: "Europe/London"});
-      return parsedDate.isValid ? parsedDate.toMillis() : undefined;
-    }
+    return decoded;
+  }
+}
+
+function leaderIdsOf(leaderOptions: WalkLeaderOption[]): string[] {
+  return leaderOptions.flatMap(option => [option.id, ...(option.allIds || [])]).filter(id => !!id);
+}
+
+export function advancedSearchQuerySpecs(leaderOptions: WalkLeaderOption[] = []): QueryParamSpecs {
+  const leaderIds = leaderIdsOf(leaderOptions);
+  return {
+    [StoredValue.DATE_FROM]: QUERY_DATE,
+    [StoredValue.DATE_TO]: QUERY_DATE,
+    [StoredValue.LEADERS]: queryList(leaderIds.length > 0 ? queryEnum(leaderIds) : QUERY_ID),
+    [StoredValue.GROUP_CODES]: queryList(QUERY_CODE),
+    [StoredValue.LOCATION_METHOD]: queryEnum(LocationMethod),
+    [StoredValue.PROXIMITY_LAT]: QUERY_NUMBER,
+    [StoredValue.PROXIMITY_LNG]: QUERY_NUMBER,
+    [StoredValue.PROXIMITY_RADIUS]: QUERY_NUMBER,
+    [StoredValue.DAYS_OF_WEEK]: queryList(queryEnum(DAY_OF_WEEK_OPTIONS)),
+    [StoredValue.DIFFICULTY]: queryList(queryEnum(ADVANCED_SEARCH_DIFFICULTY_OPTIONS)),
+    [StoredValue.DISTANCE_MIN]: QUERY_NUMBER,
+    [StoredValue.DISTANCE_MAX]: QUERY_NUMBER,
+    [StoredValue.ACCESSIBILITY]: queryList(queryEnum(ADVANCED_SEARCH_ACCESSIBILITY_OPTIONS)),
+    [StoredValue.FACILITIES]: queryList(queryEnum(ADVANCED_SEARCH_FACILITY_OPTIONS)),
+    [StoredValue.WALK_TYPES]: queryList(queryEnum(ADVANCED_SEARCH_WALK_TYPE_OPTIONS)),
+    [StoredValue.FREE_ONLY]: QUERY_BOOLEAN,
+    [StoredValue.CANCELLED]: QUERY_BOOLEAN,
+    [StoredValue.NO_LOCATION]: QUERY_BOOLEAN
+  };
+}
+
+function fallbackDate(value: string, endOfDay: boolean): number | null {
+  const parsedDate = DateTime.fromISO(value, {zone: "Europe/London"});
+  return parsedDate.isValid ? (endOfDay ? parsedDate.endOf("day") : parsedDate).toMillis() : null;
+}
+
+function dateFromQuery(params: ParamMap, queryKey: string, endOfDay: boolean): number | null {
+  const raw = params.get(queryKey);
+  const decoded = queryValueFrom(params, queryKey, QUERY_DATE);
+  const millis = Number(decoded);
+  if (isNil(decoded)) {
+    return null;
+  } else if (Number.isNaN(millis)) {
+    return fallbackDate(decoded, endOfDay);
+  } else if (endOfDay && raw !== decoded) {
+    return DateTime.fromMillis(millis, {zone: "Europe/London"}).endOf("day").toMillis();
+  } else {
+    return millis;
+  }
+}
+
+function numberFromQuery(params: ParamMap, queryKey: string): number | null {
+  const decoded = queryValueFrom(params, queryKey, QUERY_NUMBER);
+  const parsed = Number(decoded);
+  return isNil(decoded) || Number.isNaN(parsed) ? null : parsed;
+}
+
+function leaderLookup(leaderOptions: WalkLeaderOption[], stringUtils: StringUtilsService): Map<string, string> {
+  return leaderOptions.reduce((lookup, option) => {
+    const allLabels = option.allLabels || [option.label];
+    const allIds = option.allIds || [option.id];
+    allLabels.forEach(label => lookup.set(stringUtils.kebabCase(label), option.id));
+    allIds.forEach(id => {
+      lookup.set(kebabValue(id), option.id);
+      lookup.set(id, option.id);
+    });
+    return lookup;
+  }, new Map<string, string>());
+}
+
+function criteriaValueFromQuery(field: { key: keyof AdvancedSearchCriteria; storedValue: StoredValue; type: AdvancedSearchFieldType }, params: ParamMap, queryKey: string, spec: QueryValueSpec, leaders: Map<string, string>): AdvancedSearchCriteria[keyof AdvancedSearchCriteria] | null {
+  if (field.type === AdvancedSearchFieldType.ARRAY) {
+    const items = queryValuesFrom(params, queryKey, spec);
+    const mapped = field.key === "leaderIds" ? Array.from(new Set(items.map(item => leaders.get(item) || item).filter(id => !!id))) : items;
+    return mapped.length > 0 ? mapped : null;
+  } else if (field.type === AdvancedSearchFieldType.BOOLEAN) {
+    return queryValueFrom(params, queryKey, spec) === "true" ? true : null;
+  } else if (field.type === AdvancedSearchFieldType.STRING) {
+    const value = queryValueFrom(params, queryKey, spec);
+    return value && value.trim().length > 0 ? value as AdvancedSearchCriteria[keyof AdvancedSearchCriteria] : null;
+  } else if (DATE_STORED_VALUES.has(field.storedValue)) {
+    return dateFromQuery(params, queryKey, field.storedValue === StoredValue.DATE_TO);
+  } else {
+    return numberFromQuery(params, queryKey);
   }
 }
 
 export function advancedSearchCriteriaFromParams(params: ParamMap, stringUtils: StringUtilsService, leaderOptions: WalkLeaderOption[] = []): AdvancedSearchCriteria | null {
-  const criteria: Partial<AdvancedSearchCriteria> = {};
-  const assignValue = (key: keyof AdvancedSearchCriteria, value: AdvancedSearchCriteria[keyof AdvancedSearchCriteria]) => {
-    const target = criteria as Record<keyof AdvancedSearchCriteria, AdvancedSearchCriteria[keyof AdvancedSearchCriteria]>;
-    target[key] = value;
-  };
-
-  const labelToIdMap = new Map<string, string>();
-  leaderOptions.forEach(option => {
-    const targetId = option.id;
-    const allLabels = option.allLabels || [option.label];
-    const allIds = option.allIds || [option.id];
-    allLabels.forEach(label => {
-      const kebabLabel = stringUtils.kebabCase(label);
-      labelToIdMap.set(kebabLabel, targetId);
-    });
-    allIds.forEach(id => {
-      labelToIdMap.set(id, targetId);
-    });
-  });
-
-  ADVANCED_SEARCH_CRITERIA_FIELDS.forEach(field => {
+  const specs = advancedSearchQuerySpecs(leaderOptions);
+  const leaders = leaderLookup(leaderOptions, stringUtils);
+  const criteria: AdvancedSearchCriteria = ADVANCED_SEARCH_CRITERIA_FIELDS.reduce((result, field) => {
     const queryKey = stringUtils.kebabCase(field.storedValue);
-    const rawValue = params.get(queryKey);
-    if (isNull(rawValue) || isUndefined(rawValue)) {
-      return;
-    }
-
-    if (field.type === AdvancedSearchFieldType.ARRAY) {
-      const values = rawValue.split(",")
-        .map(value => value.trim())
-        .filter(value => value.length > 0);
-      if (isArray(values) && values.length > 0) {
-        if (field.key === "leaderIds") {
-          const convertedIds = values.map(label => labelToIdMap.get(label) || label).filter(id => !!id);
-          const uniqueIds = Array.from(new Set(convertedIds));
-          assignValue(field.key, uniqueIds as AdvancedSearchCriteria[keyof AdvancedSearchCriteria]);
-        } else {
-          assignValue(field.key, values as AdvancedSearchCriteria[keyof AdvancedSearchCriteria]);
-        }
-      }
-      return;
-    }
-
-    if (field.type === AdvancedSearchFieldType.BOOLEAN) {
-      const booleanValue = rawValue === "true";
-      if (isBoolean(booleanValue)) {
-        assignValue(field.key, booleanValue as AdvancedSearchCriteria[keyof AdvancedSearchCriteria]);
-      }
-      return;
-    }
-
-    if (field.type === AdvancedSearchFieldType.STRING) {
-      if (rawValue && rawValue.trim().length > 0) {
-        assignValue(field.key, rawValue as AdvancedSearchCriteria[keyof AdvancedSearchCriteria]);
-      }
-      return;
-    }
-
-    if (DATE_STORED_VALUES.has(field.storedValue)) {
-      const parsedDate = parseDateOrNumber(rawValue, field.storedValue === StoredValue.DATE_TO);
-      if (isNumber(parsedDate)) {
-        assignValue(field.key, parsedDate as AdvancedSearchCriteria[keyof AdvancedSearchCriteria]);
-      }
-    } else {
-      const parsed = Number(rawValue);
-      if (!Number.isNaN(parsed)) {
-        assignValue(field.key, parsed as AdvancedSearchCriteria[keyof AdvancedSearchCriteria]);
-      }
-    }
-  });
-
-  return hasAdvancedCriteria(criteria as AdvancedSearchCriteria) ? criteria as AdvancedSearchCriteria : null;
+    const value = params.has(queryKey) ? criteriaValueFromQuery(field, params, queryKey, specs[field.storedValue], leaders) : null;
+    return isNil(value) ? result : {...result, [field.key]: value};
+  }, {} as AdvancedSearchCriteria);
+  return hasAdvancedCriteria(criteria) ? criteria : null;
 }
 
-export function advancedCriteriaQueryParams(criteria: AdvancedSearchCriteria | null, stringUtils: StringUtilsService, dateUtils: DateUtilsService, leaderOptions: WalkLeaderOption[] = []): Record<string, string | number | null> {
-  const params: Record<string, string | number | null> = {};
+function queryValueForField(type: AdvancedSearchFieldType, value: AdvancedSearchCriteria[keyof AdvancedSearchCriteria]): string | string[] | number | boolean | null {
+  if (type === AdvancedSearchFieldType.ARRAY) {
+    return isArray(value) && value.length > 0 ? value as string[] : null;
+  } else if (type === AdvancedSearchFieldType.BOOLEAN) {
+    return value ? true : null;
+  } else if (type === AdvancedSearchFieldType.STRING) {
+    return value && String(value).trim().length > 0 ? String(value) : null;
+  } else if (isNumber(value) && !Number.isNaN(value)) {
+    return value;
+  } else {
+    return null;
+  }
+}
 
-  const idToLabelMap = new Map<string, string>();
-  leaderOptions.forEach(option => {
-    const queryValue = option.id;
-    if (queryValue) {
-      idToLabelMap.set(option.id, queryValue);
-    }
-    if (option.allIds) {
-      option.allIds.forEach(altId => {
-        if (!idToLabelMap.has(altId)) {
-          idToLabelMap.set(altId, queryValue);
-        }
-      });
-    }
-  });
+function primaryLeaderIds(leaderIds: string[], leaderOptions: WalkLeaderOption[]): string[] {
+  const primaryIds = leaderOptions.reduce((lookup, option) => {
+    (option.allIds || []).filter(id => !lookup.has(id)).forEach(id => lookup.set(id, option.id));
+    return lookup.set(option.id, option.id);
+  }, new Map<string, string>());
+  return leaderIds.map(id => primaryIds.get(id) || id);
+}
 
-  ADVANCED_SEARCH_CRITERIA_FIELDS.forEach(field => {
-    const value = criteria?.[field.key];
+export function advancedCriteriaQuery(criteria: AdvancedSearchCriteria | null, stringUtils: StringUtilsService, leaderOptions: WalkLeaderOption[] = []): AdvancedCriteriaQuery {
+  const fieldSpecs = advancedSearchQuerySpecs(leaderOptions);
+  return ADVANCED_SEARCH_CRITERIA_FIELDS.reduce((query, field) => {
     const queryKey = stringUtils.kebabCase(field.storedValue);
-    if (field.type === AdvancedSearchFieldType.ARRAY) {
-      if (field.key === "leaderIds" && isArray(value) && value.length > 0) {
-        const labels = (value as string[]).map(id => idToLabelMap.get(id) || id);
-        params[queryKey] = labels.join(",");
-      } else {
-        params[queryKey] = isArray(value) && value.length > 0 ? (value as string[]).join(",") : null;
-      }
-    } else if (field.type === AdvancedSearchFieldType.BOOLEAN) {
-      params[queryKey] = value ? "true" : null;
-    } else if (field.type === AdvancedSearchFieldType.STRING) {
-      params[queryKey] = value && String(value).trim().length > 0 ? String(value) : null;
-    } else if (DATE_STORED_VALUES.has(field.storedValue) && isNumber(value)) {
-      params[queryKey] = dateUtils.asString(value, undefined, UIDateFormat.YEAR_MONTH_DAY_WITH_DASHES);
-    } else if (isUndefined(value) || value === null || Number.isNaN(value as number)) {
-      params[queryKey] = null;
-    } else {
-      params[queryKey] = value as number;
-    }
-  });
-  return params;
+    const value = queryValueForField(field.type, criteria?.[field.key]);
+    return {
+      values: {...query.values, [queryKey]: field.key === "leaderIds" && isArray(value) ? primaryLeaderIds(value, leaderOptions) : value},
+      specs: {...query.specs, [queryKey]: fieldSpecs[field.storedValue]}
+    };
+  }, {values: {}, specs: {}} as AdvancedCriteriaQuery);
+}
+
+export function advancedCriteriaQueryParams(criteria: AdvancedSearchCriteria | null, stringUtils: StringUtilsService, leaderOptions: WalkLeaderOption[] = []): Params {
+  const query = advancedCriteriaQuery(criteria, stringUtils, leaderOptions);
+  return encodedQueryParams(query.values, query.specs);
 }
 
 export function hasAdvancedCriteria(criteria: AdvancedSearchCriteria | null | undefined): boolean {

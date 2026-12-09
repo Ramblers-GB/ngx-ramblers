@@ -21,7 +21,7 @@ import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faTrash, faArrowLeft, faArrowUpRightFromSquare, faXmark, faArrowDownWideShort, faArrowUpShortWide, faBookmark, faCalendarDays, faCheck, faChevronDown, faChevronRight, faCircleCheck, faCircleExclamation, faDownload, faEraser, faEyeSlash, faLocationDot, faMagnifyingGlass, faMap, faPersonWalking, faPowerOff, faRoute, faSpinner, faStar, faSync } from "@fortawesome/free-solid-svg-icons";
-import { ActivatedRoute } from "@angular/router";
+import { ActivatedRoute, ParamMap } from "@angular/router";
 import { NgxLoggerLevel } from "ngx-logger";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { exhaustMap, Subscription, timer } from "rxjs";
@@ -70,6 +70,31 @@ import { AuditType, RamblersUploadAudit, Status } from "../../../models/ramblers
 import { WalkProgrammePageComponent } from "../walk-programme-view-selector/walk-programme-page";
 import { GpxFileImportComponent } from "../../../modules/common/gpx-file-import";
 import { MapsLibraryComponent } from "../../app/maps-library";
+import { encodedQueryParams, QUERY_BOOLEAN, QUERY_ID, QUERY_KEBAB, QUERY_NUMBER, QUERY_TEXT, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
+import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
+import { ROUTE_FOLLOW_QUERY_SPECS } from "../../../functions/route-follow-link";
+
+const ROUTE_SORT_KEYS = ["createdAtValue", "title", "distanceMetres", "importedAt"];
+const ROUTE_WALK_SORT_KEYS = ["title", "startDateTime"];
+
+const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.FAVOURITES]: QUERY_BOOLEAN,
+  [StoredValue.FILTER]: queryEnum(OsMapsRouteListFilter),
+  [StoredValue.NEARBY]: QUERY_BOOLEAN,
+  [StoredValue.NEARBY_MILES]: QUERY_NUMBER,
+  [StoredValue.NEARBY_PLACE]: QUERY_TEXT,
+  [StoredValue.OS_MAPS_ACCOUNT]: queryEnum(OsMapsAccountScope),
+  [StoredValue.PROXIMITY_LAT]: QUERY_NUMBER,
+  [StoredValue.PROXIMITY_LNG]: QUERY_NUMBER,
+  [StoredValue.ROUTE_WALKS_SORT]: queryEnum(ROUTE_WALK_SORT_KEYS),
+  [StoredValue.ROUTE_WALKS_SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.SEARCH]: QUERY_TEXT,
+  [StoredValue.SESSION]: QUERY_ID,
+  [StoredValue.SORT]: queryEnum(ROUTE_SORT_KEYS),
+  [StoredValue.SORT_ORDER]: QUERY_KEBAB,
+  [StoredValue.TAB]: queryEnum(OsMapsExportTab),
+  [StoredValue.USER]: QUERY_TEXT
+};
 
 @Component({
   selector: "app-os-maps-export",
@@ -763,8 +788,6 @@ export class OsMapsExportPage implements OnInit, OnDestroy {
   protected previewHeight = Number(this.uiActions.initialValueFor(StoredValue.OS_MAPS_ROUTE_PREVIEW_HEIGHT)) || this.defaultPreviewHeight;
   private searchWait = {timer: null as ReturnType<typeof setTimeout> | null};
   private readonly maxVisibleRoutes = OS_MAPS_ROUTE_PAGE_SIZE;
-  private readonly sortKeys = ["createdAtValue", "title", "distanceMetres", "importedAt"];
-
   isAdmin(): boolean {
     return routeMemberIsAdmin(this.memberLogin.loggedInMember());
   }
@@ -808,12 +831,12 @@ export class OsMapsExportPage implements OnInit, OnDestroy {
   findOrPlotRoute(): void {
     this.walkDisplay.rememberFollowReturnUrl();
     void this.router.navigate(["/", AppPath.ROOT, AppPath.ROUTE], {
-      queryParams: {
-        [StoredValue.PLOT_ROUTE]: "true",
-        [StoredValue.LAT]: this.here ? String(this.here.latitude) : null,
-        [StoredValue.LON]: this.here ? String(this.here.longitude) : null,
+      queryParams: encodedQueryParams({
+        [StoredValue.PLOT_ROUTE]: true,
+        [StoredValue.LAT]: this.here ? this.here.latitude : null,
+        [StoredValue.LON]: this.here ? this.here.longitude : null,
         [StoredValue.NEARBY_PLACE]: this.nearbyPlaceName
-      }
+      }, ROUTE_FOLLOW_QUERY_SPECS)
     });
   }
 
@@ -923,45 +946,47 @@ export class OsMapsExportPage implements OnInit, OnDestroy {
     this.previewHeight = height;
   }
 
+  private queryValue(queryParamMap: ParamMap, key: StoredValue): string | null {
+    return queryValueFrom(queryParamMap, key, QUERY_SPECS[key]);
+  }
+
   savePreviewHeight(): void {
     this.uiActions.saveValueFor(StoredValue.OS_MAPS_ROUTE_PREVIEW_HEIGHT, this.previewHeight);
   }
 
   ngOnInit(): void {
-    const sessionFileName = this.activatedRoute.snapshot.queryParams[StoredValue.SESSION];
+    const queryParamMap = this.activatedRoute.snapshot.queryParamMap;
+    const sessionFileName = this.queryValue(queryParamMap, StoredValue.SESSION);
     const sessionFeature = sessionFileName ? serenityFeatureFromFileName(sessionFileName) : null;
     if (sessionFeature === SerenityFeature.OS_MAPS_LIST || sessionFeature === SerenityFeature.OS_MAPS_EXPORT) {
       this.jobFeature = sessionFeature;
       this.currentJobFileName = sessionFileName;
       this.checkingJob = sessionFeature === SerenityFeature.OS_MAPS_EXPORT;
     }
-    const walkSortParam = this.activatedRoute.snapshot.queryParams[StoredValue.ROUTE_WALKS_SORT];
+    const walkSortParam = queryValueFrom(queryParamMap, StoredValue.ROUTE_WALKS_SORT, QUERY_SPECS[StoredValue.ROUTE_WALKS_SORT]);
     this.walkSortKey = walkSortParam === "title" ? "title" : "startDateTime";
-    this.walkSortDirection = this.activatedRoute.snapshot.queryParams[StoredValue.ROUTE_WALKS_SORT_ORDER] === SortDirection.ASC ? ASCENDING : DESCENDING;
-    const sortParam = this.activatedRoute.snapshot.queryParams[StoredValue.SORT];
-    const matchedSortKey = this.sortKeys.find(key => this.stringUtils.kebabCase(key) === sortParam);
-    if (matchedSortKey) {
-      this.sortKey = matchedSortKey;
+    this.walkSortDirection = sortDirectionFromParam(queryValueFrom(queryParamMap, StoredValue.ROUTE_WALKS_SORT_ORDER, QUERY_SPECS[StoredValue.ROUTE_WALKS_SORT_ORDER]), DESCENDING);
+    const sortParam = queryValueFrom(queryParamMap, StoredValue.SORT, QUERY_SPECS[StoredValue.SORT]);
+    if (ROUTE_SORT_KEYS.includes(sortParam)) {
+      this.sortKey = sortParam;
     }
-    if (this.activatedRoute.snapshot.queryParams[StoredValue.SORT_ORDER] === SortDirection.ASC) {
-      this.sortDirection = ASCENDING;
-    }
-    const tabParam = this.activatedRoute.snapshot.queryParams[StoredValue.TAB];
+    this.sortDirection = sortDirectionFromParam(queryValueFrom(queryParamMap, StoredValue.SORT_ORDER, QUERY_SPECS[StoredValue.SORT_ORDER]), this.sortDirection);
+    const tabParam = this.queryValue(queryParamMap, StoredValue.TAB);
     if (tabParam === OsMapsExportTab.JOB_PROGRESS) {
       this.showJobProgress = true;
     }
-    this.search = this.activatedRoute.snapshot.queryParams[StoredValue.SEARCH] || "";
-    this.userFilter = this.activatedRoute.snapshot.queryParams[StoredValue.USER] || "";
-    const filterParam = this.activatedRoute.snapshot.queryParams[StoredValue.FILTER];
+    this.search = this.queryValue(queryParamMap, StoredValue.SEARCH) || "";
+    this.userFilter = this.queryValue(queryParamMap, StoredValue.USER) || "";
+    const filterParam = this.queryValue(queryParamMap, StoredValue.FILTER);
     if (filterParam === OsMapsRouteListFilter.IMPORTED || filterParam === OsMapsRouteListFilter.NOT_IMPORTED) {
       this.importFilter = filterParam;
     }
-    this.account = this.isAdmin() && this.activatedRoute.snapshot.queryParams[StoredValue.OS_MAPS_ACCOUNT] !== OsMapsAccountScope.PERSONAL
+    this.account = this.isAdmin() && this.queryValue(queryParamMap, StoredValue.OS_MAPS_ACCOUNT) !== OsMapsAccountScope.PERSONAL
       ? OsMapsAccountScope.GROUP : OsMapsAccountScope.PERSONAL;
-    this.nearbyOnly = this.activatedRoute.snapshot.queryParams[StoredValue.NEARBY] === "true";
-    this.nearbyPlaceName = this.activatedRoute.snapshot.queryParams[StoredValue.NEARBY_PLACE] || null;
-    const searchedLat = coordinateValue(this.activatedRoute.snapshot.queryParams[StoredValue.PROXIMITY_LAT]);
-    const searchedLng = coordinateValue(this.activatedRoute.snapshot.queryParams[StoredValue.PROXIMITY_LNG]);
+    this.nearbyOnly = this.queryValue(queryParamMap, StoredValue.NEARBY) === "true";
+    this.nearbyPlaceName = this.queryValue(queryParamMap, StoredValue.NEARBY_PLACE) || null;
+    const searchedLat = coordinateValue(this.queryValue(queryParamMap, StoredValue.PROXIMITY_LAT));
+    const searchedLng = coordinateValue(this.queryValue(queryParamMap, StoredValue.PROXIMITY_LNG));
     if (this.nearbyPlaceName && searchedLat !== null && searchedLng !== null) {
       this.applyPlaceNearby(this.nearbyPlaceName, searchedLat, searchedLng);
     } else if (searchedLat !== null && searchedLng !== null) {
@@ -970,8 +995,8 @@ export class OsMapsExportPage implements OnInit, OnDestroy {
     if (this.nearbyPlaceName && !this.nearbyOnly) {
       this.nearbyOnly = true;
     }
-    this.favouritesOnly = this.activatedRoute.snapshot.queryParams[StoredValue.FAVOURITES] === "true";
-    this.nearbyMiles = Number(this.activatedRoute.snapshot.queryParams[StoredValue.NEARBY_MILES]) || APP_NEARBY_MILES;
+    this.favouritesOnly = this.queryValue(queryParamMap, StoredValue.FAVOURITES) === "true";
+    this.nearbyMiles = Number(this.queryValue(queryParamMap, StoredValue.NEARBY_MILES)) || APP_NEARBY_MILES;
     this.nearbyRange = {...this.nearbyRange, max: this.nearbyMiles};
     this.loginConfigured = this.account === OsMapsAccountScope.GROUP && this.systemConfigService.osMapsLoginConfigured();
     this.subscriptions.push(this.systemConfigService.events().subscribe(() => {
@@ -1053,7 +1078,7 @@ export class OsMapsExportPage implements OnInit, OnDestroy {
     if (route.number) {
       this.walkDisplay.rememberFollowReturnUrl();
       void this.router.navigate(followRouteCommands(route.number, route.title), {
-        queryParams: {[StoredValue.EDIT_ROUTE]: "true"}
+        queryParams: encodedQueryParams({[StoredValue.EDIT_ROUTE]: true}, ROUTE_FOLLOW_QUERY_SPECS)
       });
     }
   }
@@ -1061,7 +1086,7 @@ export class OsMapsExportPage implements OnInit, OnDestroy {
   plotNewRoute(): void {
     this.walkDisplay.rememberFollowReturnUrl();
     void this.router.navigate(["/" + AppPath.ROOT + "/" + AppPath.ROUTE], {
-      queryParams: {[StoredValue.PLOT_ROUTE]: "true"}
+      queryParams: encodedQueryParams({[StoredValue.PLOT_ROUTE]: true}, ROUTE_FOLLOW_QUERY_SPECS)
     });
   }
 
@@ -1205,22 +1230,22 @@ export class OsMapsExportPage implements OnInit, OnDestroy {
   }
 
   private writeViewToUrl(): void {
-    this.uiActions.updateQueryParameters({
+    this.uiActions.updateQueryValues({
       [StoredValue.OS_MAPS_ACCOUNT]: this.account,
-      [StoredValue.NEARBY]: this.nearbyOnly ? "true" : null,
+      [StoredValue.NEARBY]: this.nearbyOnly ? true : null,
       [StoredValue.NEARBY_MILES]: this.nearbyOnly ? this.nearbyMiles : null,
       [StoredValue.NEARBY_PLACE]: this.nearbyOnly ? this.nearbyPlaceName : null,
       [StoredValue.PROXIMITY_LAT]: this.nearbyOnly && this.here ? String(this.here.latitude) : null,
       [StoredValue.PROXIMITY_LNG]: this.nearbyOnly && this.here ? String(this.here.longitude) : null,
-      [StoredValue.FAVOURITES]: this.favouritesOnly ? "true" : null,
+      [StoredValue.FAVOURITES]: this.favouritesOnly ? true : null,
       [StoredValue.SESSION]: this.currentJobFileName,
       [StoredValue.TAB]: this.showJobProgress ? OsMapsExportTab.JOB_PROGRESS : null,
-      [StoredValue.SORT]: this.sortKey ? this.stringUtils.kebabCase(this.sortKey) : null,
-      [StoredValue.SORT_ORDER]: this.sortDirection === DESCENDING ? SortDirection.DESC : SortDirection.ASC,
+      [StoredValue.SORT]: this.sortKey,
+      [StoredValue.SORT_ORDER]: sortDirectionParam(this.sortDirection),
       [StoredValue.SEARCH]: this.search || null,
       [StoredValue.FILTER]: this.importFilter === OsMapsRouteListFilter.ALL ? null : this.importFilter,
       [StoredValue.USER]: this.userFilter || null
-    });
+    }, QUERY_SPECS);
   }
 
   walkReferenceLink(walk: RouteWalkReference): string[] {
@@ -1234,10 +1259,10 @@ export class OsMapsExportPage implements OnInit, OnDestroy {
   changeWalkSort(sort: SortableTableSortState): void {
     this.walkSortKey = sort.key || "startDateTime";
     this.walkSortDirection = sort.direction;
-    void this.uiActions.updateQueryParameters({
+    void this.uiActions.updateQueryValues({
       [StoredValue.ROUTE_WALKS_SORT]: this.walkSortKey,
-      [StoredValue.ROUTE_WALKS_SORT_ORDER]: sort.direction === ASCENDING ? SortDirection.ASC : SortDirection.DESC
-    });
+      [StoredValue.ROUTE_WALKS_SORT_ORDER]: sortDirectionParam(sort.direction)
+    }, QUERY_SPECS);
   }
 
   async deleteRoute(route: OsMapsListedRoute): Promise<void> {
@@ -1317,6 +1342,7 @@ export class OsMapsExportPage implements OnInit, OnDestroy {
 
   private applyListing(listing: OsMapsRouteListing): void {
     this.listing = listing;
+    this.userFilter = (listing.users || []).find(user => user.toLowerCase() === this.userFilter.toLowerCase()) || this.userFilter;
     this.lastLoadedLabel = listing.listedAt
       ? this.dateUtils.asString(listing.listedAt, undefined, UIDateFormat.DAY_MONTH_YEAR_ABBREVIATED_TIME)
       : "";
