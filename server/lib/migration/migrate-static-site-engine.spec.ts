@@ -1,5 +1,5 @@
 import expect from "expect";
-import { describe, it } from "mocha";
+import { after, describe, it } from "mocha";
 import { discoverPhotoClusters, flickrAlbumLinks, flickrGroupLinks, pageImageRuns, skippedPageReason, weakHomeCarouselImage, withHomeCarouselFromGalleries, withoutInlineMarkdownImages, withoutRepeatedBlocks } from "./migrate-static-site-engine";
 import { HttpError } from "../shared/http-error";
 import sinon from "sinon";
@@ -10,10 +10,12 @@ import { createAllImagesLayoutTransformationConfig } from "../../../projects/ngx
 import { toKebabCase } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 import { PageContent, PageContentType } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import { JSDOM } from "jsdom";
-import { transformSync } from "esbuild";
+import { stop, transformSync } from "esbuild";
 import { runInNewContext } from "vm";
 
 describe("migration reruns", () => {
+  after(() => stop());
+
   it("ignores layout backgrounds and imports the full-size gallery photo once", async () => {
     const sourceUrl = "https://group.example.org.uk/gallery/park";
     const html = `<aside><img src="/images/unrelated-outing.jpg"></aside><main id="album"><table background="/images/texture.jpg"><tr><td background="/images/texture.jpg">
