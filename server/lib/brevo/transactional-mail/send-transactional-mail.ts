@@ -110,6 +110,9 @@ async function applyCommitteeRoleRecipientAddresses(emailRequest: SendSmtpEmailR
         ? await member.find({_id: {$in: memberIds}}).lean().then(docs => docs.map(doc => transforms.toObjectWithId(doc)))
         : [];
       emailRequest.to = remapAddressEmailsToCommitteeRoles(emailRequest.to as EmailAddress[], roles, members);
+      if (emailRequest.params?.memberMergeFields?.EMAIL) {
+        emailRequest.params.memberMergeFields.EMAIL = remapAddressEmailsToCommitteeRoles([{email: emailRequest.params.memberMergeFields.EMAIL}], roles, members)[0].email;
+      }
       if (emailRequest.cc?.length > 0) {
         emailRequest.cc = remapAddressEmailsToCommitteeRoles(emailRequest.cc, roles, members);
       }

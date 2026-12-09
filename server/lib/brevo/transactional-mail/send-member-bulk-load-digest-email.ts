@@ -168,16 +168,32 @@ async function sendDigestEmail(email: MemberBulkLoadDigestEmail, chosenRecipient
   } else if (recipients.length === 0) {
     return {sent: false, recipients: [], problem: "Choose at least one recipient for the member bulk load summary."};
   } else {
-    const emailRequest: SendSmtpEmailRequest = {...email.request, to: recipients};
-    try {
-      await sendTransactionalEmailRequest(emailRequest, debugLog, undefined, SendPurpose.BULK_LOAD_DIGEST);
-      debugLog("committee bulk load digest sent to", recipients.map(recipient => recipient.email));
-      return {sent: true, recipients, problem: null};
-    } catch (error: any) {
-      logBrevoError(messageType, error, {email: recipients.map(recipient => recipient.email).join(",")});
-      debugLog("error sending committee bulk load digest:", error?.body || error?.message || error);
-      return {sent: false, recipients, problem: error?.body?.message || error?.message || "Brevo refused the email."};
-    }
+    const problems = await recipients.reduce(async (previous: Promise<string[]>, recipient) => {
+      const collected = await previous;
+      const problem = await sendDigestEmailTo(email.request, recipient);
+      return problem ? [...collected, problem] : collected;
+    }, Promise.resolve([]));
+    return {sent: problems.length < recipients.length, recipients, problem: problems.length > 0 ? problems.join(" ") : null};
+  }
+}
+
+export function digestEmailRequestFor(request: SendSmtpEmailRequest, recipient: EmailAddress): SendSmtpEmailRequest {
+  return {
+    ...request,
+    to: [recipient],
+    params: {...request.params, memberMergeFields: {...request.params.memberMergeFields, EMAIL: recipient.email}}
+  };
+}
+
+async function sendDigestEmailTo(request: SendSmtpEmailRequest, recipient: EmailAddress): Promise<string | null> {
+  try {
+    await sendTransactionalEmailRequest(digestEmailRequestFor(request, recipient), debugLog, undefined, SendPurpose.BULK_LOAD_DIGEST);
+    debugLog("committee bulk load digest sent to", recipient.email);
+    return null;
+  } catch (error: any) {
+    logBrevoError(messageType, error, {email: recipient.email});
+    debugLog("error sending committee bulk load digest:", error?.body || error?.message || error);
+    return `${recipient.email}: ${error?.body?.message || error?.message || "Brevo refused the email."}`;
   }
 }
 
