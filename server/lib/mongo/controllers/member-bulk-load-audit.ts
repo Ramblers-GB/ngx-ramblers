@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import mongoose, { PipelineStage } from "mongoose";
 import debug from "debug";
-import { isArray, isNumber, isString, uniqBy } from "es-toolkit/compat";
+import { isArray, isNumber, isString, orderBy, uniqBy } from "es-toolkit/compat";
 import { memberBulkLoadAudit } from "../models/member-bulk-load-audit";
 import { memberUpdateAudit } from "../models/member-update-audit";
 import { member } from "../models/member";
@@ -59,13 +59,12 @@ export async function queryMemberBulkLoadUploadSessions(req: Request, res: Respo
           auditLog: 1,
           memberCount: {$size: {$ifNull: ["$members", []]}}
         }
-      },
-      {$sort: {createdDate: -1}}
+      }
     ]);
     debugLog("queryMemberBulkLoadUploadSessions: found", sessions.length, "sessions");
     res.status(200).json({
       action: ApiAction.QUERY,
-      response: sessions.map(session => transforms.toObjectWithId(session))
+      response: orderBy(sessions, [session => session.createdDate ?? 0], ["desc"]).map(session => transforms.toObjectWithId(session))
     });
   } catch (error) {
     debugLog("queryMemberBulkLoadUploadSessions failed:", error);
@@ -83,14 +82,13 @@ type MemberBulkLoadDateMapResult = {
 export async function memberBulkLoadDateMapValue(): Promise<MemberBulkLoadDateMap> {
   const pipeline: PipelineStage[] = [
     {$project: {createdDate: 1, "members.membershipNumber": 1}},
-    {$sort: {createdDate: -1}},
     {$unwind: "$members"},
     {$match: {
       "members.membershipNumber": {$type: "string", $ne: ""}
     }},
     {$group: {
       _id: "$members.membershipNumber",
-      lastBulkLoadDate: {$first: "$createdDate"}
+      lastBulkLoadDate: {$max: "$createdDate"}
     }},
     {$group: {
       _id: null,

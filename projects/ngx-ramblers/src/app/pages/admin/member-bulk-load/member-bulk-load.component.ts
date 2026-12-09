@@ -873,7 +873,11 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   public memberTabHeading = "0 Members uploaded";
   public auditTabHeading = "0 Member audits";
   public uploadHistoryLoaded = false;
-  public uploadHistoryFailed = false;
+
+  get uploadHistoryFailed(): boolean {
+    return !!this.uploadHistoryError;
+  }
+  public uploadHistoryError: string | null = null;
   public systemConfig: SystemConfig;
   private salesforceConfigService = inject(SalesforceConfigService);
   private salesforceSyncService = inject(SalesforceSyncService);
@@ -998,8 +1002,8 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
       }
     }).catch(error => {
       this.logger.error("failed to load upload history:", error);
-      this.notify.error({title: "Upload history not loaded", message: extractErrorMessage(error), continue: true});
-      this.uploadHistoryFailed = true;
+      this.uploadHistoryError = extractErrorMessage(error);
+      this.notify.error({title: "Upload history not loaded", message: this.uploadHistoryError, continue: true});
       this.memberBulkLoadAudits = [];
       this.initialiseHistoryRangeFromSessions();
     }).finally(() => {
@@ -1137,7 +1141,7 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
       this.uploadSession = null;
       this.pendingSessionParam = null;
       await this.refreshMemberBulkLoadAudit();
-      this.notify.success({
+      this.notifyOutcome({
         title: "Delete upload history",
         message: result.message || `Deleted ${this.stringUtils.pluraliseWithCount(result.deletedCount, "upload session")}`
       });
@@ -1824,6 +1828,7 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   refreshMemberBulkLoadAudit(): Promise<any> {
     return this.memberBulkLoadAuditService.summaries().then(async uploadSessions => {
       this.logger.debug("refreshed", uploadSessions && uploadSessions.length, "upload sessions");
+      this.uploadHistoryError = null;
       this.memberBulkLoadAudits = uploadSessions;
       const currentSessionId = this.uploadSession?.id;
       if (currentSessionId) {
@@ -1840,6 +1845,11 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
       this.filterLists();
       this.syncUploadHistoryQueryParams();
       return true;
+    }).catch(error => {
+      this.logger.error("failed to refresh upload history:", error);
+      this.uploadHistoryError = extractErrorMessage(error);
+      this.notify.error({title: "Upload history not loaded", message: this.uploadHistoryError, continue: true});
+      return false;
     }).finally(() => {
       this.uploadHistoryLoaded = true;
     });
@@ -1905,7 +1915,15 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
 
   private notifyLoadFinished(applyResult: MemberBulkApplyResult, ...summaries: string[]) {
     const message = [this.memberBulkLoadService.finishedMessage(applyResult), ...summaries].filter(part => !!part).join(". ");
-    this.notify.success({title: "Bulk member load", message});
+    this.notifyOutcome({title: "Bulk member load", message});
+  }
+
+  private notifyOutcome(alert: {title: string; message: string}) {
+    if (this.uploadHistoryError) {
+      this.notify.error({title: "Upload history not loaded", message: `${alert.message}. The upload history could not be reloaded: ${this.uploadHistoryError}`, continue: true});
+    } else {
+      this.notify.success(alert);
+    }
   }
 
   private async applyCommitteeRolesAfterLoad(members: Member[]): Promise<string> {
