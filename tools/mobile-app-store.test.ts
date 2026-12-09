@@ -19,7 +19,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   return Response.json(body, {status});
 }
 
-function mockApple(routes: (url: URL, method: string) => Response | null): {requests: Request[]; restore: () => void} {
+function mockApple(routes: (url: URL, method: string) => Response | Error | null): {requests: Request[]; restore: () => void} {
   const originalFetch = global.fetch;
   const requests: Request[] = [];
   global.fetch = async (input, options) => {
@@ -30,7 +30,9 @@ function mockApple(routes: (url: URL, method: string) => Response | null): {requ
     const [header, payload, signature] = bearer.split(".");
     assert.equal(verify("sha256", Buffer.from(`${header}.${payload}`), {key: keyPair.publicKey, dsaEncoding: "ieee-p1363"}, Buffer.from(signature, "base64url")), true);
     const matched = routes(url, recorded.method);
-    if (matched) {
+    if (matched instanceof Error) {
+      throw matched;
+    } else if (matched) {
       return matched;
     } else {
       return new Response(null, {status: 204});
@@ -46,6 +48,42 @@ test("keeps an unprocessed build out of App Review", async () => {
   try {
     assert.equal(await submitProcessedBuild(configuration), false);
     assert.equal(mock.requests.length, 1);
+  } finally {
+    mock.restore();
+  }
+});
+
+test("asks Apple again when a status check times out", async () => {
+  const attempts = {count: 0};
+  const mock = mockApple(url => {
+    attempts.count += url.pathname === "/v1/builds" ? 1 : 0;
+    return attempts.count === 1
+      ? new DOMException("The operation was aborted due to timeout", "TimeoutError")
+      : jsonResponse({data: [{id: "example-build", attributes: {version: "4101", processingState: AppleBuildProcessingState.PROCESSING}}]});
+  });
+  try {
+    assert.equal(await submitProcessedBuild(configuration), false);
+    assert.equal(mock.requests.length, 2);
+  } finally {
+    mock.restore();
+  }
+});
+
+test("does not repeat a submission Apple did not answer", async () => {
+  const mock = mockApple((url, method) => {
+    if (url.pathname === "/v1/builds") {
+      return jsonResponse({data: [{id: "example-build", attributes: {version: "4101", processingState: AppleBuildProcessingState.VALID}}]});
+    } else if (url.pathname === "/v1/apps/example-app/appStoreVersions") {
+      return jsonResponse({data: []});
+    } else if (url.pathname === "/v1/appStoreVersions" && method === "POST") {
+      return new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    } else {
+      return null;
+    }
+  });
+  try {
+    await assert.rejects(submitProcessedBuild(configuration), /may or may not have been applied/);
+    assert.equal(mock.requests.filter(request => request.method === "POST").length, 1);
   } finally {
     mock.restore();
   }

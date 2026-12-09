@@ -35,8 +35,22 @@ function retryableStatus(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
+const APPLE_UNREACHABLE = "App Store Connect could not be reached";
+
 function retryableAppleError(error: unknown): boolean {
-  return error instanceof Error && /request failed \((429|5\d\d)\)/.test(error.message);
+  return error instanceof Error && (/request failed \((429|5\d\d)\)/.test(error.message) || error.message.startsWith(APPLE_UNREACHABLE));
+}
+
+function safeToRepeat(method: AppleRequestMethod): boolean {
+  return method === AppleRequestMethod.GET || method === AppleRequestMethod.PATCH;
+}
+
+async function fetchOrNetworkError(url: string, options: RequestInit): Promise<Response | Error> {
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
+  }
 }
 
 async function request(configuration: AppleStoreReleaseConfiguration, path: string, body: unknown = null, method = body ? AppleRequestMethod.POST : AppleRequestMethod.GET, acceptedStatuses: number[] = []): Promise<Response> {
@@ -48,13 +62,23 @@ async function request(configuration: AppleStoreReleaseConfiguration, path: stri
     if (wait > 0) {
       await setTimeout(wait);
     }
-    const response = await fetch(`https://api.appstoreconnect.apple.com/v1/${path}`, {
+    const response = await fetchOrNetworkError(`https://api.appstoreconnect.apple.com/v1/${path}`, {
       method,
       headers: {Authorization: `Bearer ${token(configuration)}`, "Content-Type": "application/json"},
       body: body ? JSON.stringify(body) : null,
       signal: AbortSignal.timeout(30000)
     });
-    if (response.ok || acceptedStatuses.includes(response.status)) {
+    if (response instanceof Error) {
+      if (safeToRepeat(method) && progress.attempt < maxAttempts) {
+        logger("App Store Connect %s %s did not respond; retrying %s/%s: %s", method, path, progress.attempt, maxAttempts, response.message);
+      } else if (safeToRepeat(method)) {
+        outcome.error = `${APPLE_UNREACHABLE} (${method} ${path}): ${response.message}`;
+        break;
+      } else {
+        outcome.error = `App Store Connect did not respond to ${method} ${path}, so it may or may not have been applied. Check App Store Connect before rerunning the failed iOS job: ${response.message}`;
+        break;
+      }
+    } else if (response.ok || acceptedStatuses.includes(response.status)) {
       outcome.response = response;
       break;
     } else {
