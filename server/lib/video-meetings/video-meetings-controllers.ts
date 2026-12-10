@@ -13,6 +13,7 @@ import { Environment } from "../../../projects/ngx-ramblers/src/app/models/envir
 import { MemberCookie } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { guestMeetingOccupantId, nameFromEmailAddress } from "../../../projects/ngx-ramblers/src/app/functions/video-meeting-join";
 import { stripTrailingSlash } from "../../../projects/ngx-ramblers/src/app/functions/strings";
+import { committeeRoleEmailAddress } from "../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 
 const MEETING_TOKEN_EXPIRY_SECONDS = 60 * 60 * 4;
 const GUEST_TOKEN_EXPIRY_SECONDS = 60 * 60 * 12;
@@ -59,7 +60,7 @@ export async function senderForMemberId(memberId: string): Promise<EmailAddress 
     const committeeConfigDoc = await queryKey(ConfigKey.COMMITTEE);
     const roles: CommitteeMember[] = (committeeConfigDoc?.value as CommitteeConfig)?.roles || [];
     const role = roles.find(candidate => candidate.memberId === memberId && !!candidate.email);
-    return role ? {name: role.fullName, email: role.email} : null;
+    return role ? committeeRoleEmailAddress(role) : null;
   }
 }
 

@@ -6,11 +6,13 @@ import { NgxLoggerLevel } from "ngx-logger";
 import { Logger, LoggerFactory } from "../../services/logger-factory.service";
 import { Member } from "../../models/member.model";
 import { composerSenderIdentities, defaultBrandedSenderEmail } from "../../functions/email-composer";
-import { ComposerRoleDefaults } from "../../models/mail.model";
+import { ComposerRoleDefaults, EmailAddress } from "../../models/mail.model";
 import { MemberService } from "../../services/member/member.service";
 import { MemberLoginService } from "../../services/member/member-login.service";
-import { committeeMailboxAddresses, CommitteeMailboxKind, CommitteeMember, roleEmailAddresses } from "../../models/committee.model";
+import { committeeMailboxAddresses, CommitteeMember, roleEmailAddresses } from "../../models/committee.model";
 import { Injectable } from "@angular/core";
+import { committeeRoleEmailAddress, committeeSenderDisplayName, committeeSenderLabel } from "../../functions/committee-senders";
+import { memberFullName } from "../../functions/member-names";
 
 
 @Injectable()
@@ -72,16 +74,13 @@ export class EmailComposerSenderService {
       } else {
         return committeeMailboxAddresses(role).map(address => ({
           email: address.email,
-          label: this.unbrandedSenderAddressLabel(role, address.kind, address.email)
+          label: committeeSenderLabel(committeeSenderDisplayName(role, this.loggedInContactName()), address.email)
         }));
       }
     }
 
-  unbrandedSenderAddressLabel(role: CommitteeMember, kind: CommitteeMailboxKind, email: string): string {
-      const name = kind === CommitteeMailboxKind.ROLE_NAME
-        ? (role.description || role.fullName || email)
-        : (role.fullName || role.description || email);
-      return `${name} <${email}>`;
+  unbrandedRoleLabel(role: CommitteeMember): string {
+      return committeeSenderLabel(committeeSenderDisplayName(role, this.loggedInContactName()), role.email);
     }
 
   onUnbrandedSenderEmailChange(email: string): void {
@@ -106,7 +105,7 @@ export class EmailComposerSenderService {
       const role = this.resolvedUnbrandedRole();
       if (role?.email) {
         return {
-          name: role.fullName ?? "",
+          name: committeeSenderDisplayName(role, this.loggedInContactName()),
           email: this.resolvedUnbrandedSenderEmail(),
           description: role.description ?? ""
         };
@@ -115,14 +114,16 @@ export class EmailComposerSenderService {
       }
     }
 
+  loggedInContactName(): string {
+      const loggedIn = this.memberLoginService.loggedInMember();
+      return memberFullName({firstName: loggedIn?.firstName, lastName: loggedIn?.lastName, displayName: this.loggedInMemberRecord?.displayName});
+    }
+
   brandedSenderIdentities(): ComposerSenderIdentity[] {
       const loggedIn = this.memberLoginService.loggedInMember();
-      const contactName = `${loggedIn?.firstName || ""} ${loggedIn?.lastName || ""}`.trim()
-        || this.loggedInMemberRecord?.displayName
-        || "";
       return composerSenderIdentities({
         contactEmail: this.loggedInMemberRecord?.email ?? null,
-        contactName,
+        contactName: this.loggedInContactName(),
         roles: this.recipientSources.committeeReferenceData?.committeeMembers() ?? [],
         memberId: loggedIn?.memberId ?? this.loggedInMemberRecord?.id ?? null,
         allCommitteeMembers: this.session.state.notificationConfig?.composerRoleDefaults === ComposerRoleDefaults.SELECT_AT_SEND
@@ -142,6 +143,15 @@ export class EmailComposerSenderService {
       if (identity?.roleType && this.session.state.notificationConfig) {
         this.session.state.notificationConfig.senderRole = identity.roleType;
       }
+    }
+
+  brandedCampaignSender(): EmailAddress {
+      const identity = this.resolvedBrandedSenderIdentity();
+      const senderRole = this.session.state.notificationConfig?.senderRole;
+      const role = senderRole ? this.recipientSources.committeeReferenceData?.committeeMemberForRole(senderRole) : null;
+      return identity
+        ? {name: identity.name, email: identity.email}
+        : role?.email ? committeeRoleEmailAddress(role) : {name: "", email: ""};
     }
 
   resolvedBrandedSenderIdentity(): ComposerSenderIdentity | null {

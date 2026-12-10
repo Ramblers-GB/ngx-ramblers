@@ -65,6 +65,7 @@ import { AlertInstance } from "../notifier.service";
 import { MemberResourcesReferenceDataService } from "../member/member-resources-reference-data.service";
 import { volunteerManagementEnabled } from "../../functions/volunteer-management";
 import { NotificationConfigVisibilityFlags, visibleNotificationConfigs } from "../../functions/notification-config-visibility";
+import { committeeRoleEmailAddress } from "../../functions/committee-senders";
 
 @Injectable({
   providedIn: "root"
@@ -513,7 +514,7 @@ export class MailMessagingService {
 
   public createBrevoAddress(role: string): EmailAddress {
     const committeeMember = this.mailMessagingConfig.committeeReferenceData.committeeMemberForRole(role);
-    return {name: committeeMember?.fullName, email: committeeMember?.email};
+    return committeeMember ? committeeRoleEmailAddress(committeeMember) : {name: undefined, email: undefined};
   }
 
   public committeeOutboundOrPersonalAddress(member: Member): EmailAddress {

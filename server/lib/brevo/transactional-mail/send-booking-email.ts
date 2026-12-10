@@ -13,7 +13,8 @@ import {
 } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { resolveAccentColor } from "../../../../projects/ngx-ramblers/src/app/models/email-accent-palette.model";
 import { CommitteeConfig } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
-import {bannerImageSource, emailAddressForRole, emailAddressesForRoles} from "./send-member-bulk-load-digest-email";
+import { bannerImageSource } from "./send-member-bulk-load-digest-email";
+import { emailAddressForRole, emailAddressesForRoles } from "../../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 import { joinNotificationSubject } from "../../../../projects/ngx-ramblers/src/app/functions/notification-subject";
 
 import { SystemConfig } from "../../../../projects/ngx-ramblers/src/app/models/system.model";

@@ -20,6 +20,7 @@ import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { dateTimeNow } from "../shared/dates";
 import { htmlToPlainText, pluraliseWithCount } from "../shared/string-utils";
+import { committeeSenderDisplayName } from "../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 
 const debugLog = debug(envConfig.logNamespace("inbox-message-digest"));
 debugLog.enabled = true;
@@ -202,7 +203,7 @@ async function markMessagesNotified(messages: InboxMessage[], now: number): Prom
 
 async function sendDigestEmail(client: BrevoClient, recipient: DigestRecipient, items: DigestItem[], groupHref: string, groupShortName: string): Promise<void> {
   const role = items[0].role;
-  const senderName = role.fullName || role.description || groupShortName;
+  const senderName = committeeSenderDisplayName(role) || groupShortName;
   const senderEmail = role.email || `noreply@${(groupHref || "").replace(/^https?:\/\//, "").replace(/\/.*$/, "") || "ngx-ramblers.org.uk"}`;
   const conversationCount = new Set(items.map(item => digestDedupeKey(item))).size;
   const subject = `${pluraliseWithCount(conversationCount, "new inbox message")} for ${role.description || role.type}`;

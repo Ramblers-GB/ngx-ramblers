@@ -21,6 +21,7 @@ import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.
 import { CommitteeConfig, CommitteeFile, CommitteeFileMeeting, meetingHasVenue, meetingIsOnline } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import { committeeFileMeetingTitle } from "../../../projects/ngx-ramblers/src/app/functions/committee-meeting-agenda";
 import { stripTrailingSlash } from "../../../projects/ngx-ramblers/src/app/functions/strings";
+import { committeeRoleEmailAddress } from "../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 
 const debugLog = debug(envConfig.logNamespace("calendar"));
 debugLog.enabled = false;
@@ -62,7 +63,7 @@ function committeeSecretaryEmail(committeeConfig: CommitteeConfig | null): { nam
   const roles = committeeConfig?.roles || [];
   const secretary = roles.find(role => role.type === "secretary") || roles.find(role => /secretary/i.test(role.description || ""));
   const withEmail = secretary?.email ? secretary : roles.find(role => !!role.email);
-  return {name: withEmail?.fullName || withEmail?.description, email: withEmail?.email};
+  return withEmail ? committeeRoleEmailAddress(withEmail) : {};
 }
 
 export function meetingRoomFromAttachmentUrl(url: string): string | null {

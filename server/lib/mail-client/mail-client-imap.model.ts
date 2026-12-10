@@ -144,6 +144,7 @@ export interface MailClientStoreOptions {
   readByMemberIds: string[];
   importId: string | null;
   quiet: boolean;
+  sendingMemberName: string | null;
 }
 
 export interface MailClientStoredMessage {

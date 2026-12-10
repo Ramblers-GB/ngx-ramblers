@@ -3,6 +3,7 @@ import { BrandingMode, MemberSelection, MergeFieldParamsGroup, WorkflowAction } 
 import { CommitteeMember, roleEmailAddresses } from "../models/committee.model";
 import { Member } from "../models/member.model";
 import { committeeAssignedEmailsForMemberId, memberHoldsCommitteeRole, outboundEmailForMember } from "./committee-members";
+import { committeeRoleRecipientName, committeeSenderDisplayName, committeeSenderLabel } from "./committee-senders";
 import { memberDisambiguatedLabel } from "./member-names";
 import {
   AddresseeType,
@@ -355,25 +356,24 @@ export function composerSenderIdentities(options: {
   memberId: string | null;
   allCommitteeMembers?: boolean;
 }): ComposerSenderIdentity[] {
+  const roles = options.roles ?? [];
   const assignedCommitteeEmails = options.allCommitteeMembers
-    ? (options.roles ?? [])
+    ? roles
       .filter(role => !role.vacant && !!role.email)
-      .map(role => ({
-        email: role.email,
-        roleDescription: role.description || role.type,
-        roleType: role.type,
-        fullName: role.fullName || "",
-        senderName: role.fullName || ""
-      }))
-    : committeeAssignedEmailsForMemberId(options.roles, options.memberId)
-      .map(entry => ({...entry, fullName: "", senderName: options.contactName}));
-  return assignedCommitteeEmails.map(entry => ({
-    kind: ComposerSenderKind.COMMITTEE_ROLE,
-    email: entry.email,
-    name: entry.senderName,
-    label: `${entry.roleDescription}${entry.fullName ? ` - ${entry.fullName}` : ""} <${entry.email}>`,
-    roleType: entry.roleType
-  })).reduce<ComposerSenderIdentity[]>((identities, identity) =>
+      .map(role => ({email: role.email, roleType: role.type}))
+    : committeeAssignedEmailsForMemberId(roles, options.memberId)
+      .map(entry => ({email: entry.email, roleType: entry.roleType}));
+  return assignedCommitteeEmails.map(entry => {
+    const role = roles.find(candidate => candidate.type === entry.roleType);
+    const name = role ? committeeSenderDisplayName(role, options.allCommitteeMembers ? role.fullName : options.contactName) : "";
+    return {
+      kind: ComposerSenderKind.COMMITTEE_ROLE,
+      email: entry.email,
+      name,
+      label: committeeSenderLabel(name, entry.email),
+      roleType: entry.roleType
+    };
+  }).reduce<ComposerSenderIdentity[]>((identities, identity) =>
     identities.some(existing => existing.email.toLowerCase() === identity.email.toLowerCase())
       ? identities
       : identities.concat(identity), []);
@@ -928,7 +928,7 @@ export function composerCommitteeRecipients(roles: CommitteeMember[]): ComposerE
       } else {
         return [...acc, {
           email,
-          name: role.description || role.fullName || email,
+          name: committeeRoleRecipientName(role, email),
           saveForReuse: false,
           memberId: role.memberId || undefined,
           committeeRoleType: role.type

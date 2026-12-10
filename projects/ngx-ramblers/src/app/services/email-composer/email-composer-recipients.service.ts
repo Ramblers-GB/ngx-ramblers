@@ -13,6 +13,7 @@ import { Injectable } from "@angular/core";
 import { EmailComposerSessionService } from "./email-composer-session.service";
 import { EmailComposerRecipientSourcesService } from "./email-composer-recipient-sources.service";
 import { EmailComposerRecipientResolutionService } from "./email-composer-recipient-resolution.service";
+import { committeeRoleRecipientName } from "../../functions/committee-senders";
 export const EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS: QueryParamSpecs = {
   [StoredValue.EMAIL_TYPE]: queryEnum(RecipientMode),
   [StoredValue.LIST_ID]: QUERY_NUMBER,
@@ -355,7 +356,7 @@ export class EmailComposerRecipientsService {
                 else {
                     return [...list, {
                             email,
-                            name: role.description || role.fullName || email,
+                            name: committeeRoleRecipientName(role, email),
                             saveForReuse: false,
                             memberId: role.memberId || undefined,
                             committeeRoleType: role.type

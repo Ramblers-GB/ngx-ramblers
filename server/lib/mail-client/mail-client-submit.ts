@@ -34,6 +34,8 @@ import {inboxMailboxConnection as inboxMailboxConnectionModel} from "../mongo/mo
 import {systemConfig} from "../config/system-config";
 import {allowedFromAddresses, committeeRolesForMember, mailClientAccessEnabled, roleMatchingFrom} from "./mail-client-auth";
 import {mailClientSendAllowed} from "./mail-client-rate-limit";
+import {committeeSenderDisplayName} from "../../../projects/ngx-ramblers/src/app/functions/committee-senders";
+import {memberFullName} from "../../../projects/ngx-ramblers/src/app/functions/member-names";
 
 const debugLog = debug(envConfig.logNamespace("mail-client:submit"));
 const activeSubmissions = new Set<string>();
@@ -128,7 +130,7 @@ async function deliverParsedMessage(member: Member, parsed: ParsedMail, payloadH
         }
         const publicUrl = await siteBaseUrl();
         const html = htmlBody(parsed, storedAttachments, publicUrl);
-        const sender: EmailAddress = {name: role.fullName || from?.name || "", email: normaliseEmail(from.email)};
+        const sender: EmailAddress = {name: committeeSenderDisplayName(role, memberFullName(member) || role.fullName), email: normaliseEmail(from.email)};
         const emailRequest: SendSmtpEmailRequest = {
           sender,
           replyTo: sender,

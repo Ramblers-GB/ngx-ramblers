@@ -8,7 +8,8 @@ import {
 import { envConfig } from "../../env-config/env-config";
 import { notificationConfig } from "../../mongo/models/notification-config";
 import { configuredBrevo } from "../brevo-config";
-import { bannerImageSource, buildSubject, emailAddressForRole } from "./send-member-bulk-load-digest-email";
+import { bannerImageSource, buildSubject } from "./send-member-bulk-load-digest-email";
+import { emailAddressForRole } from "../../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 import { banner } from "../../mongo/models/banner";
 import * as transforms from "../../mongo/controllers/transforms";
 import * as config from "../../mongo/controllers/config";

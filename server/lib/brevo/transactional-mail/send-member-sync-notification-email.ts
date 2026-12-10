@@ -4,7 +4,8 @@ import * as config from "../../mongo/controllers/config";
 import * as transforms from "../../mongo/controllers/transforms";
 import { ConfigKey } from "../../../../projects/ngx-ramblers/src/app/models/config.model";
 import { EmailTemplateName, NotificationConfig, SendPurpose, SendSmtpEmailRequest } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
-import {bannerImageSource, emailAddressForRole} from "./send-member-bulk-load-digest-email";
+import { bannerImageSource } from "./send-member-bulk-load-digest-email";
+import { emailAddressForRole } from "../../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 import { resolveAccentColor } from "../../../../projects/ngx-ramblers/src/app/models/email-accent-palette.model";
 import { CommitteeConfig, CommitteeMember } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
 

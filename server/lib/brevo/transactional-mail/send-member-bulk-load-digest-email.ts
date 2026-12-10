@@ -6,6 +6,7 @@ import { ConfigKey } from "../../../../projects/ngx-ramblers/src/app/models/conf
 import { EmailAddress, EmailTemplateName, NotificationConfig, SendPurpose, SendSmtpEmailRequest } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { resolveAccentColor } from "../../../../projects/ngx-ramblers/src/app/models/email-accent-palette.model";
 import { CommitteeConfig, CommitteeMember } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
+import { emailAddressForRole, emailAddressesForRoles } from "../../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 import { SystemConfig } from "../../../../projects/ngx-ramblers/src/app/models/system.model";
 import { BannerConfig } from "../../../../projects/ngx-ramblers/src/app/models/banner-configuration.model";
 import { awsImageResourcePath } from "../../../../projects/ngx-ramblers/src/app/functions/aws-image-paths";
@@ -46,17 +47,6 @@ export function bannerImageSource(banners: BannerConfig[], bannerId: string, gro
   } else {
     return "";
   }
-}
-
-export function emailAddressForRole(roles: CommitteeMember[], role: string): EmailAddress | null {
-  const committeeMember = role?.trim() ? roles.find(member => member?.type === role.trim()) : null;
-  return committeeMember?.email ? {name: committeeMember.fullName, email: committeeMember.email} : null;
-}
-
-export function emailAddressesForRoles(roles: CommitteeMember[], roleNames: string[]): EmailAddress[] {
-  return (roleNames || [])
-    .map(role => emailAddressForRole(roles, role))
-    .filter(address => !!address?.email);
 }
 
 export function buildSubject(notifConfig: NotificationConfig, params: Record<string, any>): string {

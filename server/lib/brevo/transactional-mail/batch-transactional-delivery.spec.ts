@@ -38,6 +38,7 @@ describe("composer batch delivery and sent inbox headers", () => {
     sandbox.stub(config, "queryKey").callsFake(async key => ({value: key === ConfigKey.COMMITTEE ? {roles: [role]} : {}}));
     sandbox.stub(banner, "find").returns({lean: async () => []} as any);
     sandbox.stub(member, "find").returns({lean: async () => []} as any);
+    sandbox.stub(member, "findById").returns({select: () => ({lean: async () => ({firstName: "Alex", lastName: "Reed"})})} as any);
     sandbox.stub(notificationConfig, "findById").returns({lean: async () => ({_id: "notification", senderRole: role.type})} as any);
     sandbox.stub(aliases, "derivedAliasForRoleType").resolves({roleEmail: role.email, mailboxConnectionId: null} as InboxAliasConfig);
     sandbox.stub(inbox, "recordOutboundMessage").resolves({} as any);

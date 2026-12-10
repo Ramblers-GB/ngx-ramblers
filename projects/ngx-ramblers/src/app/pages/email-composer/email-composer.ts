@@ -526,8 +526,7 @@ function emailComposerQueryValue(queryParams: ParamMap, key: StoredValue): strin
                       <div>Checking which committee role will send this email.</div>
                     }
                     @if (unbrandedSenderReady) {
-                      <div>Unbranded emails will go from your {{ sender.unbrandedSenderInfo().description }} role
-                        ({{ sender.unbrandedSenderInfo().name }} &lt;{{ sender.unbrandedSenderInfo().email }}&gt;). Sign off the email
+                      <div>Unbranded emails will go from {{ sender.unbrandedSenderInfo().name }} &lt;{{ sender.unbrandedSenderInfo().email }}&gt;. Sign off the email
                         however you like in the body.
                       </div>
                 }
@@ -1067,7 +1066,7 @@ function emailComposerQueryValue(queryParams: ParamMap, key: StoredValue): strin
                 <ng-select dropdownPosition="bottom" [clearable]="false" [searchable]="false" appendTo="body" [ngModel]="sender.resolvedUnbrandedRole()?.type"
                         (ngModelChange)="sender.onUnbrandedSenderRoleChange($event)">
                   @for (role of roleOptions; track role.type) {
-                    <ng-option [value]="role.type">{{ role.description }} - {{ role.fullName || '—' }} &lt;{{ role.email }}&gt;</ng-option>
+                    <ng-option [value]="role.type">{{ sender.unbrandedRoleLabel(role) }}</ng-option>
                   }
                 </ng-select>
               </fieldset>
@@ -4970,14 +4969,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
         replyTo: this.session.state.notificationConfig!.replyToRole?.trim()
           ? this.recipientSources.committeeReferenceData?.contactUsField(this.session.state.notificationConfig!.replyToRole, "email") || ""
           : "",
-        sender: {
-          email: this.sender.resolvedBrandedSenderIdentity()?.email
-            || this.recipientSources.committeeReferenceData?.contactUsField(this.session.state.notificationConfig!.senderRole, "email")
-            || "",
-          name: this.sender.resolvedBrandedSenderIdentity()?.name
-            || this.recipientSources.committeeReferenceData?.contactUsField(this.session.state.notificationConfig!.senderRole, "fullName")
-            || ""
-        },
+        sender: this.sender.brandedCampaignSender(),
         subject: this.session.state.subject
       };
       const created: StatusMappedResponseSingleInput = await this.mailService.createCampaign(request);
@@ -5096,7 +5088,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       unbrandedSenderRoleType: isUnbranded ? this.sender.resolvedUnbrandedRole()?.type : undefined,
       unbrandedSenderEmail: isUnbranded ? this.sender.resolvedUnbrandedSenderEmail() || undefined : undefined,
       senderEmailOverride: isUnbranded ? undefined : this.sender.resolvedBrandedSenderIdentity()?.email,
-      senderNameOverride: isUnbranded ? undefined : this.sender.resolvedBrandedSenderIdentity()?.name,
+      senderNameOverride: isUnbranded ? this.sender.unbrandedSenderInfo().name : this.sender.resolvedBrandedSenderIdentity()?.name,
       useCommitteeRoleAddresses: this.recipientResolution.useCommitteeRoleAddresses(),
       sharedToRecipients: this.canShareRecipientAddressesOnTo(),
       inboxReplyContext: this.session.inboxReplyContext ?? undefined,

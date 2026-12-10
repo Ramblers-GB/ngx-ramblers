@@ -86,8 +86,8 @@ describe("site registration email", () => {
     });
 
     const request = send.firstCall.args[0];
-    expect(request.sender).toEqual({email: "support@group.example.org.uk", name: "Jordan Blake"});
-    expect(request.replyTo).toEqual({email: "support@group.example.org.uk", name: "Jordan Blake"});
+    expect(request.sender).toEqual({email: "support@group.example.org.uk", name: "Support (Jordan Blake)"});
+    expect(request.replyTo).toEqual({email: "support@group.example.org.uk", name: "Support (Jordan Blake)"});
   });
 
   it("falls back to the registration sender only when the email configuration has no sender role", () => {
@@ -96,7 +96,7 @@ describe("site registration email", () => {
       {type: "support", description: "Support", email: "support@group.example.org.uk", fullName: "Jordan Blake"}
     ] as any;
     expect(registrationFromAddress({senderRole: "support"} as any, roles, settings))
-      .toEqual({email: "support@group.example.org.uk", name: "Jordan Blake"});
+      .toEqual({email: "support@group.example.org.uk", name: "Support (Jordan Blake)"});
     expect(registrationFromAddress({} as any, roles, settings))
       .toEqual({email: "sender@example.com", name: "NGX Ramblers"});
     expect(registrationFromAddress({senderRole: "missing"} as any, roles, settings))

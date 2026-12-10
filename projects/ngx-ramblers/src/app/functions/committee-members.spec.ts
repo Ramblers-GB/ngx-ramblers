@@ -139,7 +139,30 @@ describe("composerSenderIdentities", () => {
       allCommitteeMembers: true
     });
     expect(identities.map(identity => identity.email)).toEqual(["chairman@example.com", "walks@example.com"]);
-    expect(identities.map(identity => identity.name)).toEqual(["Liz Chair", "Sam Walks"]);
+    expect(identities.map(identity => identity.name)).toEqual(["chairman (Liz Chair)", "walks (Sam Walks)"]);
+  });
+
+  it("labels each option exactly as the email will arrive", () => {
+    const chairman = member("chairman", "Liz Chair", "liz-id");
+    const identities = composerSenderIdentities({
+      contactEmail: "liz@gmail.com",
+      contactName: "Liz Chair",
+      roles: [chairman],
+      memberId: "liz-id"
+    });
+    identities.forEach(identity => expect(identity.label).toEqual(`${identity.name} <${identity.email}>`));
+    expect(identities[0].name).toEqual("chairman (Liz Chair)");
+  });
+
+  it("names the person actually sending when they share a role mailbox they do not hold", () => {
+    const chairman = {...member("chairman", "Liz Chair", "liz-id"), inboxRecipients: [{memberId: "sam-id", email: null, notify: false}]};
+    const identities = composerSenderIdentities({
+      contactEmail: "sam@gmail.com",
+      contactName: "Sam Walks",
+      roles: [chairman],
+      memberId: "sam-id"
+    });
+    expect(identities.map(identity => identity.label)).toContain("chairman (Sam Walks) <chairman@example.com>");
   });
 });
 

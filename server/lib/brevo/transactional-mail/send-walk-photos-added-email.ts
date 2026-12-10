@@ -29,7 +29,8 @@ import { sendTransactionalEmailRequest } from "./send-transactional-mail";
 import { signoffHtmlForConfig } from "./signoff-names";
 import { logBrevoError } from "../common/error-log";
 import { ramblersAccountMergeFields } from "../../../../projects/ngx-ramblers/src/app/models/ramblers-legal.model";
-import { bannerImageSource, buildSubject, emailAddressForRole } from "./send-member-bulk-load-digest-email";
+import { bannerImageSource, buildSubject } from "./send-member-bulk-load-digest-email";
+import { emailAddressForRole } from "../../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 import { dateTimeFromIso, formatDateTime } from "../../shared/dates";
 import { escapeHtml, stripTrailingSlash } from "../../../../projects/ngx-ramblers/src/app/functions/strings";
 

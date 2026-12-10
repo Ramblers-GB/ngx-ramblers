@@ -239,7 +239,7 @@ async function importSourceMessage(id: string, tenantSlug: string, role: Committ
       return {outcome: InboxImportOutcome.SKIPPED, error: null};
     } else {
       try {
-        await storeMailClientRfc822(role, mailbox, raw, {flags: message.flags, readByMemberIds: readerIds, importId: id, quiet: true});
+        await storeMailClientRfc822(role, mailbox, raw, {flags: message.flags, readByMemberIds: readerIds, importId: id, quiet: true, sendingMemberName: null});
         return {outcome: InboxImportOutcome.COPIED, error: null};
       } catch (error) {
         return {outcome: InboxImportOutcome.FAILED, error: `${mailbox.name} message ${message.uid}: ${(error as Error).message}`};

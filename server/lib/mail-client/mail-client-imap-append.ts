@@ -21,6 +21,8 @@ import { storeMailClientAttachments } from "./mail-client-submit";
 import { mailboxUidState, mailboxMessageUid, mailboxByName, markThreadSeen } from "./mail-client-imap-mailbox";
 import { Member } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { normaliseEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
+import { committeeSenderDisplayName } from "../../../projects/ngx-ramblers/src/app/functions/committee-senders";
+import { memberFullName } from "../../../projects/ngx-ramblers/src/app/functions/member-names";
 
 export async function appendMailClientRfc822(
   role: CommitteeMember,
@@ -29,7 +31,7 @@ export async function appendMailClientRfc822(
   member: Member,
   flags: string[] = []
 ): Promise<MailClientAppendResult> {
-  const stored = await storeMailClientRfc822(role, mailbox, raw, {flags, readByMemberIds: member?.id ? [member.id] : [], importId: null, quiet: false});
+  const stored = await storeMailClientRfc822(role, mailbox, raw, {flags, readByMemberIds: member?.id ? [member.id] : [], importId: null, quiet: false, sendingMemberName: memberFullName(member ?? null) || null});
   if (stored.placeholder) {
     const state = await mailboxUidState(role, mailbox);
     return {uidValidity: state.uidValidity, uid: state.uidNext};
@@ -58,7 +60,7 @@ export async function storeMailClientRfc822(
   const now = dateTimeNow().toMillis();
   const messageAt = mailClientMessageDate(parsed.date, now);
   const seen = appendFlagsSeen(flags);
-  const from = fromAddressForRole(firstAddress(parsed.from), role, mailbox);
+  const from = fromAddressForRole(firstAddress(parsed.from), role, mailbox, options.sendingMemberName);
   const to = addressesOf(parsed.to);
   const cc = addressesOf(parsed.cc);
   const messageId = parsed.messageId || `<imap-append-${dateTimeNow().toMillis()}@mail-client.example.invalid>`;
@@ -204,13 +206,13 @@ async function placeExistingInMailbox(existing: InboxMessage, mailbox: MailClien
   }
 }
 
-function fromAddressForRole(from: InboxAddress | null, role: CommitteeMember, mailbox: MailClientMailbox): InboxAddress {
+function fromAddressForRole(from: InboxAddress | null, role: CommitteeMember, mailbox: MailClientMailbox, sendingMemberName: string | null): InboxAddress {
   const roleEmail = normaliseEmail(role.email);
   const parsedEmail = normaliseEmail(from?.email || "");
   const nameLooksLikeRole = normaliseEmail(from?.name || "") === roleEmail;
   if (sentMailbox(mailbox) || !parsedEmail || parsedEmail === roleEmail) {
     return {
-      name: nameLooksLikeRole ? (role.fullName || "") : (from?.name || role.fullName || ""),
+      name: committeeSenderDisplayName(role, sendingMemberName || (nameLooksLikeRole ? role.fullName : (from?.name || role.fullName))),
       email: role.email
     };
   } else {

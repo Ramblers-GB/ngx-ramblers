@@ -40,6 +40,7 @@ import { Member, MemberCookie, MemberEmailBlock } from "../../../../projects/ngx
 import { applyPostSendActionsToMembers } from "../../mongo/controllers/member-bulk-delete";
 import { CommitteeConfig, CommitteeMember, committeeRoleMatchingEmail, roleEmailAddresses, roleRecipientMemberIds } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
 import { outboundEmailForMember } from "../../../../projects/ngx-ramblers/src/app/functions/committee-members";
+import { committeeSenderNameFor, emailAddressesForRoles, emailAddressForRole } from "../../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 import { batchSendRecipientSplit, composerContentHasPersonalisation, composerRecipientKeepsOwnAddress, composerRecipientIsExpandableSet } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer";
 import { joinNotificationSubject } from "../../../../projects/ngx-ramblers/src/app/functions/notification-subject";
 import { resolveAccentColor } from "../../../../projects/ngx-ramblers/src/app/models/email-accent-palette.model";
@@ -87,6 +88,7 @@ import { protectedEmailSendError } from "../../salesforce/salesforce-permissions
 import { batchSharesRecipientHeaders, sharedRecipientHeaders } from "./shared-recipient-headers";
 import { createErrorDebugLog } from "../../shared/error-debug-log";
 import { siteBaseUrl } from "../../config/site-base-url";
+import { memberFullName, MemberNameParts } from "../../../../projects/ngx-ramblers/src/app/functions/member-names";
 
 interface AuthenticatedRequest extends Request {
   user?: { memberId?: string; userName?: string };
@@ -127,11 +129,6 @@ function committeeMemberForRole(roles: CommitteeMember[], role: string): Committ
   return roles?.find(item => item.type === role);
 }
 
-function emailAddressForRole(roles: CommitteeMember[], role: string): EmailAddress {
-  const found = committeeMemberForRole(roles, role);
-  return { name: found?.fullName ?? "", email: found?.email ?? "" };
-}
-
 function describeBrevoError(error: any): string {
   if (!error) return "Unknown error";
   const statusCode = error?.statusCode ?? error?.response?.statusCode;
@@ -144,21 +141,17 @@ function describeBrevoError(error: any): string {
 }
 
 function validateSenderRole(senderRole: string | undefined, committeeRoles: CommitteeMember[], context: string): string | null {
-  if (!senderRole) return `${context} has no sender role configured`;
-  const sender = emailAddressForRole(committeeRoles, senderRole);
-  if (!sender.email) {
-    const member = committeeMemberForRole(committeeRoles, senderRole);
-    const label = member?.description || senderRole;
-    if (!member) return `Sender role "${label}" is not assigned to a committee member - assign someone to that role in Mail Settings`;
+  const member = senderRole ? committeeMemberForRole(committeeRoles, senderRole) : undefined;
+  const label = member?.description || senderRole;
+  if (!senderRole) {
+    return `${context} has no sender role configured`;
+  } else if (!member) {
+    return `Sender role "${label}" is not assigned to a committee member - assign someone to that role in Mail Settings`;
+  } else if (!emailAddressForRole(committeeRoles, senderRole)?.email) {
     return `Sender role "${label}" has no email address - set one in Mail Settings before sending`;
+  } else {
+    return null;
   }
-  return null;
-}
-
-function emailAddressesForRoles(roles: CommitteeMember[], roleNames: string[]): EmailAddress[] {
-  return (roleNames || [])
-    .map(role => emailAddressForRole(roles, role))
-    .filter(address => !!address.email);
 }
 
 function addressLineFor(addresseeType: AddresseeType): string {
@@ -167,16 +160,9 @@ function addressLineFor(addresseeType: AddresseeType): string {
   return "Hi {{params.memberMergeFields.FNAME}},";
 }
 
-function memberFullName(member: Member | undefined): string {
-  const firstName = member?.firstName || member?.title || "";
-  const lastName = member?.lastName || "";
-  const full = `${firstName} ${firstName === lastName ? "" : lastName}`.trim();
-  return full || member?.displayName || "";
-}
-
 function memberMergeFields(member: Member, memberExpiry: string): SendSmtpEmailParams["memberMergeFields"] {
   return {
-    [MemberMergeField.FULL_NAME]: memberFullName(member),
+    [MemberMergeField.FULL_NAME]: memberFullName(member ?? null),
     [MemberMergeField.EMAIL]: member.email ?? "",
     [MemberMergeField.FNAME]: member.firstName ?? "",
     [MemberMergeField.LNAME]: member.lastName ?? "",
@@ -315,13 +301,13 @@ function resolveUnbrandedSenderEmail(request: BatchTransactionalSendRequest, rol
   return matched ?? role.email;
 }
 
-export function resolveSenderAddresses(request: BatchTransactionalSendRequest, committeeRoles: CommitteeMember[], notifConfig: NotificationConfig | null, currentMemberId: string | null): ResolvedSenderAddresses | { error: string } {
+export function resolveSenderAddresses(request: BatchTransactionalSendRequest, committeeRoles: CommitteeMember[], notifConfig: NotificationConfig | null, currentMemberId: string | null, sendingMemberName = ""): ResolvedSenderAddresses | { error: string } {
   if (request.brandingMode === BrandingMode.UNBRANDED) {
     const role = resolveUnbrandedRole(request, committeeRoles, currentMemberId);
     if (!role?.email) {
       return { error: "Cannot send unbranded email - you are not linked to a committee role with a valid email on this site. Unbranded sends must come from a verified committee role address." };
     } else {
-      const fromAddress: EmailAddress = { name: role.fullName ?? "", email: resolveUnbrandedSenderEmail(request, role) };
+      const fromAddress: EmailAddress = {name: committeeSenderNameFor(role, request.senderNameOverride, sendingMemberName), email: resolveUnbrandedSenderEmail(request, role)};
       return { sender: fromAddress, replyTo: fromAddress, bcc: [], senderRoleType: role.type ?? null };
     }
   } else {
@@ -337,7 +323,7 @@ export function resolveSenderAddresses(request: BatchTransactionalSendRequest, c
       return { error: "Cannot send from a personal email address. Mail must go from a committee role address on this site." };
     } else {
       const sender = overrideRole?.email
-        ? {email: overrideRole.email, name: (request.senderNameOverride ?? "").trim() || overrideRole.fullName || emailAddressForRole(committeeRoles, senderRole).name}
+        ? {email: overrideRole.email, name: committeeSenderNameFor(overrideRole, request.senderNameOverride, sendingMemberName)}
         : emailAddressForRole(committeeRoles, senderRole);
       if (!sender?.email) {
         return { error: "Cannot send email - no committee role address is available as the sender." };
@@ -631,7 +617,8 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
       ], Promise.resolve([] as Member[]))
       : resolvedRecipients.members;
     const membersById = new Map(memberDocs.map(item => [item.id ?? "", item]));
-    const addresses = resolveSenderAddresses(request, committeeRoles, notifConfig, currentMemberId);
+    const sendingMember = currentMemberId ? await memberModel.findById(currentMemberId).select("firstName lastName title displayName").lean() as MemberNameParts | null : null;
+    const addresses = resolveSenderAddresses(request, committeeRoles, notifConfig, currentMemberId, memberFullName(sendingMember));
     if ("error" in addresses) {
       progress.status = BatchSendStatus.FAILED;
       progress.errorMessage = addresses.error;
@@ -657,7 +644,7 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
       return {
         memberId: id,
         email: memberRecord ? recipientEmailForMember(memberRecord, committeeRoles, notifConfig, useCommitteeRoleAddresses) : "",
-        fullName: memberFullName(memberRecord),
+        fullName: memberFullName(memberRecord ?? null),
         status: BatchSendEntryStatus.Pending
       } satisfies BatchSendProgressEntry;
     });

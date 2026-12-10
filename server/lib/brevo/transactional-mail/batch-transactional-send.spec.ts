@@ -39,3 +39,31 @@ describe("batch composer reply-to selection", () => {
     });
   });
 });
+
+describe("batch composer sender name", () => {
+  const roles = [
+    {type: "secretary", description: "Area Secretary", email: "secretary@group.example.org.uk", fullName: "Alex Reed", memberId: "alex-id", inboxRecipients: [{memberId: "sam-id", email: null, notify: false}]}
+  ] as CommitteeMember[];
+  const config = {senderRole: "secretary"} as NotificationConfig;
+
+  it("sends under the name chosen in the composer when it names the person sending", () => {
+    const request = {brandingMode: BrandingMode.UNBRANDED, senderNameOverride: "Area Secretary (Sam Walks)"} as BatchTransactionalSendRequest;
+    expect(resolveSenderAddresses(request, roles, config, "sam-id", "Sam Walks")).toMatchObject({
+      sender: {name: "Area Secretary (Sam Walks)", email: "secretary@group.example.org.uk"}
+    });
+  });
+
+  it("ignores a name that is neither the role holder nor the person sending", () => {
+    const request = {brandingMode: BrandingMode.UNBRANDED, senderNameOverride: "Head office"} as BatchTransactionalSendRequest;
+    expect(resolveSenderAddresses(request, roles, config, "sam-id", "Sam Walks")).toMatchObject({
+      sender: {name: "Area Secretary (Alex Reed)"}
+    });
+  });
+
+  it("checks a branded name the same way", () => {
+    const request = {brandingMode: BrandingMode.BRANDED, senderEmailOverride: "secretary@group.example.org.uk", senderNameOverride: "Someone Else"} as BatchTransactionalSendRequest;
+    expect(resolveSenderAddresses(request, roles, config, "alex-id", "Alex Reed")).toMatchObject({
+      sender: {name: "Area Secretary (Alex Reed)", email: "secretary@group.example.org.uk"}
+    });
+  });
+});

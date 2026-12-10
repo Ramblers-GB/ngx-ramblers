@@ -1,21 +1,55 @@
 import { CommitteeConfig, CommitteeMember, roleEmailAddresses } from "../models/committee.model";
+import { EmailAddress } from "../models/mail.model";
 import { isHostUnderDomain } from "./hosts";
 import { emailIsOnDomain, normaliseEmail } from "./strings";
+import { isString } from "es-toolkit/compat";
 
 export interface CommitteeSenderPlan {
   name: string;
   email: string;
 }
 
-export function committeeSenderDisplayName(role: CommitteeMember): string {
+export function committeeSenderDisplayName(role: CommitteeMember, personName: string | null = role.fullName): string {
   const description = (role.description || "").trim();
-  const fullName = (role.fullName || "").trim();
-  if (description && fullName && description.toLowerCase() !== fullName.toLowerCase()) {
+  const fullName = (personName || "").trim();
+  const alreadyInRoleFormat = !!description && fullName.toLowerCase().startsWith(`${description.toLowerCase()} (`);
+  if (alreadyInRoleFormat) {
+    return fullName;
+  } else if (description && fullName && description.toLowerCase() !== fullName.toLowerCase()) {
     const fullNameAlreadyBracketed = fullName.startsWith("(") && fullName.endsWith(")");
     return fullNameAlreadyBracketed ? `${description} ${fullName}` : `${description} (${fullName})`;
   } else {
     return description || fullName;
   }
+}
+
+export function committeeSenderNameFor(role: CommitteeMember, requestedName: string | null | undefined, sendingMemberName: string): string {
+  const requested = isString(requestedName) ? requestedName.trim() : null;
+  const allowed = [committeeSenderDisplayName(role), committeeSenderDisplayName(role, sendingMemberName)];
+  return requested !== null && allowed.includes(requested) ? requested : committeeSenderDisplayName(role);
+}
+
+export function committeeSenderLabel(name: string, email: string): string {
+  return name ? `${name} <${email}>` : email;
+}
+
+export function committeeRoleRecipientName(role: CommitteeMember, email: string): string {
+  return role.description || role.fullName || email;
+}
+
+export function committeeRoleEmailAddress(role: CommitteeMember, email: string = role.email): EmailAddress {
+  return {name: committeeSenderDisplayName(role), email};
+}
+
+export function emailAddressForRole(roles: CommitteeMember[], roleType: string): EmailAddress | null {
+  const role = roleType?.trim() ? (roles ?? []).find(item => item?.type === roleType.trim()) : null;
+  return role?.email ? committeeRoleEmailAddress(role) : null;
+}
+
+export function emailAddressesForRoles(roles: CommitteeMember[], roleTypes: string[]): EmailAddress[] {
+  return (roleTypes || [])
+    .map(roleType => emailAddressForRole(roles, roleType))
+    .filter((address): address is EmailAddress => !!address?.email);
 }
 
 export function committeeSenderPlans(committee: CommitteeConfig, domain: string): CommitteeSenderPlan[] {

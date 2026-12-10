@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CommitteeConfig, CommitteeMember, RoleType, roleMailboxExtras } from "../models/committee.model";
-import { committeeSenderPlans, missingCommitteeSenders, sendingDomainAuthenticated, unregisteredCommitteeSenders } from "./committee-senders";
+import { committeeSenderDisplayName, committeeSenderPlans, missingCommitteeSenders, sendingDomainAuthenticated, unregisteredCommitteeSenders } from "./committee-senders";
 
 function chair(): CommitteeMember {
   return {
@@ -111,5 +111,18 @@ describe("roleMailboxExtras", () => {
       additionalEmails: ["chair@group.example.org.uk"]
     };
     expect(roleMailboxExtras(role, "group.example.org.uk")).toEqual(["chair@group.example.org.uk"]);
+  });
+});
+
+describe("committeeSenderDisplayName", () => {
+
+  it("names the role and the person", () => {
+    expect(committeeSenderDisplayName(chair())).toEqual("Chair (Alex Reed)");
+    expect(committeeSenderDisplayName(chair(), "Sam Walks")).toEqual("Chair (Sam Walks)");
+  });
+
+  it("keeps a name that is already in the role format instead of wrapping it again", () => {
+    expect(committeeSenderDisplayName(chair(), "Chair (Alex Reed)")).toEqual("Chair (Alex Reed)");
+    expect(committeeSenderDisplayName(chair(), "chair (Sam Walks)")).toEqual("chair (Sam Walks)");
   });
 });

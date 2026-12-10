@@ -2,7 +2,7 @@ import expect from "expect";
 import sinon from "sinon";
 import {afterEach, describe, it} from "mocha";
 import {forgotPasswordMemberCriteria, sendForgotPasswordEmail} from "./send-forgot-password-email";
-import {emailAddressForRole} from "./send-member-bulk-load-digest-email";
+import { emailAddressForRole } from "../../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 import * as brevoConfig from "../brevo-config";
 import * as rateLimiting from "../common/rate-limiting";
 import * as config from "../../mongo/controllers/config";

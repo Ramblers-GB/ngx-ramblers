@@ -34,7 +34,8 @@ import { assertSendAllowed } from "../send-permission";
 import { ramblersAccountMergeFields } from "../../../../projects/ngx-ramblers/src/app/models/ramblers-legal.model";
 import { emailLocalPart, stripTrailingSlash, validEmail } from "../../../../projects/ngx-ramblers/src/app/functions/strings";
 import { joinNotificationSubject } from "../../../../projects/ngx-ramblers/src/app/functions/notification-subject";
-import {bannerImageSource, emailAddressForRole} from "./send-member-bulk-load-digest-email";
+import { bannerImageSource } from "./send-member-bulk-load-digest-email";
+import { emailAddressForRole } from "../../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 import {separateReplyToAddress} from "../../../../projects/ngx-ramblers/src/app/functions/email-addresses";
 import * as inboxAliases from "../../inbox/inbox-aliases";
 
