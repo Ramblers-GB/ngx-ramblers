@@ -82,7 +82,10 @@ export async function handleContentMigrationScan(ws: WebSocket, data: any, authT
       scanAlbums: data?.scanAlbums !== false,
       scanPageContent: data?.scanPageContent !== false,
       scanGroupEvents: data?.scanGroupEvents !== false,
-      scanSocialEvents: data?.scanSocialEvents !== false
+      scanSocialEvents: data?.scanSocialEvents !== false,
+      scanCommitteeFiles: data?.scanCommitteeFiles !== false,
+      scanContentText: data?.scanContentText !== false,
+      followLinkedPages: data?.followLinkedPages !== false
     };
 
     if (!request.hostPattern) {
@@ -104,10 +107,16 @@ export async function handleContentMigrationScan(ws: WebSocket, data: any, authT
     if (request.scanSocialEvents) {
       sendProgress(ws, "Scanning social events for external content...");
     }
+    if (request.scanContentText) {
+      sendProgress(ws, "Scanning text blocks for external content...");
+    }
+    if (request.followLinkedPages) {
+      sendProgress(ws, "Checking pages on the old site...");
+    }
 
     const result = await scanForExternalContent(request);
 
-    const summary = `Scan complete: Found ${result.totalItems} items across ${result.totalPages} sources in ${friendlyDuration(result.scanDurationMs)}`;
+    const summary = `Scan complete: found ${result.totalItems} links to copy on ${result.totalPages} pages in ${friendlyDuration(result.scanDurationMs)}`;
     debugLog("handleContentMigrationScan:completed:", summary);
 
     sendComplete(ws, summary, { scanResult: result });
@@ -127,7 +136,8 @@ export async function handleContentMigrationExecute(ws: WebSocket, data: any, au
     const request: ContentMigrationRequest = {
       items: data?.items || [],
       targetRootFolder: data?.targetRootFolder || "site-content",
-      maxImageSize: data?.maxImageSize || 0
+      maxImageSize: data?.maxImageSize || 0,
+      oldSiteReviewPath: data?.oldSiteReviewPath || undefined
     };
 
     if (!request.items.length) {

@@ -44,9 +44,12 @@ const CAROUSEL_LINK_QUERY_SPECS: QueryParamSpecs = {
           } @else {
             {{ group.sourceTitle }}
           }
+          @if (group.visibilityNote) {
+            <div class="small text-muted">{{ group.visibilityNote }}</div>
+          }
         </div>
         <div class="migration-count">
-          <span class="badge bg-warning text-dark">{{ selectedCount() }}/{{ group.items.length }}</span>
+          <span class="badge bg-warning text-dark">{{ selectedCount() }} of {{ group.items.length }} selected</span>
         </div>
       </div>
       @if (group.expanded) {
@@ -138,7 +141,7 @@ const CAROUSEL_LINK_QUERY_SPECS: QueryParamSpecs = {
 
     .migration-header
       display: grid
-      grid-template-columns: 28px 32px 120px 1fr 80px
+      grid-template-columns: 28px 32px 120px 1fr 150px
       gap: 12px
       padding: 12px 16px
       align-items: center
@@ -281,6 +284,10 @@ export class ContentMigrationGroupComponent {
         return "Social";
       case ContentMigrationSourceType.COMMITTEE_FILE:
         return "Committee File";
+      case ContentMigrationSourceType.CONTENT_TEXT:
+        return "Page";
+      case ContentMigrationSourceType.LEGACY_PAGE:
+        return "Old Site";
       default:
         return type;
     }

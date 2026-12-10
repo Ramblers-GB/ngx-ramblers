@@ -782,7 +782,9 @@ export enum ContentMigrationSourceType {
   PAGE_CONTENT = "page-content",
   GROUP_EVENT = "group-event",
   SOCIAL_EVENT = "social-event",
-  COMMITTEE_FILE = "committee-file"
+  COMMITTEE_FILE = "committee-file",
+  CONTENT_TEXT = "content-text",
+  LEGACY_PAGE = "legacy-page"
 }
 
 export enum ContentMigrationDocumentType {
@@ -790,6 +792,7 @@ export enum ContentMigrationDocumentType {
   PDF = "pdf",
   SPREADSHEET = "spreadsheet",
   DOCUMENT = "document",
+  PAGE = "page",
   OTHER = "other"
 }
 
@@ -812,6 +815,15 @@ export interface ExternalContentReference {
   selected: boolean;
   newS3Url: string | null;
   errorMessage: string | null;
+  newSitePath?: string | null;
+}
+
+export enum ContentMigrationVisibility {
+  ON_PAGE = "on-page",
+  SHARED_SECTION = "shared-section",
+  HELP_PAGE = "help-page",
+  NOT_ON_NGX_YET = "not-on-ngx-yet",
+  NOT_SHOWN = "not-shown"
 }
 
 export interface ContentMigrationGroup {
@@ -821,6 +833,8 @@ export interface ContentMigrationGroup {
   expanded: boolean;
   selectAll: boolean;
   items: ExternalContentReference[];
+  visibility?: ContentMigrationVisibility;
+  visibilityNote?: string;
 }
 
 export interface ContentMigrationScanRequest {
@@ -830,6 +844,8 @@ export interface ContentMigrationScanRequest {
   scanGroupEvents: boolean;
   scanSocialEvents: boolean;
   scanCommitteeFiles?: boolean;
+  scanContentText?: boolean;
+  followLinkedPages?: boolean;
 }
 
 export interface ContentMigrationScanResult {
@@ -840,10 +856,13 @@ export interface ContentMigrationScanResult {
   scanDurationMs: number;
 }
 
+export const DEFAULT_OLD_SITE_REVIEW_PATH = "migration/old-site";
+
 export interface ContentMigrationRequest {
   items: ExternalContentReference[];
   targetRootFolder: RootFolder;
   maxImageSize?: number;
+  oldSiteReviewPath?: string;
 }
 
 export interface ContentMigrationProgress {

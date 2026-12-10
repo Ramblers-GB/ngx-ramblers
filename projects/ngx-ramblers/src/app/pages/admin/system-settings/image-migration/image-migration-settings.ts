@@ -24,6 +24,8 @@ import {
   ContentMigrationProgress,
   ContentMigrationScanResult,
   ContentMigrationTab,
+  ContentMigrationVisibility,
+  DEFAULT_OLD_SITE_REVIEW_PATH,
   RootFolder
 } from "../../../../models/system.model";
 import { NgSelectComponent } from "@ng-select/ng-select";
@@ -103,6 +105,15 @@ const QUERY_SPECS: QueryParamSpecs = {
                   </div>
                 </div>
               </div>
+              <div class="row px-3">
+                <div class="col-sm-8">
+                  <div class="form-group mb-0">
+                    <label for="old-site-review-path">Page for files from old pages not yet on this site</label>
+                    <input id="old-site-review-path" type="text" class="form-control"
+                           [(ngModel)]="oldSiteReviewPath">
+                  </div>
+                </div>
+              </div>
               <div class="row p-3">
                 <div class="col-sm-3">
                   <div class="form-check">
@@ -162,9 +173,8 @@ const QUERY_SPECS: QueryParamSpecs = {
                   <div class="col-sm-12">
                     <div class="d-flex justify-content-between align-items-center mb-3">
                       <div>
-                        <strong>Found {{ stringUtils.pluraliseWithCount(scanResult.totalItems, "item") }}</strong> across
-                        {{ stringUtils.pluraliseWithCount(scanResult.totalPages, "source") }}
-                        <span class="text-muted">(scanned in {{ friendlyDuration(scanResult.scanDurationMs) }})</span>
+                        <strong>Scan finished</strong>
+                        <span class="text-muted ms-1">in {{ friendlyDuration(scanResult.scanDurationMs) }}</span>
                       </div>
                       <div>
                         <app-badge-button [icon]="faCheck" (click)="selectAll()" caption="Select All"/>
@@ -179,13 +189,16 @@ const QUERY_SPECS: QueryParamSpecs = {
                 </div>
                 <div class="row p-3">
                   <div class="col-sm-12">
-                    <div class="migration-accordion">
-                      @for (group of scanResult.groups; track group.sourcePath) {
-                        <app-content-migration-group
-                          [group]="group"
-                          (groupChanged)="onGroupChanged($event)"/>
-                      }
-                    </div>
+                    @for (section of scanSections(); track section.visibility) {
+                      <h5 class="mt-3">{{ section.title }}</h5>
+                      <div class="migration-accordion">
+                        @for (group of section.groups; track group.sourcePath) {
+                          <app-content-migration-group
+                            [group]="group"
+                            (groupChanged)="onGroupChanged($event)"/>
+                        }
+                      </div>
+                    }
                   </div>
                 </div>
               }
@@ -353,6 +366,7 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
   targetRootFolder: RootFolder = RootFolder.siteContent;
   rootFolders: RootFolder[] = values(RootFolder);
   maxImageSize = 0;
+  oldSiteReviewPath = DEFAULT_OLD_SITE_REVIEW_PATH;
   scanAlbums = true;
   scanPageContent = true;
   scanGroupEvents = false;
@@ -368,6 +382,7 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
   activityTarget: AlertTarget = {};
   activityNotifier: AlertInstance;
   logs: ContentMigrationActivityLog[] = [];
+  private loggedFailures = new Set<string>();
 
   ngOnInit(): void {
     this.activityNotifier = this.notifierService.createAlertInstance(this.activityTarget);
@@ -385,15 +400,14 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
         this.webSocketClientService.receiveMessages<any>(MessageType.PROGRESS).subscribe((data: any) => {
           const message = data?.message || JSON.stringify(data);
 
-          if (data?.progress) {
+          if (!this.migrating && !this.scanning) {
+            this.logger.debug("ignoring late progress message:", message);
+          } else if (data?.progress) {
             this.migrationProgress = data.progress;
             if (data.progress.errorMessage) {
-              this.addLog("error", `Failed: ${data.progress.currentItem} — ${data.progress.errorMessage}`);
-              this.activityNotifier.error({ title: "Migration Failed", message: data.progress.errorMessage });
-            } else {
-              this.addLog("info", message);
-              this.activityNotifier.warning({ title: "Migration Progress", message: `Currently migrating ${data.progress.currentItem}` });
+              this.logFailure(data.progress.currentItem, data.progress.errorMessage);
             }
+            this.activityNotifier.warning({ title: "Migration Progress", message: `${data.progress.processedItems} of ${data.progress.totalItems} done (${data.progress.failureCount} failed): ${data.progress.currentItem}` });
           } else {
             this.addLog("info", message);
             this.activityNotifier.warning(message);
@@ -448,6 +462,7 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
             }
 
             if (data?.migrationResult) {
+              (data.migrationResult.failedItems || []).forEach((item: ExternalContentReference) => this.logFailure(item.currentUrl, item.errorMessage));
               this.migrating = false;
               this.cancelling = false;
               this.migrationProgress = null;
@@ -492,7 +507,6 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
     this.scanResult = null;
     this.logs = [];
     this.selectTab(ContentMigrationTab.ACTIVITY);
-    this.addLog("info", `Starting scan for host pattern: ${this.hostPattern}`);
 
     this.webSocketClientService.sendMessage(EventType.CONTENT_MIGRATION_SCAN, {
       hostPattern: this.hostPattern,
@@ -511,6 +525,7 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
 
     this.migrating = true;
     this.migrationProgress = null;
+    this.loggedFailures.clear();
     this.selectTab(ContentMigrationTab.ACTIVITY);
     this.addLog("info", `Starting migration of ${this.stringUtils.pluraliseWithCount(this.selectedItemCount(), "item")}`);
 
@@ -518,7 +533,8 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
     this.webSocketClientService.sendMessage(EventType.CONTENT_MIGRATION_EXECUTE, {
       items: selectedItems,
       targetRootFolder: this.targetRootFolder,
-      maxImageSize: this.maxImageSize
+      maxImageSize: this.maxImageSize,
+      oldSiteReviewPath: this.oldSiteReviewPath
     }, this.authService.authToken());
   }
 
@@ -571,6 +587,19 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
     );
   }
 
+  scanSections(): { visibility: ContentMigrationVisibility; title: string; groups: ContentMigrationGroup[] }[] {
+    const titles: { visibility: ContentMigrationVisibility; title: string }[] = [
+      {visibility: ContentMigrationVisibility.ON_PAGE, title: "Links on your pages"},
+      {visibility: ContentMigrationVisibility.SHARED_SECTION, title: "Links in shared sections"},
+      {visibility: ContentMigrationVisibility.HELP_PAGE, title: "Links in help pages"},
+      {visibility: ContentMigrationVisibility.NOT_ON_NGX_YET, title: "Pages still only on the old site"},
+      {visibility: ContentMigrationVisibility.NOT_SHOWN, title: "Not shown anywhere"}
+    ];
+    return titles
+      .map(section => ({...section, groups: (this.scanResult?.groups || []).filter(group => (group.visibility || ContentMigrationVisibility.ON_PAGE) === section.visibility)}))
+      .filter(section => section.groups.length > 0);
+  }
+
   onGroupChanged(group: ContentMigrationGroup): void {
     this.logger.debug("Group changed:", group.sourcePath);
   }
@@ -583,13 +612,23 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
         : `Import failed: ${result.errorMessage}`);
   }
 
+  private logFailure(url: string, errorMessage: string): void {
+    if (!this.loggedFailures.has(url)) {
+      this.loggedFailures.add(url);
+      this.addLog("error", `Failed: ${url} — ${errorMessage || "unknown error"}`);
+    }
+  }
+
   private addLog(status: string, message: string): void {
     const now = this.dateUtils.dateTimeNowAsValue();
-    this.logs = [{
-      id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
-      status,
-      time: now,
-      message
-    }, ...this.logs];
+    const repeated = this.logs[0]?.message === message && this.logs[0]?.status === status;
+    if (!repeated) {
+      this.logs = [{
+        id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+        status,
+        time: now,
+        message
+      }, ...this.logs];
+    }
   }
 }

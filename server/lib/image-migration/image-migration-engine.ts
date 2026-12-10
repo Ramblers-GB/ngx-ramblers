@@ -13,6 +13,7 @@ import {
   ContentMigrationResult,
   ContentMigrationSourceType,
   ContentMigrationStatus,
+  DEFAULT_OLD_SITE_REVIEW_PATH,
   ExternalContentReference,
   MigrationPhase,
   RootFolder
@@ -28,6 +29,8 @@ import { createProcessTimer } from "../shared/process-timer";
 import { dateTimeNowAsValue } from "../shared/dates";
 import { documentTypeFromUrl, fileNameFromUrl } from "./image-migration-scanner";
 import { assertPublicInternetHost } from "../site-registration/public-site-fetch";
+import { fragmentOf, linkForStoredKey, oldSiteImageListName, outsideMigrationNotes } from "./legacy-site-crawl";
+import { saveOldSiteFiles } from "./old-site-review";
 import { LookupFunction } from "net";
 
 const debugLog = debug(envConfig.logNamespace("content-migration-engine"));
@@ -59,7 +62,9 @@ function extractAlbumNameFromSourcePath(sourcePath: string): string {
 
 function targetPathForItem(itemRef: ExternalContentReference, fallbackFolder: RootFolder): string {
   const rootFolder = rootFolderForSourceType(itemRef.sourceType, fallbackFolder);
-  if (itemRef.sourceType === ContentMigrationSourceType.CONTENT_METADATA) {
+  if (itemRef.sourceType === ContentMigrationSourceType.LEGACY_PAGE && itemRef.documentType === ContentMigrationDocumentType.IMAGE) {
+    return `${RootFolder.carousels}/${oldSiteImageListName(itemRef.sourcePath)}`;
+  } else if (itemRef.sourceType === ContentMigrationSourceType.CONTENT_METADATA) {
     const albumName = extractAlbumNameFromSourcePath(itemRef.sourcePath);
     return `${rootFolder}/${albumName}`;
   } else {
@@ -174,7 +179,7 @@ async function uploadToS3(
 ): Promise<string> {
   const tempDir = os.tmpdir();
   const awsFileName = generateAwsFileName(originalFileName);
-  const tempFilePath = path.join(tempDir, awsFileName);
+  const tempFilePath = path.join(tempDir, `${dateTimeNowAsValue()}-${Math.random().toString(36).slice(2, 8)}-${generateAwsFileName(originalFileName)}`);
 
   await fs.promises.writeFile(tempFilePath, new Uint8Array(buffer));
 
@@ -199,33 +204,24 @@ async function uploadToS3(
   }
 }
 
-function replaceUrlsInText(text: string, urlMapping: UrlMapping): string {
-  let result = text;
-  keys(urlMapping).forEach(oldUrl => {
-    const newUrl = urlMapping[oldUrl];
-    const containsUrl = result.includes(oldUrl);
-    debugLog("replaceUrlsInText:checking", oldUrl, "->", newUrl, "containsUrl:", containsUrl);
-    if (containsUrl) {
-      const escapedOldUrl = oldUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const markdownImageRegex = new RegExp(`(!\\[[^\\]]*\\]\\()${escapedOldUrl}(\\))`, "g");
-      const markdownImageMatches = result.match(markdownImageRegex);
-      debugLog("replaceUrlsInText:markdown image matches:", markdownImageMatches?.length || 0);
-      result = result.replace(markdownImageRegex, `$1${newUrl}$2`);
-      const htmlImgRegex = new RegExp(`(<img[^>]+src=["'])${escapedOldUrl}(["'][^>]*>)`, "gi");
-      const htmlImgMatches = result.match(htmlImgRegex);
-      debugLog("replaceUrlsInText:HTML img matches:", htmlImgMatches?.length || 0);
-      result = result.replace(htmlImgRegex, `$1${newUrl}$2`);
-      const markdownLinkRegex = new RegExp(`(\\[[^\\]]+\\]\\()${escapedOldUrl}(\\))`, "g");
-      const markdownLinkMatches = result.match(markdownLinkRegex);
-      debugLog("replaceUrlsInText:markdown link matches:", markdownLinkMatches?.length || 0);
-      result = result.replace(markdownLinkRegex, `$1${newUrl}$2`);
-      const htmlLinkRegex = new RegExp(`(<a[^>]+href=["'])${escapedOldUrl}(["'][^>]*>)`, "gi");
-      const htmlLinkMatches = result.match(htmlLinkRegex);
-      debugLog("replaceUrlsInText:HTML link matches:", htmlLinkMatches?.length || 0);
-      result = result.replace(htmlLinkRegex, `$1${newUrl}$2`);
-    }
-  });
-  return result;
+function escapedForRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function replaceUrlsInText(text: string, urlMapping: UrlMapping): string {
+  return keys(urlMapping).reduce((result, oldUrl) => {
+    const stored = urlMapping[oldUrl];
+    const escapedOldUrl = escapedForRegex(oldUrl);
+    const markdownImageRegex = new RegExp(`(!\\[[^\\]]*\\]\\(\\s*<?)${escapedOldUrl}(?=[\\s>)])`, "g");
+    const htmlImgRegex = new RegExp(`(<img[^>]+src=["'])${escapedOldUrl}(["'][^>]*>)`, "gi");
+    const anywhereRegex = new RegExp(`${escapedOldUrl}(?![\\w\\-./%?=&#~+])`, "g");
+    const replaced = outsideMigrationNotes(result, part => part
+      .replace(markdownImageRegex, `$1${stored}`)
+      .replace(htmlImgRegex, `$1${stored}$2`)
+      .replace(anywhereRegex, () => linkForStoredKey(stored)));
+    debugLog("replaceUrlsInText:", oldUrl, "->", stored, replaced === result ? "(no change)" : "(replaced)");
+    return replaced;
+  }, text || "");
 }
 
 async function ensureDefaultMongo(runtime?: ContentMigrationRuntime): Promise<ContentMigrationModels> {
@@ -298,7 +294,7 @@ async function updatePageContentWithMapping(sourceId: string, urlMapping: UrlMap
     }
     if (updatedColumn.href && urlMapping[updatedColumn.href]) {
       debugLog("updatePageContentWithMapping:replacing href:", updatedColumn.href, "->", urlMapping[updatedColumn.href]);
-      updatedColumn.href = urlMapping[updatedColumn.href];
+      updatedColumn.href = linkForStoredKey(urlMapping[updatedColumn.href]);
     }
     if (updatedColumn.contentText) {
       const originalText = updatedColumn.contentText;
@@ -397,6 +393,27 @@ async function updateCommitteeFileWithMapping(sourceId: string, urlMapping: UrlM
   }
 }
 
+async function updateContentTextWithMapping(sourceId: string, urlMapping: UrlMapping, runtime?: ContentMigrationRuntime): Promise<void> {
+  const models = await ensureDefaultMongo(runtime);
+  const doc: any = await models.contentText.findById(sourceId).exec();
+  if (!doc) {
+    throw new Error(`ContentText not found: ${sourceId}`);
+  } else {
+    await models.contentText.findByIdAndUpdate(sourceId, {$set: {text: replaceUrlsInText(doc.text, urlMapping)}}).exec();
+    debugLog("updateContentTextWithMapping:updated", sourceId);
+  }
+}
+
+const NOT_ON_NGX_YET = "Not changed: this page is still only on the old site";
+
+function oldSitePageItem(item: ExternalContentReference): boolean {
+  return item.sourceType === ContentMigrationSourceType.LEGACY_PAGE && item.documentType === ContentMigrationDocumentType.PAGE;
+}
+
+function notOnNgxYet(item: ExternalContentReference): boolean {
+  return item.documentType === ContentMigrationDocumentType.PAGE && !item.newSitePath;
+}
+
 async function updateDocumentWithMapping(
   sourceType: ContentMigrationSourceType,
   sourceId: string,
@@ -417,6 +434,9 @@ async function updateDocumentWithMapping(
       break;
     case ContentMigrationSourceType.COMMITTEE_FILE:
       await updateCommitteeFileWithMapping(sourceId, urlMapping, runtime);
+      break;
+    case ContentMigrationSourceType.CONTENT_TEXT:
+      await updateContentTextWithMapping(sourceId, urlMapping, runtime);
       break;
     default:
       throw new Error(`Unknown source type: ${sourceType}`);
@@ -496,6 +516,21 @@ export async function migrateContent(
     if (isCancelled?.()) {
       debugLog("migrateContent:cancellation requested, stopping upload phase");
       break;
+    }
+    if (urlToItemRef[url].newSitePath) {
+      globalUrlMapping[url] = `/${urlToItemRef[url].newSitePath}${fragmentOf(url)}`;
+      uploadedCount++;
+      debugLog("migrateContent:old site page link", url, "->", globalUrlMapping[url]);
+      continue;
+    } else if (oldSitePageItem(urlToItemRef[url])) {
+      uploadedCount++;
+      sendProgress(url, MigrationPhase.Upload);
+      continue;
+    } else if (notOnNgxYet(urlToItemRef[url])) {
+      failedUrls.add(url);
+      uploadedCount++;
+      sendProgress(url, MigrationPhase.Upload, NOT_ON_NGX_YET);
+      continue;
     }
     try {
       debugLog("migrateContent:downloading:", url);
@@ -579,12 +614,16 @@ export async function migrateContent(
 
   timer.log(`updating ${keys(itemsByDocument).length} documents`);
 
-  for (const docGroup of values(itemsByDocument)) {
+  const linkAvailable = (item: ExternalContentReference): boolean => !!globalUrlMapping[item.currentUrl];
+
+  const oldSiteItems = request.items.filter(item => item.sourceType === ContentMigrationSourceType.LEGACY_PAGE);
+
+  for (const docGroup of values(itemsByDocument).filter(group => group.sourceType !== ContentMigrationSourceType.LEGACY_PAGE)) {
     const documentUrlMapping: UrlMapping = {};
     const documentItems = docGroup.items;
 
     documentItems.forEach(item => {
-      if (globalUrlMapping[item.currentUrl]) {
+      if (linkAvailable(item)) {
         documentUrlMapping[item.currentUrl] = globalUrlMapping[item.currentUrl];
       }
     });
@@ -596,7 +635,7 @@ export async function migrateContent(
         debugLog("migrateContent:document updated successfully", docGroup.sourceId);
 
         documentItems.forEach(item => {
-          if (globalUrlMapping[item.currentUrl]) {
+          if (linkAvailable(item)) {
             migratedItems.push({
               ...item,
               status: ContentMigrationStatus.MIGRATED,
@@ -606,7 +645,7 @@ export async function migrateContent(
             failedItems.push({
               ...item,
               status: ContentMigrationStatus.FAILED,
-              errorMessage: "Failed to download or upload content"
+              errorMessage: notOnNgxYet(item) ? NOT_ON_NGX_YET : "Failed to download or upload content"
             });
           }
           sendProgress(item.currentUrl, MigrationPhase.Update);
@@ -628,8 +667,32 @@ export async function migrateContent(
         failedItems.push({
           ...item,
           status: ContentMigrationStatus.FAILED,
-          errorMessage: "Failed to download or upload content"
+          errorMessage: notOnNgxYet(item) ? NOT_ON_NGX_YET : "Failed to download or upload content"
         });
+        sendProgress(item.currentUrl, MigrationPhase.Update);
+      });
+    }
+  }
+
+  if (oldSiteItems.length > 0) {
+    const reviewPath = request.oldSiteReviewPath || DEFAULT_OLD_SITE_REVIEW_PATH;
+    try {
+      const models = await ensureDefaultMongo(runtime);
+      const saved = await saveOldSiteFiles(models, oldSiteItems, globalUrlMapping, reviewPath);
+      const savedUrls = new Set(saved.savedUrls);
+      oldSiteItems.forEach(item => {
+        if (savedUrls.has(item.currentUrl)) {
+          migratedItems.push({...item, status: ContentMigrationStatus.MIGRATED, newS3Url: globalUrlMapping[item.currentUrl] || null, newSitePath: saved.pagePaths[item.currentUrl] || item.newSitePath});
+        } else {
+          failedItems.push({...item, status: ContentMigrationStatus.FAILED, errorMessage: "Failed to download or upload content"});
+        }
+        sendProgress(item.currentUrl, MigrationPhase.Update);
+      });
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      debugLog("migrateContent:failed to save old site files:", errorMessage);
+      oldSiteItems.forEach(item => {
+        failedItems.push({...item, status: ContentMigrationStatus.FAILED, errorMessage});
         sendProgress(item.currentUrl, MigrationPhase.Update);
       });
     }

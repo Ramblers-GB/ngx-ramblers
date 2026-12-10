@@ -69,16 +69,21 @@ async function runContentMigration(request: IntegrationWorkerContentMigrationJob
     credentials: { accessKeyId: credentials.accessKeyId, secretAccessKey: credentials.secretAccessKey }
   });
   const site = mongoose.createConnection(request.mongoUri);
+  const progressQueue = {sent: Promise.resolve()};
   try {
     await site.asPromise();
+    progressQueue.sent = postProgress(request.callback, sharedSecret, {
+      jobId: request.jobId,
+      message: `Integration worker started copying ${request.migrationRequest.items?.length || 0} items (worker memory in use: ${Math.round(process.memoryUsage().rss / 1024 / 1024)} MB)`
+    });
     const result = await migrateContent(
       request.migrationRequest,
       progress => {
-        void postProgress(request.callback, sharedSecret, {
+        progressQueue.sent = progressQueue.sent.then(() => postProgress(request.callback, sharedSecret, {
           jobId: request.jobId,
           message: progress.currentItem,
           progress
-        });
+        }));
       },
       () => cancelledJobIds.has(request.jobId),
       {
@@ -88,6 +93,7 @@ async function runContentMigration(request: IntegrationWorkerContentMigrationJob
     );
     cancelledJobIds.delete(request.jobId);
     submittedJobs.delete(request.jobId);
+    await progressQueue.sent;
     if (result.cancelled) {
       await postResult(request.callback, sharedSecret, {
         jobId: request.jobId,
@@ -105,6 +111,7 @@ async function runContentMigration(request: IntegrationWorkerContentMigrationJob
   } catch (error) {
     cancelledJobIds.delete(request.jobId);
     submittedJobs.delete(request.jobId);
+    await progressQueue.sent;
     const errorMessage = (error as Error)?.message || "Content migration failed";
     debugLog("content migration failed jobId:", request.jobId, "error:", errorMessage);
     await postResult(request.callback, sharedSecret, {

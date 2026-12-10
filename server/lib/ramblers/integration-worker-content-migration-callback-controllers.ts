@@ -75,7 +75,7 @@ export async function contentMigrationResultCallback(req: Request, res: Response
           }));
         } else {
           const result = body.result;
-          const summary = `Migration complete: ${result?.successCount || 0} succeeded, ${result?.failureCount || 0} failed`;
+          const summary = `Migration complete on the integration worker: ${result?.successCount || 0} succeeded, ${result?.failureCount || 0} failed`;
           session.ws.send(JSON.stringify({
             type: MessageType.COMPLETE,
             data: { action: ApiAction.UPDATE, message: summary, migrationResult: result }

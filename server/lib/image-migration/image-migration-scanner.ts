@@ -7,14 +7,18 @@ import {
   ContentMigrationScanResult,
   ContentMigrationSourceType,
   ContentMigrationStatus,
+  ContentMigrationVisibility,
   ExternalContentReference
 } from "../../../projects/ngx-ramblers/src/app/models/system.model";
 import { contentMetadata } from "../mongo/models/content-metadata";
 import { pageContent } from "../mongo/models/page-content";
+import { contentText } from "../mongo/models/content-text";
 import { extendedGroupEvent } from "../mongo/models/extended-group-event";
+import { legacyUrlMapping } from "../mongo/models/legacy-url-mapping";
 import committeeFile from "../mongo/models/committee-file";
+import { config } from "../mongo/models/config";
 import { ContentMetadata, ContentMetadataItem } from "../../../projects/ngx-ramblers/src/app/models/content-metadata.model";
-import { PageContent, PageContentColumn, PageContentRow } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
+import { ContentText, PageContent, PageContentColumn, PageContentRow } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import { ExtendedGroupEvent } from "../../../projects/ngx-ramblers/src/app/models/group-event.model";
 import { CommitteeFile } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import { Media, MediaStyle, RamblersEventType } from "../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
@@ -25,12 +29,40 @@ import { createProcessTimer } from "../shared/process-timer";
 import { dateTimeNowAsValue } from "../shared/dates";
 import { pluraliseWithCount } from "../shared/string-utils";
 import { sortBy } from "../../../projects/ngx-ramblers/src/app/functions/arrays";
+import { assertPublicInternetHost } from "../site-registration/public-site-fetch";
+import {
+  bareHost,
+  crawlLegacySite,
+  decodeHtml,
+  HtmlFetcher,
+  isPageUrl,
+  legacyPathKey,
+  matchesLegacyHost,
+  migrationNoteUrls,
+  normalisedLegacyUrl,
+  readablePath,
+  savedOldPageKeys,
+  withoutMigrationNotes
+} from "./legacy-site-crawl";
 
 const debugLog = debug(envConfig.logNamespace("content-migration-scanner"));
 debugLog.enabled = true;
 
 const IMAGE_EXTENSIONS = /\.(jpg|jpeg|png|gif|webp|svg|bmp|tiff|ico)$/i;
 const DOCUMENT_EXTENSIONS = /\.(pdf|doc|docx|dot|xls|xlsx|csv|ppt|pptx|odt|ods|odp|rtf|txt|gpx|zip|json|geojson|xml)$/i;
+const ABSOLUTE_URL = /(?:https?:)?\/\/[^\s"'<>()[\]\\{}|^`]+/gi;
+const TRAILING_PUNCTUATION = /[.,;:!?*_~]+$/;
+const PAGE_SECTION_NAME = /(^|-)row-\d+(-column-\d+)?(-nested-row-\d+)?(-nested-column-\d+)?$/;
+const MIGRATION_WORKING_COPY_CATEGORY = "migrated-content";
+const HELP_PAGE_PREFIX = "how-to/";
+const FRAGMENT_PREFIX = "fragments/";
+
+export interface ContentMigrationScanContext {
+  hostPattern: string;
+  legacyHost: boolean;
+  pageTargets: Map<string, string>;
+  savedOldPages?: Set<string>;
+}
 
 function generateId(): string {
   return `${dateTimeNowAsValue()}-${Math.random().toString(36).slice(2, 11)}`;
@@ -60,11 +92,10 @@ export function fileNameFromUrl(url: string): string {
 }
 
 export function documentTypeFromUrl(url: string): ContentMigrationDocumentType {
+  const fileName = fileNameFromUrl(url).toLowerCase();
   if (!url) {
     return ContentMigrationDocumentType.OTHER;
-  }
-  const fileName = fileNameFromUrl(url).toLowerCase();
-  if (/\.(jpg|jpeg|png|gif|webp|svg|bmp|tiff|ico)$/.test(fileName)) {
+  } else if (/\.(jpg|jpeg|png|gif|webp|svg|bmp|tiff|ico)$/.test(fileName)) {
     return ContentMigrationDocumentType.IMAGE;
   } else if (/\.pdf$/.test(fileName)) {
     return ContentMigrationDocumentType.PDF;
@@ -72,6 +103,8 @@ export function documentTypeFromUrl(url: string): ContentMigrationDocumentType {
     return ContentMigrationDocumentType.SPREADSHEET;
   } else if (/\.(doc|docx|dot|odt|rtf|ppt|pptx|odp|txt)$/.test(fileName)) {
     return ContentMigrationDocumentType.DOCUMENT;
+  } else if (isPageUrl(url)) {
+    return ContentMigrationDocumentType.PAGE;
   } else {
     return ContentMigrationDocumentType.OTHER;
   }
@@ -82,346 +115,377 @@ function isExternalDocumentUrl(url: string): boolean {
   return IMAGE_EXTENSIONS.test(fileName) || DOCUMENT_EXTENSIONS.test(fileName);
 }
 
-function urlMatchesHost(url: string, hostPattern: string): boolean {
+export function urlMatchesHost(url: string, hostPattern: string): boolean {
   if (!url || !hostPattern) {
     return false;
-  }
-  try {
-    const urlHost = new URL(url).hostname.toLowerCase();
-    const pattern = hostPattern.toLowerCase();
-    return urlHost.includes(pattern) || urlHost === pattern;
-  } catch {
-    return url.toLowerCase().includes(hostPattern.toLowerCase());
+  } else {
+    try {
+      const urlHost = new URL(url, "https://relative.invalid").hostname.toLowerCase();
+      return bareHost(urlHost) === bareHost(hostPattern) || urlHost.includes(hostPattern.toLowerCase());
+    } catch {
+      return url.toLowerCase().includes(bareHost(hostPattern));
+    }
   }
 }
 
-function generateThumbnailUrl(url: string): string {
-  return url;
+function absoluteUrl(url: string): string {
+  return url.startsWith("//") ? `https:${url}` : url;
 }
 
-function extractExternalUrlsFromText(text: string, hostPattern: string): string[] {
-  if (!text) {
+function wantedUrl(url: string, context: ContentMigrationScanContext): boolean {
+  return urlMatchesHost(url, context.hostPattern) && (context.legacyHost || isExternalDocumentUrl(url));
+}
+
+export function extractExternalUrlsFromText(fullText: string, context: ContentMigrationScanContext): string[] {
+  const text = withoutMigrationNotes(fullText);
+  if (!text.trim()) {
     return [];
+  } else {
+    const markdownImages = Array.from(text.matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)/g)).map(match => match[1]);
+    const htmlImages = Array.from(text.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)).map(match => match[1]);
+    const images = [...markdownImages, ...htmlImages].filter(url => urlMatchesHost(url, context.hostPattern));
+    const absolute = Array.from(text.matchAll(ABSOLUTE_URL))
+      .map(match => match[0].replace(TRAILING_PUNCTUATION, ""))
+      .filter(url => wantedUrl(absoluteUrl(url), context));
+    return [...new Set([...images, ...absolute])];
   }
-  const markdownImageRegex = /!\[[^\]]*\]\(([^)]+)\)/g;
-  const htmlImgRegex = /<img[^>]+src=["']([^"']+)["'][^>]*>/gi;
-  const markdownLinkRegex = /(?<!!)\[[^\]]+\]\(([^)]+)\)/g;
-  const htmlLinkRegex = /<a[^>]+href=["']([^"'#]+)["'][^>]*>/gi;
-  const allUrls = [
-    ...Array.from(text.matchAll(markdownImageRegex)).map(m => m[1]),
-    ...Array.from(text.matchAll(htmlImgRegex)).map(m => m[1]),
-    ...Array.from(text.matchAll(markdownLinkRegex)).map(m => m[1]).filter(isExternalDocumentUrl),
-    ...Array.from(text.matchAll(htmlLinkRegex)).map(m => m[1]).filter(isExternalDocumentUrl)
-  ];
-  return allUrls.filter(url => urlMatchesHost(url, hostPattern));
 }
 
 function extractHostsFromText(text: string, hosts: Set<string>): void {
-  if (!text) {
-    return;
+  if (text) {
+    Array.from(text.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)).forEach(match => extractHost(match[1], hosts));
+    Array.from(text.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)).forEach(match => extractHost(match[1], hosts));
+    Array.from(text.matchAll(ABSOLUTE_URL))
+      .map(match => absoluteUrl(match[0].replace(TRAILING_PUNCTUATION, "")))
+      .filter(isExternalDocumentUrl)
+      .forEach(url => extractHost(url, hosts));
   }
-  const markdownImageRegex = /!\[[^\]]*\]\(([^)]+)\)/g;
-  const htmlImgRegex = /<img[^>]+src=["']([^"']+)["'][^>]*>/gi;
-  const markdownLinkRegex = /(?<!!)\[[^\]]+\]\(([^)]+)\)/g;
-  const htmlLinkRegex = /<a[^>]+href=["']([^"'#]+)["'][^>]*>/gi;
-  Array.from(text.matchAll(markdownImageRegex)).forEach(m => extractHost(m[1], hosts));
-  Array.from(text.matchAll(htmlImgRegex)).forEach(m => extractHost(m[1], hosts));
-  Array.from(text.matchAll(markdownLinkRegex)).filter(m => isExternalDocumentUrl(m[1])).forEach(m => extractHost(m[1], hosts));
-  Array.from(text.matchAll(htmlLinkRegex)).filter(m => isExternalDocumentUrl(m[1])).forEach(m => extractHost(m[1], hosts));
 }
 
-async function scanContentMetadata(hostPattern: string): Promise<ContentMigrationGroup[]> {
+function referenceFor(context: ContentMigrationScanContext, sourceType: ContentMigrationSourceType, sourceId: string, sourcePath: string, sourceTitle: string, url: string): ExternalContentReference {
+  const documentType = documentTypeFromUrl(absoluteUrl(url));
+  const legacyPage = context.legacyHost && documentType === ContentMigrationDocumentType.PAGE;
+  const normalised = normalisedLegacyUrl(absoluteUrl(url));
+  const newSitePath = legacyPage && normalised ? context.pageTargets.get(legacyPathKey(normalised)) || null : null;
+  const notOnNgxYet = legacyPage && !newSitePath;
+  return {
+    id: generateId(),
+    sourceType,
+    sourceId,
+    sourcePath,
+    sourceTitle,
+    currentUrl: url,
+    thumbnailUrl: url,
+    documentType,
+    fileSize: null,
+    status: ContentMigrationStatus.PENDING,
+    selected: !notOnNgxYet,
+    newS3Url: null,
+    errorMessage: notOnNgxYet ? "This page is still only on the old site" : null,
+    newSitePath
+  };
+}
+
+
+export function pageSectionName(name: string): boolean {
+  return PAGE_SECTION_NAME.test(name || "");
+}
+
+export function contentTextVisibility(item: ContentText): { visibility: ContentMigrationVisibility; visibilityNote: string } {
+  if (pageSectionName(item.name)) {
+    return {
+      visibility: ContentMigrationVisibility.NOT_SHOWN,
+      visibilityNote: `Old copy of part of the "${readablePath(item.category)}" page. Not shown anywhere.`
+    };
+  } else if (item.category === MIGRATION_WORKING_COPY_CATEGORY) {
+    return {
+      visibility: ContentMigrationVisibility.NOT_SHOWN,
+      visibilityNote: `Left over from moving the site. Not shown anywhere.`
+    };
+  } else {
+    return {
+      visibility: ContentMigrationVisibility.HELP_PAGE,
+      visibilityNote: `Text used by a built-in screen.`
+    };
+  }
+}
+
+export function pageVisibility(path: string, usedOn: string[]): { visibility: ContentMigrationVisibility; visibilityNote: string } {
+  if (path.startsWith(HELP_PAGE_PREFIX)) {
+    return {visibility: ContentMigrationVisibility.HELP_PAGE, visibilityNote: "Help page."};
+  } else if (path.startsWith(FRAGMENT_PREFIX) && usedOn.length > 0) {
+    return {visibility: ContentMigrationVisibility.SHARED_SECTION, visibilityNote: `Shown on ${usedOn.map(readablePath).join(", ")}.`};
+  } else if (path.startsWith(FRAGMENT_PREFIX)) {
+    return {visibility: ContentMigrationVisibility.NOT_SHOWN, visibilityNote: "Not used on any page."};
+  } else {
+    return {visibility: ContentMigrationVisibility.ON_PAGE, visibilityNote: "Shown on this page."};
+  }
+}
+
+function fragmentIdsInRows(rows: PageContentRow[]): string[] {
+  return (rows || []).flatMap(row => [
+    row.fragment?.pageContentId,
+    ...(row.columns || []).flatMap(column => fragmentIdsInRows(column.rows))
+  ]).filter(id => !!id);
+}
+
+export function groupedByOldSiteFolder(groups: ContentMigrationGroup[]): ContentMigrationGroup[] {
+  const seenUrls = new Set<string>();
+  const byFolder = groups.reduce((acc, group) => {
+    const pageUrl = new URL(group.sourcePath);
+    const folder = pageUrl.pathname.replace(/[^/]*$/, "");
+    const key = `${pageUrl.origin}${folder.toLowerCase()}`;
+    const items = group.items.filter(item => {
+      const fresh = !seenUrls.has(item.currentUrl.toLowerCase());
+      seenUrls.add(item.currentUrl.toLowerCase());
+      return fresh;
+    });
+    const existing = acc.get(key);
+    const allItems = [...(existing?.items || []), ...items];
+    const pageCount = allItems.filter(item => item.documentType === ContentMigrationDocumentType.PAGE).length;
+    acc.set(key, {
+      sourcePath: `${pageUrl.origin}${folder}`,
+      sourceType: ContentMigrationSourceType.LEGACY_PAGE,
+      sourceTitle: `Old site › ${readablePath(folder)}`,
+      expanded: false,
+      selectAll: true,
+      items: allItems,
+      visibility: ContentMigrationVisibility.NOT_ON_NGX_YET,
+      visibilityNote: `${pluraliseWithCount(allItems.length - pageCount, "file")} on ${pluraliseWithCount(pageCount, "page")} still only on the old site. Migrate saves them to a review page.`
+    });
+    return acc;
+  }, new Map<string, ContentMigrationGroup>());
+  return [...byFolder.values()].filter(group => group.items.length > 0);
+}
+
+function groupFor(sourceType: ContentMigrationSourceType, sourcePath: string, sourceTitle: string, items: ExternalContentReference[], visibility?: { visibility: ContentMigrationVisibility; visibilityNote: string }): ContentMigrationGroup[] {
+  const unique = items
+    .filter((item, index) => items.findIndex(other => other.currentUrl === item.currentUrl) === index);
+  return unique.length > 0 ? [{
+    sourcePath,
+    sourceType,
+    sourceTitle,
+    expanded: false,
+    selectAll: unique.every(item => item.selected),
+    items: unique,
+    visibility: visibility?.visibility || ContentMigrationVisibility.ON_PAGE,
+    visibilityNote: visibility?.visibilityNote || null
+  }] : [];
+}
+
+async function scanContentMetadata(context: ContentMigrationScanContext): Promise<ContentMigrationGroup[]> {
   const timer = createProcessTimer("scanContentMetadata", debugLog);
   await mongooseClient.connect(debugLog);
   const allMetadata = await contentMetadata.find({}).exec();
   timer.log(`queried ${pluraliseWithCount(allMetadata.length, "album")}`);
-  const groups: ContentMigrationGroup[] = [];
-
-  allMetadata.forEach((doc: any) => {
+  const groups = allMetadata.flatMap((doc: any) => {
     const metadata: ContentMetadata = transforms.toObjectWithId(doc);
-    const matchingItems: ExternalContentReference[] = [];
-
-    if (metadata.coverImage && urlMatchesHost(metadata.coverImage, hostPattern)) {
-      matchingItems.push({
-        id: generateId(),
-        sourceType: ContentMigrationSourceType.CONTENT_METADATA,
-        sourceId: metadata.id,
-        sourcePath: `${metadata.rootFolder}/${metadata.name}`,
-        sourceTitle: `${metadata.name || "Unnamed Album"} (cover)`,
-        currentUrl: metadata.coverImage,
-        thumbnailUrl: generateThumbnailUrl(metadata.coverImage),
-        documentType: documentTypeFromUrl(metadata.coverImage),
-        fileSize: null,
-        status: ContentMigrationStatus.PENDING,
-        selected: true,
-        newS3Url: null,
-        errorMessage: null
-      });
-    }
-
-    (metadata.files || []).forEach((file: ContentMetadataItem) => {
-      if (file.image && urlMatchesHost(file.image, hostPattern)) {
-        matchingItems.push({
-          id: generateId(),
-          sourceType: ContentMigrationSourceType.CONTENT_METADATA,
-          sourceId: metadata.id,
-          sourcePath: `${metadata.rootFolder}/${metadata.name}`,
-          sourceTitle: metadata.name || "Unnamed Album",
-          currentUrl: file.image,
-          thumbnailUrl: generateThumbnailUrl(file.image),
-          documentType: documentTypeFromUrl(file.image),
-          fileSize: null,
-          status: ContentMigrationStatus.PENDING,
-          selected: true,
-          newS3Url: null,
-          errorMessage: null
-        });
-      }
-    });
-
-    if (matchingItems.length > 0) {
-      groups.push({
-        sourcePath: `${metadata.rootFolder}/${metadata.name}`,
-        sourceType: ContentMigrationSourceType.CONTENT_METADATA,
-        sourceTitle: metadata.name || "Unnamed Album",
-        expanded: false,
-        selectAll: true,
-        items: matchingItems
-      });
-    }
+    const sourcePath = `${metadata.rootFolder}/${metadata.name}`;
+    const title = metadata.name || "Unnamed Album";
+    const urls = [metadata.coverImage, ...(metadata.files || []).map((file: ContentMetadataItem) => file.image)]
+      .filter(url => url && urlMatchesHost(url, context.hostPattern));
+    return groupFor(ContentMigrationSourceType.CONTENT_METADATA, sourcePath, title,
+      urls.map(url => referenceFor(context, ContentMigrationSourceType.CONTENT_METADATA, metadata.id, sourcePath, title, url)));
   });
-
   timer.complete(`found ${pluraliseWithCount(groups.length, "group")} with matching content`);
   return groups;
 }
 
-function extractUrlsFromColumn(column: PageContentColumn, hostPattern: string): string[] {
-  const urls: string[] = [];
-
-  if (column.imageSource && urlMatchesHost(column.imageSource, hostPattern)) {
-    urls.push(column.imageSource);
-  }
-
-  if (column.href && urlMatchesHost(column.href, hostPattern) && isExternalDocumentUrl(column.href)) {
-    urls.push(column.href);
-  }
-
-  if (column.contentText) {
-    urls.push(...extractExternalUrlsFromText(column.contentText, hostPattern));
-  }
-
-  if (column.rows && isArray(column.rows)) {
-    column.rows.forEach((nestedRow: PageContentRow) => {
-      (nestedRow.columns || []).forEach((nestedColumn: PageContentColumn) => {
-        urls.push(...extractUrlsFromColumn(nestedColumn, hostPattern));
-      });
-    });
-  }
-
-  return urls;
+export function extractUrlsFromColumn(column: PageContentColumn, context: ContentMigrationScanContext): string[] {
+  const ownUrls = [
+    column.imageSource && urlMatchesHost(column.imageSource, context.hostPattern) ? column.imageSource : null,
+    column.href && wantedUrl(column.href, context) ? column.href : null,
+    ...extractExternalUrlsFromText(column.contentText, context)
+  ].filter(url => !!url);
+  const nestedUrls = isArray(column.rows)
+    ? column.rows.flatMap((nestedRow: PageContentRow) => (nestedRow.columns || []).flatMap(nestedColumn => extractUrlsFromColumn(nestedColumn, context)))
+    : [];
+  return [...ownUrls, ...nestedUrls];
 }
 
-async function scanPageContent(hostPattern: string): Promise<ContentMigrationGroup[]> {
+async function scanPageContent(context: ContentMigrationScanContext): Promise<ContentMigrationGroup[]> {
   const timer = createProcessTimer("scanPageContent", debugLog);
   await mongooseClient.connect(debugLog);
-  const allPages = await pageContent.find({}).exec();
+  const allPages: PageContent[] = (await pageContent.find({}).exec()).map((doc: any) => transforms.toObjectWithId(doc));
   timer.log(`queried ${pluraliseWithCount(allPages.length, "page")}`);
-  const groups: ContentMigrationGroup[] = [];
-
-  allPages.forEach((doc: any) => {
-    const page: PageContent = transforms.toObjectWithId(doc);
-    const matchingItems: ExternalContentReference[] = [];
-
-    (page.rows || []).forEach((row: PageContentRow) => {
-      (row.columns || []).forEach((column: PageContentColumn) => {
-        const contentUrls = extractUrlsFromColumn(column, hostPattern);
-        contentUrls.forEach(url => {
-          matchingItems.push({
-            id: generateId(),
-            sourceType: ContentMigrationSourceType.PAGE_CONTENT,
-            sourceId: page.id,
-            sourcePath: page.path || "unknown",
-            sourceTitle: page.path || "Unnamed Page",
-            currentUrl: url,
-            thumbnailUrl: generateThumbnailUrl(url),
-            documentType: documentTypeFromUrl(url),
-            fileSize: null,
-            status: ContentMigrationStatus.PENDING,
-            selected: true,
-            newS3Url: null,
-            errorMessage: null
-          });
-        });
-      });
-    });
-
-    if (matchingItems.length > 0) {
-      groups.push({
-        sourcePath: page.path || "unknown",
-        sourceType: ContentMigrationSourceType.PAGE_CONTENT,
-        sourceTitle: page.path || "Unnamed Page",
-        expanded: false,
-        selectAll: true,
-        items: matchingItems
-      });
-    }
+  const usedOn = allPages.reduce((acc, page) => {
+    fragmentIdsInRows(page.rows).forEach(fragmentId => acc.set(fragmentId, [...(acc.get(fragmentId) || []), page.path]));
+    return acc;
+  }, new Map<string, string[]>());
+  const groups = allPages.flatMap(page => {
+    const sourcePath = page.path || "";
+    const title = readablePath(sourcePath);
+    const urls = (page.rows || []).flatMap((row: PageContentRow) => (row.columns || []).flatMap(column => extractUrlsFromColumn(column, context)));
+    return groupFor(ContentMigrationSourceType.PAGE_CONTENT, sourcePath, title,
+      urls.map(url => referenceFor(context, ContentMigrationSourceType.PAGE_CONTENT, page.id, sourcePath, title, url)),
+      pageVisibility(sourcePath, usedOn.get(page.id) || []));
   });
-
   timer.complete(`found ${pluraliseWithCount(groups.length, "group")} with matching content`);
   return groups;
 }
 
-async function scanGroupEvents(hostPattern: string, eventType?: RamblersEventType): Promise<ContentMigrationGroup[]> {
+async function scanContentText(context: ContentMigrationScanContext): Promise<ContentMigrationGroup[]> {
+  const timer = createProcessTimer("scanContentText", debugLog);
+  await mongooseClient.connect(debugLog);
+  const allText = await contentText.find({}).exec();
+  timer.log(`queried ${pluraliseWithCount(allText.length, "content text item")}`);
+  const groups = allText.flatMap((doc: any) => {
+    const item: ContentText = transforms.toObjectWithId(doc);
+    const sourcePath = `text:${item.category || ""}/${item.name}`;
+    const title = `Saved text: ${readablePath(item.category)}`;
+    return groupFor(ContentMigrationSourceType.CONTENT_TEXT, sourcePath, title,
+      extractExternalUrlsFromText(item.text, context).map(url => referenceFor(context, ContentMigrationSourceType.CONTENT_TEXT, item.id, sourcePath, title, url)),
+      contentTextVisibility(item));
+  });
+  timer.complete(`found ${pluraliseWithCount(groups.length, "group")} with matching content`);
+  return groups;
+}
+
+async function scanGroupEvents(context: ContentMigrationScanContext, eventType?: RamblersEventType): Promise<ContentMigrationGroup[]> {
   const timer = createProcessTimer(`scanGroupEvents:${eventType}`, debugLog);
   await mongooseClient.connect(debugLog);
-
-  const query: any = {};
-  if (eventType) {
-    query["groupEvent.item_type"] = eventType;
-  }
-
+  const query = eventType ? {"groupEvent.item_type": eventType} : {};
   const allEvents = await extendedGroupEvent.find(query).exec();
   timer.log(`queried ${pluraliseWithCount(allEvents.length, "event")}`);
-  const groups: ContentMigrationGroup[] = [];
   const sourceType = eventType === RamblersEventType.GROUP_EVENT
     ? ContentMigrationSourceType.SOCIAL_EVENT
     : ContentMigrationSourceType.GROUP_EVENT;
-
-  allEvents.forEach((doc: any) => {
+  const groups = allEvents.flatMap((doc: any) => {
     const event: ExtendedGroupEvent = transforms.toObjectWithId(doc);
-    const matchingItems: ExternalContentReference[] = [];
-    const media: Media[] = event.groupEvent?.media || [];
-
-    media.forEach((mediaItem: Media) => {
-      (mediaItem.styles || []).forEach((style: MediaStyle) => {
-        if (style.url && urlMatchesHost(style.url, hostPattern)) {
-          matchingItems.push({
-            id: generateId(),
-            sourceType,
-            sourceId: event.id,
-            sourcePath: event.groupEvent?.url || event.id,
-            sourceTitle: event.groupEvent?.title || "Unnamed Event",
-            currentUrl: style.url,
-            thumbnailUrl: generateThumbnailUrl(style.url),
-            documentType: documentTypeFromUrl(style.url),
-            fileSize: null,
-            status: ContentMigrationStatus.PENDING,
-            selected: true,
-            newS3Url: null,
-            errorMessage: null
-          });
-        }
-      });
-    });
-
-    [event.groupEvent?.description, event.groupEvent?.additional_details].forEach(textField => {
-      if (textField) {
-        extractExternalUrlsFromText(textField, hostPattern).forEach(url => {
-          matchingItems.push({
-            id: generateId(),
-            sourceType,
-            sourceId: event.id,
-            sourcePath: event.groupEvent?.url || event.id,
-            sourceTitle: event.groupEvent?.title || "Unnamed Event",
-            currentUrl: url,
-            thumbnailUrl: generateThumbnailUrl(url),
-            documentType: documentTypeFromUrl(url),
-            fileSize: null,
-            status: ContentMigrationStatus.PENDING,
-            selected: true,
-            newS3Url: null,
-            errorMessage: null
-          });
-        });
-      }
-    });
-
-    if (matchingItems.length > 0) {
-      groups.push({
-        sourcePath: event.groupEvent?.url || event.id,
-        sourceType,
-        sourceTitle: event.groupEvent?.title || "Unnamed Event",
-        expanded: false,
-        selectAll: true,
-        items: matchingItems
-      });
-    }
+    const sourcePath = event.groupEvent?.url || event.id;
+    const title = event.groupEvent?.title || "Unnamed Event";
+    const mediaUrls = (event.groupEvent?.media || []).flatMap((mediaItem: Media) => (mediaItem.styles || []).map((style: MediaStyle) => style.url))
+      .filter(url => url && urlMatchesHost(url, context.hostPattern));
+    const textUrls = [event.groupEvent?.description, event.groupEvent?.additional_details].flatMap(text => extractExternalUrlsFromText(text, context));
+    return groupFor(sourceType, sourcePath, title, [...mediaUrls, ...textUrls].map(url => referenceFor(context, sourceType, event.id, sourcePath, title, url)));
   });
-
   timer.complete(`found ${pluraliseWithCount(groups.length, "group")} with matching content`);
   return groups;
 }
 
-async function scanCommitteeFiles(hostPattern: string): Promise<ContentMigrationGroup[]> {
+async function scanCommitteeFiles(context: ContentMigrationScanContext): Promise<ContentMigrationGroup[]> {
   const timer = createProcessTimer("scanCommitteeFiles", debugLog);
   await mongooseClient.connect(debugLog);
   const allFiles = await committeeFile.find({}).exec();
   timer.log(`queried ${pluraliseWithCount(allFiles.length, "committee file")}`);
-  const groups: ContentMigrationGroup[] = [];
-
-  allFiles.forEach((doc: any) => {
+  const groups = allFiles.flatMap((doc: any) => {
     const file: CommitteeFile = transforms.toObjectWithId(doc);
     const awsFileName = file.fileNameData?.awsFileName;
-    if (awsFileName && urlMatchesHost(awsFileName, hostPattern)) {
-      const sourcePath = `committee-files/${file.fileType || "uncategorised"}`;
-      const title = file.fileNameData?.title || file.fileNameData?.originalFileName || awsFileName;
-      groups.push({
-        sourcePath,
-        sourceType: ContentMigrationSourceType.COMMITTEE_FILE,
-        sourceTitle: title,
-        expanded: false,
-        selectAll: true,
-        items: [{
-          id: generateId(),
-          sourceType: ContentMigrationSourceType.COMMITTEE_FILE,
-          sourceId: file.id,
-          sourcePath,
-          sourceTitle: title,
-          currentUrl: awsFileName,
-          thumbnailUrl: generateThumbnailUrl(awsFileName),
-          documentType: documentTypeFromUrl(awsFileName),
-          fileSize: null,
-          status: ContentMigrationStatus.PENDING,
-          selected: true,
-          newS3Url: null,
-          errorMessage: null
-        }]
-      });
-    }
+    const sourcePath = `committee-files/${file.fileType || "uncategorised"}`;
+    const title = file.fileNameData?.title || file.fileNameData?.originalFileName || awsFileName;
+    return awsFileName && urlMatchesHost(awsFileName, context.hostPattern)
+      ? groupFor(ContentMigrationSourceType.COMMITTEE_FILE, sourcePath, title, [referenceFor(context, ContentMigrationSourceType.COMMITTEE_FILE, file.id, sourcePath, title, awsFileName)])
+      : [];
   });
-
   timer.complete(`found ${pluraliseWithCount(groups.length, "committee file")} with external URLs`);
   return groups;
 }
 
-export async function scanForExternalContent(request: ContentMigrationScanRequest): Promise<ContentMigrationScanResult> {
+async function legacyPageTargets(hostPattern: string): Promise<{ legacyHost: boolean; pageTargets: Map<string, string>; savedOldPages: Set<string>; knownPages: string[] }> {
+  await mongooseClient.connect(debugLog);
+  const mappings: any[] = await legacyUrlMapping.find({}).lean().exec();
+  const forHost = mappings.filter(mapping => bareHost(mapping.legacyDomain) === bareHost(hostPattern));
+  const pageTargets = new Map<string, string>(forHost
+    .filter(mapping => mapping.status === "accepted" && mapping.targetPath)
+    .map(mapping => [legacyPathKey(normalisedLegacyUrl(mapping.legacyFullUrl) || ""), mapping.targetPath] as [string, string]));
+  const pages: any[] = await pageContent.find({}, {path: 1, rows: 1}).lean().exec();
+  pages.forEach(page => migrationNoteUrls(JSON.stringify(page.rows || []))
+    .filter(url => matchesLegacyHost(url, hostPattern))
+    .map(url => legacyPathKey(normalisedLegacyUrl(url) || ""))
+    .filter(key => key && !pageTargets.has(key))
+    .forEach(key => pageTargets.set(key, page.path)));
+  const savedOldPages = new Set<string>(pages.flatMap(page => savedOldPageKeys(JSON.stringify(page.rows || []))));
+  const migrationConfig: any = await config.findOne({key: "migration"}).lean().exec();
+  const configuredPages: string[] = (migrationConfig?.value?.sites || [])
+    .map((site: any) => site?.baseUrl)
+    .filter((baseUrl: string) => baseUrl && matchesLegacyHost(baseUrl, hostPattern));
+  return {legacyHost: forHost.length > 0, pageTargets, savedOldPages, knownPages: [...forHost.map(mapping => mapping.legacyFullUrl), ...configuredPages]};
+}
+
+const fetchLegacyHtml: HtmlFetcher = async (url: string) => {
+  try {
+    const response = await fetch(url, {redirect: "follow", signal: AbortSignal.timeout(20000)});
+    const contentType = response.headers.get("content-type") || "";
+    if (!response.ok) {
+      return {status: `HTTP ${response.status}`};
+    } else if (!contentType.includes("html")) {
+      return {status: `Not a page (${contentType})`};
+    } else {
+      return {html: decodeHtml(Buffer.from(await response.arrayBuffer()), contentType), finalUrl: response.url || url};
+    }
+  } catch (error) {
+    return {status: (error as Error).message};
+  }
+};
+
+async function scanLegacyPages(context: ContentMigrationScanContext, seeds: string[], fetchHtml: HtmlFetcher): Promise<{ groups: ContentMigrationGroup[]; failed: Record<string, string> }> {
+  const timer = createProcessTimer("scanLegacyPages", debugLog);
+  await assertPublicInternetHost(context.hostPattern);
+  const {pages, failed} = await crawlLegacySite(seeds, context.hostPattern, fetchHtml);
+  const notOnNgx = pages.filter(page => !context.pageTargets.has(page.pathKey) && !context.savedOldPages?.has(page.pathKey));
+  const groups = notOnNgx.flatMap(page => {
+    const title = page.title || readablePath(page.pathKey);
+    const items = [page.url, ...page.files].map(url => ({
+      ...referenceFor(context, ContentMigrationSourceType.LEGACY_PAGE, page.url, page.url, title, url),
+      selected: true,
+      errorMessage: null
+    }));
+    return groupFor(ContentMigrationSourceType.LEGACY_PAGE, page.url, title, items);
+  });
+  timer.complete(`found ${pluraliseWithCount(notOnNgx.length, "old site page")} not on NGX yet, out of ${pluraliseWithCount(pages.length, "page")} read`);
+  return {groups, failed};
+}
+
+function markUnreachablePages(groups: ContentMigrationGroup[], failed: Record<string, string>): ContentMigrationGroup[] {
+  return groups.map(group => ({
+    ...group,
+    items: group.items.map(item => {
+      const normalised = normalisedLegacyUrl(absoluteUrl(item.currentUrl));
+      const failure = item.documentType === ContentMigrationDocumentType.PAGE && normalised ? failed[normalised] : null;
+      return failure ? {...item, selected: false, errorMessage: `This old page no longer exists on the old site (${failure})`} : item;
+    })
+  }));
+}
+
+const VISIBILITY_ORDER: ContentMigrationVisibility[] = [
+  ContentMigrationVisibility.ON_PAGE,
+  ContentMigrationVisibility.SHARED_SECTION,
+  ContentMigrationVisibility.HELP_PAGE,
+  ContentMigrationVisibility.NOT_ON_NGX_YET,
+  ContentMigrationVisibility.NOT_SHOWN
+];
+
+function inDisplayOrder(groups: ContentMigrationGroup[]): ContentMigrationGroup[] {
+  return VISIBILITY_ORDER.flatMap(visibility => groups.filter(group => group.visibility === visibility).sort(sortBy("sourceTitle")));
+}
+
+export async function scanForExternalContent(request: ContentMigrationScanRequest, fetchHtml: HtmlFetcher = fetchLegacyHtml): Promise<ContentMigrationScanResult> {
   const timer = createProcessTimer("scanForExternalContent", debugLog);
   debugLog("scanForExternalContent:scan request:", request);
+  const legacy = await legacyPageTargets(request.hostPattern);
+  const context: ContentMigrationScanContext = {hostPattern: request.hostPattern, legacyHost: legacy.legacyHost, pageTargets: legacy.pageTargets, savedOldPages: legacy.savedOldPages};
 
-  const scanPromises: Promise<ContentMigrationGroup[]>[] = [];
+  const scans: Promise<ContentMigrationGroup[]>[] = [
+    request.scanAlbums ? scanContentMetadata(context) : null,
+    request.scanPageContent ? scanPageContent(context) : null,
+    request.scanContentText !== false ? scanContentText(context) : null,
+    request.scanGroupEvents ? scanGroupEvents(context, RamblersEventType.GROUP_WALK) : null,
+    request.scanSocialEvents ? scanGroupEvents(context, RamblersEventType.GROUP_EVENT) : null,
+    request.scanCommitteeFiles !== false ? scanCommitteeFiles(context) : null
+  ].filter(scan => !!scan);
 
-  if (request.scanAlbums) {
-    scanPromises.push(scanContentMetadata(request.hostPattern));
-  }
-  if (request.scanPageContent) {
-    scanPromises.push(scanPageContent(request.hostPattern));
-  }
-  if (request.scanGroupEvents) {
-    scanPromises.push(scanGroupEvents(request.hostPattern, RamblersEventType.GROUP_WALK));
-  }
-  if (request.scanSocialEvents) {
-    scanPromises.push(scanGroupEvents(request.hostPattern, RamblersEventType.GROUP_EVENT));
-  }
-  if (request.scanCommitteeFiles !== false) {
-    scanPromises.push(scanCommitteeFiles(request.hostPattern));
-  }
-
-  const results = await Promise.all(scanPromises);
-  const allGroups = results.flat().sort(sortBy("sourcePath"));
+  const contentGroups = (await Promise.all(scans)).flat();
+  const linkedPages = contentGroups.flatMap(group => group.items).filter(item => item.documentType === ContentMigrationDocumentType.PAGE).map(item => absoluteUrl(item.currentUrl));
+  const legacyScan = legacy.legacyHost && request.followLinkedPages !== false
+    ? await scanLegacyPages(context, [...linkedPages, ...legacy.knownPages, `https://${request.hostPattern}/`], fetchHtml)
+    : {groups: [], failed: {}};
+  const allGroups = inDisplayOrder([
+    ...markUnreachablePages(contentGroups, legacyScan.failed),
+    ...groupedByOldSiteFolder(legacyScan.groups)
+  ]);
 
   const totalItems = allGroups.reduce((sum, group) => sum + group.items.length, 0);
   const scanDurationMs = timer.elapsed();
-
   timer.complete(`found ${pluraliseWithCount(totalItems, "item")} in ${pluraliseWithCount(allGroups.length, "group")}`);
 
   return {
