@@ -112,9 +112,16 @@ describe("Email composer audience API", () => {
     const res = response();
     await memberSearch({query: {search: "jo.h"}} as any, res as any);
     const criteria = find.firstCall.args[0] as any;
-    expect(criteria.$and[1].$or[0].firstName.source).toBe("jo\\.h");
+    expect(criteria.$and[1].$or[0].firstName.$regex).toBe("jo\\.h");
     expect(chain.limit.calledWith(20)).toBe(true);
     expect(res.json.firstCall.args[0]).toEqual({response: [{memberId: "64b000000000000000000001", name: "Jo Hart", email: "jo@example.com"}]});
+  });
+
+  it("finds a member by their full name, matching each word separately", async () => {
+    const find = sandbox.stub(member, "find").returns(leanChain([]));
+    await memberSearch({query: {search: "Alex Reed"}} as any, response() as any);
+    const words = (find.firstCall.args[0] as any).$and[1].$and;
+    expect(words.map((word: any) => word.$or[0].firstName.$regex)).toEqual(["alex", "reed"]);
   });
 
   it("looks members up by id, email or committee flag, ignoring ids that are not database ids", async () => {

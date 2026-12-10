@@ -74,3 +74,31 @@ describe("recipient set expansion warning", () => {
     expect(instance.error.to).toBeNull();
   });
 });
+
+describe("pasting into a recipient field", () => {
+  function pasteEvent(text: string) {
+    return {clipboardData: {getData: () => text}, preventDefault: vi.fn()} as unknown as ClipboardEvent;
+  }
+
+  function fieldInstance() {
+    const instance = Object.create(RecipientFieldComponent.prototype);
+    Object.assign(instance, {draft: {to: ""}, nameDirectory: () => [], add: vi.fn()});
+    return instance;
+  }
+
+  it("lets a pasted name through as typing so the member search runs", () => {
+    const instance = fieldInstance();
+    const event = pasteEvent("Alex Reed");
+    instance.onPaste("to", event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(instance.add).not.toHaveBeenCalled();
+  });
+
+  it("adds pasted email addresses straight away", () => {
+    const instance = fieldInstance();
+    const event = pasteEvent("Alex Reed <alex.reed@example.com>, sam@example.com");
+    instance.onPaste("to", event);
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(instance.add).toHaveBeenCalledWith("to");
+  });
+});

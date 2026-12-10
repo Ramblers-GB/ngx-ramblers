@@ -41,6 +41,7 @@ import {
 import { audienceRow, memberSelectionWindow, priorSendExclusionApplies } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer-audience";
 import { emailComposerAllowed } from "../../../../projects/ngx-ramblers/src/app/functions/member-send-eligibility";
 import { memberDisambiguatedLabel, memberFullName } from "../../../../projects/ngx-ramblers/src/app/functions/member-names";
+import { mongoMemberSearchCriteria } from "../../../../projects/ngx-ramblers/src/app/functions/member-search";
 import { lastLoginIndex, lastLoginTimeFor } from "../../../../projects/ngx-ramblers/src/app/functions/member-latest-login";
 
 const debugLog: debug.Debugger = debug(envConfig.logNamespace("email-composer-audience"));
@@ -173,14 +174,6 @@ export async function summary(req: Request, res: Response): Promise<void> {
   });
 }
 
-function searchQuery(search: string | undefined): object {
-  const words = (search ?? "").trim().split(/\s+/).filter(word => !!word);
-  return words.length === 0 ? {} : {$and: words.map(word => {
-    const pattern = new RegExp(escapeRegExp(word), "i");
-    return {$or: [{firstName: pattern}, {lastName: pattern}, {displayName: pattern}, {email: pattern}]};
-  })};
-}
-
 export async function page(req: Request, res: Response): Promise<void> {
   await respond(res, "page", async () => {
     const request = req.body as ComposerAudiencePageRequest;
@@ -189,7 +182,7 @@ export async function page(req: Request, res: Response): Promise<void> {
     const pageNumber = Math.max(1, request.page || 1);
     const direction = request.sortDescending ? -1 : 1;
     const sort = request.sortField === ComposerAudienceSortField.EMAIL ? {email: direction, _id: 1} : {firstName: direction, lastName: direction, _id: 1};
-    const pageQuery = {$and: [query, searchQuery(request.search)]};
+    const pageQuery = {$and: [query, mongoMemberSearchCriteria(request.search ?? "")]};
     const [total, documents] = await Promise.all([
       member.countDocuments(pageQuery).exec(),
       member.find(pageQuery, COMPOSER_MEMBER_FIELDS).sort(sort as Record<string, 1 | -1>).skip((pageNumber - 1) * pageSize).limit(pageSize).lean<MemberDocument[]>().exec()
@@ -294,9 +287,8 @@ export async function filterSelection(req: Request, res: Response): Promise<void
 export async function memberSearch(req: Request, res: Response): Promise<void> {
   await respond(res, "memberSearch", async (): Promise<ComposerMemberSearchResult[]> => {
     const query = String(req.query.search ?? "").trim();
-    const pattern = new RegExp(escapeRegExp(query), "i");
     const matches = query
-      ? await member.find({$and: [emailableGroupMemberQuery(), {$or: [{firstName: pattern}, {lastName: pattern}, {displayName: pattern}, {email: pattern}]}]},
+      ? await member.find({$and: [emailableGroupMemberQuery(), mongoMemberSearchCriteria(query)]},
         {firstName: 1, lastName: 1, displayName: 1, email: 1}).sort({firstName: 1, lastName: 1}).limit(COMPOSER_MEMBER_SEARCH_LIMIT).lean<MemberDocument[]>().exec()
       : [];
     return matches.map(withId).map(match => ({memberId: match.id, name: memberFullName(match), email: match.email}));

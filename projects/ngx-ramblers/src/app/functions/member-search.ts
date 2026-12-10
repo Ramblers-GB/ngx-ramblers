@@ -1,3 +1,4 @@
+import { escapeRegExp } from "es-toolkit/compat";
 import { Member } from "../models/member.model";
 import { memberDisambiguatedLabel, memberFullName } from "./member-names";
 
@@ -13,13 +14,13 @@ export function memberSearchHaystack(member: Member): string {
   ].filter(Boolean).join(" ").toLowerCase();
 }
 
+function searchWords(term: string): string[] {
+  return (term || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
 export function memberMatchesSearch(member: Member, term: string): boolean {
-  const query = (term || "").trim().toLowerCase();
-  if (!query) {
-    return true;
-  } else {
-    return memberSearchHaystack(member).includes(query);
-  }
+  const haystack = memberSearchHaystack(member);
+  return searchWords(term).every(word => haystack.includes(word));
 }
 
 export function limitedMemberMatches<T extends {id?: string}>(
@@ -35,23 +36,27 @@ export function limitedMemberMatches<T extends {id?: string}>(
   return [...chosen, ...hits];
 }
 
+function mongoWordCriteria(word: string): Record<string, unknown> {
+  const matcher = {$regex: escapeRegExp(word), $options: "i"};
+  return {
+    $or: [
+      {firstName: matcher},
+      {lastName: matcher},
+      {displayName: matcher},
+      {nameAlias: matcher},
+      {email: matcher},
+      {membershipNumber: matcher}
+    ]
+  };
+}
+
 export function mongoMemberSearchCriteria(term: string, extras: Record<string, unknown> = {}): Record<string, unknown> {
-  const query = (term || "").trim();
-  if (!query) {
+  const words = searchWords(term);
+  if (words.length === 0) {
     return extras;
+  } else if (words.length === 1) {
+    return {...extras, ...mongoWordCriteria(words[0])};
   } else {
-    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const matcher = {$regex: escaped, $options: "i"};
-    return {
-      ...extras,
-      $or: [
-        {firstName: matcher},
-        {lastName: matcher},
-        {displayName: matcher},
-        {nameAlias: matcher},
-        {email: matcher},
-        {membershipNumber: matcher}
-      ]
-    };
+    return {...extras, $and: words.map(word => mongoWordCriteria(word))};
   }
 }

@@ -39,4 +39,27 @@ describe("mongoMemberSearchCriteria", () => {
     expect(criteria["groupMember"]).toEqual(true);
     expect((criteria["$or"] as unknown[]).length).toEqual(6);
   });
+
+  it("requires every word of a full name to match some field", () => {
+    const criteria = mongoMemberSearchCriteria("Alex  Reed", {groupMember: true});
+    expect(criteria["groupMember"]).toEqual(true);
+    expect(criteria["$or"]).toBeUndefined();
+    const words = criteria["$and"] as Record<string, unknown[]>[];
+    expect(words.length).toEqual(2);
+    expect(words[0]["$or"][0]).toEqual({firstName: {$regex: "alex", $options: "i"}});
+    expect(words[1]["$or"][1]).toEqual({lastName: {$regex: "reed", $options: "i"}});
+  });
+});
+
+describe("memberMatchesSearch with several words", () => {
+  const alex = {firstName: "Alex", lastName: "Reed", displayName: "Alex R"} as Member;
+
+  it("matches a full name typed in either order", () => {
+    expect(memberMatchesSearch(alex, "alex reed")).toBe(true);
+    expect(memberMatchesSearch(alex, "reed alex")).toBe(true);
+  });
+
+  it("rejects a name when one word does not match", () => {
+    expect(memberMatchesSearch(alex, "alex smith")).toBe(false);
+  });
 });

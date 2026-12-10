@@ -530,7 +530,9 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
 
   protected onPaste(field: RecipientField, event: ClipboardEvent): void {
     const text = event.clipboardData?.getData("text/plain") || event.clipboardData?.getData("text") || "";
-    if (text.trim()) {
+    const outcome = interpretRecipientDraft(text, this.nameDirectory());
+    const pastedAddresses = outcome.kind === RecipientDraftOutcomeKind.ADD || (outcome.kind === RecipientDraftOutcomeKind.PENDING_NAME && !!outcome.email);
+    if (text.trim() && pastedAddresses) {
       event.preventDefault();
       this.draft[field] = text;
       this.add(field);
