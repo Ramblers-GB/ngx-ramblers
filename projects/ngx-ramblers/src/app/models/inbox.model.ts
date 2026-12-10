@@ -297,7 +297,7 @@ export interface InboxMemberAccess {
 
 export interface InboxJunkAccess {
   canReadJunk: boolean;
-  junkCount: number;
+  junkUnreadCount: number;
 }
 
 export interface InboxAliasRecipientView extends InboxRoleRecipient {

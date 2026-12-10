@@ -10,7 +10,8 @@ import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { InboxAliasConfig, InboxAliasConfigView, InboxJunkAccess, InboxMailboxConnection, InboxRoleNotificationSetting, InboxThreadFolder, isInboxGeneralRoleType } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { MemberCookie } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { normaliseEmail, validEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
-import { canUpdateInboxRoleNotifications, inboxAccessForMember, inboxConfigurationAdministrator, permittedInboxRoleTypes, requestMember, requireCanUpdateInboxRoleNotifications, visibleJunkCondition } from "./inbox-access";
+import { canUpdateInboxRoleNotifications, inboxAccessForMember, inboxConfigurationAdministrator, permittedInboxRoleTypes, requestMember, requestingMemberId, requireCanUpdateInboxRoleNotifications, visibleJunkCondition } from "./inbox-access";
+import { conversationCount, unreadConditionForMember } from "./inbox-unread-counts";
 import { defaultTenantSlug, connectionIdentifier as connectionId, assignedMembersByMemberId, clearDerivedAliasCache, derivedAliasForRoleType, derivedAliases } from "./inbox-aliases";
 import * as config from "../mongo/controllers/config";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
@@ -62,10 +63,10 @@ export async function readJunkAccess(req: Request, res: Response): Promise<void>
   try {
     const access = await inboxAccessForMember(requestMember(req));
     const canReadJunk = access.junkAllowed;
-    const junkCount = canReadJunk
-      ? await inboxThreadModel.countDocuments({ tenantSlug: defaultTenantSlug(), folder: InboxThreadFolder.JUNK, ...visibleJunkCondition(access) })
+    const junkUnreadCount = canReadJunk
+      ? await conversationCount({ tenantSlug: defaultTenantSlug(), folder: InboxThreadFolder.JUNK, ...visibleJunkCondition(access), ...unreadConditionForMember(requestingMemberId(req)) })
       : 0;
-    const response: InboxJunkAccess = { canReadJunk, junkCount };
+    const response: InboxJunkAccess = { canReadJunk, junkUnreadCount };
     res.json({ request: { messageType }, response });
   }
   catch (error) {

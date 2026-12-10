@@ -543,8 +543,8 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                           (dragleave)="onFolderDragLeave($event, InboxThreadFolder.JUNK)"
                           (drop)="onJunkDrop($event)">
                     <fa-icon [icon]="faBan" class="me-2"/><span class="inbox-nav-label">Junk</span>
-                    @if (junkCount > 0) {
-                      <span class="inbox-nav-count">{{ junkCount }}</span>
+                    @if (junkUnreadCount > 0) {
+                      <span class="inbox-nav-count">{{ junkUnreadCount }}</span>
                     }
                   </button>
                 }
@@ -1908,7 +1908,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
 
   public aliases: InboxAliasConfigView[] = [];
   public canReadJunk = false;
-  public junkCount = 0;
+  public junkUnreadCount = 0;
   public junkSweepPreview: InboxJunkSweepPreview | null = null;
   private junkSweepPreviewTargets: InboxSenderRuleTarget[] | null = null;
   public junkSweepId: string | null = null;
@@ -2532,7 +2532,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       if (junkAccessRequest) {
         const junkAccess = await junkAccessRequest;
         this.canReadJunk = junkAccess.canReadJunk;
-        this.junkCount = junkAccess.junkCount;
+        this.junkUnreadCount = junkAccess.junkUnreadCount;
       }
       if (!this.mailboxViewInitialised) {
         this.applyMailboxViewFromUrl();
@@ -3596,10 +3596,18 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       if (this.readFilter === InboxReadFilter.UNREAD) {
         this.threadListTotalCount = Math.max(0, this.threadListTotalCount - 1);
       }
+      const junkCountNeedsRefresh = this.viewingJunk;
       Promise.all(unreadThreads.map(thread => this.inboxService.markThreadRead(this.threadIdOf(thread))))
+        .then(() => junkCountNeedsRefresh ? this.refreshJunkUnreadCount() : undefined)
         .then(() => this.inboxNotificationService.resync())
         .catch(error => this.logger.error("mark-read failed:", error));
     }
+  }
+
+  private async refreshJunkUnreadCount(): Promise<void> {
+    const junkAccess = await this.inboxService.junkAccess();
+    this.canReadJunk = junkAccess.canReadJunk;
+    this.junkUnreadCount = junkAccess.junkUnreadCount;
   }
 
   private threadNoLongerExists(error: unknown): boolean {
