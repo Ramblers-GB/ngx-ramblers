@@ -1,7 +1,7 @@
 import {mailClientSubmission} from "../mongo/models/mail-client-submission";
 import {MailClientSubmissionStatus} from "../../../projects/ngx-ramblers/src/app/models/mail-client-submission.model";
 import {createHash, randomUUID} from "crypto";
-import {AddressObject, Attachment, ParsedMail, simpleParser} from "mailparser";
+import {Attachment, ParsedMail, simpleParser} from "mailparser";
 import {isArray} from "es-toolkit/compat";
 import debug from "debug";
 import {envConfig} from "../env-config/env-config";
@@ -28,8 +28,9 @@ import {formatEmailComposerHtml} from "../../../projects/ngx-ramblers/src/app/fu
 import {normaliseUnbrandedEmailContent} from "../brevo/templates/unbranded-email-layout";
 import {sendTransactionalEmailRequest} from "../brevo/transactional-mail/send-transactional-mail";
 import {recordOutboundMessage} from "../inbox/inbox-message-import";
+import {addressesOf, firstAddress} from "./mail-client-parsed";
 import {derivedAliasForEmail, internalEmailsForConnection} from "../inbox/inbox-aliases";
-import {storeInboxAttachmentBuffer} from "../inbox/inbox-attachment-store";
+import {storeParsedAttachments} from "../inbox/inbox-attachment-store";
 import {inboxMailboxConnection as inboxMailboxConnectionModel} from "../mongo/models/inbox-mailbox-connection";
 import {systemConfig} from "../config/system-config";
 import {allowedFromAddresses, committeeRolesForMember, mailClientAccessEnabled, roleMatchingFrom} from "./mail-client-auth";
@@ -272,21 +273,7 @@ async function siteBaseUrl(): Promise<string> {
 }
 
 export async function storeMailClientAttachments(attachments: Attachment[]): Promise<InboxAttachment[]> {
-  return attachments.reduce<Promise<InboxAttachment[]>>(async (accumulatorPromise, attachment) => {
-    const accumulator = await accumulatorPromise;
-    const stored = await storeInboxAttachmentBuffer(
-      attachment.filename ?? "attachment",
-      attachment.contentType ?? "application/octet-stream",
-      attachment.content,
-      attachment.cid ?? null,
-      attachment.size
-    );
-    if (!stored.s3Key) {
-      throw new Error("An attachment could not be stored");
-    } else {
-      return accumulator.concat(stored);
-    }
-  }, Promise.resolve([]));
+  return storeParsedAttachments(attachments);
 }
 
 function htmlBody(parsed: ParsedMail, attachments: InboxAttachment[], publicUrl: string): string {
@@ -308,21 +295,6 @@ function htmlBody(parsed: ParsedMail, attachments: InboxAttachment[], publicUrl:
     const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     return `<div>${escaped.replace(/\n/g, "<br>")}</div>`;
   }
-}
-
-function addressesOf(field: AddressObject | AddressObject[] | undefined): InboxAddress[] {
-  if (!field) {
-    return [];
-  } else {
-    const objects = isArray(field) ? field : [field];
-    return objects.flatMap(object => (object.value ?? [])
-      .filter(entry => Boolean(entry.address && entry.address.includes("@")))
-      .map(entry => ({name: entry.name?.trim() ? entry.name.trim() : null, email: (entry.address ?? "").trim()})));
-  }
-}
-
-function firstAddress(field: AddressObject | AddressObject[] | undefined): InboxAddress | null {
-  return addressesOf(field)[0] ?? null;
 }
 
 function toEmailAddress(address: InboxAddress): EmailAddress {

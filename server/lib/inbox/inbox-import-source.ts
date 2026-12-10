@@ -1,13 +1,10 @@
 import { ImapFlow } from "imapflow";
-import { chunk } from "es-toolkit/compat";
 import {
   InboxImportSource,
   InboxImportSourceFolder,
-  InboxImportSourceMessage,
   InboxImportSourceSummary
 } from "../../../projects/ngx-ramblers/src/app/models/inbox-import.model";
 
-const FETCH_BATCH_SIZE = 20;
 const NO_SELECT_FLAGS = ["\\Noselect", "\\NonExistent"];
 
 export function importClient(source: InboxImportSource, password: string): ImapFlow {
@@ -68,42 +65,3 @@ export async function sourceFolderSummary(client: ImapFlow, path: string): Promi
   }
 }
 
-export async function copySourceFolder(
-  client: ImapFlow,
-  path: string,
-  afterUid: number,
-  retryUids: number[],
-  handle: (message: InboxImportSourceMessage) => Promise<void>,
-  shouldStop: () => Promise<boolean>
-): Promise<boolean> {
-  const lock = await client.getMailboxLock(path, {readOnly: true});
-  try {
-    if (mailboxIsEmpty(client)) {
-      return true;
-    } else {
-      const found = await client.search({uid: `${afterUid + 1}:*`}, {uid: true});
-      const uids = [...new Set([...retryUids.filter(uid => uid <= afterUid), ...(found || []).filter(uid => uid > afterUid)])].sort((first, second) => first - second);
-      const processBatches = async (batches: number[][]): Promise<boolean> => {
-        if (batches.length === 0) {
-          return true;
-        } else if (await shouldStop()) {
-          return false;
-        } else {
-          const fetched = await client.fetchAll(batches[0].join(","), {uid: true, source: true, flags: true}, {uid: true});
-          await fetched.sort((first, second) => first.uid - second.uid).reduce<Promise<void>>(async (previous, message) => {
-            await previous;
-            await handle({
-              uid: message.uid,
-              source: message.source ? Uint8Array.from(message.source) : null,
-              flags: Array.from(message.flags ?? [])
-            });
-          }, Promise.resolve());
-          return processBatches(batches.slice(1));
-        }
-      };
-      return processBatches(chunk(uids, FETCH_BATCH_SIZE));
-    }
-  } finally {
-    lock.release();
-  }
-}

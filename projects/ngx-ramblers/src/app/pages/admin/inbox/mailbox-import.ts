@@ -3,20 +3,21 @@ import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { Subscription } from "rxjs";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
+import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import {
-  faArrowRotateRight,
   faCircleExclamation,
   faClipboardCheck,
   faFolder,
   faInbox,
   faPlay,
+  faPlus,
   faSpinner,
   faStop,
   faTrash,
   faXmark
 } from "@fortawesome/free-solid-svg-icons";
 import { NgxLoggerLevel } from "ngx-logger";
-import { keys, values } from "es-toolkit/compat";
+import { keys, sortBy, values } from "es-toolkit/compat";
 import { StringUtilsService } from "../../../services/string-utils.service";
 import { PageComponent } from "../../../page/page.component";
 import { ThumbnailHeadingFrameComponent } from "../../../modules/common/thumbnail-heading-frame/thumbnail-heading-frame";
@@ -24,7 +25,7 @@ import { InboxService } from "../../../services/inbox/inbox.service";
 import { DateUtilsService } from "../../../services/date-utils.service";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
 import { AdminPath } from "../../../models/admin-route-paths.model";
-import { InboxAliasConfigView } from "../../../models/inbox.model";
+import { InboxAliasConfigView, InboxFolderTreeRow, InboxUserFolderView } from "../../../models/inbox.model";
 import {
   INBOX_IMPORT_ACTIVE_STATUSES,
   INBOX_IMPORT_DEFAULT_PORT,
@@ -33,17 +34,18 @@ import {
   InboxImportSignIn,
   InboxImport,
   InboxImportFolderAction,
+  InboxImportFolderActionChange,
   InboxImportFolderPlan,
   InboxImportFolderSortField,
   InboxImportStatus
 } from "../../../models/inbox-import.model";
 import { aliasMailboxHeading } from "../../../functions/inbox-thread";
 import { humanFileSize } from "../../../functions/file-utils";
-import { inboxFolderPathSegments } from "../../../functions/inbox-folder-tree";
+import { inboxFolderPathNames, inboxFolderPathSegments, inboxFolderTreeRows, inboxFolderVisibleToRoles } from "../../../functions/inbox-folder-tree";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
 import { SortableTableComponent } from "../../../modules/common/sortable-table/sortable-table.component";
-import { SortableTableCellDirective } from "../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableCellDirective, SortableTableHeaderCellDirective } from "../../../modules/common/sortable-table/sortable-table-cell.directive";
 import { SortableTableAlignment, SortableTableColumn, SortableTableSortState } from "../../../modules/common/sortable-table/sortable-table.model";
 import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
@@ -89,7 +91,7 @@ const SIGN_IN_ADVICE: Partial<Record<InboxImportSignIn, string>> = {
 
 @Component({
   selector: "app-mailbox-import",
-  imports: [FontAwesomeModule, FormsModule, PageComponent, RouterLink, SortableTableComponent, SortableTableCellDirective, ThumbnailHeadingFrameComponent],
+  imports: [FontAwesomeModule, FormsModule, PageComponent, RouterLink, SortableTableComponent, SortableTableCellDirective, SortableTableHeaderCellDirective, ThumbnailHeadingFrameComponent],
   template: `
     <app-page autoTitle>
       <p>Copy a whole mailbox from another mail provider into a committee role's mail, keeping its folders, dates and read state.
@@ -100,6 +102,17 @@ const SIGN_IN_ADVICE: Partial<Record<InboxImportSignIn, string>> = {
           <div><strong>Mailbox import</strong><div>{{ error }}</div></div>
         </div>
       }
+      <div class="import-controls mb-3">
+        @if (imports.length > 0) {
+          <button type="button" class="btn btn-sm btn-secondary" (click)="showNewImport = !showNewImport">
+            <fa-icon [icon]="showNewImport ? faXmark : faPlus"/> {{ showNewImport ? "Close new import" : "New import" }}
+          </button>
+        }
+        <a class="btn btn-sm btn-secondary" [routerLink]="['/' + AdminPath.INBOX]">
+          <fa-icon [icon]="faInbox"/> Open mail
+        </a>
+      </div>
+      @if (imports.length === 0 || showNewImport) {
       <app-thumbnail-heading-frame heading="New import">
         <div class="row g-2">
           <div class="col-md-4">
@@ -119,17 +132,17 @@ const SIGN_IN_ADVICE: Partial<Record<InboxImportSignIn, string>> = {
             <label class="form-label" for="mailbox-import-password">Old mailbox password</label>
             <input id="mailbox-import-password" class="form-control" type="password" [(ngModel)]="password" name="mailbox-import-password" autocomplete="new-password">
           </div>
-          <div class="col-md-3">
+          <div class="col-md-4">
             <label class="form-label" for="mailbox-import-host">Mail server</label>
             <input id="mailbox-import-host" class="form-control" [(ngModel)]="host" (ngModelChange)="hostEdited = !!$event?.trim()" name="mailbox-import-host"
                    placeholder="found from the email address" autocomplete="off" autocapitalize="off" spellcheck="false">
           </div>
-          <div class="col-md-1">
+          <div class="col-md-4">
             <label class="form-label" for="mailbox-import-port">Port</label>
             <input id="mailbox-import-port" class="form-control" type="number" [(ngModel)]="port" (ngModelChange)="portEdited = true" name="mailbox-import-port">
           </div>
           <div class="col-md-4 d-flex align-items-end">
-            <button type="button" class="btn btn-primary" [disabled]="!canCreate || busy" (click)="createImport()">
+            <button type="button" class="btn btn-primary w-100" [disabled]="!canCreate || busy" (click)="createImport()">
               <fa-icon [icon]="busy ? faSpinner : faClipboardCheck" [animation]="busy ? 'spin' : null"/> Rehearse
             </button>
           </div>
@@ -145,116 +158,184 @@ const SIGN_IN_ADVICE: Partial<Record<InboxImportSignIn, string>> = {
             <div><strong>Signing in to {{ detection.provider }}</strong><div>{{ signInAdvice }}</div></div>
           </div>
         }
-        <div class="form-text mt-2">The password is kept encrypted only until the copy finishes, then removed. Running the import again later asks for it again.</div>
+        <div class="form-text mt-2">The password is kept encrypted until the import is removed, so a stopped import or a later batch carries on without asking again.</div>
       </app-thumbnail-heading-frame>
+      }
 
       @for (item of imports; track item.id) {
-        <app-thumbnail-heading-frame [heading]="roleLabel(item.roleType) + ' from ' + item.source.username">
-          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-            <span class="badge import-status" [class.import-status-working]="active(item)" [class.import-status-attention]="item.status === InboxImportStatus.FAILED">
-              @if (active(item)) {
-                <fa-icon [icon]="faSpinner" animation="spin" class="me-1"/>
-              }
-              {{ statusLabel(item) }}
-            </span>
-            <span class="text-muted small">{{ item.source.host }} · {{ summaryLine(item) }}</span>
-          </div>
-          @if (item.currentFolderPath && active(item)) {
-            <div class="small mb-1">Working on {{ item.currentFolderPath }}</div>
-          }
-          @if (item.status === InboxImportStatus.RUNNING || item.status === InboxImportStatus.STOPPING || item.totals.copied > 0) {
-            <div class="progress mb-2" role="progressbar" [attr.aria-valuenow]="percentDone(item)" aria-valuemin="0" aria-valuemax="100">
-              <div class="progress-bar" [style.width.%]="percentDone(item)">{{ percentDone(item) }}%</div>
+        <app-thumbnail-heading-frame [heading]="item.source.username + ' into ' + roleLabel(item.roleType)">
+          <div class="import-body">
+            <div class="import-header">
+              <span class="import-status" [class.import-status-working]="active(item)" [class.import-status-attention]="item.status === InboxImportStatus.FAILED">
+                <fa-icon [icon]="statusIcon(item)" [animation]="active(item) ? 'spin' : null" [fixedWidth]="true"/>
+                {{ statusLabel(item) }}
+              </span>
+              <span class="text-muted">{{ item.source.host }} · {{ summaryLine(item) }}</span>
             </div>
-          }
-          @if (item.error) {
-            <div class="alert alert-warning d-flex align-items-start">
-              <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
-              <div><strong>{{ statusLabel(item) }}</strong><div>{{ item.error }}</div></div>
-            </div>
-          }
-          @if (item.lastErrors?.length) {
-            <details class="mb-2 small">
-              <summary>{{ problemsLabel(item) }}</summary>
-              <ul class="mb-0">
-                @for (problem of item.lastErrors; track $index) {
-                  <li>{{ problem }}</li>
-                }
-              </ul>
-            </details>
-          }
-          @if (item.folders.length > 0) {
-            <app-sortable-table class="import-folders" [columns]="folderColumns" [rows]="item.folders" [defaultSortKey]="folderSortKey"
-              [defaultSortDirection]="folderSortDirection" emptyMessage="No folders found in the old mailbox" [trackBy]="trackFolder"
-              (sortChange)="folderSortChanged($event)">
-              <ng-template appSortableTableCell="path" let-folder>
-                <span class="import-folder-name" [class.text-muted]="skipped(item, folder)" [style.--folder-depth]="folderDepth(folder)">
-                  <fa-icon [icon]="folder.path.toUpperCase() === 'INBOX' ? faInbox : faFolder" class="me-1"/>{{ folderName(folder) }}
-                </span>
-              </ng-template>
-              <ng-template appSortableTableCell="action" let-folder>
-                @if (folder.noSelect) {
-                  <span class="small">Holds folders only</span>
-                } @else {
-                  <select class="form-select form-select-sm" [disabled]="active(item)"
-                          [ngModel]="actionFor(item, folder)" (ngModelChange)="chooseAction(item, folder, $event)" [name]="'action-' + item.id + folder.path">
-                    @for (action of actions; track action) {
-                      <option [ngValue]="action">{{ actionLabel(action) }}</option>
-                    }
-                  </select>
-                  @if (actionFor(item, folder) === InboxImportFolderAction.FOLDER) {
-                    <div class="small text-muted">{{ folder.destinationPath || folder.path }}</div>
-                  }
-                }
-              </ng-template>
-              <ng-template appSortableTableCell="copied" let-folder>
-                {{ folder.copied || "" }}
-                @if (folder.failed) {
-                  <span class="text-danger"> · {{ folder.failed }} failed</span>
-                }
-              </ng-template>
-            </app-sortable-table>
-          }
-          <div class="d-flex flex-wrap align-items-end gap-2">
-            @if (!active(item) && !item.hasPassword) {
-              <div>
-                <label class="form-label small mb-0" [for]="'password-' + item.id">Old mailbox password</label>
-                <input [id]="'password-' + item.id" class="form-control form-control-sm" type="password" autocomplete="new-password"
-                       [(ngModel)]="passwords[item.id]" [name]="'password-' + item.id">
+            @if (item.error) {
+              <div class="alert alert-warning d-flex align-items-start mb-0">
+                <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
+                <div><strong>{{ statusLabel(item) }}</strong><div>{{ item.error }}</div></div>
               </div>
             }
+            @if (item.status === InboxImportStatus.RUNNING || item.status === InboxImportStatus.STOPPING || item.totals.copied > 0) {
+              <div>
+                <div class="d-flex flex-wrap justify-content-between gap-2 mb-1">
+                  <strong>{{ progressLabel(item) }}</strong>
+                  <span>{{ item.currentFolderPath && active(item) ? "Working on " + item.currentFolderPath : "" }}</span>
+                </div>
+                <div class="progress import-progress" role="progressbar" [attr.aria-valuenow]="percentDone(item)" aria-valuemin="0" aria-valuemax="100">
+                  <div class="progress-bar" [style.width.%]="percentDone(item)"></div>
+                </div>
+              </div>
+            } @else if (item.currentFolderPath && active(item)) {
+              <div>Reading {{ item.currentFolderPath }}</div>
+            }
+            @if (item.lastErrors?.length) {
+              <details>
+                <summary>{{ problemsLabel(item) }}</summary>
+                <ul class="mb-0">
+                  @for (problem of item.lastErrors; track $index) {
+                    <li>{{ problem }}</li>
+                  }
+                </ul>
+              </details>
+            }
             @if (!active(item)) {
-              <button type="button" class="btn btn-sm btn-primary" [disabled]="busy || item.folders.length === 0 || !passwordReady(item)" (click)="startImport(item)">
-                <fa-icon [icon]="faPlay"/> {{ item.totals.copied > 0 || item.status === InboxImportStatus.COMPLETED ? "Copy anything new" : "Start copying" }}
-              </button>
-              <button type="button" class="btn btn-sm btn-secondary" [disabled]="busy || !passwordReady(item)" (click)="rehearse(item)">
-                <fa-icon [icon]="faArrowRotateRight"/> Rehearse again
-              </button>
+              <div class="import-form">
+                <label class="import-form-label" [for]="'password-' + item.id">Old mailbox password</label>
+                <div class="import-form-field">
+                  <input [id]="'password-' + item.id" class="form-control import-input" type="password" autocomplete="new-password"
+                         [class.is-invalid]="passwordNeeded(item)" [placeholder]="passwordPlaceholder(item)"
+                         [(ngModel)]="passwords[item.id]" [name]="'password-' + item.id">
+                </div>
+                @if (item.id === selectedImport?.id) {
+                  <label class="import-form-label" [for]="'root-' + item.id">Put copied folders inside</label>
+                  <div class="import-form-field">
+                    @if (newFolderImportId === item.id) {
+                      <input class="form-control import-input" [placeholder]="newFolderPlaceholder(item)" autocomplete="off"
+                             [(ngModel)]="newFolderName" name="mailbox-import-new-folder"
+                             (keydown.enter)="createRootFolder(item); $event.preventDefault()" (keydown.escape)="cancelNewFolder()">
+                      <button type="button" class="btn btn-primary" [disabled]="busy || !newFolderName.trim()" (click)="createRootFolder(item)">
+                        <fa-icon [icon]="faPlus"/> Create
+                      </button>
+                      <button type="button" class="btn btn-secondary" (click)="cancelNewFolder()">
+                        <fa-icon [icon]="faXmark"/> Cancel
+                      </button>
+                    } @else {
+                      <select [id]="'root-' + item.id" class="form-select import-input"
+                              [ngModel]="rootFor(item)" (ngModelChange)="chooseRoot(item, $event)" [name]="'root-' + item.id">
+                        <option value="">Top level of the mail</option>
+                        @for (row of rootFolderRows(item); track row.folder.id) {
+                          <option [value]="row.folder.id">{{ rootFolderLabel(row) }}</option>
+                        }
+                      </select>
+                      <button type="button" class="btn btn-secondary" (click)="startNewFolder(item)">
+                        <fa-icon [icon]="faPlus"/> New folder
+                      </button>
+                    }
+                  </div>
+                  <span class="import-form-label">Folders to copy</span>
+                  <div class="import-form-field"><strong>{{ selectionLabel(item) }}</strong></div>
+                  <label class="import-form-label" [for]="'rehearse-' + item.id">Rehearse only</label>
+                  <div class="import-form-field form-check mb-0">
+                    <input [id]="'rehearse-' + item.id" class="form-check-input" type="checkbox"
+                           [(ngModel)]="rehearseOnly[item.id]" [name]="'rehearse-' + item.id">
+                    <label class="form-check-label" [for]="'rehearse-' + item.id">Count what would be copied, copy nothing</label>
+                  </div>
+                }
+              </div>
             }
-            @if (item.status === InboxImportStatus.RUNNING) {
-              <button type="button" class="btn btn-sm btn-secondary" [disabled]="busy" (click)="stopImport(item)">
-                <fa-icon [icon]="faStop"/> Stop
-              </button>
-            }
-            @if (!active(item) && item.totals.copied > 0) {
-              @if (confirmingRemoveId === item.id) {
-                <span class="small">Remove the {{ item.totals.copied }} messages this import copied?</span>
-                <button type="button" class="btn btn-sm btn-danger" [disabled]="busy" (click)="removeImport(item)">
-                  <fa-icon [icon]="faTrash"/> Remove them
-                </button>
-                <button type="button" class="btn btn-sm btn-secondary" (click)="confirmingRemoveId = null">
-                  <fa-icon [icon]="faXmark"/> Cancel
-                </button>
-              } @else {
-                <button type="button" class="btn btn-sm btn-secondary" [disabled]="busy" (click)="confirmingRemoveId = item.id">
-                  <fa-icon [icon]="faTrash"/> Remove what this import copied
-                </button>
+            <div class="import-actions">
+              <div class="import-actions-group">
+                @if (item.status === InboxImportStatus.RUNNING || item.status === InboxImportStatus.REHEARSING) {
+                  <button type="button" class="btn btn-primary" [disabled]="busy" (click)="stopImport(item)">
+                    <fa-icon [icon]="faStop"/> Stop
+                  </button>
+                } @else if (!active(item)) {
+                  @if (item.id === selectedImport?.id) {
+                    <button type="button" class="btn btn-primary" [disabled]="busy || selectedFolders(item).length === 0 || !passwordReady(item)" (click)="go(item)">
+                      <fa-icon [icon]="faPlay"/> Start
+                    </button>
+                  } @else if (item.folders.length > 0) {
+                    <button type="button" class="btn btn-primary" (click)="selectedImportId = item.id">
+                      <fa-icon [icon]="faFolder"/> Show its folders
+                    </button>
+                  } @else {
+                    <button type="button" class="btn btn-primary" [disabled]="busy || !passwordReady(item)" (click)="rehearse(item)">
+                      <fa-icon [icon]="faPlay"/> Rehearse
+                    </button>
+                  }
+                }
+              </div>
+              @if (!active(item)) {
+                <div class="import-actions-group">
+                  @if (item.totals.copied > 0 && confirmingRemoveId === item.id) {
+                    <span>Remove the {{ item.totals.copied }} copied messages?</span>
+                    <button type="button" class="btn btn-danger" [disabled]="busy" (click)="removeImport(item)">
+                      <fa-icon [icon]="faTrash"/> Remove them
+                    </button>
+                    <button type="button" class="btn btn-secondary" (click)="confirmingRemoveId = null">
+                      <fa-icon [icon]="faXmark"/> Cancel
+                    </button>
+                  } @else if (item.totals.copied > 0) {
+                    <button type="button" class="btn btn-secondary" [disabled]="busy" (click)="confirmingRemoveId = item.id">
+                      <fa-icon [icon]="faTrash"/> Remove copied mail
+                    </button>
+                  } @else {
+                    <button type="button" class="btn btn-secondary" [disabled]="busy" (click)="removeImport(item)">
+                      <fa-icon [icon]="faTrash"/> Remove this import
+                    </button>
+                  }
+                </div>
               }
-            }
-            <a class="btn btn-sm btn-secondary" [routerLink]="['/' + AdminPath.INBOX]">
-              <fa-icon [icon]="faInbox"/> Open mail
-            </a>
+            </div>
           </div>
+        </app-thumbnail-heading-frame>
+      }
+      @if (selectedImport; as item) {
+        <app-thumbnail-heading-frame [heading]="'Folders in ' + item.source.username">
+          <app-sortable-table class="import-folders" [columns]="folderColumns" [rows]="item.folders" [defaultSortKey]="folderSortKey"
+            [defaultSortDirection]="folderSortDirection" emptyMessage="No folders found in the old mailbox" [trackBy]="trackFolder"
+            (sortChange)="folderSortChanged($event)">
+            <ng-template appSortableTableHeaderCell="path">
+              <label class="import-folder-name" (click)="$event.stopPropagation()">
+                <input type="checkbox" class="form-check-input me-2" [disabled]="active(item)" aria-label="Tick every folder"
+                       [checked]="allTicked(item)" [indeterminate]="!allTicked(item) && selectedFolders(item).length > 0"
+                       (change)="selectAll(item, $any($event.target).checked)">Old folder
+              </label>
+            </ng-template>
+            <ng-template appSortableTableCell="path" let-folder>
+              <label class="import-folder-name" [class.text-muted]="skipped(item, folder)" [style.--folder-depth]="folderDepth(folder)">
+                <input type="checkbox" class="form-check-input me-2" [disabled]="active(item)" [checked]="folderTicked(item, folder)" [indeterminate]="folderPartlyTicked(item, folder)"
+                       (change)="toggleFolder(item, folder, $any($event.target).checked)">
+                <fa-icon [icon]="folder.path.toUpperCase() === 'INBOX' ? faInbox : faFolder" class="me-1"/>{{ folderName(folder) }}
+              </label>
+            </ng-template>
+            <ng-template appSortableTableCell="action" let-folder>
+              @if (folder.noSelect) {
+                <span class="small text-muted">Holds folders only</span>
+              } @else if (skipped(item, folder)) {
+                <span class="small text-muted">Not copied</span>
+              } @else {
+                <select class="form-select form-select-sm" [disabled]="active(item)"
+                        [ngModel]="actionFor(item, folder)" (ngModelChange)="chooseAction(item, folder, $event)" [name]="'action-' + item.id + folder.path">
+                  @for (action of actions; track action) {
+                    <option [ngValue]="action">{{ actionLabel(action) }}</option>
+                  }
+                </select>
+                @if (actionFor(item, folder) === InboxImportFolderAction.FOLDER) {
+                  <div class="small text-muted">{{ destinationLabel(item, folder) }}</div>
+                }
+              }
+            </ng-template>
+            <ng-template appSortableTableCell="copied" let-folder>
+              {{ folder.copied || "" }}
+              @if (folder.failed) {
+                <span class="text-danger"> · {{ folder.failed }} failed</span>
+              }
+            </ng-template>
+          </app-sortable-table>
         </app-thumbnail-heading-frame>
       }
     </app-page>`,
@@ -262,7 +343,25 @@ const SIGN_IN_ADVICE: Partial<Record<InboxImportSignIn, string>> = {
     app-thumbnail-heading-frame
       display: block
       margin-bottom: 1rem
+    .import-body
+      display: flex
+      flex-direction: column
+      gap: 0.75rem
+    .import-controls
+      display: flex
+      flex-wrap: wrap
+      align-items: center
+      gap: 0.5rem
+    .import-progress
+      height: 1.5rem
     .import-status
+      display: inline-flex
+      align-items: center
+      gap: 0.5rem
+      padding: 0.45rem 0.85rem
+      border-radius: 0.375rem
+      font-size: 0.95rem
+      line-height: 1.2
       background-color: var(--ramblers-colour-mintcake)
       color: var(--ramblers-colour-black)
       font-weight: 600
@@ -271,8 +370,46 @@ const SIGN_IN_ADVICE: Partial<Record<InboxImportSignIn, string>> = {
     .import-status-attention
       background-color: var(--ramblers-colour-sunset)
       color: white
+    .import-header
+      display: flex
+      flex-wrap: wrap
+      align-items: center
+      gap: 0.75rem
+    .import-form
+      display: grid
+      grid-template-columns: 14rem minmax(0, 1fr)
+      align-items: center
+      gap: 0.75rem 1rem
+      @media (max-width: 767px)
+        grid-template-columns: minmax(0, 1fr)
+    .import-form-label
+      margin-bottom: 0
+      font-weight: 600
+    .import-form-field
+      display: flex
+      flex-wrap: wrap
+      align-items: center
+      gap: 0.5rem
+    .import-input
+      width: 22rem
+      max-width: 100%
+    .import-actions
+      display: flex
+      flex-wrap: wrap
+      justify-content: space-between
+      gap: 0.5rem
+      padding-top: 0.75rem
+      border-top: 1px solid var(--ramblers-colour-grey, #e5e5e5)
+    .import-actions-group
+      display: flex
+      flex-wrap: wrap
+      align-items: center
+      gap: 0.5rem
     .import-folder-name
-      display: inline-block
+      display: inline-flex
+      align-items: center
+      margin-bottom: 0
+      cursor: pointer
       padding-left: calc(var(--folder-depth, 0) * 1.1rem)
       white-space: nowrap
     .import-folders select
@@ -287,12 +424,12 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private subscriptions: Subscription[] = [];
-  protected readonly faArrowRotateRight = faArrowRotateRight;
   protected readonly faCircleExclamation = faCircleExclamation;
   protected readonly faClipboardCheck = faClipboardCheck;
   protected readonly faFolder = faFolder;
   protected readonly faInbox = faInbox;
   protected readonly faPlay = faPlay;
+  protected readonly faPlus = faPlus;
   protected readonly faSpinner = faSpinner;
   protected readonly faStop = faStop;
   protected readonly faTrash = faTrash;
@@ -300,7 +437,8 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
   protected readonly AdminPath = AdminPath;
   protected readonly InboxImportStatus = InboxImportStatus;
   protected readonly InboxImportFolderAction = InboxImportFolderAction;
-  protected readonly actions = [InboxImportFolderAction.INBOX, InboxImportFolderAction.SENT, InboxImportFolderAction.DRAFTS, InboxImportFolderAction.FOLDER, InboxImportFolderAction.SKIP];
+  protected readonly actions = [InboxImportFolderAction.INBOX, InboxImportFolderAction.SENT, InboxImportFolderAction.DRAFTS, InboxImportFolderAction.FOLDER];
+  public showNewImport = false;
   public aliases: InboxAliasConfigView[] = [];
   public imports: InboxImport[] = [];
   public roleType: string | null = null;
@@ -313,8 +451,14 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
   public username = "";
   public password = "";
   public passwords: Record<string, string> = {};
+  public destinationFolderIds: Record<string, string> = {};
+  public mailFolders: InboxUserFolderView[] = [];
+  public newFolderImportId: string | null = null;
+  public newFolderName = "";
+  public rehearseOnly: Record<string, boolean> = {};
   public chosenActions: Record<string, Record<string, InboxImportFolderAction>> = {};
   public confirmingRemoveId: string | null = null;
+  public selectedImportId: string | null = null;
   public busy = false;
   public error: string | null = null;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -340,6 +484,7 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
     try {
       this.aliases = (await this.inboxService.listAliases()).filter(alias => !!alias.roleEmail);
       this.roleType = this.aliases[0]?.roleType ?? null;
+      this.mailFolders = (await this.inboxService.listFolders()).folders;
       await this.refresh();
     } catch (error) {
       this.error = (error as Error).message;
@@ -398,8 +543,23 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
     return alias ? aliasMailboxHeading(alias) : roleType;
   }
 
+  get selectedImport(): InboxImport | null {
+    const withFolders = this.imports.filter(item => item.folders.length > 0);
+    return withFolders.find(item => item.id === this.selectedImportId) ?? withFolders[0] ?? null;
+  }
+
+  statusIcon(item: InboxImport): IconDefinition {
+    if (this.active(item)) {
+      return faSpinner;
+    } else if (item.status === InboxImportStatus.FAILED) {
+      return faCircleExclamation;
+    } else {
+      return faClipboardCheck;
+    }
+  }
+
   statusLabel(item: InboxImport): string {
-    return STATUS_LABELS[item.status] ?? item.status;
+    return item.status === InboxImportStatus.REHEARSED && item.totals.copied > 0 ? "Rehearsed" : STATUS_LABELS[item.status] ?? item.status;
   }
 
   actionLabel(action: InboxImportFolderAction): string {
@@ -411,7 +571,21 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
   }
 
   passwordReady(item: InboxImport): boolean {
-    return !!item.hasPassword || !!this.passwords[item.id];
+    return !this.passwordNeeded(item) || !!this.passwords[item.id];
+  }
+
+  passwordNeeded(item: InboxImport): boolean {
+    return !item.hasPassword || item.status === InboxImportStatus.FAILED;
+  }
+
+  passwordPlaceholder(item: InboxImport): string {
+    if (!item.hasPassword) {
+      return "Old mailbox password";
+    } else if (item.status === InboxImportStatus.FAILED) {
+      return "Enter the old mailbox password again";
+    } else {
+      return "••••••••  saved";
+    }
   }
 
   fileSize(bytes: number): string {
@@ -445,16 +619,116 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
   }
 
   chooseAction(item: InboxImport, folder: InboxImportFolderPlan, action: InboxImportFolderAction): void {
-    this.chosenActions = {...this.chosenActions, [item.id]: {...(this.chosenActions[item.id] ?? {}), [folder.path]: action}};
+    this.chooseActions(item, [folder], () => action);
+  }
+
+  toggleFolder(item: InboxImport, folder: InboxImportFolderPlan, copy: boolean): void {
+    this.chooseActions(item, this.withChildren(item, folder), candidate => copy ? this.copyActionFor(candidate) : InboxImportFolderAction.SKIP);
+  }
+
+  selectAll(item: InboxImport, copy: boolean): void {
+    this.chooseActions(item, item.folders, candidate => copy ? this.copyActionFor(candidate) : InboxImportFolderAction.SKIP);
+  }
+
+  rootFor(item: InboxImport): string {
+    return this.destinationFolderIds[item.id] ?? item.destinationFolderId ?? "";
+  }
+
+  rootFolderRows(item: InboxImport): InboxFolderTreeRow<InboxUserFolderView>[] {
+    const visible = this.mailFolders.filter(folder => inboxFolderVisibleToRoles(folder, [item.roleType]));
+    return inboxFolderTreeRows(visible, new Set(visible.map(folder => folder.id)));
+  }
+
+  rootFolderLabel(row: InboxFolderTreeRow<InboxUserFolderView>): string {
+    return "\u00a0\u00a0\u00a0".repeat(row.depth) + row.folder.name;
+  }
+
+  startNewFolder(item: InboxImport): void {
+    this.newFolderImportId = item.id;
+    this.newFolderName = "";
+  }
+
+  cancelNewFolder(): void {
+    this.newFolderImportId = null;
+    this.newFolderName = "";
+  }
+
+  newFolderPlaceholder(item: InboxImport): string {
+    const parent = this.rootSegments(item);
+    return parent.length > 0 ? `New folder inside ${parent.join("/")}` : "New folder at the top level";
+  }
+
+  async createRootFolder(item: InboxImport): Promise<void> {
+    const name = this.newFolderName.trim();
+    if (name) {
+      await this.perform(async () => {
+        const created = await this.inboxService.createFolder(name, this.rootFor(item) || null);
+        this.mailFolders = (await this.inboxService.listFolders()).folders;
+        this.chooseRoot(item, created.id);
+        this.cancelNewFolder();
+      });
+    }
+  }
+
+  private rootSegments(item: InboxImport): string[] {
+    const root = this.mailFolders.find(folder => folder.id === this.rootFor(item));
+    return root ? inboxFolderPathNames(root, this.mailFolders) : [];
+  }
+
+  chooseRoot(item: InboxImport, root: string): void {
+    this.destinationFolderIds = {...this.destinationFolderIds, [item.id]: root};
+  }
+
+  destinationLabel(item: InboxImport, folder: InboxImportFolderPlan): string {
+    return [...this.rootSegments(item), ...inboxFolderPathSegments(folder.destinationPath || folder.path)].join("/");
+  }
+
+  folderTicked(item: InboxImport, folder: InboxImportFolderPlan): boolean {
+    return this.withChildren(item, folder).some(candidate => !this.skipped(item, candidate));
+  }
+
+  folderPartlyTicked(item: InboxImport, folder: InboxImportFolderPlan): boolean {
+    const family = this.withChildren(item, folder);
+    const ticked = family.filter(candidate => !this.skipped(item, candidate)).length;
+    return ticked > 0 && ticked < family.length;
+  }
+
+  allTicked(item: InboxImport): boolean {
+    return item.folders.every(folder => folder.noSelect || !this.skipped(item, folder));
+  }
+
+  private withChildren(item: InboxImport, folder: InboxImportFolderPlan): InboxImportFolderPlan[] {
+    const delimiter = folder.delimiter || "/";
+    return item.folders.filter(candidate => candidate.path === folder.path || candidate.path.startsWith(folder.path + delimiter));
+  }
+
+  selectedFolders(item: InboxImport): InboxImportFolderPlan[] {
+    return item.folders.filter(folder => !folder.noSelect && !this.skipped(item, folder));
+  }
+
+  selectionLabel(item: InboxImport): string {
+    const selected = this.selectedFolders(item);
+    const remaining = selected.reduce((sum, folder) => sum + Math.max(0, folder.messageCount - folder.alreadyInNgx - folder.copied), 0);
+    const folderCount = selected.length === item.folders.filter(folder => !folder.noSelect).length
+      ? "all folders"
+      : this.stringUtils.pluraliseWithCount(selected.length, "folder");
+    return `${folderCount} ticked, ${remaining.toLocaleString()} messages left to copy`;
+  }
+
+  private copyActionFor(folder: InboxImportFolderPlan): InboxImportFolderAction {
+    return folder.action === InboxImportFolderAction.SKIP ? InboxImportFolderAction.FOLDER : folder.action;
+  }
+
+  private chooseActions(item: InboxImport, folders: InboxImportFolderPlan[], actionFor: (folder: InboxImportFolderPlan) => InboxImportFolderAction): void {
+    const changes = Object.fromEntries(folders.map(folder => [folder.path, actionFor(folder)]));
+    this.chosenActions = {...this.chosenActions, [item.id]: {...(this.chosenActions[item.id] ?? {}), ...changes}};
   }
 
   summaryLine(item: InboxImport): string {
     const totals = item.totals;
     const parts = [
       `${totals.messages} messages in ${item.folders.length} folders`,
-      totals.alreadyInNgx ? `${totals.alreadyInNgx} already here` : null,
       totals.sizeBytes ? `${humanFileSize(totals.sizeBytes)} to copy` : null,
-      totals.copied ? `${totals.copied} copied` : null,
       totals.failed ? `${totals.failed} failed` : null,
       item.rehearsedAt ? `rehearsed ${this.dateUtils.displayDateAndTime(item.rehearsedAt)}` : null
     ];
@@ -467,8 +741,17 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
 
   percentDone(item: InboxImport): number {
     const target = Math.max(1, item.totals.toCopy);
-    const done = item.totals.copied + item.totals.skipped + item.totals.failed;
-    return Math.min(100, Math.round((done / target) * 100));
+    return Math.min(100, Math.round((this.processed(item) / target) * 100));
+  }
+
+  progressLabel(item: InboxImport): string {
+    return `${this.processed(item).toLocaleString()} of ${item.totals.toCopy.toLocaleString()} copied (${this.percentDone(item)}%)`;
+  }
+
+  private processed(item: InboxImport): number {
+    return item.folders
+      .filter(folder => folder.action !== InboxImportFolderAction.SKIP && !folder.noSelect)
+      .reduce((sum, folder) => sum + folder.copied + folder.skipped + folder.failed, 0);
   }
 
   async createImport(): Promise<void> {
@@ -487,16 +770,29 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
 
   async rehearse(item: InboxImport): Promise<void> {
     await this.perform(async () => {
-      await this.inboxService.rehearseImport(item.id, this.passwords[item.id] || null);
+      await this.inboxService.rehearseImport(item.id, this.passwords[item.id] || null, this.chosenChanges(item));
       this.passwords = {...this.passwords, [item.id]: ""};
     });
   }
 
+  private chosenChanges(item: InboxImport): InboxImportFolderActionChange[] {
+    const chosen = this.chosenActions[item.id] ?? {};
+    return keys(chosen).map(path => ({path, action: chosen[path]}));
+  }
+
+  async go(item: InboxImport): Promise<void> {
+    if (this.rehearseOnly[item.id]) {
+      await this.rehearse(item);
+    } else {
+      await this.startImport(item);
+    }
+  }
+
   async startImport(item: InboxImport): Promise<void> {
     await this.perform(async () => {
-      const chosen = this.chosenActions[item.id] ?? {};
       await this.inboxService.startImport(item.id, {
-        folders: keys(chosen).map(path => ({path, action: chosen[path]})),
+        folders: this.chosenChanges(item),
+        destinationFolderId: this.rootFor(item) || null,
         password: this.passwords[item.id] || null
       });
       this.passwords = {...this.passwords, [item.id]: ""};
@@ -527,9 +823,12 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
 
   private async refresh(): Promise<void> {
     this.clearPoll();
-    this.imports = await this.inboxService.listImports();
-    if (!this.destroyed && this.imports.some(item => this.active(item))) {
-      this.pollTimer = setTimeout(() => this.refresh().catch(error => this.logger.warn("mailbox import refresh failed", error)), POLL_INTERVAL_MS);
+    try {
+      this.imports = sortBy(await this.inboxService.listImports(), item => item.folders.length > 0 ? 1 : 0);
+    } finally {
+      if (!this.destroyed && this.imports.some(item => this.active(item))) {
+        this.pollTimer = setTimeout(() => this.refresh().catch(error => this.logger.warn("mailbox import refresh failed", error)), POLL_INTERVAL_MS);
+      }
     }
   }
 

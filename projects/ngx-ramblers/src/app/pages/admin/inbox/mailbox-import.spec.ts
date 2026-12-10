@@ -42,7 +42,13 @@ describe("mailbox import page", () => {
   });
 
   it("counts copied, already present and failed messages towards progress", () => {
-    expect(page().percentDone(anImport())).toEqual(25);
+    expect(page().percentDone(anImport({folders: [{...folder("Archive/2019"), copied: 40, skipped: 8, failed: 2}]}))).toEqual(25);
+  });
+
+  it("leaves folders that are not being copied out of the progress", () => {
+    const earlier = {...folder("Sent Items"), action: InboxImportFolderAction.SKIP, copied: 190};
+    const ticked = {...folder("Archive/2019"), copied: 50};
+    expect(page().progressLabel(anImport({folders: [earlier, ticked]}))).toEqual("50 of 200 copied (25%)");
   });
 
   it("uses a chosen folder action over the rehearsed one", () => {

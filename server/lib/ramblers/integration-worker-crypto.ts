@@ -98,12 +98,13 @@ export function verifySignedJsonRequest(
   }
 }
 
-export function signedJsonPost(url: string, secret: string, payload: object | string): Promise<Response> {
+export function signedJsonPost(url: string, secret: string, payload: object | string, signal?: AbortSignal): Promise<Response> {
   const body = isString(payload) ? payload : JSON.stringify(payload);
   return fetch(url, {
     method: "POST",
     headers: signedJsonHeaders(body, secret),
-    body
+    body,
+    signal
   });
 }
 

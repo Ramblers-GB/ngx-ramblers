@@ -22,6 +22,7 @@ import { integrationWorkerSocialPublishRoutes } from "./integration-worker-socia
 import { integrationWorkerAiRoutes } from "./integration-worker-ai-routes";
 import { documentConversionWorkerRoutes } from "../document-conversion/document-conversion-worker-routes";
 import { integrationWorkerBackupsRoutes } from "./integration-worker-backups-routes";
+import { integrationWorkerInboxImportRoutes } from "./integration-worker-inbox-import-routes";
 
 install();
 
@@ -64,7 +65,8 @@ app.get("/", (req, res) => {
       socialPublishJob: { method: "POST", path: "/api/integration-worker/social-publish/jobs" },
       htmlFetch: { method: "POST", path: "/api/integration-worker/browser/html-fetch" },
       flickrUserAlbums: { method: "POST", path: "/api/integration-worker/browser/flickr-user-albums" },
-      documentConversion: { method: "POST", path: "/api/integration-worker/document-conversion/convert" }
+      documentConversion: { method: "POST", path: "/api/integration-worker/document-conversion/convert" },
+      inboxImportPage: { method: "POST", path: "/api/integration-worker/inbox-import/page" }
     },
     documentation: "https://www.ngx-ramblers.org.uk/how-to/technical-articles/2026-04-12-secrets-deployment-and-cloudflare-config"
   });
@@ -80,6 +82,7 @@ app.use("/api/integration-worker/social-publish", integrationWorkerSocialPublish
 app.use("/api/integration-worker/ai", integrationWorkerAiRoutes);
 app.use("/api/integration-worker/document-conversion", documentConversionWorkerRoutes);
 app.use("/api/integration-worker/backups", integrationWorkerBackupsRoutes);
+app.use("/api/integration-worker/inbox-import", integrationWorkerInboxImportRoutes);
 
 if (app.get("env") === "dev") {
   app.use(errorHandler());

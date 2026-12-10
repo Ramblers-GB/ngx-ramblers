@@ -1,5 +1,5 @@
 import { HttpClient } from "@angular/common/http";
-import { InboxImport, InboxImportHostDetection, InboxImportRequest, InboxImportsResponse, InboxImportStartRequest } from "../../models/inbox-import.model";
+import { InboxImport, InboxImportFolderActionChange, InboxImportHostDetection, InboxImportRequest, InboxImportsResponse, InboxImportStartRequest } from "../../models/inbox-import.model";
 import { inject, Injectable } from "@angular/core";
 import { NgxLoggerLevel } from "ngx-logger";
 import { ApiResponse } from "../../models/api-response.model";
@@ -82,8 +82,8 @@ export class InboxService {
     return response.response as InboxImport;
   }
 
-  async rehearseImport(id: string, password: string | null): Promise<InboxImport> {
-    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/imports/${encodeURIComponent(id)}/rehearse`, {password}));
+  async rehearseImport(id: string, password: string | null, folders: InboxImportFolderActionChange[] = []): Promise<InboxImport> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/imports/${encodeURIComponent(id)}/rehearse`, {password, folders}));
     return response.response as InboxImport;
   }
 
@@ -252,6 +252,11 @@ export class InboxService {
 
   async renameFolder(folderId: string, name: string): Promise<InboxUserFolderView> {
     const response = await this.commonDataService.responseFrom(this.logger, this.http.put<ApiResponse>(`${this.BASE_URL}/folders/${encodeURIComponent(folderId)}`, {name}));
+    return response.response as InboxUserFolderView;
+  }
+
+  async moveFolder(folderId: string, parentId: string | null): Promise<InboxUserFolderView> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.put<ApiResponse>(`${this.BASE_URL}/folders/${encodeURIComponent(folderId)}/parent`, {parentId}));
     return response.response as InboxUserFolderView;
   }
 

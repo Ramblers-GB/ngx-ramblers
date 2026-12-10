@@ -1,9 +1,9 @@
 import expect from "expect";
 import { describe, it } from "mocha";
 import { defaultFolderAction, destinationPath, folderAfterMessage, folderPlan, foldersWithActions, importTotals, threadSummaryFromMessages } from "./inbox-import-plan";
-import { InboxImportFolderAction, InboxImportFolderPlan, InboxImportOutcome, InboxImportSourceFolder, InboxImportSpecialUse } from "../../../projects/ngx-ramblers/src/app/models/inbox-import.model";
+import { INBOX_IMPORT_MAX_MESSAGE_BYTES, InboxImportFolderAction, InboxImportFolderPlan, InboxImportPageQuery, InboxImportOutcome, InboxImportSourceFolder, InboxImportSpecialUse } from "../../../projects/ngx-ramblers/src/app/models/inbox-import.model";
 import { InboxMessageDirection } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
-import { friendlyImportError, messageIdFromSource, sourceWithMessageId } from "./inbox-import-runner";
+import { friendlyImportError, messageIdFromSource, pageUids, sourceWithMessageId, uidsForPage } from "./inbox-import-page";
 
 function bytes(text: string): Uint8Array {
   return Uint8Array.from(Buffer.from(text));
@@ -80,6 +80,29 @@ describe("mailbox import messages", () => {
     expect(friendlyImportError({authenticationFailed: true})).toEqual("The old mailbox did not accept that username or password");
     expect(friendlyImportError({code: "ENOTFOUND"})).toContain("could not be found");
     expect(friendlyImportError({code: "ETIMEDOUT"})).toContain("did not answer");
+  });
+});
+
+describe("mailbox import pages", () => {
+  function query(overrides: Partial<InboxImportPageQuery> = {}): InboxImportPageQuery {
+    return {folderPath: "INBOX", afterUid: 10, retryUids: [], maxMessages: 3, maxSourceBytes: 1000, ...overrides};
+  }
+
+  it("retries earlier failures first, then carries on after the last message copied", () => {
+    expect(pageUids(query({retryUids: [4, 12]}), [9, 11, 13, 12])).toEqual([4, 11, 12, 13]);
+  });
+
+  it("stops a page at the message limit", () => {
+    expect(uidsForPage([1, 2, 3, 4, 5], new Map([[1, 10], [2, 10], [3, 10], [4, 10], [5, 10]]), query())).toEqual([1, 2, 3]);
+  });
+
+  it("stops a page once the messages add up to the size limit, always taking at least one", () => {
+    expect(uidsForPage([1, 2, 3], new Map([[1, 600], [2, 600], [3, 10]]), query())).toEqual([1, 2]);
+    expect(uidsForPage([1, 2], new Map([[1, 5000], [2, 10]]), query())).toEqual([1]);
+  });
+
+  it("counts an oversized message at the per-message cap so it does not hold up the page", () => {
+    expect(uidsForPage([1, 2], new Map([[1, INBOX_IMPORT_MAX_MESSAGE_BYTES * 2], [2, 10]]), query({maxSourceBytes: INBOX_IMPORT_MAX_MESSAGE_BYTES * 3}))).toEqual([1, 2]);
   });
 });
 

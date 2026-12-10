@@ -288,10 +288,10 @@ export async function putBufferDirect(
   rootFolder: string,
   fileName: string,
   body: Buffer,
-  contentType?: string
+  contentType?: string,
+  target?: S3ClientAndBucket
 ): Promise<AwsInfo | AwsUploadErrorResponse> {
-  const config = s3Config();
-  const bucket = config.bucket;
+  const { client, bucket } = s3Target(target);
   const objectKey = `${rootFolder}/${path.basename(fileName)}`;
   const params = {
     Bucket: bucket,
@@ -302,7 +302,7 @@ export async function putBufferDirect(
   debugLog(`Saving buffer to ${bucket}/${objectKey}, size: ${body.length} bytes`);
   try {
     const upload = new Upload({
-      client: s3(),
+      client,
       params,
       partSize: 5 * 1024 * 1024,
       queueSize: 4,

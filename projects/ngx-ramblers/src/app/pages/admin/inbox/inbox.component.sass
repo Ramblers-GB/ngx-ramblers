@@ -784,3 +784,38 @@
   padding: 0
   text-align: center
   z-index: 1
+
+.inbox-nav-folder-move-actions
+  display: flex
+  align-items: center
+  gap: 0.25rem
+
+@media (hover: hover)
+  .inbox-nav-folder-row .inbox-nav-folder-delete
+    opacity: 0
+  .inbox-nav-folder-row:hover .inbox-nav-folder-delete,
+  .inbox-nav-folder-row:focus-within .inbox-nav-folder-delete,
+  .inbox-nav-folder-row.active .inbox-nav-folder-delete
+    opacity: 1
+
+.inbox-nav-new-folder-trigger
+  color: $ramblers-colour-granite
+  font-size: 0.85rem
+
+.inbox-subfolder-list
+  display: flex
+  flex-direction: column
+  align-items: flex-start
+  gap: 0.25rem
+
+.inbox-subfolder-link
+  display: inline-flex
+  align-items: center
+  border: none
+  background: transparent
+  padding: 0.35rem 0.5rem
+  border-radius: 0.375rem
+  color: $ramblers-colour-black
+
+.inbox-subfolder-link:hover
+  background-color: rgba($ramblers-colour-mintcake, 0.28)

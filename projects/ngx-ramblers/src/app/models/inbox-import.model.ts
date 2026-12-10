@@ -1,5 +1,5 @@
 import { Identifiable } from "./api-response.model";
-import { InboxMessageDirection } from "./inbox.model";
+import { InboxAddress, InboxAttachment, InboxMessageDirection } from "./inbox.model";
 
 export enum InboxImportStatus {
   REHEARSING = "rehearsing",
@@ -86,6 +86,7 @@ export interface InboxImport extends Identifiable {
   passwordEncrypted?: string | null;
   status: InboxImportStatus;
   folders: InboxImportFolderPlan[];
+  destinationFolderId?: string | null;
   totals: InboxImportTotals;
   currentFolderPath: string | null;
   createdAt: number;
@@ -115,6 +116,7 @@ export interface InboxImportFolderActionChange {
 
 export interface InboxImportStartRequest {
   folders: InboxImportFolderActionChange[];
+  destinationFolderId?: string | null;
   password?: string | null;
 }
 
@@ -192,11 +194,57 @@ export interface InboxImportSourceSummary {
   sizeBytes: number;
 }
 
-export interface InboxImportSourceMessage {
-  uid: number;
-  source: Uint8Array | null;
-  flags: string[];
+export interface ParsedMailMessage {
+  messageId: string | null;
+  inReplyTo: string | null;
+  references: string[];
+  from: InboxAddress | null;
+  to: InboxAddress[];
+  cc: InboxAddress[];
+  bcc: InboxAddress[];
+  subject: string | null;
+  html: string | null;
+  text: string | null;
+  date: number | null;
+  attachmentCount: number;
 }
+
+export interface InboxImportPageQuery {
+  folderPath: string;
+  afterUid: number;
+  retryUids: number[];
+  maxMessages: number;
+  maxSourceBytes: number;
+}
+
+export interface InboxImportPageMessage {
+  uid: number;
+  flags: string[];
+  message: ParsedMailMessage | null;
+  attachments: InboxAttachment[];
+  error: string | null;
+}
+
+export interface InboxImportPage {
+  messages: InboxImportPageMessage[];
+  complete: boolean;
+}
+
+export interface InboxImportConnection {
+  source: InboxImportSource;
+  password: string;
+}
+
+export interface InboxImportPageWorkerRequest {
+  encryptedConnection: string;
+  encryptedAwsCredentials: string;
+  awsConfig: {bucket: string; region: string};
+  query: InboxImportPageQuery;
+}
+
+export const INBOX_IMPORT_PAGE_MAX_MESSAGES = 20;
+export const INBOX_IMPORT_PAGE_MAX_SOURCE_BYTES = 30 * 1024 * 1024;
+export const INBOX_IMPORT_MAX_MESSAGE_BYTES = 60 * 1024 * 1024;
 
 export interface ImportedThreadSummary {
   messageIds: string[];

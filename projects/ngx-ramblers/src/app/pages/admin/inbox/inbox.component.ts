@@ -12,10 +12,10 @@ import { Subscription } from "rxjs";
 import { CommonModule, DatePipe } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faArrowDownWideShort, faArrowLeft, faArrowUpWideShort, faBan, faBars, faBell, faBellSlash, faChevronDown, faChevronLeft, faChevronRight, faCircleCheck, faCircleExclamation, faCompress, faEnvelope, faEnvelopeOpen, faExpand, faFileImport, faFilter, faFolder, faGripLines, faIdBadge, faInbox, faLayerGroup, faListCheck, faPaperPlane, faPenToSquare, faFileLines, faPlus, faReply, faReplyAll, faRotateRight, faSearch, faShare, faSliders, faSpinner, faTableColumns, faTableList, faTrash, faTriangleExclamation, faUndo, faUser, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faArrowDownWideShort, faArrowLeft, faArrowUpWideShort, faBan, faBars, faBell, faBellSlash, faChevronDown, faChevronLeft, faChevronRight, faCircleCheck, faCircleExclamation, faCompress, faEnvelope, faEnvelopeOpen, faExpand, faFileImport, faFilter, faFolder, faGripLines, faIdBadge, faInbox, faLayerGroup, faListCheck, faPaperPlane, faPenToSquare, faFileLines, faPlus, faReply, faReplyAll, faRotateRight, faSearch, faShare, faSliders, faSpinner, faTableColumns, faTableList, faTrash, faTriangleExclamation, faUndo, faUpDownLeftRight, faUser, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { AdminSettingsPath, AdminPath } from "../../../models/admin-route-paths.model";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
-import { isArray, isString, isUndefined, uniqBy, values } from "es-toolkit/compat";
+import { isArray, isString, isUndefined, sortBy, uniqBy, values } from "es-toolkit/compat";
 import { SectionToggle } from "../../../shared/components/section-toggle";
 import { SectionToggleTab } from "../../../models/section-toggle.model";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
@@ -91,6 +91,7 @@ import { emailDomain } from "../../../functions/strings";
 import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-config";
 
 const MAILBOX_VIEW_FOLDER_QUERY_PREFIX = "folder-";
+const FOLDER_TOP_LEVEL = "top-level";
 
 const QUERY_SPECS: QueryParamSpecs = {
   [StoredValue.DRAFT_ID]: QUERY_ID,
@@ -424,6 +425,28 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                                  (keydown.escape)="cancelRenameFolder(); $event.preventDefault()"
                                  (blur)="saveRenameFolder()">
                         </form>
+                      } @else if (folderPendingMoveId === folder.id) {
+                        <div class="inbox-nav-folder-confirm">
+                          <span class="inbox-nav-folder-confirm-copy">Move {{ folder.name }} into</span>
+                          <div class="inbox-nav-folder-move-actions">
+                            <select class="form-select form-select-sm" aria-label="Folder to move into" [disabled]="busy"
+                                    (change)="moveUserFolder(folder, $any($event.target).value)">
+                              <option value="" disabled selected>Choose a folder</option>
+                              @if (folder.parentId) {
+                                <option [value]="FOLDER_TOP_LEVEL">Top level</option>
+                              }
+                              @for (target of moveTargetRows(folder); track target.folder.id) {
+                                <option [value]="target.folder.id">{{ moveTargetLabel(target) }}</option>
+                              }
+                            </select>
+                            <button class="inbox-nav-folder-confirm-cancel" type="button" aria-label="Cancel"
+                                    tooltip="Cancel"
+                                    [placement]="inboxNavTooltipPlacement" container="body" [adaptivePosition]="false"
+                                    (click)="cancelMoveUserFolder()">
+                              <fa-icon [icon]="faXmark"/>
+                            </button>
+                          </div>
+                        </div>
                       } @else if (folderPendingDeleteId === folder.id) {
                         <div class="inbox-nav-folder-confirm">
                           <span class="inbox-nav-folder-confirm-copy">Keep mail or delete it?</span>
@@ -478,6 +501,20 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                           }
                         </button>
                         <button class="inbox-nav-folder-delete" type="button"
+                                [attr.aria-label]="'New folder inside ' + folder.name"
+                                tooltip="New folder inside"
+                                    [placement]="inboxNavTooltipPlacement" container="body" [adaptivePosition]="false"
+                                (click)="startCreateFolder(folder.id); $event.stopPropagation()">
+                          <fa-icon [icon]="faPlus"/>
+                        </button>
+                        <button class="inbox-nav-folder-delete" type="button"
+                                aria-label="Move folder"
+                                tooltip="Move folder"
+                                    [placement]="inboxNavTooltipPlacement" container="body" [adaptivePosition]="false"
+                                (click)="startMoveUserFolder(folder); $event.stopPropagation()">
+                          <fa-icon [icon]="faUpDownLeftRight"/>
+                        </button>
+                        <button class="inbox-nav-folder-delete" type="button"
                                 aria-label="Delete folder"
                                 tooltip="Delete folder"
                                     [placement]="inboxNavTooltipPlacement" container="body" [adaptivePosition]="false"
@@ -509,7 +546,7 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                     } @else {
                       <button class="inbox-nav-node inbox-nav-child inbox-nav-new-folder-trigger" type="button" [style.--folder-depth]="depth" (click)="startCreateFolder()">
                         <fa-icon [icon]="faPlus" class="inbox-nav-node-icon"/>
-                        <span class="inbox-nav-label">{{ newFolderLabel }}</span>
+                        <span class="inbox-nav-label">New folder</span>
                       </button>
                     }
                   </ng-template>
@@ -721,6 +758,24 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
           @if (viewingDrafts) {
             <app-email-composition-list [showActions]="false" [embedded]="true" [records]="drafts" [searchTerm]="conversationSearchTerm" [busy]="busy"
                                         (open)="openDraft($event)" (deleted)="loadDrafts()"/>
+          } @else if (threadListTotalCount === 0 && selectedUserFolderId) {
+            <div class="p-3">
+              @if (selectedUserFolderChildren.length > 0) {
+                <div class="text-muted mb-2">Open one of its folders:</div>
+                <div class="inbox-subfolder-list">
+                  @for (child of selectedUserFolderChildren; track child.id) {
+                    <button type="button" class="inbox-subfolder-link" (click)="openUserFolder(child)">
+                      <fa-icon [icon]="faFolder" class="me-2"/><span>{{ child.name }}</span>
+                      @if (child.unreadCount > 0) {
+                        <span class="inbox-nav-count ms-2">{{ child.unreadCount }}</span>
+                      }
+                    </button>
+                  }
+                </div>
+              } @else {
+                <div class="text-muted">This folder is empty.</div>
+              }
+            </div>
           } @else if (threadListTotalCount === 0) {
             <div class="p-3 text-muted">No conversations yet. Once an alias is connected and synced, threads will appear here.</div>
           } @else if (filteredThreads.length === 0) {
@@ -1034,6 +1089,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly faPaperPlane = faPaperPlane;
   protected readonly faFileLines = faFileLines;
   protected readonly faPenToSquare = faPenToSquare;
+  protected readonly faUpDownLeftRight = faUpDownLeftRight;
   protected readonly faReply = faReply;
   protected readonly faRotateRight = faRotateRight;
   protected readonly faEnvelope = faEnvelope;
@@ -1536,12 +1592,22 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     return current ? inTreeOrder.filter(folder => folder.id !== current) : inTreeOrder;
   }
 
+  get selectedUserFolderChildren(): InboxUserFolderView[] {
+    const parentId = this.selectedUserFolderId;
+    return sortBy(this.userFolders.filter(folder => (folder.parentId ?? null) === parentId), [folder => folder.sortIndex, folder => folder.name]);
+  }
+
+  openUserFolder(folder: InboxUserFolderView): void {
+    this.expandUserFolderAncestors(folder.id);
+    this.selectMailboxView(inboxUserFolderView(folder));
+  }
+
   get userFolderRows(): InboxFolderTreeRow[] {
     return inboxFolderTreeRows(this.userFolders, this.expandedFolderIds);
   }
 
   private get newFolderParent(): InboxUserFolderView | null {
-    return this.userFolders.find(folder => folder.id === this.selectedUserFolderId) || null;
+    return this.creatingFolder ? this.userFolders.find(folder => folder.id === this.newFolderParentId) || null : null;
   }
 
   get newFolderAnchorId(): string | null {
@@ -1562,11 +1628,6 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     const parent = this.newFolderParent;
     const parentRow = parent ? this.userFolderRows.find(row => row.folder.id === parent.id) : null;
     return parentRow ? parentRow.depth + 1 : 0;
-  }
-
-  get newFolderLabel(): string {
-    const parent = this.userFolders.find(folder => folder.id === this.selectedUserFolderId);
-    return parent ? `New folder in ${parent.name}` : "New folder";
   }
 
   userFolderPathLabel(folder: InboxUserFolderView): string {
@@ -1612,12 +1673,13 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
-  startCreateFolder(): void {
+  startCreateFolder(parentId: string | null = null): void {
     this.creatingFolder = true;
+    this.newFolderParentId = parentId;
     this.newFolderName = "";
     this.foldersNodeExpanded = true;
-    if (this.selectedUserFolderId) {
-      this.expandedFolderIds = new Set([...this.expandedFolderIds, this.selectedUserFolderId]);
+    if (parentId) {
+      this.expandedFolderIds = new Set([...this.expandedFolderIds, parentId]);
     }
   }
 
@@ -1631,7 +1693,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     if (name && !this.busy) {
       this.busy = true;
       try {
-        const parentId = this.userFolders.some(folder => folder.id === this.selectedUserFolderId) ? this.selectedUserFolderId : null;
+        const parentId = this.newFolderParent?.id ?? null;
         const created = await this.inboxService.createFolder(name, parentId);
         this.userFolders = [...this.userFolders, created];
         this.expandUserFolderAncestors(created.id);
@@ -1645,8 +1707,44 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  startMoveUserFolder(folder: InboxUserFolderView): void {
+    this.cancelRenameFolder();
+    this.clearFolderHoldTimer();
+    this.folderPendingDeleteId = null;
+    this.folderPendingMoveId = folder.id;
+  }
+
+  cancelMoveUserFolder(): void {
+    this.folderPendingMoveId = null;
+  }
+
+  moveTargetRows(folder: InboxUserFolderView): InboxFolderTreeRow[] {
+    const excluded = [folder.id, folder.parentId, ...inboxFolderDescendantIds(folder.id, this.userFolders)];
+    return inboxFolderTreeRows(this.userFolders, new Set(this.userFolders.map(item => item.id)))
+      .filter(row => !excluded.includes(row.folder.id));
+  }
+
+  moveTargetLabel(row: InboxFolderTreeRow): string {
+    return "\u00a0\u00a0".repeat(row.depth) + row.folder.name;
+  }
+
+  async moveUserFolder(folder: InboxUserFolderView, target: string): Promise<void> {
+    this.busy = true;
+    try {
+      await this.inboxService.moveFolder(folder.id, target === FOLDER_TOP_LEVEL ? null : target);
+      this.folderPendingMoveId = null;
+      await this.loadUserFolders();
+      this.expandUserFolderAncestors(folder.id);
+    } catch (error) {
+      this.notify.error({title: "Move folder", message: (error as Error).message});
+    } finally {
+      this.busy = false;
+    }
+  }
+
   startDeleteUserFolder(folder: InboxUserFolderView): void {
     this.cancelRenameFolder();
+    this.folderPendingMoveId = null;
     this.clearFolderHoldTimer();
     this.folderPendingDeleteId = folder.id;
   }
@@ -1949,6 +2047,9 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   public creatingFolder = false;
   public newFolderName = "";
   public renamingFolderId: string | null = null;
+  public folderPendingMoveId: string | null = null;
+  public newFolderParentId: string | null = null;
+  protected readonly FOLDER_TOP_LEVEL = FOLDER_TOP_LEVEL;
   public renameFolderName = "";
   public folderPendingDeleteId: string | null = null;
   public dropTargetView: string | null = null;

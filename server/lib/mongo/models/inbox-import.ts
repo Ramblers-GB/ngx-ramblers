@@ -33,6 +33,7 @@ const inboxImportSchema = new mongoose.Schema({
   passwordEncrypted: {type: String, default: null},
   status: {type: String, required: true, index: true},
   folders: {type: [inboxImportFolderSchema], default: []},
+  destinationFolderId: {type: String, default: null},
   totals: {
     messages: {type: Number, default: 0},
     toCopy: {type: Number, default: 0},

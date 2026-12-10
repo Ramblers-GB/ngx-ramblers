@@ -9,7 +9,7 @@ import { applyInboxProviderSwitchRequest, planInboxProviderSwitch } from "./inbo
 import { readPubsubPushConfig, receivePubsubPush, readPushPublicKey, subscribeInboxPush, unsubscribeInboxPush } from "./inbox-push-controllers";
 import { listInboxAliases, readJunkAccess, updateRoleNotifications, updateRoleNotificationEmail, updateAliasNotifications } from "./inbox-aliases-controllers";
 import { readInboxUnreadCounts, listInboxThreads } from "./inbox-thread-list-controllers";
-import { createInboxFolder, deleteInboxFolder, listInboxFolders, moveThreadsToUserFolder, renameInboxFolder } from "./inbox-folders-controllers";
+import { createInboxFolder, deleteInboxFolder, listInboxFolders, moveInboxFolder, moveThreadsToUserFolder, renameInboxFolder } from "./inbox-folders-controllers";
 import { createInboxImportRequest, detectInboxImportHostRequest, listInboxImports, readInboxImport, rehearseInboxImportRequest, removeInboxImportRequest, startInboxImportRequest, stopInboxImportRequest } from "./inbox-import-controllers";
 import { readInboxThread, readInboxThreadMessage, readInboxMessageViewInBrowserUrl, markThreadRead, markThreadUnread, deleteInboxThread, restoreInboxThread, moveThreadToInbox } from "./inbox-controllers";
 import { listOrphanedThreads, listThreadCountsByRole, remapOrphanedThreads, renameRoleType, restoreOrphanedThreads } from "./inbox-repair-controllers";
@@ -40,6 +40,7 @@ router.get("/unread-counts", authConfig.authenticate(), readInboxUnreadCounts);
 router.get("/folders", authConfig.authenticate(), listInboxFolders);
 router.post("/folders", authConfig.authenticate(), createInboxFolder);
 router.put("/folders/:id", authConfig.authenticate(), renameInboxFolder);
+router.put("/folders/:id/parent", authConfig.authenticate(), moveInboxFolder);
 router.delete("/folders/:id", authConfig.authenticate(), deleteInboxFolder);
 router.post("/threads/move", authConfig.authenticate(), moveThreadsToUserFolder);
 router.get("/imports", authConfig.authenticate(), listInboxImports);

@@ -1,8 +1,9 @@
 import { simpleParser } from "mailparser";
-import { isArray, omit } from "es-toolkit/compat";
+import { omit } from "es-toolkit/compat";
 import { CommitteeMember } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import {
   InboxAddress,
+  InboxAttachment,
   InboxMessage,
   InboxThread,
   InboxMessageDirection,
@@ -23,6 +24,8 @@ import { Member } from "../../../projects/ngx-ramblers/src/app/models/member.mod
 import { normaliseEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 import { committeeSenderDisplayName } from "../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 import { memberFullName } from "../../../projects/ngx-ramblers/src/app/functions/member-names";
+import { ParsedMailMessage } from "../../../projects/ngx-ramblers/src/app/models/inbox-import.model";
+import { parsedMailMessage } from "./mail-client-parsed";
 
 export async function appendMailClientRfc822(
   role: CommitteeMember,
@@ -55,14 +58,24 @@ export async function storeMailClientRfc822(
   raw: Buffer,
   options: MailClientStoreOptions
 ): Promise<MailClientStoredMessage> {
-  const flags = options.flags;
   const parsed = await simpleParser(raw, {skipImageLinks: true});
+  return storeParsedMailMessage(role, mailbox, parsedMailMessage(parsed), () => storeMailClientAttachments(parsed.attachments ?? []), options);
+}
+
+export async function storeParsedMailMessage(
+  role: CommitteeMember,
+  mailbox: MailClientMailbox,
+  parsed: ParsedMailMessage,
+  attachmentsToStore: () => Promise<InboxAttachment[]>,
+  options: MailClientStoreOptions
+): Promise<MailClientStoredMessage> {
+  const flags = options.flags;
   const now = dateTimeNow().toMillis();
-  const messageAt = mailClientMessageDate(parsed.date, now);
+  const messageAt = mailClientMessageMillis(parsed.date, now);
   const seen = appendFlagsSeen(flags);
-  const from = fromAddressForRole(firstAddress(parsed.from), role, mailbox, options.sendingMemberName);
-  const to = addressesOf(parsed.to);
-  const cc = addressesOf(parsed.cc);
+  const from = fromAddressForRole(parsed.from, role, mailbox, options.sendingMemberName);
+  const to = parsed.to;
+  const cc = parsed.cc;
   const messageId = parsed.messageId || `<imap-append-${dateTimeNow().toMillis()}@mail-client.example.invalid>`;
   const existingById = await inboxMessageModel.findOne({messageId}).lean() as InboxMessage | null;
   const existingThread = existingById?.threadId
@@ -78,21 +91,21 @@ export async function storeMailClientRfc822(
       mailboxConnectionId: alias.mailboxConnectionId ?? null,
       direction: InboxMessageDirection.OUTBOUND,
       messageId,
-      inReplyTo: headerString(parsed.inReplyTo),
-      references: referencesOf(parsed.references),
+      inReplyTo: parsed.inReplyTo,
+      references: parsed.references,
       from: {name: from.name, email: from.email},
       to,
       cc,
-      deliveryRecipients: [...to, ...cc, ...addressesOf(parsed.bcc)],
+      deliveryRecipients: [...to, ...cc, ...parsed.bcc],
       subject: parsed.subject || "(no subject)",
-      bodyHtml: parsed.html ? String(parsed.html) : null,
-      bodyText: parsed.text || null,
+      bodyHtml: parsed.html,
+      bodyText: parsed.text,
       receivedAt: mailbox.folder === InboxThreadFolder.INBOX ? messageAt : null,
       sentAt: mailbox.folder === InboxThreadFolder.DRAFTS ? now : messageAt,
       externalSource: InboxReaderProvider.MAIL_CLIENT,
       externalId: null,
       ...(options.importId ? {importId: options.importId} : {}),
-      attachments: mailbox.folder !== InboxThreadFolder.DRAFTS && existingThread?.folder !== InboxThreadFolder.DRAFTS && existing ? existing.attachments : await storeMailClientAttachments(parsed.attachments ?? [])
+      attachments: mailbox.folder !== InboxThreadFolder.DRAFTS && existingThread?.folder !== InboxThreadFolder.DRAFTS && existing ? existing.attachments : await attachmentsToStore()
     };
     const incomingEmpty = !mailClientAppendHasContent(parsed);
     if (mailbox.folder === InboxThreadFolder.DRAFTS) {
@@ -223,11 +236,11 @@ function fromAddressForRole(from: InboxAddress | null, role: CommitteeMember, ma
   }
 }
 
-function mailClientAppendHasContent(parsed: {subject?: string; html?: string | false; text?: string; attachments?: unknown[]}): boolean {
+function mailClientAppendHasContent(parsed: ParsedMailMessage): boolean {
   const subject = (parsed.subject || "").trim();
-  const html = parsed.html ? String(parsed.html).trim() : "";
+  const html = (parsed.html || "").trim();
   const text = (parsed.text || "").trim();
-  return Boolean(subject) || Boolean(html) || Boolean(text) || (parsed.attachments?.length ?? 0) > 0;
+  return Boolean(subject) || Boolean(html) || Boolean(text) || parsed.attachmentCount > 0;
 }
 
 function inboxMessageHasNoContent(message: InboxMessage): boolean {
@@ -276,47 +289,15 @@ async function persistWithoutRecipients(roleType: string, outbound: InboxMessage
   return {...created.toObject(), id: created.id ?? created._id?.toString(), threadId};
 }
 
-function addressesOf(field: unknown): InboxAddress[] {
-  if (!field) {
-    return [];
-  } else {
-    const objects = isArray(field) ? field : [field];
-    return objects.flatMap((object: {value?: {address?: string; name?: string}[]}) => (object.value ?? [])
-      .filter(entry => Boolean(entry.address && entry.address.includes("@")))
-      .map(entry => ({name: entry.name?.trim() ? entry.name.trim() : null, email: (entry.address ?? "").trim()})));
-  }
-}
-
-function firstAddress(field: unknown): InboxAddress | null {
-  return addressesOf(field)[0] ?? null;
-}
-
-function headerString(value: string | string[] | undefined): string | null {
-  if (!value) {
-    return null;
-  } else if (isArray(value)) {
-    return value[0] ?? null;
-  } else {
-    return value;
-  }
-}
-
-function referencesOf(value: string | string[] | undefined): string[] {
-  if (!value) {
-    return [];
-  } else if (isArray(value)) {
-    return value;
-  } else {
-    return value.split(/\s+/).filter(Boolean);
-  }
-}
-
 const QUIET_APPEND_AGE_MS = 24 * 60 * 60 * 1000;
 const FUTURE_DATE_TOLERANCE_MS = 5 * 60 * 1000;
 
-export function mailClientMessageDate(date: Date | undefined, now: number): number {
-  const millis = date instanceof Date ? date.getTime() : NaN;
+export function mailClientMessageMillis(millis: number | null, now: number): number {
   return Number.isFinite(millis) && millis > 0 && millis <= now + FUTURE_DATE_TOLERANCE_MS ? Math.min(millis, now) : now;
+}
+
+export function mailClientMessageDate(date: Date | undefined, now: number): number {
+  return mailClientMessageMillis(date instanceof Date ? date.getTime() : null, now);
 }
 
 export function appendFlagsSeen(flags: string[]): boolean {

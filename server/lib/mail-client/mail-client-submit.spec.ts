@@ -213,7 +213,7 @@ describe("mail client submit", () => {
 
   it("resolves CID images through the existing stored-attachment API path", async () => {
     const {send} = delivery();
-    sandbox.stub(attachmentStore, "storeInboxAttachmentBuffer").resolves({filename: "map.png", contentType: "image/png", s3Key: "inbox-attachments/map.png", contentId: "route-map", sizeBytes: 3});
+    sandbox.stub(attachmentStore, "storeParsedAttachments").resolves([{filename: "map.png", contentType: "image/png", s3Key: "inbox-attachments/map.png", contentId: "route-map", sizeBytes: 3}]);
     const raw = Buffer.from([
       "From: Webmaster <webmaster@group.example.org.uk>", "To: jamie.cole@example.com",
       "Message-ID: <inline@group.example.org.uk>", "Subject: Route", 'Content-Type: multipart/related; boundary="images"', "",

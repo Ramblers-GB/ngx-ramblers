@@ -1,24 +1,26 @@
-import crypto from "node:crypto";
 import debug from "debug";
 import { chunk, omit, uniq } from "es-toolkit/compat";
 import { envConfig } from "../env-config/env-config";
 import {
   InboxImport,
+  InboxImportConnection,
   InboxImportFolderAction,
   InboxImportFolderActionChange,
   InboxImportFolderPlan,
   InboxImportMessageOutcome,
   InboxImportOutcome,
+  InboxImportPageMessage,
   InboxImportRequest,
-  InboxImportSourceMessage,
   InboxImportStatus,
   INBOX_IMPORT_ACTIVE_STATUSES,
-  INBOX_IMPORT_MAX_ERRORS
+  INBOX_IMPORT_MAX_ERRORS,
+  INBOX_IMPORT_PAGE_MAX_MESSAGES,
+  INBOX_IMPORT_PAGE_MAX_SOURCE_BYTES
 } from "../../../projects/ngx-ramblers/src/app/models/inbox-import.model";
 import { InboxMessage, InboxThreadFolder, InboxUserFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { CommitteeConfig, CommitteeMember, committeeRolesByType, notifiedRecipientsForRole } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
-import { inboxFolderAncestorIds, inboxFolderPathSegments } from "../../../projects/ngx-ramblers/src/app/functions/inbox-folder-tree";
+import { inboxFolderAncestorIds, inboxFolderPathNames, inboxFolderPathSegments } from "../../../projects/ngx-ramblers/src/app/functions/inbox-folder-tree";
 import * as config from "../mongo/controllers/config";
 import { inboxImport as inboxImportModel } from "../mongo/models/inbox-import";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
@@ -29,16 +31,17 @@ import { defaultTenantSlug } from "./inbox-aliases";
 import { ensureFolderPath, folderTreeNodes, storedFolderId } from "./inbox-folder-store";
 import { decryptInboxRefreshToken, encryptInboxRefreshToken } from "./inbox-oauth-token-crypto";
 import { folderAfterMessage, folderPlan, foldersWithActions, importTotals, threadSummaryFromMessages } from "./inbox-import-plan";
-import { copySourceFolder, listSourceFolders, sourceFolderSummary, withImportClient } from "./inbox-import-source";
-import { storeMailClientRfc822 } from "../mail-client/mail-client-imap-append";
+import { listSourceFolders, sourceFolderSummary, withImportClient } from "./inbox-import-source";
+import { storeParsedMailMessage } from "../mail-client/mail-client-imap-append";
+import { friendlyImportError, passwordRefused } from "./inbox-import-page";
+import { fetchMailboxImportPage } from "./inbox-import-worker-client";
 import { MailClientMailbox } from "../mail-client/mail-client-imap.model";
 
 const debugLog = debug(envConfig.logNamespace("inbox-import"));
 debugLog.enabled = true;
 
-const PROGRESS_SAVE_EVERY = 10;
+const PROGRESS_SAVE_EVERY = 1;
 const ALREADY_IN_NGX_BATCH = 500;
-const MESSAGE_ID_PATTERN = /^message-id:\s*(<[^>\r\n]+>)/im;
 const workingImports = new Set<string>();
 
 function now(): number {
@@ -61,40 +64,8 @@ async function saveImport(id: string, changes: Partial<InboxImport>): Promise<vo
   await inboxImportModel.updateOne({_id: id}, {$set: {...changes, updatedAt: now()}});
 }
 
-export function friendlyImportError(error: unknown): string {
-  const failure = error as {authenticationFailed?: boolean; code?: string; responseText?: string; message?: string};
-  if (failure?.authenticationFailed) {
-    return "The old mailbox did not accept that username or password";
-  } else if (["ENOTFOUND", "EAI_AGAIN"].includes(failure?.code)) {
-    return "The old mail server could not be found. Check the server name";
-  } else if (["ECONNREFUSED", "ETIMEDOUT", "ECONNRESET"].includes(failure?.code)) {
-    return "The old mail server did not answer. Check the server name and port";
-  } else {
-    return failure?.responseText || failure?.message || "The import failed";
-  }
-}
-
 function errorsWith(existing: string[], message: string): string[] {
   return [...existing, message].slice(-INBOX_IMPORT_MAX_ERRORS);
-}
-
-export function messageIdFromSource(source: Uint8Array): string | null {
-  const text = Buffer.from(source).subarray(0, 65536).toString("latin1");
-  const headerEnd = text.search(/\r?\n\r?\n/);
-  const headers = (headerEnd >= 0 ? text.slice(0, headerEnd) : text).replace(/\r?\n[ \t]+/g, " ");
-  return headers.match(MESSAGE_ID_PATTERN)?.[1]?.trim() ?? null;
-}
-
-export function sourceWithMessageId(source: Uint8Array): {raw: Buffer; messageId: string} {
-  const raw = Buffer.from(source);
-  const existing = messageIdFromSource(source);
-  if (existing) {
-    return {raw, messageId: existing};
-  } else {
-    const digest = crypto.createHash("sha256").update(Uint8Array.from(raw)).digest("hex").slice(0, 40);
-    const messageId = `<import-${digest}@ngx-import.invalid>`;
-    return {raw: Buffer.concat([Uint8Array.from(Buffer.from(`Message-ID: ${messageId}\r\n`, "latin1")), Uint8Array.from(raw)]), messageId};
-  }
 }
 
 async function messageIdsHeldByRole(tenantSlug: string, roleType: string, messageIds: string[]): Promise<Set<string>> {
@@ -127,6 +98,22 @@ async function committeeRole(roleType: string): Promise<{role: CommitteeMember |
 }
 
 export async function createInboxImport(request: InboxImportRequest, memberId: string | null): Promise<InboxImport> {
+  const username = request.username.trim();
+  const existing = (await inboxImportModel.find({tenantSlug: defaultTenantSlug(), roleType: request.roleType}).lean() as unknown as InboxImport[])
+    .find(item => item.source.username.toLowerCase() === username.toLowerCase());
+  if (existing && INBOX_IMPORT_ACTIVE_STATUSES.includes(existing.status)) {
+    throw new Error("This mailbox is already being imported");
+  } else if (existing) {
+    const id = documentId(existing);
+    await saveImport(id, {source: {...existing.source, host: request.host.trim(), port: request.port, secure: request.secure}, status: InboxImportStatus.REHEARSING, error: null});
+    void rehearseInboxImport(id, request.password);
+    return inboxImportView(await loadImport(id));
+  } else {
+    return createNewInboxImport(request, memberId);
+  }
+}
+
+async function createNewInboxImport(request: InboxImportRequest, memberId: string | null): Promise<InboxImport> {
   const at = now();
   const created = await inboxImportModel.create({
     tenantSlug: defaultTenantSlug(),
@@ -151,11 +138,13 @@ export async function createInboxImport(request: InboxImportRequest, memberId: s
   return inboxImportView(created.toObject() as unknown as InboxImport);
 }
 
-export async function rehearseInboxImport(id: string, password?: string | null): Promise<void> {
+export async function rehearseInboxImport(id: string, password?: string | null, changes: InboxImportFolderActionChange[] = []): Promise<void> {
+  const before = await loadImport(id);
+  const chosen = before && changes.length > 0 ? {folders: foldersWithActions(before.folders, changes)} : {};
   if (password) {
-    await saveImport(id, {passwordEncrypted: encryptInboxRefreshToken(password), status: InboxImportStatus.REHEARSING, error: null});
+    await saveImport(id, {...chosen, passwordEncrypted: encryptInboxRefreshToken(password), status: InboxImportStatus.REHEARSING, error: null});
   } else {
-    await saveImport(id, {status: InboxImportStatus.REHEARSING, error: null});
+    await saveImport(id, {...chosen, status: InboxImportStatus.REHEARSING, error: null});
   }
   const existing = await loadImport(id);
   if (!existing?.passwordEncrypted) {
@@ -169,24 +158,28 @@ export async function rehearseInboxImport(id: string, password?: string | null):
         return listed.reduce<Promise<InboxImportFolderPlan[]>>(async (previousPromise, folder) => {
           const planned = await previousPromise;
           const previous = previousByPath.get(folder.path);
-          await saveImport(id, {currentFolderPath: folder.path});
-          const summary = folder.noSelect || folder.messageCount === 0 ? {messageIds: [], sizeBytes: 0} : await sourceFolderSummary(client, folder.path);
-          const plan = folderPlan({...folder, sizeBytes: summary.sizeBytes}, previous?.action, previous);
-          return [...planned, {...plan, alreadyInNgx: await countAlreadyInNgx(existing.tenantSlug, existing.roleType, summary.messageIds)}];
+          if (previous && (previous.action === InboxImportFolderAction.SKIP || await stopRequestedDuring(id, InboxImportStatus.REHEARSING))) {
+            return [...planned, previous];
+          } else {
+            await saveImport(id, {currentFolderPath: folder.path});
+            const summary = folder.noSelect || folder.messageCount === 0 ? {messageIds: [], sizeBytes: 0} : await sourceFolderSummary(client, folder.path);
+            const plan = folderPlan({...folder, sizeBytes: summary.sizeBytes}, previous?.action, previous);
+            return [...planned, {...plan, alreadyInNgx: await countAlreadyInNgx(existing.tenantSlug, existing.roleType, summary.messageIds)}];
+          }
         }, Promise.resolve([]));
       });
       await saveImport(id, {status: InboxImportStatus.REHEARSED, folders, totals: importTotals(folders), rehearsedAt: now(), currentFolderPath: null, error: null});
       debugLog(`rehearsed import ${id}: ${folders.length} folders`);
     } catch (error) {
       debugLog(`rehearsal of import ${id} failed: ${(error as Error).message}`);
-      await saveImport(id, {status: InboxImportStatus.FAILED, error: friendlyImportError(error), currentFolderPath: null});
+      await saveImport(id, {status: InboxImportStatus.FAILED, error: friendlyImportError(error), currentFolderPath: null, ...(passwordRefused(error) ? {passwordEncrypted: null} : {})});
     } finally {
       workingImports.delete(id);
     }
   }
 }
 
-export async function startInboxImport(id: string, changes: InboxImportFolderActionChange[], password?: string | null): Promise<InboxImport> {
+export async function startInboxImport(id: string, changes: InboxImportFolderActionChange[], password?: string | null, destinationFolderId?: string | null): Promise<InboxImport> {
   const existing = await loadImport(id);
   if (!existing) {
     throw new Error("Import not found");
@@ -201,6 +194,7 @@ export async function startInboxImport(id: string, changes: InboxImportFolderAct
     await saveImport(id, {
       ...(password ? {passwordEncrypted: encryptInboxRefreshToken(password)} : {}),
       folders,
+      destinationFolderId: destinationFolderId ?? null,
       totals: importTotals(folders),
       status: InboxImportStatus.RUNNING,
       startedAt: now(),
@@ -212,12 +206,31 @@ export async function startInboxImport(id: string, changes: InboxImportFolderAct
   }
 }
 
+async function stopRequestedDuring(id: string, status: InboxImportStatus): Promise<boolean> {
+  const current = await inboxImportModel.findById(id).select("status").lean() as {status?: InboxImportStatus} | null;
+  return current?.status !== status;
+}
+
 export async function stopInboxImport(id: string): Promise<InboxImport> {
-  await inboxImportModel.updateOne({_id: id, status: InboxImportStatus.RUNNING}, {$set: {status: InboxImportStatus.STOPPING, updatedAt: now()}});
+  await inboxImportModel.updateOne({_id: id, status: {$in: [InboxImportStatus.RUNNING, InboxImportStatus.REHEARSING]}}, {$set: {status: InboxImportStatus.STOPPING, updatedAt: now()}});
   return inboxImportView(await loadImport(id));
 }
 
-function destinationMailbox(folder: InboxImportFolderPlan, folderId: string | null): MailClientMailbox {
+async function destinationRootSegments(tenantSlug: string, destinationFolderId: string | null | undefined): Promise<string[]> {
+  if (!destinationFolderId) {
+    return [];
+  } else {
+    const nodes = folderTreeNodes(await inboxFolderModel.find({tenantSlug}).select("_id name sortIndex parentId roleType").lean() as InboxUserFolder[]);
+    const root = nodes.find(node => node.id === destinationFolderId);
+    return root ? inboxFolderPathNames(root, nodes) : [];
+  }
+}
+
+function destinationSegments(rootSegments: string[], folder: InboxImportFolderPlan): string[] {
+  return [...rootSegments, ...inboxFolderPathSegments(folder.destinationPath ?? folder.path)];
+}
+
+function destinationMailbox(rootSegments: string[], folder: InboxImportFolderPlan, folderId: string | null): MailClientMailbox {
   if (folder.action === InboxImportFolderAction.INBOX) {
     return {name: "INBOX", folder: InboxThreadFolder.INBOX, userFolderId: null};
   } else if (folder.action === InboxImportFolderAction.SENT) {
@@ -225,27 +238,61 @@ function destinationMailbox(folder: InboxImportFolderPlan, folderId: string | nu
   } else if (folder.action === InboxImportFolderAction.DRAFTS) {
     return {name: "Drafts", folder: InboxThreadFolder.DRAFTS, userFolderId: null};
   } else {
-    return {name: folder.destinationPath ?? folder.path, folder: null, userFolderId: folderId};
+    return {name: destinationSegments(rootSegments, folder).join("/"), folder: null, userFolderId: folderId};
   }
 }
 
-async function importSourceMessage(id: string, tenantSlug: string, role: CommitteeMember, mailbox: MailClientMailbox, message: InboxImportSourceMessage, readerIds: string[]): Promise<InboxImportMessageOutcome> {
-  if (!message.source || message.source.length === 0) {
+async function importSourceMessage(id: string, tenantSlug: string, role: CommitteeMember, mailbox: MailClientMailbox, message: InboxImportPageMessage, readerIds: string[]): Promise<InboxImportMessageOutcome> {
+  if (message.error) {
+    return {outcome: InboxImportOutcome.FAILED, error: `${mailbox.name} ${message.error}`};
+  } else if (!message.message?.messageId) {
     return {outcome: InboxImportOutcome.SKIPPED, error: null};
   } else {
-    const {raw, messageId} = sourceWithMessageId(message.source);
+    const messageId = message.message.messageId;
     const alreadyStored = await messageIdsHeldByRole(tenantSlug, role.type, [messageId]);
     if (alreadyStored.has(messageId)) {
       return {outcome: InboxImportOutcome.SKIPPED, error: null};
     } else {
       try {
-        await storeMailClientRfc822(role, mailbox, raw, {flags: message.flags, readByMemberIds: readerIds, importId: id, quiet: true, sendingMemberName: null});
+        await storeParsedMailMessage(role, mailbox, message.message, async () => message.attachments, {flags: message.flags, readByMemberIds: readerIds, importId: id, quiet: true, sendingMemberName: null});
         return {outcome: InboxImportOutcome.COPIED, error: null};
       } catch (error) {
         return {outcome: InboxImportOutcome.FAILED, error: `${mailbox.name} message ${message.uid}: ${(error as Error).message}`};
       }
     }
   }
+}
+
+async function copyFolderInPages(
+  connection: InboxImportConnection,
+  folder: InboxImportFolderPlan,
+  handle: (message: InboxImportPageMessage) => Promise<void>,
+  shouldStop: () => Promise<boolean>
+): Promise<boolean> {
+  const copyFrom = async (afterUid: number, retryUids: number[]): Promise<boolean> => {
+    if (await shouldStop()) {
+      return false;
+    } else {
+      const page = await fetchMailboxImportPage(connection, {
+        folderPath: folder.path,
+        afterUid,
+        retryUids,
+        maxMessages: INBOX_IMPORT_PAGE_MAX_MESSAGES,
+        maxSourceBytes: INBOX_IMPORT_PAGE_MAX_SOURCE_BYTES
+      });
+      await page.messages.reduce<Promise<void>>(async (previous, message) => {
+        await previous;
+        await handle(message);
+      }, Promise.resolve());
+      if (page.complete) {
+        return true;
+      } else {
+        const handled = new Set(page.messages.map(message => message.uid));
+        return copyFrom(Math.max(afterUid, ...page.messages.map(message => message.uid)), retryUids.filter(uid => !handled.has(uid)));
+      }
+    }
+  };
+  return copyFrom(folder.lastUid, folder.failedUids ?? []);
 }
 
 async function stopRequested(id: string): Promise<boolean> {
@@ -268,41 +315,40 @@ export async function runInboxImport(id: string): Promise<void> {
       } else {
         const readers = uniq([...readerIds, loaded.createdByMemberId].filter(Boolean));
         const password = decryptInboxRefreshToken(loaded.passwordEncrypted);
-        await withImportClient(loaded.source, password, async client => {
-          const listed = new Map((await listSourceFolders(client)).map(folder => [folder.path, folder]));
-          const refreshed = loaded.folders.map(folder => listed.has(folder.path) ? folderPlan({...listed.get(folder.path), sizeBytes: folder.sizeBytes}, folder.action, folder) : folder);
-          state.document = {...loaded, folders: refreshed};
-          await saveImport(id, {folders: refreshed, totals: importTotals(refreshed)});
-          await refreshed
-            .filter(folder => folder.action !== InboxImportFolderAction.SKIP && !folder.noSelect && listed.has(folder.path))
-            .reduce<Promise<void>>(async (previous, folder) => {
-              await previous;
-              if (!state.stopped) {
-                const folderId = folder.action === InboxImportFolderAction.FOLDER
-                  ? await ensureFolderPath(loaded.tenantSlug, inboxFolderPathSegments(folder.destinationPath ?? folder.path), {roleType: loaded.roleType, importId: id, createdByMemberId: loaded.createdByMemberId})
-                  : null;
-                const mailbox = destinationMailbox(folder, folderId);
-                await saveImport(id, {currentFolderPath: folder.path});
-                const counter = {sinceSave: 0};
-                const completed = await copySourceFolder(client, folder.path, folder.lastUid, folder.failedUids ?? [], async message => {
-                  const result = await importSourceMessage(id, loaded.tenantSlug, role, mailbox, message, readers);
-                  const folders = state.document.folders.map(item => item.path === folder.path ? folderAfterMessage(item, message.uid, result.outcome) : item);
-                  const lastErrors = result.error ? errorsWith(state.document.lastErrors ?? [], result.error) : state.document.lastErrors ?? [];
-                  state.document = {...state.document, folders, lastErrors};
-                  counter.sinceSave = counter.sinceSave + 1;
-                  if (counter.sinceSave >= PROGRESS_SAVE_EVERY || result.error) {
-                    counter.sinceSave = 0;
-                    await saveImport(id, {folders, totals: importTotals(folders), lastErrors});
-                  }
-                }, () => stopRequested(id));
-                await saveImport(id, {folders: state.document.folders, totals: importTotals(state.document.folders), lastErrors: state.document.lastErrors ?? []});
-                state.stopped = !completed;
-              }
-            }, Promise.resolve());
-        });
+        const connection: InboxImportConnection = {source: loaded.source, password};
+        const listed = new Map((await withImportClient(loaded.source, password, client => listSourceFolders(client))).map(folder => [folder.path, folder]));
+        const refreshed = loaded.folders.map(folder => listed.has(folder.path) ? folderPlan({...listed.get(folder.path), sizeBytes: folder.sizeBytes}, folder.action, folder) : folder);
+        state.document = {...loaded, folders: refreshed};
+        const rootSegments = await destinationRootSegments(loaded.tenantSlug, loaded.destinationFolderId);
+        await saveImport(id, {folders: refreshed, totals: importTotals(refreshed)});
+        await refreshed
+          .filter(folder => folder.action !== InboxImportFolderAction.SKIP && !folder.noSelect && listed.has(folder.path))
+          .reduce<Promise<void>>(async (previous, folder) => {
+            await previous;
+            if (!state.stopped) {
+              const folderId = folder.action === InboxImportFolderAction.FOLDER
+                ? await ensureFolderPath(loaded.tenantSlug, destinationSegments(rootSegments, folder), {roleType: loaded.roleType, importId: id, createdByMemberId: loaded.createdByMemberId})
+                : null;
+              const mailbox = destinationMailbox(rootSegments, folder, folderId);
+              await saveImport(id, {currentFolderPath: folder.path});
+              const counter = {sinceSave: 0};
+              const completed = await copyFolderInPages(connection, folder, async message => {
+                const result = await importSourceMessage(id, loaded.tenantSlug, role, mailbox, message, readers);
+                const folders = state.document.folders.map(item => item.path === folder.path ? folderAfterMessage(item, message.uid, result.outcome) : item);
+                const lastErrors = result.error ? errorsWith(state.document.lastErrors ?? [], result.error) : state.document.lastErrors ?? [];
+                state.document = {...state.document, folders, lastErrors};
+                counter.sinceSave = counter.sinceSave + 1;
+                if (counter.sinceSave >= PROGRESS_SAVE_EVERY || result.error) {
+                  counter.sinceSave = 0;
+                  await saveImport(id, {folders, totals: importTotals(folders), lastErrors});
+                }
+              }, () => stopRequested(id));
+              await saveImport(id, {folders: state.document.folders, totals: importTotals(state.document.folders), lastErrors: state.document.lastErrors ?? []});
+              state.stopped = !completed;
+            }
+          }, Promise.resolve());
         await saveImport(id, {
           status: state.stopped ? InboxImportStatus.STOPPED : InboxImportStatus.COMPLETED,
-          passwordEncrypted: null,
           finishedAt: now(),
           currentFolderPath: null
         });
@@ -310,7 +356,7 @@ export async function runInboxImport(id: string): Promise<void> {
       }
     } catch (error) {
       debugLog(`import ${id} failed: ${(error as Error).message}`);
-      await saveImport(id, {status: InboxImportStatus.FAILED, error: friendlyImportError(error), passwordEncrypted: null, finishedAt: now(), currentFolderPath: null});
+      await saveImport(id, {status: InboxImportStatus.FAILED, error: friendlyImportError(error), finishedAt: now(), currentFolderPath: null, ...(passwordRefused(error) ? {passwordEncrypted: null} : {})});
     } finally {
       workingImports.delete(id);
     }
@@ -323,6 +369,10 @@ export async function removeInboxImport(id: string): Promise<InboxImport> {
     throw new Error("Import not found");
   } else if (existing.status === InboxImportStatus.RUNNING || existing.status === InboxImportStatus.STOPPING) {
     throw new Error("Stop the import before removing what it copied");
+  } else if (existing.totals.copied === 0 && await inboxMessageModel.countDocuments({importId: id}) === 0) {
+    await inboxImportModel.deleteOne({_id: id});
+    await removeEmptyImportFolders(existing.tenantSlug, id);
+    return inboxImportView({...existing, status: InboxImportStatus.REMOVED});
   } else {
     await saveImport(id, {status: InboxImportStatus.REMOVING, error: null});
     try {
@@ -381,7 +431,7 @@ export async function resumeInboxImports(): Promise<void> {
     } else if (item.status === InboxImportStatus.REHEARSING) {
       void rehearseInboxImport(id);
     } else if (item.status === InboxImportStatus.STOPPING) {
-      await saveImport(id, {status: InboxImportStatus.STOPPED, passwordEncrypted: null, currentFolderPath: null});
+      await saveImport(id, {status: InboxImportStatus.STOPPED, currentFolderPath: null});
     } else if (item.status === InboxImportStatus.REMOVING) {
       await saveImport(id, {status: InboxImportStatus.STOPPED});
       void removeInboxImport(id);

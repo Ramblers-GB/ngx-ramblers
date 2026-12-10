@@ -15,7 +15,7 @@ import {
   InboxUserFolderView
 } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { inboxFolderSlug, inboxFolderMovedToTrash, uniqueInboxFolderSlug } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
-import { inboxFolderVisibleToRoles } from "../../../projects/ngx-ramblers/src/app/functions/inbox-folder-tree";
+import { inboxFolderDescendantIds, inboxFolderVisibleToRoles } from "../../../projects/ngx-ramblers/src/app/functions/inbox-folder-tree";
 import { permittedInboxRoleTypes, requestingMemberId } from "./inbox-access";
 import { defaultTenantSlug } from "./inbox-aliases";
 import { conversationCount, unreadConditionForMember } from "./inbox-unread-counts";
@@ -138,6 +138,36 @@ export async function renameInboxFolder(req: Request, res: Response): Promise<vo
     }
   } catch (error) {
     errorDebugLog("Error renaming inbox folder:", (error as Error).message);
+    res.status(500).json({request: {messageType}, error: errorResponse(error)});
+  }
+}
+
+export async function moveInboxFolder(req: Request, res: Response): Promise<void> {
+  try {
+    const tenantSlug = defaultTenantSlug();
+    const allowedRoleTypes = await permittedInboxRoleTypes(req);
+    const parentId = isString(req.body?.parentId) && req.body.parentId ? req.body.parentId : null;
+    const stored = (await inboxFolderModel.find({tenantSlug}).lean() as InboxUserFolder[]).map(folder => ({...folder, id: folderId(folder)}));
+    const folder = stored.find(item => item.id === req.params.id);
+    const parent = parentId ? stored.find(item => item.id === parentId) : null;
+    const descendantIds = folder ? inboxFolderDescendantIds(folder.id, stored) : [];
+    if (!folder || !inboxFolderVisibleToRoles(folder, allowedRoleTypes)) {
+      res.status(404).json({request: {messageType}, error: "Folder not found"});
+    } else if (parentId && (!parent || !inboxFolderVisibleToRoles(parent, allowedRoleTypes))) {
+      res.status(404).json({request: {messageType}, error: "The folder to move it into was not found"});
+    } else if (parentId === folder.id || descendantIds.includes(parentId)) {
+      res.status(400).json({request: {messageType}, error: "A folder cannot be moved inside itself"});
+    } else {
+      await inboxFolderModel.updateOne({_id: folder.id, tenantSlug}, {$set: {parentId}});
+      if (parent?.roleType) {
+        await inboxFolderModel.updateMany({_id: {$in: [folder.id, ...descendantIds]}, tenantSlug}, {$set: {roleType: parent.roleType}});
+      }
+      debugLog(`moved folder ${folder.name} into ${parent?.name ?? "the top level"}`);
+      const updated = await inboxFolderModel.findOne({_id: folder.id, tenantSlug}).lean() as InboxUserFolder;
+      res.json({request: {messageType}, response: folderView(updated, 0)});
+    }
+  } catch (error) {
+    errorDebugLog("Error moving inbox folder:", (error as Error).message);
     res.status(500).json({request: {messageType}, error: errorResponse(error)});
   }
 }

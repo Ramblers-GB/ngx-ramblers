@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { isNumber, isString } from "es-toolkit/compat";
+import { isArray, isNumber, isString } from "es-toolkit/compat";
 import { createErrorDebugLog } from "../shared/error-debug-log";
 import { errorResponse } from "../shared/error-response";
 import { inboxImport as inboxImportModel } from "../mongo/models/inbox-import";
@@ -98,14 +98,14 @@ export async function createInboxImportRequest(req: Request, res: Response): Pro
 
 export async function rehearseInboxImportRequest(req: Request, res: Response): Promise<void> {
   await respondWith(req, res, async () => {
-    void rehearseInboxImport(req.params.id, isString(req.body?.password) ? req.body.password : null);
+    void rehearseInboxImport(req.params.id, isString(req.body?.password) ? req.body.password : null, isArray(req.body?.folders) ? req.body.folders : []);
     return null;
   });
 }
 
 export async function startInboxImportRequest(req: Request, res: Response): Promise<void> {
   const body = req.body as Partial<InboxImportStartRequest>;
-  await respondWith(req, res, async () => startInboxImport(req.params.id, body?.folders ?? [], isString(body?.password) ? body.password : null));
+  await respondWith(req, res, async () => startInboxImport(req.params.id, body?.folders ?? [], isString(body?.password) ? body.password : null, isString(body?.destinationFolderId) && body.destinationFolderId ? body.destinationFolderId : null));
 }
 
 export async function stopInboxImportRequest(req: Request, res: Response): Promise<void> {
