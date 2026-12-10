@@ -49,6 +49,14 @@ export enum MailClientImapAuth {
   PLAIN = "PLAIN"
 }
 
+export enum MailClientImapResponseCode {
+  AUTHENTICATION_FAILED = "AUTHENTICATIONFAILED",
+  AUTHORIZATION_FAILED = "AUTHORIZATIONFAILED",
+  UNAVAILABLE = "UNAVAILABLE"
+}
+
+export const MAIL_CLIENT_FETCH_RETRY_DELAYS_MILLIS = [250, 1000];
+
 export enum MailClientImapCapability {
   IMAP4REV1 = "IMAP4rev1",
   UIDPLUS = "UIDPLUS",

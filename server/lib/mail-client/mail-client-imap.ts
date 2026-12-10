@@ -27,11 +27,12 @@ import {
 } from "./mail-client-imap-mailbox";
 import { appendMailClientRfc822, copyMailClientMessage } from "./mail-client-imap-append";
 import { imapEnvelopeFor } from "./mail-client-rfc822";
-import { mailClientMimeForMessage, mailClientListingMime, mailClientMimeFromBuffer, mailClientBodyFetches, mailClientBodyStructure } from "./mail-client-mime";
+import { mailClientMimeForMessage, mailClientListingMime, mailClientBodyFetches, mailClientBodyStructure } from "./mail-client-mime";
 import { dateTimeFromMillis, dateTimeFromObject } from "../shared/dates";
 import { UIDateFormat } from "../../../projects/ngx-ramblers/src/app/models/date-format.model";
 import { InboxThreadFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
-import { ImapSearchCriterion, ImapSearchReturnOption, ImapSequenceRange, ImapSession, MailClientImapAuth, MailClientImapCapability, MailClientImapCommand, MailClientImapMessage, MailClientMailbox, MailClientMailboxAttribute } from "./mail-client-imap.model";
+import { ImapSearchCriterion, ImapSearchReturnOption, ImapSequenceRange, ImapSession, MAIL_CLIENT_FETCH_RETRY_DELAYS_MILLIS, MailClientImapAuth, MailClientImapCapability, MailClientImapCommand, MailClientImapMessage, MailClientImapResponseCode, MailClientMailbox, MailClientMailboxAttribute } from "./mail-client-imap.model";
+import { delay } from "../shared/delay";
 
 
 const debugLog = debug(envConfig.logNamespace("mail-client:imap"));
@@ -358,7 +359,7 @@ function stopIdle(session: ImapSession): void {
 async function authenticatePlain(session: ImapSession, tag: string, encoded: string): Promise<void> {
   const parts = Buffer.from(encoded, "base64").toString("utf8").split("\0");
   if (parts.length !== 3 || !parts[1] || !parts[2]) {
-    write(session, `${tag} NO invalid authentication`);
+    write(session, `${tag} NO [${MailClientImapResponseCode.AUTHENTICATION_FAILED}] invalid authentication`);
   } else {
     await login(session, tag, quotePair(parts[1], parts[2]));
   }
@@ -397,20 +398,20 @@ async function expungeMessages(session: ImapSession, uidSet: string | null = nul
 async function login(session: ImapSession, tag: string, args: string): Promise<void> {
   try {
     if (!(await mailClientAccessEnabled())) {
-      write(session, `${tag} NO Mail application access is switched off`);
+      write(session, `${tag} NO [${MailClientImapResponseCode.AUTHORIZATION_FAILED}] Mail application access is switched off`);
     } else {
       const [username, password] = splitQuoted(args);
       sessionLog(session, "IMAP LOGIN user", username);
       const member = await authenticateMailClient(username, password);
       if (!member) {
         sessionLog(session, "IMAP LOGIN failed", username);
-        write(session, `${tag} NO LOGIN failed`);
+        write(session, `${tag} NO [${MailClientImapResponseCode.AUTHENTICATION_FAILED}] LOGIN failed`);
       } else {
         const roles = await committeeRolesForMember(member);
         const role = selectedRoleForUsername(roles, username);
         if (!role) {
           sessionLog(session, "IMAP LOGIN no role mailbox", username);
-          write(session, `${tag} NO no committee role mailbox for this account`);
+          write(session, `${tag} NO [${MailClientImapResponseCode.AUTHORIZATION_FAILED}] no committee role mailbox for this account`);
         } else {
           sessionLog(session, "IMAP LOGIN ok", username, role.type);
           session.member = member;
@@ -424,7 +425,7 @@ async function login(session: ImapSession, tag: string, args: string): Promise<v
     }
   } catch (error) {
     sessionLog(session, "IMAP LOGIN unavailable", (error as Error).message);
-    write(session, `${tag} NO [UNAVAILABLE] try again later`);
+    write(session, `${tag} NO [${MailClientImapResponseCode.UNAVAILABLE}] try again later`);
   }
 }
 
@@ -696,6 +697,19 @@ async function listingOrFullMime(message: MailClientMessageMetadata, itemsText: 
   }
 }
 
+async function listingOrFullMimeWithRetry(message: MailClientMessageMetadata, itemsText: string, listFetch: boolean, metadataOnly: boolean, retryDelays: number[] = MAIL_CLIENT_FETCH_RETRY_DELAYS_MILLIS): Promise<MailClientMimeMessage | null> {
+  try {
+    return await listingOrFullMime(message, itemsText, listFetch, metadataOnly);
+  } catch (error) {
+    if (retryDelays.length === 0) {
+      throw error;
+    } else {
+      await delay(retryDelays[0]);
+      return listingOrFullMimeWithRetry(message, itemsText, listFetch, metadataOnly, retryDelays.slice(1));
+    }
+  }
+}
+
 async function fetchMessageBatch(session: ImapSession, tag: string, selected: MailClientImapMessage[], itemsText: string): Promise<boolean> {
   const needsMime = /BODY|RFC822|\bALL\b|\bFAST\b|\bFULL\b/i.test(itemsText);
   const needsContent = needsMime || /\bENVELOPE\b/i.test(itemsText);
@@ -716,7 +730,6 @@ async function fetchMessageBatch(session: ImapSession, tag: string, selected: Ma
   }).map(entry => entry.message.id).filter(Boolean) : [];
   const loaded = missingIds.length ? await mailboxMessagesById(missingIds, metadataOnly) : [];
   const fullMessages = new Map(loaded.map(message => [message.id, message]));
-  const emptyMime = mailClientMimeFromBuffer(Buffer.from("\r\n\r\n"));
   const rendered: {entry: MailClientImapMessage; attributes: string[]; bodies: ReturnType<typeof mailClientBodyFetches>}[] = [];
   const bodyFetch = /BODY(?:\.PEEK)?\[(?!HEADER)/.test(itemsText) || /\bRFC822(?!\.(SIZE|HEADER))/.test(itemsText);
   for (const entry of selected) {
@@ -725,7 +738,7 @@ async function fetchMessageBatch(session: ImapSession, tag: string, selected: Ma
     }
     try {
       const message = fullMessages.get(entry.message.id) ?? entry.message;
-      const mime = await listingOrFullMime(message, itemsText, listFetch, metadataOnly);
+      const mime = await listingOrFullMimeWithRetry(message, itemsText, listFetch, metadataOnly);
       const bodies = mime ? mailClientBodyFetches(mime, itemsText) : [];
       if (marksSeen) {
         await markThreadSeen(entry.thread, session.member.id, true);
@@ -752,8 +765,8 @@ async function fetchMessageBatch(session: ImapSession, tag: string, selected: Ma
       const flags = [entry.seen ? "\\Seen" : null, entry.deleted ? "\\Deleted" : null].filter(Boolean).join(" ");
       rendered.push({
         entry,
-        attributes: [`UID ${entry.uid}`, ...(requestedFlags ? [`FLAGS (${flags})`] : []), ...(requestedSize ? ["RFC822.SIZE 0"] : [])],
-        bodies: mailClientBodyFetches(emptyMime, itemsText).map(body => ({...body, content: body.content ? Buffer.alloc(0) : null}))
+        attributes: [`UID ${entry.uid}`, ...(requestedFlags ? [`FLAGS (${flags})`] : [])],
+        bodies: []
       });
     }
   }

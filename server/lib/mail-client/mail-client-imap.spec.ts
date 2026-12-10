@@ -7,6 +7,7 @@ import * as mimeSource from "./mail-client-mime";
 import * as credentials from "./mail-client-credentials";
 import * as access from "./mail-client-auth";
 import * as mailboxSource from "./mail-client-imap-mailbox";
+import * as delaySource from "../shared/delay";
 import { ImapSession, MailClientMailbox } from "./mail-client-imap.model";
 import { InboxMessage, InboxMessageDirection, InboxThread, InboxThreadFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { Member } from "../../../projects/ngx-ramblers/src/app/models/member.model";
@@ -45,6 +46,10 @@ function sessionFor(write: sinon.SinonSpy): ImapSession {
     idleTag: null,
     commands: []
   };
+}
+
+function nextWalkMime() {
+  return {raw: Buffer.from("Subject: Next walk\r\n\r\n"), size: 20, root: {raw: Buffer.alloc(0), body: Buffer.alloc(0), headers: [], type: "TEXT", subtype: "PLAIN", parameters: {}, children: []}};
 }
 
 function outputOf(write: sinon.SinonSpy): string {
@@ -99,17 +104,37 @@ describe("mail application IMAP commands", () => {
     expect(outputOf(write)).not.toContain("* SEARCH");
   });
 
-  it("returns the readable messages and reports failure when a historical message cannot be rendered", async () => {
+  it("returns the readable messages and sends no empty body for a message that cannot be rendered", async () => {
     const write = sandbox.spy();
     const session = sessionFor(write);
+    sandbox.stub(delaySource, "delay").resolves();
     sandbox.stub(mimeSource, "mailClientMimeForMessage")
-      .onFirstCall().rejects(new Error("broken historical message"))
-      .onSecondCall().resolves({raw: Buffer.from("Subject: Next walk\r\n\r\n"), size: 20, root: {raw: Buffer.alloc(0), body: Buffer.alloc(0), headers: [], type: "TEXT", subtype: "PLAIN", parameters: {}, children: []}});
+      .onCall(0).rejects(new Error("broken historical message"))
+      .onCall(1).rejects(new Error("broken historical message"))
+      .onCall(2).rejects(new Error("broken historical message"))
+      .onCall(3).resolves(nextWalkMime());
     await handleMailClientImapCommand(session, "a1", "UID", "FETCH 1:* (UID RFC822.SIZE FLAGS BODY.PEEK[])");
+    expect(outputOf(write)).toContain("* 1 FETCH (UID 101 FLAGS ())");
     expect(outputOf(write)).toContain("UID 205");
-    expect(outputOf(write)).toContain("RFC822.SIZE 0");
+    expect(outputOf(write)).toContain("Subject: Next walk");
+    expect(outputOf(write)).not.toContain("RFC822.SIZE 0");
+    expect(outputOf(write)).not.toContain("BODY[] {0}");
     expect(outputOf(write)).toContain("a1 OK FETCH completed");
-    expect(outputOf(write)).not.toContain("a1 NO FETCH");
+  });
+
+  it("tries again when a message fails to render for a moment", async () => {
+    const write = sandbox.spy();
+    const session = sessionFor(write);
+    session.messages = session.messages.slice(0, 1);
+    const paused = sandbox.stub(delaySource, "delay").resolves();
+    sandbox.stub(mimeSource, "mailClientMimeForMessage")
+      .onCall(0).rejects(new Error("storage did not answer"))
+      .onCall(1).resolves(nextWalkMime());
+    await handleMailClientImapCommand(session, "a1", "UID", "FETCH 101 (UID RFC822.SIZE FLAGS BODY.PEEK[])");
+    expect(paused.callCount).toEqual(1);
+    expect(outputOf(write)).toContain("RFC822.SIZE 22");
+    expect(outputOf(write)).toContain("Subject: Next walk");
+    expect(outputOf(write)).toContain("a1 OK FETCH completed");
   });
 
   it("downloads an opened message before finishing a listing FETCH", async () => {
@@ -445,6 +470,25 @@ describe("mail application IMAP commands", () => {
     await handleMailClientImapCommand(session, "a1", "LOGIN", "\"chair@group.example.org.uk\" \"application-password\"");
     expect(outputOf(write)).toContain("a1 NO [UNAVAILABLE] try again later");
     expect(outputOf(write)).not.toContain("LOGIN failed");
+  });
+
+  it("marks a wrong application password as an authentication failure", async () => {
+    const write = sandbox.spy();
+    const session = sessionFor(write);
+    session.member = null;
+    sandbox.stub(access, "mailClientAccessEnabled").resolves(true);
+    sandbox.stub(credentials, "authenticateMailClient").resolves(null);
+    await handleMailClientImapCommand(session, "a1", "LOGIN", "\"chair@group.example.org.uk\" \"wrong-password\"");
+    expect(outputOf(write)).toContain("a1 NO [AUTHENTICATIONFAILED] LOGIN failed");
+  });
+
+  it("marks switched-off mail application access as an authorisation failure", async () => {
+    const write = sandbox.spy();
+    const session = sessionFor(write);
+    session.member = null;
+    sandbox.stub(access, "mailClientAccessEnabled").resolves(false);
+    await handleMailClientImapCommand(session, "a1", "LOGIN", "\"chair@group.example.org.uk\" \"application-password\"");
+    expect(outputOf(write)).toContain("a1 NO [AUTHORIZATIONFAILED] Mail application access is switched off");
   });
 
   it("refreshes arrivals and removals on NOOP", async () => {
