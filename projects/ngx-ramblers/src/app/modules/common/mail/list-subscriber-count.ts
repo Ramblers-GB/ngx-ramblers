@@ -14,9 +14,9 @@ import { ListSubscriberService } from "../../../services/mail/list-subscriber.se
       <span class="list-subscriber-count-loading"><fa-icon [icon]="faSpinner" animation="spin" class="me-1"/>Counting subscribers</span>
     } @else if (listKey(); as id) {
       <span class="list-subscriber-count"
-            [tooltip]="listSubscriberService.subscriberNamesTooltip(members, id)"
+            [tooltip]="tooltipFor(id)"
             containerClass="list-subscriber-count-tooltip"
-            placement="right">{{ listSubscriberService.subscriberCountLabel(members, id) }}</span>
+            placement="right">{{ countLabelFor(id) }}</span>
     }`,
   styles: [`
     .list-subscriber-count
@@ -37,9 +37,22 @@ export class ListSubscriberCountComponent {
   @Input() listId: number | null = null;
   @Input() members: Member[] = [];
   @Input() loading = false;
+  @Input() subscriberCount: number | null = null;
   protected readonly faSpinner = faSpinner;
 
   protected listKey(): number | null {
     return this.list?.id ?? this.listId;
+  }
+
+  protected countLabelFor(listId: number): string {
+    return this.subscriberCount === null
+      ? this.listSubscriberService.subscriberCountLabel(this.members, listId)
+      : this.listSubscriberService.countLabel(this.subscriberCount);
+  }
+
+  protected tooltipFor(listId: number): string {
+    return this.subscriberCount === null
+      ? this.listSubscriberService.subscriberNamesTooltip(this.members, listId)
+      : this.listSubscriberService.knownSubscriberNamesTooltip(this.members, listId, this.subscriberCount);
   }
 }

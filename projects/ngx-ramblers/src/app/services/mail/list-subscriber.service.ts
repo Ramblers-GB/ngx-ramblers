@@ -28,15 +28,28 @@ export class ListSubscriberService {
   }
 
   subscriberCountLabel(members: Member[], listId: number): string {
-    return this.stringUtils.pluraliseWithCount(this.subscriberCount(members, listId), "subscriber");
+    return this.countLabel(this.subscriberCount(members, listId));
+  }
+
+  countLabel(count: number): string {
+    return this.stringUtils.pluraliseWithCount(count, "subscriber");
   }
 
   subscriberNamesTooltip(members: Member[], listId: number): string {
-    const names = this.subscribers(members, listId)
+    const names = this.subscriberNames(members, listId);
+    return this.namesTooltip(names, names.length);
+  }
+
+  knownSubscriberNamesTooltip(members: Member[], listId: number, total: number): string {
+    const names = this.subscriberNames(members, listId);
+    return names.length === total ? this.namesTooltip(names, total) : "";
+  }
+
+  private subscriberNames(members: Member[], listId: number): string[] {
+    return this.subscribers(members, listId)
       .map(member => `${member.firstName ?? ""} ${member.lastName ?? ""}`.trim())
       .filter(name => name.length > 0)
       .sort();
-    return this.namesTooltip(names, names.length);
   }
 
   namesTooltip(names: string[], total: number): string {

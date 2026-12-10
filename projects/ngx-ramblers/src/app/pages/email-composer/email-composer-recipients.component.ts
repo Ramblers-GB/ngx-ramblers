@@ -3,6 +3,7 @@ import {FontAwesomeModule} from "@fortawesome/angular-fontawesome";
 import {faAddressCard, faChevronDown, faChevronRight} from "@fortawesome/free-solid-svg-icons";
 import {BrandingMode, ComposerExternalRecipient, RecipientMode, PriorSendExclusion} from "../../models/email-composer.model";
 import {Member} from "../../models/member.model";
+import {ListInfo} from "../../models/mail.model";
 import {ExternalRecipient} from "../../models/external-recipient.model";
 import {MailingListRadiosComponent} from "../../modules/common/mail/mailing-list-radios";
 import {EmailComposerMemberFilterComponent} from "./email-composer-member-filter";
@@ -78,6 +79,7 @@ import {EmailComposerAudienceService} from "../../services/email-composer/email-
                 <app-mailing-list-radios
                   [lists]="recipientSources.nonEmptyLists()"
                   [members]="recipientSources.members()"
+                  [subscriberCountFor]="listSubscriberCount"
                   groupName="send-list"
                   idPrefix="send-list"
                   [selectedId]="state.selectedListId"
@@ -89,6 +91,7 @@ import {EmailComposerAudienceService} from "../../services/email-composer/email-
                     <app-mailing-list-radios
                       [lists]="recipientSources.nonEmptyLists()"
                       [members]="recipientSources.members()"
+                      [subscriberCountFor]="listSubscriberCount"
                       [noneSelected]="!state.preFilterKey"
                       groupName="narrow-list"
                       idPrefix="narrow-list"
@@ -136,6 +139,7 @@ import {EmailComposerAudienceService} from "../../services/email-composer/email-
                 <app-mailing-list-radios
                   [lists]="recipientSources.unbrandedCommitteeLists()"
                   [members]="recipientSources.members()"
+                  [subscriberCountFor]="listSubscriberCount"
                   groupName="unbranded-recipient-list"
                   idPrefix="unbranded-recipient-list"
                   [selectedId]="recipientResolution.unbrandedSelectedListId()"
@@ -191,6 +195,7 @@ export class EmailComposerRecipientsComponent implements OnInit {
     return everyoneOnSiteLabel(this.session.systemConfig);
   }
   protected recipientSources = inject(EmailComposerRecipientSourcesService);
+  protected readonly listSubscriberCount = (list: ListInfo): number => this.recipientSources.subscribedMemberCount(list);
   protected recipientResolution = inject(EmailComposerRecipientResolutionService);
   protected recipients = inject(EmailComposerRecipientsService);
   protected readonly BrandingMode = BrandingMode;

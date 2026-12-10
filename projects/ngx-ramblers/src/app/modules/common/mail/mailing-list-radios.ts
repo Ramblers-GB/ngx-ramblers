@@ -23,7 +23,7 @@ import { ListSubscriberCountComponent } from "./list-subscriber-count";
                [checked]="selectedId === list.id" (change)="selectedIdChange.emit(list.id)">
         <label class="form-check-label" [for]="idPrefix + '-' + list.id">
           {{ list.name }}
-          <app-list-subscriber-count [list]="list" [members]="members"/>
+          <app-list-subscriber-count [list]="list" [members]="members" [subscriberCount]="subscriberCountFor ? subscriberCountFor(list) : null"/>
         </label>
       </div>
     }
@@ -32,6 +32,7 @@ import { ListSubscriberCountComponent } from "./list-subscriber-count";
 export class MailingListRadiosComponent {
   @Input() lists: ListInfo[] = [];
   @Input() members: Member[] = [];
+  @Input() subscriberCountFor: ((list: ListInfo) => number) | null = null;
   @Input() groupName = "mailing-list";
   @Input() idPrefix = "mailing-list";
   @Input() selectedId: number | null = null;
