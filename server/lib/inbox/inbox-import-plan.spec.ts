@@ -1,7 +1,7 @@
 import expect from "expect";
 import { describe, it } from "mocha";
-import { defaultFolderAction, destinationPath, folderAfterMessage, folderPlan, foldersWithActions, importTotals, threadSummaryFromMessages } from "./inbox-import-plan";
-import { INBOX_IMPORT_MAX_MESSAGE_BYTES, InboxImportFolderAction, InboxImportFolderPlan, InboxImportPageQuery, InboxImportOutcome, InboxImportSourceFolder, InboxImportSpecialUse } from "../../../projects/ngx-ramblers/src/app/models/inbox-import.model";
+import { defaultFolderAction, destinationPath, folderAfterMessage, folderPlan, foldersWithActions, importTotals, rehearsalFinishStatus, rehearsalPlanWithoutScan, threadSummaryFromMessages } from "./inbox-import-plan";
+import { INBOX_IMPORT_MAX_MESSAGE_BYTES, InboxImportFolderAction, InboxImportStatus, InboxImportFolderPlan, InboxImportPageQuery, InboxImportOutcome, InboxImportSourceFolder, InboxImportSpecialUse } from "../../../projects/ngx-ramblers/src/app/models/inbox-import.model";
 import { InboxMessageDirection } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { friendlyImportError, messageIdFromSource, pageUids, sourceWithMessageId, uidsForPage } from "./inbox-import-page";
 
@@ -14,6 +14,23 @@ function sourceFolder(path: string, overrides: Partial<InboxImportSourceFolder> 
 }
 
 describe("mailbox import folder plan", () => {
+  it("stops a first rehearsal without scanning the remaining folders", () => {
+    const folder = sourceFolder("Archive", {sizeBytes: null});
+    const unscanned = rehearsalPlanWithoutScan(folder, undefined, true);
+    expect(unscanned).toMatchObject({path: "Archive", action: InboxImportFolderAction.FOLDER, copied: 0});
+    expect(rehearsalFinishStatus(true)).toEqual(InboxImportStatus.STOPPED);
+  });
+
+  it("scans a folder when the rehearsal has not been stopped", () => {
+    expect(rehearsalPlanWithoutScan(sourceFolder("Archive"), undefined, false)).toBeNull();
+    expect(rehearsalFinishStatus(false)).toEqual(InboxImportStatus.REHEARSED);
+  });
+
+  it("keeps a skipped folder's earlier plan without scanning it", () => {
+    const previous = folderPlan(sourceFolder("Trash", {specialUse: InboxImportSpecialUse.TRASH}));
+    expect(rehearsalPlanWithoutScan(sourceFolder("Trash"), previous, false)).toBe(previous);
+  });
+
   it("sends Inbox, Sent and Drafts to their NGX equivalents and skips Deleted and Junk", () => {
     expect(defaultFolderAction(sourceFolder("INBOX"))).toEqual(InboxImportFolderAction.INBOX);
     expect(defaultFolderAction(sourceFolder("Sent Items", {specialUse: InboxImportSpecialUse.SENT}))).toEqual(InboxImportFolderAction.SENT);

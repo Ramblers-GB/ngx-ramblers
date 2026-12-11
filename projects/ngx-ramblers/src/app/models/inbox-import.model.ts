@@ -21,7 +21,14 @@ export enum InboxImportFolderAction {
   SKIP = "skip"
 }
 
+export enum FolderCopyState {
+  DONE = "done",
+  CURRENT = "current",
+  WAITING = "waiting"
+}
+
 export enum InboxImportFolderSortField {
+  ACTIVITY = "activityRank",
   PATH = "path",
   MESSAGES = "messageCount",
   SIZE = "sizeBytes",
@@ -67,6 +74,10 @@ export interface InboxImportFolderPlan extends InboxImportSourceFolder {
   failed: number;
   lastUid: number;
   failedUids?: number[];
+}
+
+export interface InboxImportFolderRow extends InboxImportFolderPlan {
+  activityRank: number;
 }
 
 export interface InboxImportTotals {

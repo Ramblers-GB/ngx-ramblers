@@ -16,7 +16,7 @@ import {
 } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { inboxFolderSlug, inboxFolderMovedToTrash, uniqueInboxFolderSlug } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
 import { inboxFolderDescendantIds, inboxFolderVisibleToRoles } from "../../../projects/ngx-ramblers/src/app/functions/inbox-folder-tree";
-import { permittedInboxRoleTypes, requestingMemberId } from "./inbox-access";
+import { committeeRoleTypes, permittedInboxRoleTypes, requestingMemberId, requireInboxConfigurationAdministrator } from "./inbox-access";
 import { defaultTenantSlug } from "./inbox-aliases";
 import { conversationCount, unreadConditionForMember } from "./inbox-unread-counts";
 import { deleteFolderTree, InboxFolderTreeNotPermittedError } from "./inbox-folder-store";
@@ -91,9 +91,12 @@ export async function createInboxFolder(req: Request, res: Response): Promise<vo
       const tenantSlug = defaultTenantSlug();
       const parentId = isString(req.body?.parentId) && req.body.parentId ? req.body.parentId : null;
       const parent = parentId ? await inboxFolderModel.findOne({_id: parentId, tenantSlug}).lean() as InboxUserFolder | null : null;
-      const allowedRoleTypes = parent?.roleType ? await permittedInboxRoleTypes(req) : [];
+      const requestedRoleType = isString(req.body?.roleType) && req.body.roleType ? req.body.roleType : null;
+      const allowedRoleTypes = parent?.roleType || requestedRoleType ? await permittedInboxRoleTypes(req) : [];
       if (parentId && (!parent || !inboxFolderVisibleToRoles(parent, allowedRoleTypes))) {
         res.status(404).json({request: {messageType}, error: "Parent folder not found"});
+      } else if (requestedRoleType && !parent?.roleType && !allowedRoleTypes.includes(requestedRoleType)) {
+        res.status(403).json({request: {messageType}, error: "You do not have that role's mail"});
       } else {
         const highest = await inboxFolderModel.findOne({tenantSlug}).sort({sortIndex: -1}).select("sortIndex").lean() as {sortIndex?: number} | null;
         const slug = await uniqueFolderSlugForTenant(tenantSlug, name);
@@ -104,7 +107,7 @@ export async function createInboxFolder(req: Request, res: Response): Promise<vo
           sortIndex: (highest?.sortIndex ?? -1) + 1,
           createdByMemberId: requestingMemberId(req),
           parentId: parent ? folderId(parent) : null,
-          roleType: parent?.roleType ?? null
+          roleType: parent?.roleType ?? requestedRoleType
         });
         res.json({request: {messageType}, response: folderView(created, 0)});
       }
@@ -168,6 +171,38 @@ export async function moveInboxFolder(req: Request, res: Response): Promise<void
     }
   } catch (error) {
     errorDebugLog("Error moving inbox folder:", (error as Error).message);
+    res.status(500).json({request: {messageType}, error: errorResponse(error)});
+  }
+}
+
+export async function setInboxFolderRole(req: Request, res: Response): Promise<void> {
+  try {
+    if (requireInboxConfigurationAdministrator(req, res)) {
+      const tenantSlug = defaultTenantSlug();
+      const roleType = isString(req.body?.roleType) && req.body.roleType ? req.body.roleType : null;
+      const stored = (await inboxFolderModel.find({tenantSlug}).lean() as InboxUserFolder[]).map(folder => ({...folder, id: folderId(folder)}));
+      const folder = stored.find(item => item.id === req.params.id);
+      const parent = folder?.parentId ? stored.find(item => item.id === folder.parentId) : null;
+      const descendants = folder ? stored.filter(item => inboxFolderDescendantIds(folder.id, stored).includes(item.id)) : [];
+      const otherRoleFolders = descendants.filter(item => item.roleType && item.roleType !== folder?.roleType && item.roleType !== roleType);
+      if (!folder) {
+        res.status(404).json({request: {messageType}, error: "Folder not found"});
+      } else if (parent?.roleType) {
+        res.status(400).json({request: {messageType}, error: "This folder follows the folder it is in"});
+      } else if (roleType && !(await committeeRoleTypes()).includes(roleType)) {
+        res.status(400).json({request: {messageType}, error: "That role is not on the committee"});
+      } else if (otherRoleFolders.length > 0) {
+        res.status(409).json({request: {messageType}, error: `Folders inside it belong to another role: ${otherRoleFolders.map(item => item.name).join(", ")}`});
+      } else {
+        const ids = [folder.id, ...descendants.map(item => item.id)];
+        await inboxFolderModel.updateMany({_id: {$in: ids}, tenantSlug}, {$set: {roleType}});
+        debugLog(`folder ${folder.name} and ${ids.length - 1} folders inside it now visible to ${roleType ?? "everyone with mail access"}`);
+        const updated = await inboxFolderModel.findOne({_id: folder.id, tenantSlug}).lean() as InboxUserFolder;
+        res.json({request: {messageType}, response: folderView(updated, 0)});
+      }
+    }
+  } catch (error) {
+    errorDebugLog("Error changing who sees an inbox folder:", (error as Error).message);
     res.status(500).json({request: {messageType}, error: errorResponse(error)});
   }
 }

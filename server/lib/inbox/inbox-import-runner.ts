@@ -30,7 +30,7 @@ import { dateTimeNow } from "../shared/dates";
 import { defaultTenantSlug } from "./inbox-aliases";
 import { ensureFolderPath, folderTreeNodes, storedFolderId } from "./inbox-folder-store";
 import { decryptInboxRefreshToken, encryptInboxRefreshToken } from "./inbox-oauth-token-crypto";
-import { folderAfterMessage, folderPlan, foldersWithActions, importTotals, threadSummaryFromMessages } from "./inbox-import-plan";
+import { folderAfterMessage, folderPlan, foldersWithActions, importTotals, rehearsalFinishStatus, rehearsalPlanWithoutScan, threadSummaryFromMessages } from "./inbox-import-plan";
 import { listSourceFolders, sourceFolderSummary, withImportClient } from "./inbox-import-source";
 import { storeParsedMailMessage } from "../mail-client/mail-client-imap-append";
 import { friendlyImportError, passwordRefused } from "./inbox-import-page";
@@ -158,8 +158,10 @@ export async function rehearseInboxImport(id: string, password?: string | null, 
         return listed.reduce<Promise<InboxImportFolderPlan[]>>(async (previousPromise, folder) => {
           const planned = await previousPromise;
           const previous = previousByPath.get(folder.path);
-          if (previous && (previous.action === InboxImportFolderAction.SKIP || await stopRequestedDuring(id, InboxImportStatus.REHEARSING))) {
-            return [...planned, previous];
+          const stopping = previous?.action !== InboxImportFolderAction.SKIP && await stopRequestedDuring(id, InboxImportStatus.REHEARSING);
+          const unscanned = rehearsalPlanWithoutScan(folder, previous, stopping);
+          if (unscanned) {
+            return [...planned, unscanned];
           } else {
             await saveImport(id, {currentFolderPath: folder.path});
             const summary = folder.noSelect || folder.messageCount === 0 ? {messageIds: [], sizeBytes: 0} : await sourceFolderSummary(client, folder.path);
@@ -168,7 +170,8 @@ export async function rehearseInboxImport(id: string, password?: string | null, 
           }
         }, Promise.resolve([]));
       });
-      await saveImport(id, {status: InboxImportStatus.REHEARSED, folders, totals: importTotals(folders), rehearsedAt: now(), currentFolderPath: null, error: null});
+      const stopped = await stopRequestedDuring(id, InboxImportStatus.REHEARSING);
+      await saveImport(id, {status: rehearsalFinishStatus(stopped), folders, totals: importTotals(folders), rehearsedAt: stopped ? existing.rehearsedAt : now(), currentFolderPath: null, error: null});
       debugLog(`rehearsed import ${id}: ${folders.length} folders`);
     } catch (error) {
       debugLog(`rehearsal of import ${id} failed: ${(error as Error).message}`);

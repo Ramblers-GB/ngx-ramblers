@@ -6,6 +6,7 @@ import {
   InboxImportOutcome,
   InboxImportSourceFolder,
   InboxImportSpecialUse,
+  InboxImportStatus,
   InboxImportTotals
 } from "../../../projects/ngx-ramblers/src/app/models/inbox-import.model";
 import { INBOX_FOLDER_PATH_DELIMITER, InboxMessage } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
@@ -73,6 +74,20 @@ export function folderPlan(folder: InboxImportSourceFolder, action: InboxImportF
     lastUid: sameMailbox ? previous.lastUid : 0,
     failedUids: sameMailbox ? previous.failedUids ?? [] : []
   };
+}
+
+export function rehearsalPlanWithoutScan(folder: InboxImportSourceFolder, previous: InboxImportFolderPlan | undefined, stopping: boolean): InboxImportFolderPlan | null {
+  if (previous?.action === InboxImportFolderAction.SKIP) {
+    return previous;
+  } else if (stopping) {
+    return previous ?? folderPlan(folder);
+  } else {
+    return null;
+  }
+}
+
+export function rehearsalFinishStatus(stopping: boolean): InboxImportStatus {
+  return stopping ? InboxImportStatus.STOPPED : InboxImportStatus.REHEARSED;
 }
 
 export function foldersWithActions(folders: InboxImportFolderPlan[], changes: InboxImportFolderActionChange[]): InboxImportFolderPlan[] {

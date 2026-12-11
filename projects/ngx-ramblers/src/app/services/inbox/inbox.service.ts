@@ -245,8 +245,8 @@ export class InboxService {
     return response.response as InboxUserFoldersResponse;
   }
 
-  async createFolder(name: string, parentId: string | null = null): Promise<InboxUserFolderView> {
-    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/folders`, {name, parentId}));
+  async createFolder(name: string, parentId: string | null = null, roleType: string | null = null): Promise<InboxUserFolderView> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/folders`, {name, parentId, roleType}));
     return response.response as InboxUserFolderView;
   }
 
@@ -257,6 +257,11 @@ export class InboxService {
 
   async moveFolder(folderId: string, parentId: string | null): Promise<InboxUserFolderView> {
     const response = await this.commonDataService.responseFrom(this.logger, this.http.put<ApiResponse>(`${this.BASE_URL}/folders/${encodeURIComponent(folderId)}/parent`, {parentId}));
+    return response.response as InboxUserFolderView;
+  }
+
+  async setFolderRole(folderId: string, roleType: string | null): Promise<InboxUserFolderView> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.put<ApiResponse>(`${this.BASE_URL}/folders/${encodeURIComponent(folderId)}/role`, {roleType}));
     return response.response as InboxUserFolderView;
   }
 

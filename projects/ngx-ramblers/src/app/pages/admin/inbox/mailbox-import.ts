@@ -5,8 +5,10 @@ import { Subscription } from "rxjs";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import {
+  faCircleCheck,
   faCircleExclamation,
   faClipboardCheck,
+  faClock,
   faFolder,
   faInbox,
   faPlay,
@@ -36,6 +38,8 @@ import {
   InboxImportFolderAction,
   InboxImportFolderActionChange,
   InboxImportFolderPlan,
+  InboxImportFolderRow,
+  FolderCopyState,
   InboxImportFolderSortField,
   InboxImportStatus
 } from "../../../models/inbox-import.model";
@@ -184,6 +188,13 @@ const SIGN_IN_ADVICE: Partial<Record<InboxImportSignIn, string>> = {
                   <strong>{{ progressLabel(item) }}</strong>
                   <span>{{ item.currentFolderPath && active(item) ? "Working on " + item.currentFolderPath : "" }}</span>
                 </div>
+                @if (active(item)) {
+                  <div class="folder-tally mb-2">
+                    <span class="folder-state folder-state-done"><fa-icon [icon]="faCircleCheck"/>{{ foldersInState(item, FolderCopyState.DONE) }} done</span>
+                    <span class="folder-state folder-state-current"><fa-icon [icon]="faSpinner" animation="spin"/>{{ foldersInState(item, FolderCopyState.CURRENT) }} copying now</span>
+                    <span class="folder-state folder-state-waiting"><fa-icon [icon]="faClock"/>{{ foldersInState(item, FolderCopyState.WAITING) }} waiting</span>
+                  </div>
+                }
                 <div class="progress import-progress" role="progressbar" [attr.aria-valuenow]="percentDone(item)" aria-valuemin="0" aria-valuemax="100">
                   <div class="progress-bar" [style.width.%]="percentDone(item)"></div>
                 </div>
@@ -295,8 +306,8 @@ const SIGN_IN_ADVICE: Partial<Record<InboxImportSignIn, string>> = {
       }
       @if (selectedImport; as item) {
         <app-thumbnail-heading-frame [heading]="'Folders in ' + item.source.username">
-          <app-sortable-table class="import-folders" [columns]="folderColumns" [rows]="item.folders" [defaultSortKey]="folderSortKey"
-            [defaultSortDirection]="folderSortDirection" emptyMessage="No folders found in the old mailbox" [trackBy]="trackFolder"
+          <app-sortable-table class="import-folders" [columns]="folderColumns" [rows]="folderRows(item)" [defaultSortKey]="active(item) ? InboxImportFolderSortField.ACTIVITY : folderSortKey"
+            [defaultSortDirection]="active(item) ? ASCENDING : folderSortDirection" emptyMessage="No folders found in the old mailbox" [trackBy]="trackFolder"
             (sortChange)="folderSortChanged($event)">
             <ng-template appSortableTableHeaderCell="path">
               <label class="import-folder-name" (click)="$event.stopPropagation()">
@@ -309,7 +320,18 @@ const SIGN_IN_ADVICE: Partial<Record<InboxImportSignIn, string>> = {
               <label class="import-folder-name" [class.text-muted]="skipped(item, folder)" [style.--folder-depth]="folderDepth(folder)">
                 <input type="checkbox" class="form-check-input me-2" [disabled]="active(item)" [checked]="folderTicked(item, folder)" [indeterminate]="folderPartlyTicked(item, folder)"
                        (change)="toggleFolder(item, folder, $any($event.target).checked)">
-                <fa-icon [icon]="folder.path.toUpperCase() === 'INBOX' ? faInbox : faFolder" class="me-1"/>{{ folderName(folder) }}
+                <fa-icon [icon]="folder.path.toUpperCase() === 'INBOX' ? faInbox : faFolder" class="me-1"/><span [class.fw-bold]="folderState(item, folder) === FolderCopyState.CURRENT">{{ folderName(folder) }}</span>
+                @switch (folderState(item, folder)) {
+                  @case (FolderCopyState.DONE) {
+                    <span class="folder-state folder-state-done ms-2"><fa-icon [icon]="faCircleCheck"/>Done</span>
+                  }
+                  @case (FolderCopyState.CURRENT) {
+                    <span class="folder-state folder-state-current ms-2"><fa-icon [icon]="faSpinner" animation="spin"/>Copying {{ folderProcessed(folder) }} of {{ folder.messageCount }}</span>
+                  }
+                  @case (FolderCopyState.WAITING) {
+                    <span class="folder-state folder-state-waiting ms-2"><fa-icon [icon]="faClock"/>{{ folderProcessed(folder) > 0 ? folderProcessed(folder) + " of " + folder.messageCount : "Waiting" }}</span>
+                  }
+                }
               </label>
             </ng-template>
             <ng-template appSortableTableCell="action" let-folder>
@@ -317,8 +339,10 @@ const SIGN_IN_ADVICE: Partial<Record<InboxImportSignIn, string>> = {
                 <span class="small text-muted">Holds folders only</span>
               } @else if (skipped(item, folder)) {
                 <span class="small text-muted">Not copied</span>
+              } @else if (active(item)) {
+                <span class="small">{{ actionFor(item, folder) === InboxImportFolderAction.FOLDER ? destinationLabel(item, folder) : actionLabel(actionFor(item, folder)) }}</span>
               } @else {
-                <select class="form-select form-select-sm" [disabled]="active(item)"
+                <select class="form-select form-select-sm"
                         [ngModel]="actionFor(item, folder)" (ngModelChange)="chooseAction(item, folder, $event)" [name]="'action-' + item.id + folder.path">
                   @for (action of actions; track action) {
                     <option [ngValue]="action">{{ actionLabel(action) }}</option>
@@ -330,9 +354,18 @@ const SIGN_IN_ADVICE: Partial<Record<InboxImportSignIn, string>> = {
               }
             </ng-template>
             <ng-template appSortableTableCell="copied" let-folder>
-              {{ folder.copied || "" }}
+              @if (skipped(item, folder) || folder.noSelect || folder.messageCount === 0) {
+                {{ folder.copied || "" }}
+              } @else if (folderCurrent(item, folder)) {
+                <div class="folder-progress">
+                  <span class="text-nowrap">{{ folderPercent(folder) }}%</span>
+                  <div class="progress folder-progress-bar"><div class="progress-bar" [style.width.%]="folderPercent(folder)"></div></div>
+                </div>
+              } @else {
+                {{ folder.copied || "" }}
+              }
               @if (folder.failed) {
-                <span class="text-danger"> · {{ folder.failed }} failed</span>
+                <span class="text-danger text-nowrap"> · {{ folder.failed }} failed</span>
               }
             </ng-template>
           </app-sortable-table>
@@ -354,6 +387,36 @@ const SIGN_IN_ADVICE: Partial<Record<InboxImportSignIn, string>> = {
       gap: 0.5rem
     .import-progress
       height: 1.5rem
+    .folder-tally
+      display: flex
+      flex-wrap: wrap
+      gap: 0.5rem
+    .folder-state
+      display: inline-flex
+      align-items: center
+      gap: 0.35rem
+      padding: 0.15rem 0.6rem
+      border-radius: 1rem
+      font-size: 0.85rem
+      font-weight: 600
+      white-space: nowrap
+    .folder-state-done
+      background-color: var(--ramblers-colour-mintcake)
+      color: var(--ramblers-colour-black)
+    .folder-state-current
+      background-color: var(--ramblers-colour-sunrise)
+      color: var(--ramblers-colour-black)
+    .folder-state-waiting
+      background-color: var(--ramblers-colour-grey-light, #eeeeee)
+      color: var(--ramblers-colour-granite, #404040)
+    .folder-progress
+      display: inline-flex
+      flex-direction: column
+      align-items: flex-end
+      gap: 0.25rem
+    .folder-progress-bar
+      width: 7rem
+      height: 0.4rem
     .import-status
       display: inline-flex
       align-items: center
@@ -431,6 +494,11 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
   protected readonly faPlay = faPlay;
   protected readonly faPlus = faPlus;
   protected readonly faSpinner = faSpinner;
+  protected readonly faCircleCheck = faCircleCheck;
+  protected readonly faClock = faClock;
+  protected readonly FolderCopyState = FolderCopyState;
+  protected readonly InboxImportFolderSortField = InboxImportFolderSortField;
+  protected readonly ASCENDING = ASCENDING;
   protected readonly faStop = faStop;
   protected readonly faTrash = faTrash;
   protected readonly faXmark = faXmark;
@@ -471,8 +539,36 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
     {key: "sizeBytes", label: "Size", sortKey: InboxImportFolderSortField.SIZE, align: SortableTableAlignment.RIGHT, cellGetter: folder => folder.sizeBytes ? this.fileSize(folder.sizeBytes) : ""},
     {key: "alreadyInNgx", label: "Already here", sortKey: InboxImportFolderSortField.ALREADY_HERE, align: SortableTableAlignment.RIGHT, cellGetter: folder => folder.alreadyInNgx || ""},
     {key: "action", label: "Copy to", sortKey: InboxImportFolderSortField.ACTION},
-    {key: "copied", label: "Copied", sortKey: InboxImportFolderSortField.COPIED, align: SortableTableAlignment.RIGHT}
+    {key: "copied", label: "Copied", sortKey: InboxImportFolderSortField.ACTIVITY, align: SortableTableAlignment.RIGHT}
   ];
+  private folderRowCache = new Map<string, {updatedAt: number; active: boolean; rows: InboxImportFolderRow[]}>();
+
+  folderRows(item: InboxImport): InboxImportFolderRow[] {
+    const active = this.active(item);
+    const cached = this.folderRowCache.get(item.id);
+    if (cached && cached.updatedAt === item.updatedAt && cached.active === active && cached.rows.length === item.folders.length) {
+      return cached.rows;
+    } else {
+      const count = item.folders.length;
+      const rows = item.folders.map((folder, index) => ({...folder, activityRank: this.activityRank(item, folder, index, count)}));
+      this.folderRowCache.set(item.id, {updatedAt: item.updatedAt, active, rows});
+      return rows;
+    }
+  }
+
+  private activityRank(item: InboxImport, folder: InboxImportFolderPlan, index: number, count: number): number {
+    const state = this.folderState(item, folder);
+    if (state === FolderCopyState.CURRENT) {
+      return 0;
+    } else if (state === FolderCopyState.DONE) {
+      return 1 + count - index;
+    } else if (state === FolderCopyState.WAITING) {
+      return 2 * count + index;
+    } else {
+      return 3 * count + index;
+    }
+  }
+
   readonly trackFolder = (_index: number, folder: InboxImportFolderPlan) => folder.path;
 
   async ngOnInit(): Promise<void> {
@@ -601,6 +697,38 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
     return segments[segments.length - 1] ?? folder.path;
   }
 
+  folderProcessed(folder: InboxImportFolderPlan): number {
+    return Math.min(folder.messageCount, folder.copied + folder.skipped + folder.failed);
+  }
+
+  folderPercent(folder: InboxImportFolderPlan): number {
+    return folder.messageCount > 0 ? Math.round(this.folderProcessed(folder) * 100 / folder.messageCount) : 0;
+  }
+
+  folderDone(folder: InboxImportFolderPlan): boolean {
+    return folder.messageCount > 0 && this.folderProcessed(folder) >= folder.messageCount;
+  }
+
+  folderState(item: InboxImport, folder: InboxImportFolderPlan): FolderCopyState | null {
+    if (!this.active(item) || this.skipped(item, folder) || folder.noSelect || folder.messageCount === 0) {
+      return null;
+    } else if (this.folderCurrent(item, folder)) {
+      return FolderCopyState.CURRENT;
+    } else if (this.folderDone(folder)) {
+      return FolderCopyState.DONE;
+    } else {
+      return FolderCopyState.WAITING;
+    }
+  }
+
+  foldersInState(item: InboxImport, state: FolderCopyState): number {
+    return item.folders.filter(folder => this.folderState(item, folder) === state).length;
+  }
+
+  folderCurrent(item: InboxImport, folder: InboxImportFolderPlan): boolean {
+    return this.active(item) && item.currentFolderPath === folder.path;
+  }
+
   skipped(item: InboxImport, folder: InboxImportFolderPlan): boolean {
     return this.actionFor(item, folder) === InboxImportFolderAction.SKIP;
   }
@@ -662,7 +790,7 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
     const name = this.newFolderName.trim();
     if (name) {
       await this.perform(async () => {
-        const created = await this.inboxService.createFolder(name, this.rootFor(item) || null);
+        const created = await this.inboxService.createFolder(name, this.rootFor(item) || null, item.roleType);
         this.mailFolders = (await this.inboxService.listFolders()).folders;
         this.chooseRoot(item, created.id);
         this.cancelNewFolder();

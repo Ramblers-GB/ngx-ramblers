@@ -19,10 +19,14 @@ export function inboxFolderParentId<T extends InboxFolderTreeNode>(folder: T, by
   return parent && !cyclic ? parent.id : null;
 }
 
+export function compareInboxFolderNames(first: InboxFolderTreeNode, second: InboxFolderTreeNode): number {
+  return first.name.localeCompare(second.name, undefined, {numeric: true, sensitivity: "base"});
+}
+
 function siblingsUnder<T extends InboxFolderTreeNode>(folders: T[], parentId: string | null, byId: Map<string, T>): T[] {
   return folders
     .filter(folder => inboxFolderParentId(folder, byId) === parentId)
-    .sort((first, second) => (first.sortIndex ?? 0) - (second.sortIndex ?? 0) || first.name.localeCompare(second.name));
+    .sort(compareInboxFolderNames);
 }
 
 export function inboxFolderTreeRows<T extends InboxFolderTreeNode>(folders: T[], expandedIds: Set<string>): InboxFolderTreeRow<T>[] {

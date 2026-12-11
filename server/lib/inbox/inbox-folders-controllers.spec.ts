@@ -6,7 +6,7 @@ import * as counts from "./inbox-unread-counts";
 import { inboxFolder } from "../mongo/models/inbox-folder";
 import { inboxThread } from "../mongo/models/inbox-thread";
 import { foldersExcludedFromInboxList, InboxFolderDeleteContents } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
-import { createInboxFolder, deleteInboxFolder, listInboxFolders, moveThreadsToUserFolder } from "./inbox-folders-controllers";
+import { createInboxFolder, deleteInboxFolder, listInboxFolders, moveThreadsToUserFolder, setInboxFolderRole } from "./inbox-folders-controllers";
 import * as deleted from "./inbox-deleted";
 
 describe("inbox folder controllers", () => {
@@ -122,5 +122,56 @@ describe("inbox folder controllers", () => {
     expect(response.status.calledWith(403)).toBe(true);
     expect(unfile.called).toBe(false);
     expect(remove.called).toBe(false);
+  });
+
+  it("limits a folder and every folder inside it to one role", async () => {
+    sandbox.stub(access, "committeeRoleTypes").resolves(["prow-admin", "treasurer"]);
+    sandbox.stub(inboxFolder, "find").returns({lean: async () => [
+      {_id: "prow", name: "PROW", sortIndex: 0, parentId: null, roleType: null},
+      {_id: "archive", name: "Archive", sortIndex: 1, parentId: "prow", roleType: "prow-admin"},
+      {_id: "walks", name: "Walks", sortIndex: 2, parentId: null, roleType: null}
+    ]} as any);
+    const update = sandbox.stub(inboxFolder, "updateMany").resolves({} as any);
+    sandbox.stub(inboxFolder, "findOne").returns({lean: async () => ({_id: "prow", name: "PROW", sortIndex: 0, roleType: "prow-admin"})} as any);
+    const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};
+    await setInboxFolderRole({user: {memberAdmin: true}, params: {id: "prow"}, body: {roleType: "prow-admin"}} as any, response as any);
+    expect(update.firstCall.args[0]).toMatchObject({_id: {$in: ["prow", "archive"]}});
+    expect(update.firstCall.args[1]).toEqual({$set: {roleType: "prow-admin"}});
+    expect(response.json.firstCall.args[0].response.roleType).toBe("prow-admin");
+  });
+
+  it("only lets a member administrator change who sees a folder", async () => {
+    const find = sandbox.stub(inboxFolder, "find");
+    const update = sandbox.stub(inboxFolder, "updateMany");
+    const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};
+    await setInboxFolderRole({user: {memberId: "member-1", memberAdmin: false}, params: {id: "prow"}, body: {roleType: null}} as any, response as any);
+    expect(response.status.calledWith(403)).toBe(true);
+    expect(find.called).toBe(false);
+    expect(update.called).toBe(false);
+  });
+
+  it("refuses a role that is not on the committee", async () => {
+    sandbox.stub(access, "committeeRoleTypes").resolves(["webmaster"]);
+    sandbox.stub(inboxFolder, "find").returns({lean: async () => [{_id: "walks", name: "Walks", sortIndex: 0, parentId: null}]} as any);
+    const update = sandbox.stub(inboxFolder, "updateMany");
+    const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};
+    await setInboxFolderRole({user: {memberAdmin: true}, params: {id: "walks"}, body: {roleType: "made-up"}} as any, response as any);
+    expect(response.status.calledWith(400)).toBe(true);
+    expect(update.called).toBe(false);
+  });
+
+  it("refuses to change a folder when a folder inside it belongs to another role", async () => {
+    sandbox.stub(access, "committeeRoleTypes").resolves(["secretary", "treasurer"]);
+    sandbox.stub(inboxFolder, "find").returns({lean: async () => [
+      {_id: "committee", name: "Committee", sortIndex: 0, parentId: null, roleType: "secretary"},
+      {_id: "minutes", name: "Minutes", sortIndex: 1, parentId: "committee", roleType: "secretary"},
+      {_id: "finance", name: "Finance", sortIndex: 2, parentId: "committee", roleType: "treasurer"}
+    ]} as any);
+    const update = sandbox.stub(inboxFolder, "updateMany");
+    const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};
+    await setInboxFolderRole({user: {memberAdmin: true}, params: {id: "committee"}, body: {roleType: null}} as any, response as any);
+    expect(response.status.calledWith(409)).toBe(true);
+    expect(response.json.firstCall.args[0].error).toContain("Finance");
+    expect(update.called).toBe(false);
   });
 });

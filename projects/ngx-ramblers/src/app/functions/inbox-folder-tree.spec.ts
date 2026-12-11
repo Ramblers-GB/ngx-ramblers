@@ -17,7 +17,7 @@ const folders: InboxFolderTreeNode[] = [
 ];
 
 describe("inbox folder tree", () => {
-  it("lists top-level folders in order and shows children only under an expanded folder", () => {
+  it("lists folders by name and shows children only under an expanded folder", () => {
     expect(inboxFolderTreeRows(folders, new Set()).map(row => [row.folder.id, row.depth, row.hasChildren])).toEqual([
       ["admin", 0, false],
       ["paths", 0, true]
@@ -25,10 +25,16 @@ describe("inbox folder tree", () => {
     expect(inboxFolderTreeRows(folders, new Set(["paths", "canterbury"])).map(row => [row.folder.id, row.depth])).toEqual([
       ["admin", 0],
       ["paths", 0],
+      ["ashford", 1],
       ["canterbury", 1],
-      ["2019", 2],
-      ["ashford", 1]
+      ["2019", 2]
     ]);
+  });
+
+  it("sorts numbered folders in number order, whatever order they were made in", () => {
+    const years: InboxFolderTreeNode[] = ["2025", "2019", "2020", "2026", "02 February", "10 October", "01 January"]
+      .map((name, sortIndex) => ({id: name, name, sortIndex, parentId: null}));
+    expect(inboxFolderTreeRows(years, new Set()).map(row => row.folder.name)).toEqual(["01 January", "02 February", "10 October", "2019", "2020", "2025", "2026"]);
   });
 
   it("treats a folder whose parent is missing as top level", () => {

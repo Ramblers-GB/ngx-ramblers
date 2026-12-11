@@ -19,6 +19,7 @@ import { FormsModule } from "@angular/forms";
 import { SecretInputComponent } from "../../../../modules/common/secret-input/secret-input.component";
 import { InputSize } from "../../../../models/ui-size.model";
 import { SystemInboxMailboxConnectionsComponent } from "./system-inbox-mailbox-connections";
+import { SystemInboxFolderAccessComponent } from "./system-inbox-folder-access";
 import { SystemInboxRoleMailboxesComponent } from "./system-inbox-role-mailboxes";
 import { InboxService } from "../../../../services/inbox/inbox.service";
 import { CloudflareEmailRoutingService } from "../../../../services/cloudflare/cloudflare-email-routing.service";
@@ -102,6 +103,9 @@ const QUERY_SPECS: QueryParamSpecs = {
             </div>
             @if (inboxPrivacyMode === InboxPrivacyMode.CONFIGURABLE && matrixRoles.length) {
               <app-inbox-visibility [roles]="matrixRoles" (visibilityChanged)="onInboxVisibilityChanged()"/>
+            }
+            @if (memberAdmin) {
+              <app-system-inbox-folder-access/>
             }
           </div>
         }
@@ -533,6 +537,7 @@ const QUERY_SPECS: QueryParamSpecs = {
     SectionToggle,
     SecretInputComponent,
     SystemInboxMailboxConnectionsComponent,
+    SystemInboxFolderAccessComponent,
     SystemInboxRoleMailboxesComponent,
     StepperModule,
     RouterLink,

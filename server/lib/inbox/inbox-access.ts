@@ -57,6 +57,12 @@ function assignedRoleTypesFromCommittee(authenticatedMember: Partial<MemberCooki
     .map(role => role.type);
 }
 
+export async function committeeRoleTypes(): Promise<string[]> {
+  const committeeConfigDocument = await config.queryKey(ConfigKey.COMMITTEE);
+  const committeeConfig: CommitteeConfig = committeeConfigDocument?.value;
+  return (committeeConfig?.roles ?? []).map(role => role.type);
+}
+
 export async function assignedInboxRoleTypesForMember(authenticatedMember: Partial<MemberCookie>): Promise<string[]> {
   const committeeConfigDocument = await config.queryKey(ConfigKey.COMMITTEE);
   const committeeConfig: CommitteeConfig = committeeConfigDocument?.value;
