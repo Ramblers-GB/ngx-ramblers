@@ -22,6 +22,7 @@ import {
   ContentMigrationGroup,
   ContentMigrationProgress,
   ContentMigrationScanResult,
+  ContentMigrationStatus,
   ContentMigrationTab,
   ContentMigrationVisibility,
   DEFAULT_OLD_SITE_REVIEW_PATH,
@@ -349,6 +350,7 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
   activityNotifier: AlertInstance;
   logs: ContentMigrationActivityLog[] = [];
   private loggedFailures = new Set<string>();
+  private migrationFinished = false;
 
   ngOnInit(): void {
     this.activityNotifier = this.notifierService.createAlertInstance(this.activityTarget);
@@ -412,7 +414,9 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
             this.loadingHosts = false;
             this.logger.debug("Loaded", this.availableHosts.length, "available hosts, pre-selected:", this.hostPattern);
             this.activityNotifier.showContactUs(false);
-            if (this.availableHosts.length === 0) {
+            if (this.migrationFinished) {
+              this.logger.debug("keeping the migration summary on screen");
+            } else if (this.availableHosts.length === 0) {
               this.activityNotifier.success("No external content hosts found — all content is already hosted locally");
             } else {
               this.activityNotifier.warning("Select a migration action on the Scan Configuration tab");
@@ -428,7 +432,9 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
             }
 
             if (data?.migrationResult) {
+              this.migrationFinished = true;
               (data.migrationResult.failedItems || []).forEach((item: ExternalContentReference) => this.logFailure(item.currentUrl, item.errorMessage));
+              (data.migrationResult.missingItems || []).forEach((item: ExternalContentReference) => this.logAlreadyBroken(item.currentUrl));
               this.migrating = false;
               this.cancelling = false;
               this.migrationProgress = null;
@@ -470,6 +476,7 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
     }
 
     this.scanning = true;
+    this.migrationFinished = false;
     this.scanResult = null;
     this.logs = [];
     this.selectTab(ContentMigrationTab.ACTIVITY);
@@ -490,6 +497,7 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
     }
 
     this.migrating = true;
+    this.migrationFinished = false;
     this.migrationProgress = null;
     this.loggedFailures.clear();
     this.selectTab(ContentMigrationTab.ACTIVITY);
@@ -582,6 +590,13 @@ export class ContentMigrationSettingsComponent implements OnInit, OnDestroy {
     if (!this.loggedFailures.has(url)) {
       this.loggedFailures.add(url);
       this.addLog("error", `Failed: ${url} — ${errorMessage || "unknown error"}`);
+    }
+  }
+
+  private logAlreadyBroken(url: string): void {
+    if (!this.loggedFailures.has(url)) {
+      this.loggedFailures.add(url);
+      this.addLog(ContentMigrationStatus.SKIPPED, `Already broken on the old site, so nothing to copy: ${url}`);
     }
   }
 

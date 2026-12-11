@@ -879,8 +879,10 @@ export interface ContentMigrationResult {
   totalProcessed: number;
   successCount: number;
   failureCount: number;
+  missingCount?: number;
   migratedItems: ExternalContentReference[];
   failedItems: ExternalContentReference[];
+  missingItems?: ExternalContentReference[];
   cancelled?: boolean;
 }
 

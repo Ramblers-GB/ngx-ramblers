@@ -10,6 +10,7 @@ import {
 import { ApiAction } from "../../../projects/ngx-ramblers/src/app/models/api-response.model";
 import { MessageType } from "../../../projects/ngx-ramblers/src/app/models/websocket.model";
 import { completeContentMigrationSession, contentMigrationSession } from "../image-migration/content-migration-session-registry";
+import { ContentMigrationResult } from "../../../projects/ngx-ramblers/src/app/models/system.model";
 
 const debugLog = debug(envConfig.logNamespace("integration-worker-content-migration-callback-controllers"));
 debugLog.enabled = true;
@@ -24,6 +25,12 @@ function decodeUrlForDisplay(value: string): string {
       return value;
     }
   }
+}
+
+function contentMigrationCounts(result: ContentMigrationResult | undefined): string {
+  const missing = result?.missingCount || 0;
+  const counts = `${result?.successCount || 0} succeeded, ${result?.failureCount || 0} failed`;
+  return missing > 0 ? `${counts}, ${missing} already broken on the old site` : counts;
 }
 
 export async function contentMigrationProgressCallback(req: Request, res: Response): Promise<void> {
@@ -68,14 +75,14 @@ export async function contentMigrationResultCallback(req: Request, res: Response
           }));
         } else if (body.cancelled || body.result?.cancelled) {
           const result = body.result;
-          const summary = `Migration cancelled: ${result?.successCount || 0} succeeded, ${result?.failureCount || 0} failed before cancellation`;
+          const summary = `Migration cancelled: ${contentMigrationCounts(result)} before cancellation`;
           session.ws.send(JSON.stringify({
             type: MessageType.CANCELLED,
             data: { action: ApiAction.UPDATE, message: summary, migrationResult: result }
           }));
         } else {
           const result = body.result;
-          const summary = `Migration complete on the integration worker: ${result?.successCount || 0} succeeded, ${result?.failureCount || 0} failed`;
+          const summary = `Migration complete on the integration worker: ${contentMigrationCounts(result)}`;
           session.ws.send(JSON.stringify({
             type: MessageType.COMPLETE,
             data: { action: ApiAction.UPDATE, message: summary, migrationResult: result }

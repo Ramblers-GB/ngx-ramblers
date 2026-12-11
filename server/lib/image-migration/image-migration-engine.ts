@@ -105,6 +105,9 @@ async function downloadExternalContent(url: string, hops = 0, base?: URL): Promi
         if (redirectUrl && [301, 302, 303, 307, 308].includes(response.statusCode)) {
           response.resume();
           downloadExternalContent(redirectUrl, hops + 1, parsed).then(resolve, reject);
+        } else if (MISSING_STATUS_CODES.includes(response.statusCode)) {
+          response.resume();
+          reject(new MissingSourceError(response.statusCode));
         } else if (response.statusCode !== 200) {
           response.resume();
           reject(new Error(`Failed to download content: HTTP ${response.statusCode}`));
@@ -405,6 +408,14 @@ async function updateContentTextWithMapping(sourceId: string, urlMapping: UrlMap
 }
 
 const NOT_ON_NGX_YET = "Not changed: this page is still only on the old site";
+const ALREADY_BROKEN = "Already broken on the old site: the file is not there";
+const MISSING_STATUS_CODES = [404, 410];
+
+class MissingSourceError extends Error {
+  constructor(statusCode: number) {
+    super(`${ALREADY_BROKEN} (HTTP ${statusCode})`);
+  }
+}
 
 function oldSitePageItem(item: ExternalContentReference): boolean {
   return item.sourceType === ContentMigrationSourceType.LEGACY_PAGE && item.documentType === ContentMigrationDocumentType.PAGE;
@@ -454,6 +465,7 @@ export async function migrateContent(
 
   const migratedItems: ExternalContentReference[] = [];
   const failedItems: ExternalContentReference[] = [];
+  const missingItems: ExternalContentReference[] = [];
 
   const maxImageSize = request.maxImageSize || 0;
 
@@ -469,6 +481,7 @@ export async function migrateContent(
 
   const globalUrlMapping: UrlMapping = {};
   const failedUrls = new Set<string>();
+  const missingUrls = new Set<string>();
   let uploadedCount = 0;
   let inFlightFraction = 0;
 
@@ -589,14 +602,27 @@ export async function migrateContent(
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       debugLog("migrateContent:failed to download/upload:", url, "error:", errorMessage);
-      failedUrls.add(url);
       inFlightFraction = 0;
       uploadedCount++;
-      sendProgress(url, MigrationPhase.Upload, errorMessage);
+      if (error instanceof MissingSourceError) {
+        missingUrls.add(url);
+        sendProgress(url, MigrationPhase.Upload);
+      } else {
+        failedUrls.add(url);
+        sendProgress(url, MigrationPhase.Upload, errorMessage);
+      }
     }
   }
 
-  timer.log(`upload phase complete. Success: ${keys(globalUrlMapping).length}, Failed: ${failedUrls.size}`);
+  timer.log(`upload phase complete. Success: ${keys(globalUrlMapping).length}, Failed: ${failedUrls.size}, already broken on the old site: ${missingUrls.size}`);
+
+  const recordUnavailable = (item: ExternalContentReference, errorMessage: string): void => {
+    if (missingUrls.has(item.currentUrl)) {
+      missingItems.push({...item, status: ContentMigrationStatus.SKIPPED, errorMessage: ALREADY_BROKEN});
+    } else {
+      failedItems.push({...item, status: ContentMigrationStatus.FAILED, errorMessage});
+    }
+  };
 
   const itemsByDocument = request.items.reduce((acc, item) => {
     const key = `${item.sourceType}:::${item.sourceId}`;
@@ -642,11 +668,7 @@ export async function migrateContent(
               newS3Url: globalUrlMapping[item.currentUrl]
             });
           } else {
-            failedItems.push({
-              ...item,
-              status: ContentMigrationStatus.FAILED,
-              errorMessage: notOnNgxYet(item) ? NOT_ON_NGX_YET : "Failed to download or upload content"
-            });
+            recordUnavailable(item, notOnNgxYet(item) ? NOT_ON_NGX_YET : "Failed to download or upload content");
           }
           sendProgress(item.currentUrl, MigrationPhase.Update);
         });
@@ -664,11 +686,7 @@ export async function migrateContent(
       }
     } else {
       documentItems.forEach(item => {
-        failedItems.push({
-          ...item,
-          status: ContentMigrationStatus.FAILED,
-          errorMessage: notOnNgxYet(item) ? NOT_ON_NGX_YET : "Failed to download or upload content"
-        });
+        recordUnavailable(item, notOnNgxYet(item) ? NOT_ON_NGX_YET : "Failed to download or upload content");
         sendProgress(item.currentUrl, MigrationPhase.Update);
       });
     }
@@ -684,7 +702,7 @@ export async function migrateContent(
         if (savedUrls.has(item.currentUrl)) {
           migratedItems.push({...item, status: ContentMigrationStatus.MIGRATED, newS3Url: globalUrlMapping[item.currentUrl] || null, newSitePath: saved.pagePaths[item.currentUrl] || item.newSitePath});
         } else {
-          failedItems.push({...item, status: ContentMigrationStatus.FAILED, errorMessage: "Failed to download or upload content"});
+          recordUnavailable(item, "Failed to download or upload content");
         }
         sendProgress(item.currentUrl, MigrationPhase.Update);
       });
@@ -698,14 +716,16 @@ export async function migrateContent(
     }
   }
 
-  timer.complete(`Success: ${migratedItems.length}, Failed: ${failedItems.length}${wasCancelledDuringUpload ? " (cancelled)" : ""}`);
+  timer.complete(`Success: ${migratedItems.length}, Failed: ${failedItems.length}, already broken on the old site: ${missingItems.length}${wasCancelledDuringUpload ? " (cancelled)" : ""}`);
 
   return {
-    totalProcessed: migratedItems.length + failedItems.length,
+    totalProcessed: migratedItems.length + failedItems.length + missingItems.length,
     successCount: migratedItems.length,
     failureCount: failedItems.length,
+    missingCount: missingItems.length,
     migratedItems,
     failedItems,
+    missingItems,
     cancelled: wasCancelledDuringUpload
   };
 }

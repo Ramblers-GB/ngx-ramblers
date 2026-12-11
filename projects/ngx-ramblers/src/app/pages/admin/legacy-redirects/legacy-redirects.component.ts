@@ -10,7 +10,8 @@ import {
   LegacyUrlMapping,
   LegacyUrlMappingApiResponse,
   RedirectConfidence,
-  RedirectMappingStatus
+  RedirectMappingStatus,
+  RedirectMatchMethod
 } from "../../../models/legacy-url-redirect.model";
 import { ActivatedRoute } from "@angular/router";
 import { StoredValue } from "../../../models/ui-actions.model";
@@ -18,7 +19,8 @@ import { UiActionsService } from "../../../services/ui-actions.service";
 import { ASCENDING } from "../../../models/table-filtering.model";
 import { PageComponent } from "../../../page/page.component";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
-import { BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective } from "ngx-bootstrap/dropdown";
+import { ButtonDropdownComponent } from "../../../modules/common/button-dropdown/button-dropdown";
+import { ButtonDropdownItem } from "../../../models/button-dropdown.model";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { FormsModule } from "@angular/forms";
 import { NgClass } from "@angular/common";
@@ -37,7 +39,8 @@ import {
   faSearch,
   faRobot,
   faBolt,
-  faExternalLinkAlt
+  faExternalLinkAlt,
+  faHashtag
 } from "@fortawesome/free-solid-svg-icons";
 import { WebSocketClientService } from "../../../services/websockets/websocket-client.service";
 import { EventType, MessageType } from "../../../models/websocket.model";
@@ -61,9 +64,7 @@ import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/s
     SortableTableComponent,
     SortableTableCellDirective,
     SortableTableExpandedRowDirective,
-    BsDropdownDirective,
-    BsDropdownMenuDirective,
-    BsDropdownToggleDirective
+    ButtonDropdownComponent
   ],
   styleUrls: ["./legacy-redirects.component.sass"],
   template: `
@@ -86,24 +87,9 @@ import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/s
                 <input type="text" class="form-control" [(ngModel)]="searchText"
                        (ngModelChange)="filtersChanged()" placeholder="Search URLs or titles..."/>
               </div>
-              <div class="btn-group" dropdown container="body" placement="bottom right">
-                <button class="btn btn-sm btn-primary dropdown-toggle text-nowrap" dropdownToggle type="button"
-                        [disabled]="busy">
-                  <fa-icon [icon]="faBolt"></fa-icon> Actions
-                </button>
-                <ul *dropdownMenu class="dropdown-menu dropdown-menu-end">
-                  <li>
-                    <a class="dropdown-item" (click)="bulkAcceptHighConfidence()">
-                      <fa-icon [icon]="faCheckDouble" class="me-2"></fa-icon>Bulk Accept High
-                    </a>
-                  </li>
-                  <li>
-                    <a class="dropdown-item" [class.disabled]="!scrapeDomain" (click)="scrapeDomain && runAutoMap()">
-                      <fa-icon [icon]="faRobot" class="me-2"></fa-icon>Auto-Map
-                    </a>
-                  </li>
-                </ul>
-              </div>
+              <app-button-dropdown compact label="Actions" [icon]="faBolt" buttonClass="btn btn-sm btn-primary text-nowrap"
+                                   container="body" placement="bottom right" menuEnd [disabled]="busy"
+                                   ariaLabel="Mapping actions" [items]="actionItems()" (itemSelect)="onAction($event)"/>
             </div>
 
             <div class="d-flex flex-wrap align-items-center gap-2 mb-2 bulk-bar">
@@ -152,7 +138,7 @@ import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/s
               <ng-template appSortableTableCell="legacyUrl" let-row>
                 <a [href]="row.legacyFullUrl" target="_blank" rel="noopener noreferrer">
                   <span class="text-muted small">{{ row.legacyDomain }}</span><br/>
-                  {{ row.legacyPath }}
+                  {{ row.legacyPath }}{{ row.legacyFragment || "" }}
                 </a>
               </ng-template>
               <ng-template appSortableTableCell="title" let-row>{{ row.title || "-" }}</ng-template>
@@ -187,6 +173,11 @@ import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/s
                     <button class="btn btn-sm action-btn action-btn-warning" (click)="startEdit(row)" title="Edit">
                       <fa-icon [icon]="faEdit"></fa-icon>
                     </button>
+                    @if (!row.legacyFragment) {
+                      <button class="btn btn-sm action-btn action-btn-warning" (click)="startFragment(row)" title="Send a #part of this old page somewhere else">
+                        <fa-icon [icon]="faHashtag"></fa-icon>
+                      </button>
+                    }
                     <button class="btn btn-sm action-btn action-btn-warning" (click)="ignoreMapping(row)"
                             [disabled]="row.status === 'ignored'" title="Ignore">
                       <fa-icon [icon]="faEyeSlash"></fa-icon>
@@ -198,6 +189,15 @@ import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/s
                 </div>
               </ng-template>
               <ng-template appSortableTableExpandedRow let-row>
+                @if (editingFragment) {
+                  <div class="d-flex align-items-center gap-2 mb-2">
+                    <label class="form-label fw-bold mb-0 text-nowrap" for="legacy-fragment">Part of old page</label>
+                    <div class="input-group">
+                      <span class="input-group-text">{{ row.legacyPath }}#</span>
+                      <input id="legacy-fragment" type="text" class="form-control" [(ngModel)]="editFragment" placeholder="e.g. TWCW"/>
+                    </div>
+                  </div>
+                }
                 <div class="d-flex align-items-center gap-2">
                   <label class="form-label fw-bold mb-0 text-nowrap">Target URL</label>
                   <div class="flex-grow-1">
@@ -411,6 +411,7 @@ export class LegacyRedirectsComponent implements OnInit, OnDestroy {
   faRobot = faRobot;
   faBolt = faBolt;
   faExternalLinkAlt = faExternalLinkAlt;
+  faHashtag = faHashtag;
 
   allMappings: LegacyUrlMapping[] = [];
   filteredMappings: LegacyUrlMapping[] = [];
@@ -444,6 +445,8 @@ export class LegacyRedirectsComponent implements OnInit, OnDestroy {
 
   editingId: string | null = null;
   editTargetPath = "";
+  editFragment = "";
+  editingFragment = false;
   busy = false;
   selectedIds = new Set<string>();
   bulkDeleteArmed = false;
@@ -642,14 +645,39 @@ export class LegacyRedirectsComponent implements OnInit, OnDestroy {
     this.loadSummary();
   }
 
+  actionItems(): ButtonDropdownItem[] {
+    return [
+      {id: "bulk-accept-high", label: "Bulk Accept High", icon: faCheckDouble},
+      {id: "auto-map", label: "Auto-Map", icon: faRobot, disabled: !this.scrapeDomain}
+    ];
+  }
+
+  onAction(id: string): void {
+    if (id === "bulk-accept-high") {
+      this.bulkAcceptHighConfidence();
+    } else if (id === "auto-map" && this.scrapeDomain) {
+      this.runAutoMap();
+    }
+  }
+
   startEdit(mapping: LegacyUrlMapping): void {
     this.editingId = mapping.id;
     this.editTargetPath = mapping.targetPath || "";
+    this.editingFragment = false;
+  }
+
+  startFragment(mapping: LegacyUrlMapping): void {
+    this.editingId = mapping.id;
+    this.editTargetPath = "";
+    this.editFragment = "";
+    this.editingFragment = true;
   }
 
   cancelEdit(): void {
     this.editingId = null;
     this.editTargetPath = "";
+    this.editFragment = "";
+    this.editingFragment = false;
   }
 
   targetHref(mapping: LegacyUrlMapping): string {
@@ -657,8 +685,43 @@ export class LegacyRedirectsComponent implements OnInit, OnDestroy {
   }
 
   async saveEdit(mapping: LegacyUrlMapping): Promise<void> {
+    if (this.editingFragment) {
+      await this.saveFragment(mapping);
+    } else {
+      await this.saveTarget(mapping);
+    }
+  }
+
+  private async saveFragment(mapping: LegacyUrlMapping): Promise<void> {
+    const fragment = (this.editFragment || "").trim().replace(/^#+/, "");
+    const targetPath = (this.editTargetPath || "").replace(/^\/+/, "");
+    if (fragment && targetPath) {
+      const now = this.dateUtils.dateTimeNowAsValue();
+      const created = await this.legacyUrlMappingService.create({
+        legacyDomain: mapping.legacyDomain,
+        legacyPath: mapping.legacyPath,
+        legacyFragment: `#${fragment}`,
+        legacyFullUrl: `${mapping.legacyFullUrl.split("#")[0]}#${fragment}`,
+        title: mapping.title,
+        targetPath,
+        confidence: RedirectConfidence.HIGH,
+        matchMethod: RedirectMatchMethod.MANUAL,
+        status: RedirectMappingStatus.ACCEPTED,
+        redirectType: mapping.redirectType || 301,
+        hitCount: 0,
+        createdDate: now,
+        updatedDate: now
+      } as LegacyUrlMapping);
+      this.allMappings = [...this.allMappings, created];
+    }
+    this.cancelEdit();
+    this.applyFilters();
+    this.loadSummary();
+  }
+
+  private async saveTarget(mapping: LegacyUrlMapping): Promise<void> {
     mapping.targetPath = (this.editTargetPath || "").replace(/^\/+/, "");
-    mapping.matchMethod = "manual" as any;
+    mapping.matchMethod = RedirectMatchMethod.MANUAL;
     mapping.confidence = mapping.targetPath ? RedirectConfidence.HIGH : RedirectConfidence.UNMAPPED;
     await this.legacyUrlMappingService.update(mapping);
     this.editingId = null;
