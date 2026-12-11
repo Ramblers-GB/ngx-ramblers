@@ -1,6 +1,6 @@
 import expect from "expect";
 import { ContentMigrationVisibility } from "../../../projects/ngx-ramblers/src/app/models/system.model";
-import { crawlLegacySite, isPageUrl, legacyPathKey, linkForStoredKey, migrationNoteUrls, readablePath } from "./legacy-site-crawl";
+import { crawlLegacySite, isPageUrl, legacyPathKey, linkForStoredKey, migrationNoteUrls, oldSitePagesNotOnNgx, oldSitePagesToList, readablePath } from "./legacy-site-crawl";
 import { replaceUrlsInText } from "./image-migration-engine";
 import { contentTextVisibility, extractExternalUrlsFromText, pageVisibility } from "./image-migration-scanner";
 
@@ -101,5 +101,31 @@ describe("automatically migrated from notes", () => {
     expect(result).toContain("[Map](/walks/routes/greensand-way)");
     expect(result).toContain(markdownNote);
     expect(result).toContain(note);
+  });
+});
+
+describe("old site pages to list", () => {
+  const site = "https://www.group.example.org.uk";
+  const page = (path: string, files: string[]) => ({url: `${site}/${path}`, title: path, pathKey: legacyPathKey(`${site}/${path}`), files});
+  const books = page("Books/index.htm", [`${site}/Books/BookWorm.gif`, `${site}/Books/order.pdf`]);
+  const walks = page("Walks/index.htm", [`${site}/Walks/map.gif`]);
+
+  it("keeps an old page whose files are all already stored, so the page itself is still saved", () => {
+    const stored = new Set([`${site}/Walks/map.gif`]);
+    expect(oldSitePagesToList([walks], new Set<string>(), stored)).toEqual([{page: walks, urls: [walks.url]}]);
+  });
+
+  it("lists only the files not yet stored for a page already saved", () => {
+    const stored = new Set([`${site}/Books/BookWorm.gif`]);
+    expect(oldSitePagesToList([books], new Set([books.pathKey]), stored)).toEqual([{page: books, urls: [`${site}/Books/order.pdf`]}]);
+  });
+
+  it("leaves out a page already saved once all its files are stored", () => {
+    const stored = new Set(books.files);
+    expect(oldSitePagesToList([books], new Set([books.pathKey]), stored)).toEqual([]);
+  });
+
+  it("leaves out pages already rebuilt on NGX", () => {
+    expect(oldSitePagesNotOnNgx([books, walks], new Map([[books.pathKey, "books"]]))).toEqual([walks]);
   });
 });

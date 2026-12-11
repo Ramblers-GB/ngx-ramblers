@@ -1,7 +1,7 @@
 import debug from "debug";
 import { envConfig } from "../env-config/env-config";
 import { keys } from "es-toolkit/compat";
-import { LegacySitePage } from "../models/legacy-site-crawl.model";
+import { LegacySitePage, OldSitePageToList } from "../models/legacy-site-crawl.model";
 import { toKebabCase } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 
 const debugLog = debug(envConfig.logNamespace("legacy-site-crawl"));
@@ -201,4 +201,17 @@ export async function crawlLegacySite(seedUrls: string[], hostPattern: string, f
   await Promise.all(Array.from({length: concurrency}, () => worker()));
   debugLog("crawlLegacySite:", pages.length, "pages,", keys(failed).length, "failed");
   return {pages, failed};
+}
+
+export function oldSitePagesNotOnNgx(pages: LegacySitePage[], pageTargets: Map<string, string>): LegacySitePage[] {
+  return pages.filter(page => !pageTargets.has(page.pathKey));
+}
+
+export function oldSitePagesToList(pages: LegacySitePage[], savedOldPages: Set<string>, alreadyStored: Set<string>): OldSitePageToList[] {
+  return pages
+    .map(page => {
+      const unsavedFiles = page.files.filter(url => !alreadyStored.has(url));
+      return {page, urls: savedOldPages.has(page.pathKey) ? unsavedFiles : [page.url, ...unsavedFiles]};
+    })
+    .filter(listed => listed.urls.length > 0);
 }

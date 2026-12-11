@@ -11,8 +11,7 @@ import { AlertTarget } from "../../../../../models/alert-target.model";
 import { WebSocketClientService } from "../../../../../services/websockets/websocket-client.service";
 import { EventType, MessageType } from "../../../../../models/websocket.model";
 import { DateUtilsService } from "../../../../../services/date-utils.service";
-import { DisplayTimeWithSecondsPipe } from "../../../../../pipes/display-time.pipe-with-seconds";
-import { StatusIconComponent } from "../../../status-icon";
+import { ActivityLogTableComponent } from "../../../../../modules/common/activity-log-table/activity-log-table";
 import {
   ExternalAlbumCreationMode,
   ExternalAlbumImportMode,
@@ -342,26 +341,7 @@ import { StoredValue } from "../../../../../models/ui-actions.model";
       @if (logs.length > 0) {
         <div class="row px-3 pb-3">
           <div class="col-sm-12">
-            <div class="audit-table-scroll">
-              <table class="round styled-table table-striped table-hover table-sm">
-                <thead>
-                  <tr>
-                    <th>Status</th>
-                    <th>Time</th>
-                    <th>Message</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (log of logs; track log.id) {
-                    <tr>
-                      <td><app-status-icon noLabel [status]="log.status"/></td>
-                      <td class="nowrap">{{ log.time | displayTimeWithSeconds }}</td>
-                      <td class="text-break">{{ log.message }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
+            <app-activity-log-table [logs]="logs" maxHeight="300px"/>
           </div>
         </div>
       }
@@ -403,28 +383,6 @@ import { StoredValue } from "../../../../../models/ui-actions.model";
     .album-accordion app-external-album-group:last-child
       border-bottom: none
 
-    .audit-table-scroll
-      position: relative
-      max-height: 300px
-      overflow-y: auto
-      overflow-x: hidden
-
-      table
-        margin-bottom: 0
-        width: 100%
-
-      thead
-        position: sticky
-        top: 0
-        z-index: 20
-        background-clip: padding-box
-
-        th
-          position: sticky
-          top: 0
-          z-index: 20
-          box-shadow: 0 1px 0 rgba(0,0,0,0.05)
-
     .split-preview-list
       display: flex
       flex-direction: column
@@ -444,8 +402,7 @@ import { StoredValue } from "../../../../../models/ui-actions.model";
     BadgeButtonComponent,
     FontAwesomeModule,
     FormsModule,
-    DisplayTimeWithSecondsPipe,
-    StatusIconComponent,
+    ActivityLogTableComponent,
     NgSelectComponent,
     SectionToggle,
     TemplateSelectorComponent,

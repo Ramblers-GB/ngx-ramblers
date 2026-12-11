@@ -14,8 +14,7 @@ import { AlertTarget } from "../../../../models/alert-target.model";
 import { WebSocketClientService } from "../../../../services/websockets/websocket-client.service";
 import { EventType, MessageType } from "../../../../models/websocket.model";
 import { DateUtilsService } from "../../../../services/date-utils.service";
-import { DisplayTimeWithSecondsPipe } from "../../../../pipes/display-time.pipe-with-seconds";
-import { StatusIconComponent } from "../../status-icon";
+import { ActivityLogTableComponent } from "../../../../modules/common/activity-log-table/activity-log-table";
 import {
   ExternalAlbumImportResult,
   ExternalContentReference,
@@ -160,6 +159,15 @@ const QUERY_SPECS: QueryParamSpecs = {
                 </div>
               </div>
             }
+            } @else {
+              <div class="row p-3">
+                <div class="col-sm-12">
+                  <div class="alert alert-warning d-flex align-items-center gap-2 mb-0">
+                    <fa-icon [icon]="faSpinner" [spin]="true" size="lg"/>
+                    <span><strong>Finding hosts</strong> — Checking every page, album and committee file for content held on other sites.</span>
+                  </div>
+                </div>
+              </div>
             }
           </div>
         </tab>
@@ -254,26 +262,7 @@ const QUERY_SPECS: QueryParamSpecs = {
             }
             <div class="row p-3">
               <div class="col-sm-12">
-                <div class="audit-table-scroll">
-                  <table class="round styled-table table-striped table-hover table-sm">
-                    <thead>
-                      <tr>
-                        <th>Status</th>
-                        <th>Time</th>
-                        <th>Message</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (log of logs; track log.id) {
-                        <tr>
-                          <td><app-status-icon noLabel [status]="log.status"/></td>
-                          <td class="nowrap">{{ log.time | displayTimeWithSeconds }}</td>
-                          <td class="text-break">{{ log.message }}</td>
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
+                <app-activity-log-table [logs]="logs"/>
               </div>
             </div>
           </div>
@@ -299,28 +288,6 @@ const QUERY_SPECS: QueryParamSpecs = {
 
     .migration-accordion app-content-migration-group:last-child
       border-bottom: none
-
-    .audit-table-scroll
-      position: relative
-      max-height: 60vh
-      overflow-y: auto
-      overflow-x: hidden
-
-      table
-        margin-bottom: 0
-        width: 100%
-
-      thead
-        position: sticky
-        top: 0
-        z-index: 20
-        background-clip: padding-box
-
-        th
-          position: sticky
-          top: 0
-          z-index: 20
-          box-shadow: 0 1px 0 rgba(0,0,0,0.05)
   `],
   imports: [
     PageComponent,
@@ -329,8 +296,7 @@ const QUERY_SPECS: QueryParamSpecs = {
     FormsModule,
     TabsetComponent,
     TabDirective,
-    DisplayTimeWithSecondsPipe,
-    StatusIconComponent,
+    ActivityLogTableComponent,
     NgSelectComponent,
     ContentMigrationGroupComponent,
     FileSizeSelectorComponent,

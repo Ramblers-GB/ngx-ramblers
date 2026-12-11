@@ -30,3 +30,15 @@ export interface OldSiteSaveResult {
   savedUrls: string[];
   pagePaths: Record<string, string>;
 }
+
+export type StoredFileCheck = (url: string) => Promise<boolean>;
+
+export interface StoredFiles {
+  fingerprints: Map<string, string>;
+  largeFileSizes: Set<number>;
+}
+
+export interface OldSitePageToList {
+  page: LegacySitePage;
+  urls: string[];
+}

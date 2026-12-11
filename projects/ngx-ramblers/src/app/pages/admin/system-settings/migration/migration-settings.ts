@@ -44,6 +44,7 @@ import { StoredValue } from "../../../../models/ui-actions.model";
 import { PageContentService } from "../../../../services/page-content.service";
 import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
 import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { ACTIVITY_LOG_COLUMNS } from "../../../../modules/common/activity-log-table/activity-log-table.model";
 import { SortableTableColumn, SortableTableSortState } from "../../../../modules/common/sortable-table/sortable-table.model";
 import { SiteMapViewComponent } from "../../../../modules/common/site-map/site-map-view";
 import { SiteMapViewMode, SitemapNode } from "../../../../models/sitemap.model";
@@ -53,14 +54,8 @@ import { encodedQueryParams, QUERY_KEBAB, queryEnum, QueryParamSpecs, queryValue
 import { sortDirectionFromParam, sortDirectionParam } from "../../../../functions/sort-direction";
 import { uploadSessionParamFrom, uploadSessionTimeUrlParam } from "../../../../functions/upload-session";
 
-const MIGRATION_LOG_COLUMNS: SortableTableColumn<MigrationActivityLog>[] = [
-  {key: "status", label: "Status", sortKey: "status", cellGetter: log => log.status},
-  {key: "time", label: "Time", sortKey: "time", cellGetter: log => log.time},
-  {key: "message", label: "Message", sortKey: "message", cellGetter: log => log.message}
-];
-
 const MIGRATION_SETTINGS_QUERY_SPECS: QueryParamSpecs = {
-  [StoredValue.MIGRATION_LOG_SORT]: queryEnum(MIGRATION_LOG_COLUMNS.map(column => column.sortKey)),
+  [StoredValue.MIGRATION_LOG_SORT]: queryEnum(ACTIVITY_LOG_COLUMNS.map(column => column.sortKey)),
   [StoredValue.MIGRATION_LOG_SORT_ORDER]: QUERY_KEBAB,
   [StoredValue.SESSION]: QUERY_KEBAB,
   [StoredValue.TAB]: queryEnum(MigrationSettingsTab)
@@ -786,7 +781,7 @@ export class MigrationSettingsComponent implements OnInit, OnDestroy {
   public showHistorySelect = false;
   public logSortField = "time";
   public logSortDirection = DESCENDING;
-  public logColumns: SortableTableColumn<MigrationActivityLog>[] = MIGRATION_LOG_COLUMNS;
+  public logColumns: SortableTableColumn<MigrationActivityLog>[] = ACTIVITY_LOG_COLUMNS;
   private pendingSessionParam: string | null = null;
   private activeHistorySessionId: string | null = null;
   @ViewChildren(ContentTextEditor) editors: QueryList<ContentTextEditor>;

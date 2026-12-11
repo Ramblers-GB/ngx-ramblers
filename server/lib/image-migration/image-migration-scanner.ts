@@ -25,6 +25,9 @@ import { Media, MediaStyle, RamblersEventType } from "../../../projects/ngx-ramb
 import * as transforms from "../mongo/controllers/transforms";
 import * as mongooseClient from "../mongo/mongoose-client";
 import { isArray } from "es-toolkit/compat";
+import { uniq } from "es-toolkit";
+import { StoredFileCheck } from "../models/legacy-site-crawl.model";
+import { storedFileCheck, urlsAlreadyStored } from "./stored-file-fingerprints";
 import { createProcessTimer } from "../shared/process-timer";
 import { dateTimeNowAsValue } from "../shared/dates";
 import { pluraliseWithCount } from "../shared/string-utils";
@@ -40,6 +43,8 @@ import {
   matchesLegacyHost,
   migrationNoteUrls,
   normalisedLegacyUrl,
+  oldSitePagesNotOnNgx,
+  oldSitePagesToList,
   readablePath,
   savedOldPageKeys,
   withoutMigrationNotes
@@ -159,6 +164,7 @@ function extractHostsFromText(text: string, hosts: Set<string>): void {
       .map(match => absoluteUrl(match[0].replace(TRAILING_PUNCTUATION, "")))
       .filter(isExternalDocumentUrl)
       .forEach(url => extractHost(url, hosts));
+    migrationNoteUrls(text).forEach(url => extractHost(url, hosts));
   }
 }
 
@@ -418,21 +424,23 @@ const fetchLegacyHtml: HtmlFetcher = async (url: string) => {
   }
 };
 
-async function scanLegacyPages(context: ContentMigrationScanContext, seeds: string[], fetchHtml: HtmlFetcher): Promise<{ groups: ContentMigrationGroup[]; failed: Record<string, string> }> {
+async function scanLegacyPages(context: ContentMigrationScanContext, seeds: string[], fetchHtml: HtmlFetcher, fileCheck: () => Promise<StoredFileCheck>): Promise<{ groups: ContentMigrationGroup[]; failed: Record<string, string> }> {
   const timer = createProcessTimer("scanLegacyPages", debugLog);
   await assertPublicInternetHost(context.hostPattern);
   const {pages, failed} = await crawlLegacySite(seeds, context.hostPattern, fetchHtml);
-  const notOnNgx = pages.filter(page => !context.pageTargets.has(page.pathKey) && !context.savedOldPages?.has(page.pathKey));
-  const groups = notOnNgx.flatMap(page => {
+  const notOnNgx = oldSitePagesNotOnNgx(pages, context.pageTargets);
+  const alreadyStored = await urlsAlreadyStored(uniq(notOnNgx.flatMap(page => page.files)), await fileCheck());
+  const toList = oldSitePagesToList(notOnNgx, context.savedOldPages || new Set<string>(), alreadyStored);
+  const groups = toList.flatMap(({page, urls}) => {
     const title = page.title || readablePath(page.pathKey);
-    const items = [page.url, ...page.files].map(url => ({
+    const items = urls.map(url => ({
       ...referenceFor(context, ContentMigrationSourceType.LEGACY_PAGE, page.url, page.url, title, url),
       selected: true,
       errorMessage: null
     }));
     return groupFor(ContentMigrationSourceType.LEGACY_PAGE, page.url, title, items);
   });
-  timer.complete(`found ${pluraliseWithCount(notOnNgx.length, "old site page")} not on NGX yet, out of ${pluraliseWithCount(pages.length, "page")} read`);
+  timer.complete(`listed ${pluraliseWithCount(toList.length, "old site page")} not on NGX yet, out of ${pluraliseWithCount(pages.length, "page")} read; ${pluraliseWithCount(alreadyStored.size, "file")} already stored on this site`);
   return {groups, failed};
 }
 
@@ -459,7 +467,7 @@ function inDisplayOrder(groups: ContentMigrationGroup[]): ContentMigrationGroup[
   return VISIBILITY_ORDER.flatMap(visibility => groups.filter(group => group.visibility === visibility).sort(sortBy("sourceTitle")));
 }
 
-export async function scanForExternalContent(request: ContentMigrationScanRequest, fetchHtml: HtmlFetcher = fetchLegacyHtml): Promise<ContentMigrationScanResult> {
+export async function scanForExternalContent(request: ContentMigrationScanRequest, fetchHtml: HtmlFetcher = fetchLegacyHtml, fileCheck: () => Promise<StoredFileCheck> = storedFileCheck): Promise<ContentMigrationScanResult> {
   const timer = createProcessTimer("scanForExternalContent", debugLog);
   debugLog("scanForExternalContent:scan request:", request);
   const legacy = await legacyPageTargets(request.hostPattern);
@@ -477,7 +485,7 @@ export async function scanForExternalContent(request: ContentMigrationScanReques
   const contentGroups = (await Promise.all(scans)).flat();
   const linkedPages = contentGroups.flatMap(group => group.items).filter(item => item.documentType === ContentMigrationDocumentType.PAGE).map(item => absoluteUrl(item.currentUrl));
   const legacyScan = legacy.legacyHost && request.followLinkedPages !== false
-    ? await scanLegacyPages(context, [...linkedPages, ...legacy.knownPages, `https://${request.hostPattern}/`], fetchHtml)
+    ? await scanLegacyPages(context, [...linkedPages, ...legacy.knownPages, `https://${request.hostPattern}/`], fetchHtml, fileCheck)
     : {groups: [], failed: {}};
   const allGroups = inDisplayOrder([
     ...markUnreachablePages(contentGroups, legacyScan.failed),

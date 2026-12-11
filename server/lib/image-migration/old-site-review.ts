@@ -117,7 +117,7 @@ export function areaMarkdown(area: OldSiteArea, firstSave: boolean): string {
   const heading = firstSave
     ? [`# ${area.title}`, "", "Pictures and documents saved from this part of the old site before it closed. Use them to rebuild these pages here, then move them to where they belong.", ""]
     : [`## Saved ${dateTimeNow().toFormat("d MMMM yyyy")}`, ""];
-  const pages = ["## Old pages", "", ...area.pages.map(page => `- **${page.title}**: ${savedFromLine(page.url)}`), ""];
+  const pages = area.pages.length > 0 ? ["## Old pages", "", ...area.pages.map(page => `- **${page.title}**: ${savedFromLine(page.url)}`), ""] : [];
   const documentLines = documents.length > 0
     ? ["## Documents", "", ...documents.map(file => `- [${file.fileName}](${linkForStoredKey(file.key)}), from ${file.pageTitle}`), ""]
     : [];
