@@ -210,6 +210,12 @@ describe("persistent IMAP UIDs with MongoDB transactions", function() {
   });
 
   const inboxRevision = async (): Promise<number> => (await state.db.collection("mailClientImapMailboxes").findOne({_id: imapMailboxKey(inbox)} as never))?.revision;
+  it("restarts without making mail programs reload every mailbox when nothing has changed", async () => {
+    const before = await inboxRevision();
+    await bootstrapImapUids(state.db, state.client);
+    expect(await inboxRevision()).toBe(before + 1);
+  });
+
   const expungeInMailApp = async (mailbox: MailClientUidMailbox, id: ObjectId): Promise<void> => {
     await state.db.collection(IMAP_UID_MEMBERSHIPS_COLLECTION).updateMany({mailboxKey: imapMailboxKey(mailbox), messageId: String(id), active: true}, {$set: {active: false, expunged: true}});
   };

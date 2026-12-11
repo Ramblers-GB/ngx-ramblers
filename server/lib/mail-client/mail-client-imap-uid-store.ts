@@ -21,6 +21,7 @@ const IMAP_UID_SYNC_BATCH_SIZE = 100;
 const IMAP_UID_THREAD_PROJECTION = {tenantSlug: 1, roleType: 1, folder: 1, userFolderId: 1};
 const IMAP_UID_MESSAGE_PROJECTION = {direction: 1, autoReply: 1, threadId: 1};
 const BUMP_UNCHANGED_MAILBOXES: ImapUidSyncOptions = {bumpUnchangedMailboxes: true};
+const CHANGED_MAILBOXES_ONLY: ImapUidSyncOptions = {bumpUnchangedMailboxes: false};
 
 export function imapMailboxKey(mailbox: MailClientUidMailbox): string {
   return JSON.stringify([mailbox.tenantSlug, mailbox.roleType, mailbox.userFolderId ? null : mailbox.folder, mailbox.userFolderId]);
@@ -270,6 +271,6 @@ export async function bootstrapImapUids(db: Db, client: MongoClient): Promise<vo
   }
   const filedThreadIds = threads.filter(thread => thread.userFolderId).map(thread => String(thread._id));
   const staleFolderThreadIds = prior.filter(entry => userFolderMailboxKeyIsStale(entry.mailboxKey)).map(entry => entry.threadId);
-  await synchroniseImapThreadUids(db, client, [...filedThreadIds, ...staleFolderThreadIds]);
-  await synchroniseImapThreadUids(db, client, [...threads.map(thread => String(thread._id)), ...prior.map(entry => entry.threadId)]);
+  await synchroniseImapThreadUids(db, client, [...filedThreadIds, ...staleFolderThreadIds], CHANGED_MAILBOXES_ONLY);
+  await synchroniseImapThreadUids(db, client, [...threads.map(thread => String(thread._id)), ...prior.map(entry => entry.threadId)], CHANGED_MAILBOXES_ONLY);
 }
