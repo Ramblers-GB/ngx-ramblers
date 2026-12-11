@@ -142,3 +142,13 @@ export function dnsProviderFromNameservers(nameservers: string[] | undefined | n
     };
   }
 }
+
+export function relatedSiteHost(siteHost: string, otherSiteHosts: string[], sharedBaseDomain: string): string {
+  const siteApex = registrableApex(siteHost);
+  const sharedApex = registrableApex(sharedBaseDomain);
+  if (!siteApex || siteApex === sharedApex) {
+    return "";
+  } else {
+    return otherSiteHosts.find(host => host && registrableApex(host) === siteApex) || "";
+  }
+}

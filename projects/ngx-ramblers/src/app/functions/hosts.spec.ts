@@ -11,6 +11,7 @@ import {
   hostnameMayHaveWwwCompanion,
   isHostUnderDomain,
   registrableApex,
+  relatedSiteHost,
   stagingHostForSiteHref,
   suggestedCustomDomainHostname
 } from "./hosts";
@@ -204,5 +205,20 @@ describe("dnsProviderFromNameservers", () => {
 
   it("returns unknown when there are no nameservers", () => {
     expect(dnsProviderFromNameservers([]).provider).toBe(DnsProvider.UNKNOWN);
+  });
+});
+
+describe("relatedSiteHost", () => {
+  it("never treats other sites on the shared NGX domain as related", () => {
+    expect(relatedSiteHost("kent.ngx-ramblers.org.uk", ["berkshire-weekend-walkers.ngx-ramblers.org.uk", "www.kentramblers.org.uk"], "ngx-ramblers.org.uk")).toBe("");
+  });
+
+  it("finds another site on the group's own domain", () => {
+    expect(relatedSiteHost("walks.examplegroup.org.uk", ["other.ngx-ramblers.org.uk", "www.examplegroup.org.uk"], "ngx-ramblers.org.uk")).toBe("www.examplegroup.org.uk");
+  });
+
+  it("finds nothing when no other site shares the group's domain", () => {
+    expect(relatedSiteHost("www.examplegroup.org.uk", ["www.othergroup.org.uk", ""], "ngx-ramblers.org.uk")).toBe("");
+    expect(relatedSiteHost("", ["www.othergroup.org.uk"], "ngx-ramblers.org.uk")).toBe("");
   });
 });

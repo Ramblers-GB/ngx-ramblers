@@ -6,7 +6,7 @@ import { getEmailRoutingSettings } from "../cloudflare/cloudflare-email-routing"
 import { getDynamicRedirectRules } from "../cloudflare/cloudflare-redirect-rules";
 import { apexWwwSibling } from "../cloudflare/hostname-siblings";
 import { CloudflareDnsConfig, CloudflareZone, DnsRecordType, DynamicRedirectRule, REDIRECT_PLACEHOLDER_IPV4 } from "../cloudflare/cloudflare.model";
-import { connectToEnvironmentMongo, EnvironmentNotFoundError } from "./environment-context";
+import { connectToEnvironmentMongo, DEFAULT_BASE_DOMAIN, EnvironmentNotFoundError } from "./environment-context";
 import { dateTimeNowAsValue } from "../shared/dates";
 import {
   CrossEnvironmentHostnameHealth,
@@ -27,7 +27,7 @@ import { committeeNeedsMailMove, mailDomainForSiteHost, ngxRamblersMailDomain } 
 import { CustomDomainEntry, EnvironmentConfig } from "../../../projects/ngx-ramblers/src/app/models/environment-config.model";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
 import { CommitteeConfig } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
-import { apexHost, dnsProviderFromNameservers, hostFromUrl, ramblersNationalUrl, registrableApex } from "../../../projects/ngx-ramblers/src/app/functions/hosts";
+import { apexHost, dnsProviderFromNameservers, hostFromUrl, ramblersNationalUrl, relatedSiteHost } from "../../../projects/ngx-ramblers/src/app/functions/hosts";
 import { unmappedHostsToOffer, webFacingHostnamesFromDns } from "./zone-web-hosts";
 import { nameserversForHostname, publicAddressRecord } from "../shared/dns-nameservers";
 import { probeHttp } from "../health/public-http-probe";
@@ -85,19 +85,14 @@ async function siteHrefFor(environmentEntry: EnvironmentConfig): Promise<string>
   }
 }
 
-async function relatedGroupSiteHostname(environmentName: string, environments: EnvironmentConfig[]): Promise<string> {
+async function relatedGroupSiteHostname(environmentName: string, environments: EnvironmentConfig[], sharedBaseDomain: string): Promise<string> {
   try {
     const thisEntry = (environments || []).find(entry => entry.environment === environmentName);
-    const thisHref = thisEntry ? await siteHrefFor(thisEntry) : "";
-    const thisApex = registrableApex(hostnameFromUrl(thisHref));
-    if (!thisApex) {
-      return "";
-    } else {
-      const siblings = await Promise.all((environments || [])
-        .filter(entry => entry.environment !== environmentName)
-        .map(async entry => hostnameFromUrl(await siteHrefFor(entry))));
-      return siblings.find(host => host && registrableApex(host) === thisApex) || "";
-    }
+    const thisHost = hostnameFromUrl(thisEntry ? await siteHrefFor(thisEntry) : "");
+    const otherHosts = await Promise.all((environments || [])
+      .filter(entry => entry.environment !== environmentName)
+      .map(async entry => hostnameFromUrl(await siteHrefFor(entry))));
+    return relatedSiteHost(thisHost, otherHosts, sharedBaseDomain);
   } catch (error) {
     debugLog("Could not read related group site URL for %s: %s", environmentName, error instanceof Error ? error.message : String(error));
     return "";
@@ -378,7 +373,7 @@ export async function environmentHostnameHealth(environmentName: string): Promis
   const environmentEntry = (environmentsConfig?.environments || []).find(entry => entry.environment === environmentName);
   const siteHref = environmentEntry ? await siteHrefFor(environmentEntry) : "";
   const siteHostname = hostnameFromUrl(siteHref);
-  const relatedGroupSiteUrl = await relatedGroupSiteHostname(environmentName, environmentsConfig?.environments || []);
+  const relatedGroupSiteUrl = await relatedGroupSiteHostname(environmentName, environmentsConfig?.environments || [], baseDomain || DEFAULT_BASE_DOMAIN);
   const environmentSubdomain = baseDomain ? `${environmentName}.${baseDomain}` : "";
   const primaries = primaryCandidates(siteHostname, environmentEntry?.customDomains || [], environmentSubdomain);
 
