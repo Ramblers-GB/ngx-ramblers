@@ -89,6 +89,15 @@ describe("RouteFollowService", () => {
     expect(service.distanceFromStart({latitude: 51.2, longitude: 1.0})).toBeNull();
   });
 
+  it("takes the direction of travel from GPS only while walking", () => {
+    service.loadRoute([], []);
+    service.startRecording(true);
+    service["onPosition"]({coords: {latitude: 51, longitude: 0, accuracy: 5, heading: 15, speed: 1.4}, timestamp: 1000} as GeolocationPosition);
+    expect(service.progress().travelHeading).toBe(15);
+    service["onPosition"]({coords: {latitude: 51, longitude: 0, accuracy: 5, heading: -1, speed: 0}, timestamp: 2000} as GeolocationPosition);
+    expect(service.progress().travelHeading).toBeNull();
+  });
+
   it("records GPS points and timestamps from an empty standalone route and retains them on pause", () => {
     service.loadRoute([], []);
     service.startRecording(true);

@@ -10,6 +10,8 @@ import {
   firstCompleted,
   followLineColours,
   routeEndsJoined,
+  travelCourse,
+  walkingPointerHeading,
   followMapScaleBar,
   formatDataSize,
   formatMapSaveProgress,
@@ -268,4 +270,30 @@ describe("formatOsGridReference", () => {
     expect(formatOsGridReference(589060, Number.NaN)).toEqual("");
   });
 
+});
+
+describe("travelCourse", () => {
+  it("uses the GPS course while walking", () => {
+    expect(travelCourse(110, 1.3)).toBe(110);
+  });
+
+  it("ignores the GPS course when standing still or when the course is missing", () => {
+    expect(travelCourse(110, 0.2)).toBeNull();
+    expect(travelCourse(110, null)).toBeNull();
+    expect(travelCourse(-1, 1.3)).toBeNull();
+    expect(travelCourse(NaN, 1.3)).toBeNull();
+    expect(travelCourse(null, 1.3)).toBeNull();
+  });
+});
+
+describe("walkingPointerHeading", () => {
+  it("points the way you are walking, whichever way the phone faces", () => {
+    expect(walkingPointerHeading(20, 200, 90, 0)).toBe(20);
+  });
+
+  it("uses the compass when standing still, then the route, then the fallback", () => {
+    expect(walkingPointerHeading(null, 200, 90, 0)).toBe(200);
+    expect(walkingPointerHeading(null, null, 90, 0)).toBe(90);
+    expect(walkingPointerHeading(undefined, undefined, null, 45)).toBe(45);
+  });
 });

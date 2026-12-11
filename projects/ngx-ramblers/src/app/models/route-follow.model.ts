@@ -840,6 +840,7 @@ export const ROUTE_FOLLOW_COMPASS_MIN_DELTA = 1.5;
 export const ROUTE_FOLLOW_COMPASS_SMOOTHING = 0.18;
 export const ROUTE_FOLLOW_ANDROID_COMPASS_SMOOTHING = 0.06;
 export const ROUTE_FOLLOW_HEADING_UP_MIN_DELTA = 0.5;
+export const ROUTE_FOLLOW_TRAVEL_HEADING_MIN_SPEED = 0.5;
 export const FOLLOW_MAP_SCALE_TARGET_PX = 160;
 export const FOLLOW_MAP_SCALE_MAX_PX = 200;
 export const FOLLOW_MAP_SCALE_MIN_PX = 100;
@@ -1113,3 +1114,13 @@ export function formatOsGridReference(eastings: number, northings: number): stri
 export const RECORDING_MAX_ACCURACY_METRES = 30;
 export const RECORDING_MAX_SPEED_METRES_PER_SECOND = 4;
 export const RECORDING_GAP_MS = 30000;
+
+export function travelCourse(course: number | null | undefined, speedMetresPerSecond: number | null | undefined, minSpeed = ROUTE_FOLLOW_TRAVEL_HEADING_MIN_SPEED): number | null {
+  const validCourse = Number.isFinite(course) && course >= 0;
+  const moving = Number.isFinite(speedMetresPerSecond) && speedMetresPerSecond >= minSpeed;
+  return validCourse && moving ? course % 360 : null;
+}
+
+export function walkingPointerHeading(travelHeading: number | null | undefined, compassHeading: number | null | undefined, routeHeading: number | null | undefined, fallback: number): number {
+  return [travelHeading, compassHeading, routeHeading].find(heading => Number.isFinite(heading)) ?? fallback;
+}

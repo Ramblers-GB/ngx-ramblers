@@ -115,6 +115,7 @@ import {
   compassHeadingLabel,
   compassTapeMarks,
   routeAlignedMapHeading,
+  walkingPointerHeading,
   FollowPointerSize,
   FOLLOW_LOCATION_POINTER_PATH,
   FOLLOW_POINTER_SIZES,
@@ -2079,17 +2080,10 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
   }
 
   private currentHeading(): number {
-    const deviceHeading = this.progress?.heading;
-    const routeHeading = this.progress?.routeHeading;
-    if (isNumber(deviceHeading)) {
-      return deviceHeading;
-    } else if (isNumber(routeHeading)) {
-      return routeHeading;
-    } else if (this.payload && this.payload.points.length >= 2) {
-      return this.followService.headingBetween(this.payload.points[0], this.payload.points[1]);
-    } else {
-      return 0;
-    }
+    const fallback = this.payload && this.payload.points.length >= 2
+      ? this.followService.headingBetween(this.payload.points[0], this.payload.points[1])
+      : 0;
+    return walkingPointerHeading(this.progress?.travelHeading, this.progress?.heading, this.progress?.routeHeading, fallback);
   }
 
   private routeMapHeading(): number {
@@ -4687,11 +4681,8 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
         ] : [];
       }
       const startPoint = this.payload.points[0];
-      const routeHeading = this.payload.points.length >= 2
-        ? this.followService.headingBetween(this.payload.points[0], this.payload.points[1])
-        : 0;
       const point = this.progress?.position || startPoint;
-      const heading = this.progress?.heading ?? this.progress?.routeHeading ?? routeHeading;
+      const heading = this.pointerHeading();
       if (this.headingUp) {
         this.applyHeadingUp();
       }

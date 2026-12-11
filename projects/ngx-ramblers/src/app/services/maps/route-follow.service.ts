@@ -40,7 +40,7 @@ import { NativeRouteError, NativeRouteFailure, NativeRoutePosition } from "../..
 import { asNumber, generateUid } from "../../functions/numbers";
 import { StringUtilsService } from "../string-utils.service";
 import { DistanceUnit, FEET_PER_METRE, KM_PER_MILE } from "../../models/walk.model";
-import { followDistanceUnitFrom } from "../../models/route-follow.model";
+import { followDistanceUnitFrom, travelCourse } from "../../models/route-follow.model";
 import { compassHeading, compassScreenAngle, smoothedCompassHeading } from "../../functions/compass-heading";
 
 @Injectable({
@@ -563,9 +563,7 @@ export class RouteFollowService {
       longitude: position.coords.longitude,
       elevation: isNumber(position.coords.altitude) ? position.coords.altitude : null
     };
-    const heading = isNumber(position.coords.heading) && Number.isFinite(position.coords.heading)
-      ? position.coords.heading
-      : this.headingFromLast(current);
+    const heading = travelCourse(position.coords.heading, position.coords.speed);
     const recording = this.state.mode === RouteFollowMode.RECORDING;
     const accepted = !recording || this.acceptRecordingPosition(current, position.coords.accuracy);
     if (accepted) {
@@ -672,14 +670,6 @@ export class RouteFollowService {
       return nearby;
     } else {
       return null;
-    }
-  }
-
-  private headingFromLast(position: RouteFollowPoint): number | null {
-    if (!this.state.position) {
-      return null;
-    } else {
-      return this.headingBetween(this.state.position, position);
     }
   }
 
@@ -845,14 +835,17 @@ export class RouteFollowService {
       this.absoluteOrientationObserved = true;
     }
     if (fromWebkit) {
-      this.setCompassHeading(webkitHeading);
+      this.setCompassHeading((webkitHeading + this.screenAngle()) % 360);
     } else if (fromAlpha && (event.type === "deviceorientationabsolute" || !this.absoluteOrientationObserved)) {
-      const heading = compassHeading(event.alpha, event.beta, event.gamma,
-        compassScreenAngle(window.screen, (window as Window & {orientation?: number}).orientation ?? null));
+      const heading = compassHeading(event.alpha, event.beta, event.gamma, this.screenAngle());
       if (heading !== null) {
         this.setCompassHeading(heading, ROUTE_FOLLOW_ANDROID_COMPASS_SMOOTHING);
       }
     }
+  }
+
+  private screenAngle(): number {
+    return compassScreenAngle(window.screen, (window as Window & {orientation?: number}).orientation ?? null);
   }
 
   private setCompassHeading(next: number, smoothing = ROUTE_FOLLOW_COMPASS_SMOOTHING): void {
