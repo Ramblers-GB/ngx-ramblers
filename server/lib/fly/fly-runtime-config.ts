@@ -6,6 +6,7 @@ import { FlyRuntimeConfig, FlySecureConfig } from "./fly.model";
 import { decryptJsonConfig } from "../shared/config-crypto";
 import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { FlyTargetApp } from "../../../projects/ngx-ramblers/src/app/models/health.model";
+import { EnvironmentsConfig } from "../../../projects/ngx-ramblers/src/app/models/environment-config.model";
 
 const debugLog = debug(envConfig.logNamespace("fly:runtime-config"));
 debugLog.enabled = true;
@@ -186,11 +187,16 @@ async function jitsiFallback(): Promise<FlyRuntimeConfig> {
 }
 
 async function namedEnvironmentFallback(environmentName: string): Promise<FlyRuntimeConfig> {
+  const environmentsConfig: EnvironmentsConfig | null = await configuredEnvironments().catch(error => {
+    debugLog(`No environments configuration readable here, so ${environmentName} resolves to this site's own Fly config:`, error?.message);
+    return null;
+  });
   try {
-    const environmentsConfig = await configuredEnvironments();
-    const named = (environmentsConfig.environments || []).find(environment => environment.environment === environmentName);
+    const named = (environmentsConfig?.environments || []).find(environment => environment.environment === environmentName);
     const appName = named?.flyio?.appName || "";
-    if (appName) {
+    if (!environmentsConfig) {
+      return currentEnvironmentConfig();
+    } else if (appName) {
       const apiToken = named.flyio?.apiKey || await metricsToken();
       debugLog(`Resolved fly config for named environment ${environmentName}: appName ${appName}`);
       return {...emptyFlyConfig, apiToken, appName};
