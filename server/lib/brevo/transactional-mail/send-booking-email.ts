@@ -1,6 +1,8 @@
 import debug from "debug";
 import { envConfig } from "../../env-config/env-config";
 import { configuredBrevo } from "../brevo-config";
+import { systemConfig } from "../../config/system-config";
+import { eventPathForSlug } from "../../shared/event-url";
 import * as transforms from "../../mongo/controllers/transforms";
 import * as config from "../../mongo/controllers/config";
 import { ConfigKey } from "../../../../projects/ngx-ramblers/src/app/models/config.model";
@@ -28,7 +30,6 @@ import {
   BookingEmailType,
   templatesIncludeSalutation
 } from "../../../../projects/ngx-ramblers/src/app/models/booking-config.model";
-import { RamblersEventType } from "../../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
 import { buildBookingMergeFields, resolveBookingBody, subjectForType } from "./booking-template-resolver";
 import { signoffHtmlForConfig } from "./signoff-names";
 import { ramblersAccountMergeFields } from "../../../../projects/ngx-ramblers/src/app/models/ramblers-legal.model";
@@ -63,8 +64,7 @@ export async function buildBookingEmailRequest(
   }
 
   const eventTitle = event?.groupEvent?.title || "Event";
-  const systemConfigDoc = await config.queryKey(ConfigKey.SYSTEM);
-  const systemCfg: SystemConfig = systemConfigDoc?.value;
+  const systemCfg: SystemConfig = await systemConfig();
   const eventLink = publicEventLink(event, suppliedEventLink, systemCfg);
   const bookingConfig = await loadBookingConfig();
   const renderedBody = resolveBookingBody(emailType, event, notifConfig);
@@ -178,29 +178,12 @@ function eventSlug(event: any): string {
   return event?.groupEvent?.id || event?.id || "";
 }
 
-function localEventAreaHref(systemCfg: SystemConfig | null, itemType: RamblersEventType | undefined): string {
-  const pages = systemCfg?.group?.pages || [];
-  const walksHref = pages.find(page => page.href === "walks")?.href || "walks";
-  const socialHref = pages.find(page => page.href === "social-events")?.href
-    || pages.find(page => page.href === "events")?.href
-    || "social-events";
-  return itemType === RamblersEventType.GROUP_EVENT ? socialHref : walksHref;
-}
-
 function publicEventLink(event: any, suppliedEventLink: string | null, systemCfg: SystemConfig | null): string {
-  if (suppliedEventLink?.trim()) {
-    return suppliedEventLink.trim();
-  }
   const groupHref = stripTrailingSlash((systemCfg?.group?.href || "").trim());
-  if (groupHref) {
-    const slug = eventSlug(event);
-    if (slug) {
-      const area = localEventAreaHref(systemCfg, event?.groupEvent?.item_type);
-      return `${groupHref}/${area}/${encodeURIComponent(slug)}`;
-    }
-  }
+  const path = groupHref ? eventPathForSlug(event, systemCfg?.group, encodeURIComponent(eventSlug(event))) : null;
   const storedUrl = event?.groupEvent?.url?.trim() || "";
-  return storedUrl.startsWith("http://") || storedUrl.startsWith("https://") ? storedUrl : "";
+  const externalUrl = /^https?:\/\//.test(storedUrl) ? storedUrl : "";
+  return suppliedEventLink?.trim() || (path ? `${groupHref}${path}` : externalUrl);
 }
 
 export async function sendBookingConfirmationEmail(savedBooking: Booking, event: any, eventLink: string | null): Promise<void> {

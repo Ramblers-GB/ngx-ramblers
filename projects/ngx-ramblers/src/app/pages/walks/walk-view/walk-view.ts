@@ -639,7 +639,7 @@ export class WalkViewComponent implements OnInit, OnDestroy {
   }
 
   showWalkViewStatusAlert(): boolean {
-    return this.urlService.pathContainsEventIdOrSlug() && !!this.notifyTarget.showAlert;
+    return this.ownsPageUrl && !!this.notifyTarget.showAlert;
   }
 
   showWalkStatusWarning(): boolean {
@@ -930,7 +930,7 @@ export class WalkViewComponent implements OnInit, OnDestroy {
 
   private queryFullWalkIfRequired(displayedWalk: DisplayedWalk) {
     const walkId = displayedWalk?.walk?.id;
-    if (walkId && !this.urlService.pathContainsEventIdOrSlug() && !this.fullWalkQueriedIds.includes(walkId)) {
+    if (walkId && !this.ownsPageUrl && !this.fullWalkQueriedIds.includes(walkId)) {
       this.fullWalkQueriedIds = this.fullWalkQueriedIds.concat(walkId);
       this.walksAndEventsService.queryById(walkId)
         .then(fullWalk => {

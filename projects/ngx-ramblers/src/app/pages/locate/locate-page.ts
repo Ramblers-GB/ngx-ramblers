@@ -1,3 +1,4 @@
+import { WalksAdminSegment } from "../../models/walks-route-paths.model";
 import { configuredGridReferenceFormat } from "../../functions/grid-reference";
 import { Component, inject, NgZone, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { ClipboardService } from "../../services/clipboard.service";
@@ -282,7 +283,7 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../modules/common/tooltip-config";
               </div>
               @if (display.allowAdminEdits()) {
                 <div class="locate-readout-label mt-2 mb-3">
-                  <a routerLink="/walks/admin/config" [queryParams]="walkViewQueryParams" fragment="walk-details-grid-reference-digits">Change the default Grid reference format</a>
+                  <a [routerLink]="pageService.walksAdminLink(WalksAdminSegment.CONFIG)" [queryParams]="walkViewQueryParams" fragment="walk-details-grid-reference-digits">Change the default Grid reference format</a>
                 </div>
               }
               <div class="locate-grid-reference">{{ formattedGridReference }} <app-copy-icon [value]="formattedGridReference" elementName="Grid reference"/></div>
@@ -531,7 +532,8 @@ export class LocatePageComponent implements OnInit, OnDestroy {
   coordinateInputs: LocateCoordinateInputs = {gridReference: "", latitude: "", longitude: "", eastings: "", northings: ""};
 
   private logger: Logger = inject(LoggerFactory).createLogger("LocatePageComponent", NgxLoggerLevel.ERROR);
-  private pageService = inject(PageService);
+  protected pageService = inject(PageService);
+  protected readonly WalksAdminSegment = WalksAdminSegment;
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private uiActions = inject(UiActionsService);

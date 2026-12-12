@@ -16,10 +16,9 @@ import {
 } from "../../../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import { RamblersEventType } from "../../../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
 import {
-  DEFAULT_WALKS_AREA,
-  walksAdminPath,
-  walksAreaOrDefault
+  walksAdminPath
 } from "../../../../../projects/ngx-ramblers/src/app/models/walks-route-paths.model";
+import { DEFAULT_WALKS_AREA, walksAreaOrDefault } from "../shared/walks-area";
 
 const debugLog = createMigrationLogger("seed-walk-admin-action-buttons");
 

@@ -52,7 +52,7 @@ export class WalkEditFullPageComponent implements OnInit, OnDestroy {
         this.display.pendingNewWalkEvent = null;
         if (!pendingWalk && !this.display.memberCanCreateWalk() && !this.display.allowAdminEdits()) {
           this.logger.warn("direct create-walk link used without permission; returning to walks");
-          void this.router.navigate(["/" + this.display.walksArea()]);
+          void this.router.navigate(this.display.programmeLink());
         } else {
           const walk = pendingWalk || this.display.newMemberLedWalk();
           if (!walk.groupEvent.start_date_time) {

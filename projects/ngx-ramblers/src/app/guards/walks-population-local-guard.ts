@@ -24,7 +24,7 @@ export function WalksPopulationLocalGuard(): boolean {
   const allowed = !configLoaded || displayService.walkPopulationLocal() || memberLoginService.allowWalkAdminEdits();
   logger.info("walkPopulationLocal allowed:", allowed);
   if (!allowed) {
-    router.navigate(["/" + (pageService.walksPage()?.href || "walks")]);
+    router.navigate(["/" + pageService.walksProgrammePath()]);
   }
   return allowed;
 }

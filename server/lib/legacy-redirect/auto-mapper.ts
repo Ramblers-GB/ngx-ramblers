@@ -1,5 +1,9 @@
 import debug from "debug";
 import { envConfig } from "../env-config/env-config";
+import { systemConfig } from "../config/system-config";
+import { eventPathForSlug } from "../shared/event-url";
+import { eventAreaFor } from "../../../projects/ngx-ramblers/src/app/functions/walks/event-areas";
+import { RamblersEventType } from "../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
 import { legacyUrlMapping } from "../mongo/models/legacy-url-mapping";
 import { pageContent } from "../mongo/models/page-content";
 import { extendedGroupEvent } from "../mongo/models/extended-group-event";
@@ -17,19 +21,20 @@ const debugLog = debug(envConfig.logNamespace("auto-mapper"));
 
 interface PathPatternMapping {
   pattern: RegExp;
-  target: string;
+  target?: string;
+  eventType?: RamblersEventType;
 }
 
 const PATH_PATTERNS: PathPatternMapping[] = [
-  { pattern: /^\/walks/i, target: "walks" },
-  { pattern: /^\/programme/i, target: "walks" },
-  { pattern: /^\/activities/i, target: "walks" },
+  { pattern: /^\/walks/i, eventType: RamblersEventType.GROUP_WALK },
+  { pattern: /^\/programme/i, eventType: RamblersEventType.GROUP_WALK },
+  { pattern: /^\/activities/i, eventType: RamblersEventType.GROUP_WALK },
   { pattern: /^\/gallery/i, target: "gallery" },
   { pattern: /^\/photos/i, target: "gallery" },
   { pattern: /^\/contact/i, target: "contact-us" },
   { pattern: /^\/about/i, target: "about-us" },
-  { pattern: /^\/events/i, target: "social-events" },
-  { pattern: /^\/social/i, target: "social-events" },
+  { pattern: /^\/events/i, eventType: RamblersEventType.GROUP_EVENT },
+  { pattern: /^\/social/i, eventType: RamblersEventType.GROUP_EVENT },
   { pattern: /^\/news/i, target: "news" },
   { pattern: /^\/join/i, target: "join-us" },
   { pattern: /^\/members/i, target: "members" },
@@ -82,17 +87,19 @@ export async function autoMapLegacyUrls(legacyDomain: string): Promise<AutoMapRe
 
   const allEvents = await extendedGroupEvent.find(
     { "groupEvent.url": { $exists: true, $ne: null } },
-    { "groupEvent.url": 1, "groupEvent.title": 1 }
+    { "groupEvent.url": 1, "groupEvent.title": 1, "groupEvent.item_type": 1 }
   ).lean();
+  const group = (await systemConfig())?.group;
+  const eventPath = (event: any): string => (eventPathForSlug(event, group, lastItemFrom(event.groupEvent?.url) || convertTitleToSlug(event.groupEvent?.title)) || "").replace(/^\/+/, "");
 
-  const eventUrls = new Map<string, string>();
+  const eventUrls = new Map<string, any>();
   allEvents.forEach((event: any) => {
     const url = event.groupEvent?.url;
     const title = event.groupEvent?.title;
     if (url) {
-      eventUrls.set(url.toLowerCase(), url);
+      eventUrls.set(url.toLowerCase(), event);
       if (title) {
-        eventUrls.set(convertTitleToSlug(title), url);
+        eventUrls.set(convertTitleToSlug(title), event);
       }
     }
   });
@@ -115,8 +122,8 @@ export async function autoMapLegacyUrls(legacyDomain: string): Promise<AutoMapRe
     let matchMethod: RedirectMatchMethod | null = null;
 
     const eventMatch = eventUrls.get(slug) || eventUrls.get(lastSegment.toLowerCase());
-    if (eventMatch) {
-      targetPath = `walks/${lastItemFrom(eventMatch)}`;
+    if (eventMatch && eventPath(eventMatch)) {
+      targetPath = eventPath(eventMatch);
       confidence = RedirectConfidence.HIGH;
       matchMethod = RedirectMatchMethod.WALK_URL;
     }
@@ -146,12 +153,12 @@ export async function autoMapLegacyUrls(legacyDomain: string): Promise<AutoMapRe
 
       allEvents.forEach((event: any) => {
         const eventTitle = event.groupEvent?.title;
-        if (eventTitle) {
+        if (eventTitle && eventPath(event)) {
           const eventTokens = tokenise(eventTitle);
           const similarity = tokenSimilarity(titleTokens, eventTokens);
           if (similarity > bestSimilarity) {
             bestSimilarity = similarity;
-            bestPath = `walks/${lastItemFrom(event.groupEvent.url) || convertTitleToSlug(eventTitle)}`;
+            bestPath = eventPath(event);
           }
         }
       });
@@ -165,8 +172,9 @@ export async function autoMapLegacyUrls(legacyDomain: string): Promise<AutoMapRe
 
     if (!targetPath) {
       const patternMatch = PATH_PATTERNS.find(p => p.pattern.test(legacyPath));
-      if (patternMatch) {
-        targetPath = patternMatch.target;
+      const patternTarget = patternMatch?.eventType ? eventAreaFor(group, patternMatch.eventType)?.programmePath : patternMatch?.target;
+      if (patternTarget) {
+        targetPath = patternTarget;
         confidence = RedirectConfidence.MEDIUM;
         matchMethod = RedirectMatchMethod.PATTERN;
       }

@@ -119,10 +119,7 @@ export class CommitteeQueryService {
         types: [groupEventsFilter.includeSocialEvents ? RamblersEventType.GROUP_EVENT : null, groupEventsFilter.includeWalks ? RamblersEventType.GROUP_WALK : null].filter(Boolean)
       };
       promises.push(
-        Promise.all([
-          this.walksAndEventsService.all(eventQueryParameters).then(events => this.extendedGroupEventQueryService.activeEvents(events)),
-          this.eventPagesForSummary(eventQueryParameters.types)
-        ]).then(([extendedGroupEvents, pages]) => extendedGroupEvents?.forEach(event => {
+        this.walksAndEventsService.all(eventQueryParameters).then(events => this.extendedGroupEventQueryService.activeEvents(events)).then(extendedGroupEvents => extendedGroupEvents?.forEach(event => {
             const derivedEventStatus = this.groupEventService.statusFor(event);
             events.push({
             id: event.id || event?.groupEvent?.id,
@@ -137,7 +134,7 @@ export class CommitteeQueryService {
             grade: eventHasWalkWorkflow(event?.groupEvent?.item_type) ? event?.groupEvent?.difficulty?.description || null : null,
             ascent: this.walkAscentForSummary(event),
             shape: event?.groupEvent?.shape || null,
-            eventUrl: this.eventUrlForSummary(event, pages.get(event?.groupEvent?.item_type || RamblersEventType.GROUP_WALK)?.href),
+            eventUrl: this.eventUrlForSummary(event),
             location: locationDescriptionWithoutGridReference(event?.groupEvent?.start_location || event?.groupEvent?.location),
             postcode: (event.groupEvent.start_location || event.groupEvent.location)?.postcode,
             ...programmeLocation(event.groupEvent.start_location || event.groupEvent.location),
@@ -212,19 +209,12 @@ export class CommitteeQueryService {
     return value || null;
   }
 
-  eventPagesForSummary(types: RamblersEventType[]) {
-    return this.pageService.eventPagesFor(types).catch(error => {
-      this.logger.error("Could not resolve event navigation pages", error);
-      return new Map();
-    });
-  }
-
-  eventUrlForSummary(event: ExtendedGroupEvent, configuredArea?: string): string {
+  eventUrlForSummary(event: ExtendedGroupEvent): string {
     return this.pageService.eventPageLink({
       id: event.id || event.groupEvent?.id,
       slug: eventSlug(event),
-      eventType: this.display.groupEventType(event)
-    }, configuredArea);
+      ramblersEventType: event.groupEvent?.item_type || RamblersEventType.GROUP_WALK
+    });
   }
 
   eventContactForSummary(event: ExtendedGroupEvent): Pick<GroupEventSummary, "contactName" | "contactPhone" | "contactEmail" | "contactHref"> {

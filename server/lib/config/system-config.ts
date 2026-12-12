@@ -3,14 +3,15 @@ import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.
 import { envConfig } from "../env-config/env-config";
 import * as config from "../mongo/controllers/config";
 import { SystemConfig } from "../../../projects/ngx-ramblers/src/app/models/system.model";
+import { withEventAreas } from "./event-areas";
 
 const debugLog = debug(envConfig.logNamespace("system-config"));
 debugLog.enabled = false;
 
 export async function systemConfig(): Promise<SystemConfig> {
-  return (await config.queryKeyProjected(ConfigKey.SYSTEM, config.SYSTEM_GEOMETRY_EXCLUSION))?.value;
+  return withEventAreas((await config.queryKeyProjected(ConfigKey.SYSTEM, config.SYSTEM_GEOMETRY_EXCLUSION))?.value);
 }
 
 export async function systemConfigWithGeometry(): Promise<SystemConfig> {
-  return (await config.queryKey(ConfigKey.SYSTEM))?.value;
+  return withEventAreas((await config.queryKey(ConfigKey.SYSTEM))?.value);
 }

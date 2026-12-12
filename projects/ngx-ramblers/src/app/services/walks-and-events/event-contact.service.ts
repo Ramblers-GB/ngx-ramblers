@@ -185,20 +185,12 @@ export class EventContactService {
 
   private eventRouterLink(event: ExtendedGroupEvent): string {
     const slug = eventSlug(event);
-    const area = this.isGroupEvent(event) ? this.groupEventArea() : this.walksArea();
+    const area = this.isGroupEvent(event) ? this.pageService.socialEventsArea() : this.pageService.walksLinkArea();
     if (!area || !slug) {
       return null;
     }
     const relativeUrl = this.urlService.linkUrl({area, id: slug, relative: true});
     return this.urlService.routerLinkUrl(relativeUrl);
-  }
-
-  private walksArea(): string {
-    return this.urlService.area();
-  }
-
-  private groupEventArea(): string {
-    return this.pageService.groupEventPage()?.href;
   }
 
   private contactEmailHref(email: string): string {

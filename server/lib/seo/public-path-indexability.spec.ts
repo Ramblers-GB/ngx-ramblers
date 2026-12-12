@@ -14,34 +14,46 @@ import {
 
 describe("public-path-indexability", () => {
 
+  const group = {eventAreas: {
+    walks: {area: "walks", programmePath: "walks", programmePaths: ["walks"]},
+    socialEvents: {area: "social", programmePath: "social", programmePaths: ["social"]}
+  }} as Organisation;
+  const siteRoots = eventListRootsFrom(group);
+
   it("keeps known app routes out of the not-found response", () => {
-    expect(isReservedSeoAppPath("admin/members")).toBe(true);
-    expect(isReservedSeoAppPath("login")).toBe(true);
-    expect(isReservedSeoAppPath("search")).toBe(true);
-    expect(isReservedSeoAppPath("walks")).toBe(true);
-    expect(isReservedSeoAppPath("social")).toBe(true);
-    expect(isReservedSeoAppPath("walks/add")).toBe(true);
-    expect(isReservedSeoAppPath("walks/my-walks")).toBe(true);
-    expect(isReservedSeoAppPath("walks/abc123/edit")).toBe(true);
-    expect(isReservedSeoAppPath("home")).toBe(true);
-    expect(isReservedSeoAppPath("committee/minutes/unsubscribe")).toBe(true);
-    expect(isReservedSeoAppPath("home/extra")).toBe(false);
-    expect(isReservedSeoAppPath("search/extra")).toBe(false);
+    expect(isReservedSeoAppPath("admin/members", siteRoots)).toBe(true);
+    expect(isReservedSeoAppPath("login", siteRoots)).toBe(true);
+    expect(isReservedSeoAppPath("search", siteRoots)).toBe(true);
+    expect(isReservedSeoAppPath("walks", siteRoots)).toBe(true);
+    expect(isReservedSeoAppPath("social", siteRoots)).toBe(true);
+    expect(isReservedSeoAppPath("walks/add", siteRoots)).toBe(true);
+    expect(isReservedSeoAppPath("walks/my-walks", siteRoots)).toBe(true);
+    expect(isReservedSeoAppPath("walks/abc123/edit", siteRoots)).toBe(true);
+    expect(isReservedSeoAppPath("home", siteRoots)).toBe(true);
+    expect(isReservedSeoAppPath("committee/minutes/unsubscribe", siteRoots)).toBe(true);
+    expect(isReservedSeoAppPath("home/extra", siteRoots)).toBe(false);
+    expect(isReservedSeoAppPath("search/extra", siteRoots)).toBe(false);
   });
 
   it("does not treat unknown public pages as reserved app routes", () => {
-    expect(isReservedSeoAppPath("this-page-does-not-exist-xyz")).toBe(false);
-    expect(isReservedSeoAppPath("walks/missing-walk-slug")).toBe(false);
-    expect(isReservedSeoAppPath("social/missing-event-slug")).toBe(false);
-    expect(isReservedSeoAppPath("how-to/committee/missing")).toBe(false);
+    expect(isReservedSeoAppPath("this-page-does-not-exist-xyz", siteRoots)).toBe(false);
+    expect(isReservedSeoAppPath("walks/missing-walk-slug", siteRoots)).toBe(false);
+    expect(isReservedSeoAppPath("social/missing-event-slug", siteRoots)).toBe(false);
+    expect(isReservedSeoAppPath("how-to/committee/missing", siteRoots)).toBe(false);
   });
 
-  it("honours configured walk and social list roots", () => {
-    const roots = eventListRootsFrom({walksBasePath: "/our-walks/", socialEventsBasePath: "events"} as Organisation);
-    expect(roots).toEqual(expect.arrayContaining(["our-walks", "events", "walks", "social"]));
-    expect(isReservedSeoAppPath("our-walks", roots)).toBe(true);
+  it("reserves whatever addresses the site uses for walks and social events", () => {
+    const roots = eventListRootsFrom({
+      eventAreas: {
+        walks: {area: "go-walking", programmePath: "go-walking/programme", programmePaths: ["go-walking/programme"]},
+        socialEvents: {area: "events", programmePath: "events", programmePaths: ["events"]}
+      }
+    } as Organisation);
+    expect(isReservedSeoAppPath("go-walking", roots)).toBe(true);
+    expect(isReservedSeoAppPath("go-walking/programme", roots)).toBe(true);
     expect(isReservedSeoAppPath("events", roots)).toBe(true);
-    expect(isReservedSeoAppPath("our-walks/add", roots)).toBe(true);
+    expect(isReservedSeoAppPath("go-walking/add", roots)).toBe(true);
+    expect(isReservedSeoAppPath("walks", roots)).toBe(false);
   });
 
   it("describes a missing page as a not-found response crawlers should ignore", () => {
@@ -59,7 +71,7 @@ describe("public-path-indexability", () => {
       id: "64b7f0c2e1a2b3c4d5e6f708",
       groupEvent: {url: "https://example.org/walks/chilham-circular", item_type: RamblersEventType.GROUP_WALK}
     } as unknown as ExtendedGroupEvent;
-    expect(eventRedirectTarget("walks/64b7f0c2e1a2b3c4d5e6f708", event, {} as Organisation))
+    expect(eventRedirectTarget("walks/64b7f0c2e1a2b3c4d5e6f708", event, group))
       .toEqual("/walks/chilham-circular");
   });
 
@@ -68,7 +80,7 @@ describe("public-path-indexability", () => {
       id: "abc123",
       groupEvent: {url: "christmas-meal", item_type: RamblersEventType.GROUP_EVENT}
     } as unknown as ExtendedGroupEvent;
-    expect(eventRedirectTarget("walks/christmas-meal", event, {} as Organisation)).toEqual("/social/christmas-meal");
+    expect(eventRedirectTarget("walks/christmas-meal", event, group)).toEqual("/social/christmas-meal");
   });
 
   it("does not redirect when the request is already the official address", () => {
@@ -76,7 +88,7 @@ describe("public-path-indexability", () => {
       id: "abc123",
       groupEvent: {url: "chilham-circular", item_type: RamblersEventType.GROUP_WALK}
     } as unknown as ExtendedGroupEvent;
-    expect(eventRedirectTarget("walks/chilham-circular", event, {} as Organisation)).toBeNull();
+    expect(eventRedirectTarget("walks/chilham-circular", event, group)).toBeNull();
   });
 
   it("only treats a real slug as publicly indexable", () => {

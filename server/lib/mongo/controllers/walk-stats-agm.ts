@@ -1,3 +1,6 @@
+import { Organisation } from "../../../../projects/ngx-ramblers/src/app/models/system.model";
+import { systemConfig } from "../../config/system-config";
+import { eventPathForSlug } from "../../shared/event-url";
 import { isArray, kebabCase } from "es-toolkit/compat";
 import { UIDateFormat } from "../../../../projects/ngx-ramblers/src/app/models/date-format.model";
 import {
@@ -53,7 +56,8 @@ export function attendeeCountFromWalks(walks: any[]): number {
 export function walkAgmStatsFromBuckets(
   buckets: WalkStatBuckets,
   leaders: LeaderStats[],
-  newLeaders: LeaderStats[]
+  newLeaders: LeaderStats[],
+  group: Organisation
 ): WalkAGMStats {
   const ledWalks = [...buckets.morning, ...buckets.evening];
   const namedLeaders = leaders.filter(leader => !isUnknownWalkLeader(leader));
@@ -62,9 +66,9 @@ export function walkAgmStatsFromBuckets(
     confirmedWalks: ledWalks.length,
     morningWalks: buckets.morning.length,
     cancelledWalks: buckets.cancelled.length,
-    cancelledWalksList: buckets.cancelled.map(walk => formatWalkListItem(walk)),
+    cancelledWalksList: buckets.cancelled.map(walk => formatWalkListItem(walk, group)),
     eveningWalks: buckets.evening.length,
-    eveningWalksList: buckets.evening.map(walk => formatWalkListItem(walk)),
+    eveningWalksList: buckets.evening.map(walk => formatWalkListItem(walk, group)),
     totalMiles: totalMilesFromWalks(ledWalks),
     totalAttendees: attendeeCountFromWalks(ledWalks),
     activeLeaders: namedLeaders.length,
@@ -73,12 +77,12 @@ export function walkAgmStatsFromBuckets(
     topLeader: namedLeaders[0] || emptyLeader,
     allLeaders: leaders,
     unfilledSlots: buckets.unfilled.length,
-    unfilledSlotsList: buckets.unfilled.map(walk => formatWalkListItem(walk)),
-    morningWalksList: buckets.morning.map(walk => formatWalkListItem(walk))
+    unfilledSlotsList: buckets.unfilled.map(walk => formatWalkListItem(walk, group)),
+    morningWalksList: buckets.morning.map(walk => formatWalkListItem(walk, group))
   };
 }
 
-function formatWalkListItem(walk: any): WalkListItem {
+function formatWalkListItem(walk: any, group: Organisation): WalkListItem {
   const walkId = walk._id?.toString() || walk.groupEvent?.id || "";
   const title = walk.groupEvent?.title || "";
   const startDate = walk.groupEvent?.start_date_time;
@@ -97,7 +101,7 @@ function formatWalkListItem(walk: any): WalkListItem {
     walkDate: startDate || "",
     walkLeader,
     distance: walk.groupEvent?.distance_miles || 0,
-    url: `/walks/${lastSegment}`
+    url: eventPathForSlug(walk, group, lastSegment)
   };
 }
 
@@ -168,7 +172,7 @@ async function statsFromWalks(walks: any[], fromDate: number): Promise<WalkAGMSt
     leaders.filter(leader => !isUnknownWalkLeader(leader)),
     historicalLeaders
   );
-  return walkAgmStatsFromBuckets(buckets, leaders, newLeaders);
+  return walkAgmStatsFromBuckets(buckets, leaders, newLeaders, (await systemConfig())?.group);
 }
 
 export async function calculateWalkStats(fromDate: number, toDate: number): Promise<WalkAGMStats> {

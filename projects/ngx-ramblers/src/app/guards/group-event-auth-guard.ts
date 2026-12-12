@@ -13,7 +13,7 @@ export async function GroupEventAuthGuard(route: ActivatedRouteSnapshot): Promis
   const walksAndEvents = inject(WalksAndEventsService);
   const display = inject(GroupEventDisplayService);
   const identifier = route.paramMap.get(RouteParam.ID);
-  const fallback = router.parseUrl(pageService.groupEventPage()?.href || "/");
+  const fallback = router.parseUrl(pageService.currentAreaPage()?.href || "/");
   if (memberLoginService.allowSocialAdminEdits()) {
     return true;
   } else if (memberLoginService.memberLoggedIn() && identifier) {

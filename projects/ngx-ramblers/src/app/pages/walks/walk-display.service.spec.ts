@@ -18,11 +18,12 @@ import { WalkDisplayService } from "./walk-display.service";
 import { EventPopulation, Organisation } from "../../models/system.model";
 import { LocationDetails, RamblersEventType, WalkStatus } from "../../models/ramblers-walks-manager.model";
 import { GroupEventService } from "../../services/walks-and-events/group-event.service";
-import { EventType } from "../../models/walk.model";
+import { EventType, WalkViewMode } from "../../models/walk.model";
 import { provideHttpClient, withInterceptorsFromDi } from "@angular/common/http";
 import { SearchFilterPipe } from "../../pipes/search-filter.pipe";
 import { DateUtilsService } from "../../services/date-utils.service";
 import { createExtendedGroupEvent } from "../../testing/create-extended-group-event";
+import { UrlService } from "../../services/url.service";
 
 const anyWalkDate = 123364;
 const walkLeaderMemberId = "walk-leader-id";
@@ -181,6 +182,37 @@ describe("WalkDisplayService", () => {
         it("returns null for non-email non-url values", () => {
             const service: WalkDisplayService = TestBed.inject(WalkDisplayService);
             expect(service.contactEmailHref("contact-via-admin")).toBeNull();
+        });
+    });
+
+    describe("walkMode", () => {
+        const walkNamed = (id: string, slug: string): any => ({ id, groupEvent: { id: `ramblers-${id}`, title: slug, url: `https://group.example.org.uk/walks/${slug}` } });
+        const hillside = walkNamed("walk-1", "hillside-park");
+        const riverside = walkNamed("walk-2", "riverside-ramble");
+        const serviceAt = (...segments: string[]): WalkDisplayService => {
+            vi.spyOn(TestBed.inject(UrlService), "pathSegments").mockReturnValue(segments);
+            return TestBed.inject(WalkDisplayService);
+        };
+
+        it("shows only the expanded walk in full on a programme page with a nested address", () => {
+            const service = serviceAt("go-walking", "programme");
+            service.toggleExpandedViewFor(hillside, WalkViewMode.VIEW_SINGLE);
+            expect(service.walkMode(hillside)).toEqual(WalkViewMode.VIEW_SINGLE);
+            expect(service.walkMode(riverside)).toEqual(WalkViewMode.LIST);
+        });
+
+        it("returns an expanded walk to a card when collapsed on a nested programme page", () => {
+            const service = serviceAt("go-walking", "programme");
+            service.toggleExpandedViewFor(hillside, WalkViewMode.VIEW_SINGLE);
+            service.list(hillside);
+            expect(service.walkMode(hillside)).toEqual(WalkViewMode.LIST);
+        });
+
+        it("shows a walk in full when the address is for that walk", () => {
+            expect(serviceAt("walks", "hillside-park").walkMode(hillside)).toEqual(WalkViewMode.VIEW_SINGLE);
+            expect(serviceAt("go-walking", "programme", "hillside-park").walkMode(hillside)).toEqual(WalkViewMode.VIEW_SINGLE);
+            expect(serviceAt("walks", "ramblers-walk-1").walkMode(hillside)).toEqual(WalkViewMode.VIEW_SINGLE);
+            expect(serviceAt("walks", "hillside-park").walkMode(riverside)).toEqual(WalkViewMode.LIST);
         });
     });
 

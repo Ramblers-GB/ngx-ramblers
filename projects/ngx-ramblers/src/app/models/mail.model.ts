@@ -381,7 +381,9 @@ export enum SystemMergeField {
   FACEBOOK_URL = "FACEBOOK_URL",
   INSTAGRAM_URL = "INSTAGRAM_URL",
   PW_RESET_LINK = "PW_RESET_LINK",
+  SOCIAL_EVENTS_URL = "SOCIAL_EVENTS_URL",
   TWITTER_URL = "TWITTER_URL",
+  WALKS_URL = "WALKS_URL",
 }
 
 export enum MemberMergeField {
@@ -423,6 +425,8 @@ export interface SystemMergeFields {
   [SystemMergeField.FACEBOOK_URL]: string;
   [SystemMergeField.TWITTER_URL]: string;
   [SystemMergeField.INSTAGRAM_URL]: string;
+  [SystemMergeField.WALKS_URL]?: string;
+  [SystemMergeField.SOCIAL_EVENTS_URL]?: string;
 }
 
 export interface AccountMergeFields {

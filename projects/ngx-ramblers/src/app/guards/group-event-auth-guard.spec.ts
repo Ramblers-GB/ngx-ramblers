@@ -26,7 +26,7 @@ describe("social event organiser editing", () => {
     display["memberLoginService"] = login as unknown as MemberLoginService;
     TestBed.configureTestingModule({providers: [
       {provide: MemberLoginService, useValue: login},
-      {provide: PageService, useValue: {groupEventPage: () => ({href: "/social"})}},
+      {provide: PageService, useValue: {currentAreaPage: () => ({href: "/social"})}},
       {provide: Router, useValue: {parseUrl: () => fallback}},
       {provide: WalksAndEventsService, useValue: events},
       {provide: GroupEventDisplayService, useValue: display}

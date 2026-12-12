@@ -1,4 +1,3 @@
-import {RamblersEventType} from "../../../models/ramblers-walks-manager.model";
 import { Component, inject, Input, OnDestroy, OnInit } from "@angular/core";
 import { NgxLoggerLevel } from "ngx-logger";
 import { CommitteeFile, GroupEventSummary, Notification, NotificationItem } from "../../../models/committee.model";
@@ -95,7 +94,6 @@ export class CommitteeNotificationDetailsComponent implements OnInit, OnDestroy 
   private sanitizer = inject(DomSanitizer);
   private subscriptions: Subscription[] = [];
   public group: Organisation;
-  private eventPaths = new Map<RamblersEventType, string>();
 
   betweenEventsDividerHtml(): SafeHtml | null {
     const html = dividerHtml(this.betweenEventsDivider, "0 0 18px 0");
@@ -111,10 +109,6 @@ export class CommitteeNotificationDetailsComponent implements OnInit, OnDestroy 
     this.logger.info("ngOnInit:notification ->", this.notification, "committeeFile ->", this.committeeFile);
     this.subscriptions.push(this.systemConfigService.events().subscribe(item => {
       this.group = item.group;
-      this.pageService.eventPagesFor([RamblersEventType.GROUP_WALK, RamblersEventType.WELLBEING_WALK, RamblersEventType.GROUP_EVENT])
-        .then(pages => {
-          this.eventPaths = new Map([...pages].map(([type, page]) => [type, page.href]));
-        }).catch(error => this.logger.error("Could not resolve event navigation pages", error));
     }));
   }
 
@@ -132,7 +126,7 @@ export class CommitteeNotificationDetailsComponent implements OnInit, OnDestroy 
   }
 
   toNotificationItem(event: GroupEventSummary, notification: Notification): NotificationItem {
-    const href = this.pageService.eventPageLink(event, this.eventPaths.get(event.ramblersEventType as RamblersEventType));
+    const href = this.pageService.eventPageLink(event);
     const title = "View " + this.stringUtils.asTitle(this.stringUtils.asWords(event.ramblersEventType || event.eventType.eventType || ""));
     const image = notification.groupEventsFilter.includeImage ? {
       alt: title,

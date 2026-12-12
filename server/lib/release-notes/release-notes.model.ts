@@ -51,6 +51,7 @@ export interface ReleaseNotesConfig {
   githubRepo: string;
   githubToken: string | null;
   indexPath: string;
+  walksArea?: string;
 }
 
 export interface GenerateOptions {

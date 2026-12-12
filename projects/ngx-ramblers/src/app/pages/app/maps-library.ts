@@ -1501,8 +1501,7 @@ export class MapsLibraryComponent implements OnInit, OnDestroy {
   }
 
   walkDetailsLink(walk: ExtendedGroupEvent): string[] {
-    const area = (this.display.groupEventArea() || "walks").replace(/^\/+/, "");
-    return ["/" + area, this.display.walkSlug(walk)];
+    return this.display.publicWalkLink(walk);
   }
 
   routeLink(route: RouteFollowSummary | RouteFollowSession): string[] {

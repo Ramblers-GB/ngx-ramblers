@@ -1,7 +1,7 @@
 import { values } from "es-toolkit/compat";
 import { AdminContentPath, AdminMembersPath, AdminPath, AdminPlatformPath, AdminProfilePath, AdminSettingsPath } from "../models/admin-route-paths.model";
 import { AppPath } from "../models/route-follow.model";
-import { DEFAULT_WALKS_AREA, WALKS_AREA_FEATURE_SEGMENTS, WalksAdminSegment, walksAdminPath, walksLeaderPath } from "../models/walks-route-paths.model";
+import { WALKS_AREA_FEATURE_SEGMENTS } from "../models/walks-route-paths.model";
 
 export function applicationContentPaths(): string[] {
   return [
@@ -11,20 +11,19 @@ export function applicationContentPaths(): string[] {
     ...values(AdminProfilePath),
     ...values(AdminSettingsPath),
     ...values(AdminPlatformPath),
-    DEFAULT_WALKS_AREA,
-    walksLeaderPath(DEFAULT_WALKS_AREA),
-    walksAdminPath(DEFAULT_WALKS_AREA),
-    ...WALKS_AREA_FEATURE_SEGMENTS.map(segment => `${DEFAULT_WALKS_AREA}/${segment}`),
-    ...values(WalksAdminSegment).map(segment => walksAdminPath(DEFAULT_WALKS_AREA, segment)),
     AppPath.ROOT,
     `${AppPath.ROOT}/${AppPath.ROUTE}`,
     `${AppPath.ROOT}/${AppPath.LEGACY_FOLLOW}`
   ];
 }
 
+function isWalksFeaturePath(path: string): boolean {
+  return WALKS_AREA_FEATURE_SEGMENTS.includes(path.split("/")[1]);
+}
+
 export function isApplicationContentPath(pathname: string): boolean {
   const clean = (pathname || "").replace(/^\//, "").split(/[?#]/)[0];
   const blocked = clean.startsWith("admin/api") || clean.startsWith("admin/page-content") || clean.startsWith("admin/MIGRATIONS");
   return !!clean && !blocked
-    && applicationContentPaths().some(path => clean === path || clean.startsWith(`${path}/`));
+    && (isWalksFeaturePath(clean) || applicationContentPaths().some(path => clean === path || clean.startsWith(`${path}/`)));
 }

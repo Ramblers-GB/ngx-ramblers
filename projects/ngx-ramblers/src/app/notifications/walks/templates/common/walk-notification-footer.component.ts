@@ -8,7 +8,7 @@ import { eventSlug } from "../../../../functions/walks/event-slug";
     template: `
       <p>
         Click
-        <app-link area="walks"
+        <app-link [area]="display.walksArea()"
                   id="{{ eventSlug(walk) }}"
                   text="here"/>
         to see the details of the above walk, or to make changes to it if you are logged in.

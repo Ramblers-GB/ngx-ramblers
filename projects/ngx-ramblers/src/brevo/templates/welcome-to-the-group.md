@@ -10,7 +10,7 @@ Welcome to [{{params.systemMergeFields.APP_LONGNAME}}]({{params.systemMergeField
 
 #### The walks programme
 
-Everything we've got coming up is on our [walks programme]({{params.systemMergeFields.APP_URL}}/walks). Use the quick search to find walks by leader, place or grade.
+Everything we've got coming up is on our [walks programme]({{params.systemMergeFields.WALKS_URL}}). Use the quick search to find walks by leader, place or grade.
 
 {{override.WALKS_PROGRAMME_IMAGE}}
 
@@ -20,7 +20,7 @@ Everything we've got coming up is on our [walks programme]({{params.systemMergeF
 
 #### Social events
 
-[Social events]({{params.systemMergeFields.APP_URL}}/social) covers our get-togethers away from the trail.
+[Social events]({{params.systemMergeFields.SOCIAL_EVENTS_URL}}) covers our get-togethers away from the trail.
 
 {{override.SOCIAL_PAGE_IMAGE}}
 

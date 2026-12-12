@@ -208,6 +208,17 @@ export enum WalkLeaderPhoneAction {
   COPY = "copy"
 }
 
+export interface EventArea {
+  area: string;
+  programmePath: string;
+  programmePaths: string[];
+}
+
+export interface EventAreas {
+  walks: EventArea | null;
+  socialEvents: EventArea | null;
+}
+
 export interface Organisation extends Group {
   defaultWalkListView: WalkListView;
   walkPopulation: EventPopulation;
@@ -249,6 +260,7 @@ export interface Organisation extends Group {
   href?: string;
   walksBasePath?: string;
   socialEventsBasePath?: string;
+  eventAreas?: EventAreas;
   eventTags?: Tag[];
   pages: Link[];
   groups?: AreaGroup[];

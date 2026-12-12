@@ -852,6 +852,8 @@ export interface MergeFieldGroup {
 
 export const LINK_DESTINATIONS: MemberMergeFieldHint[] = [
   { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.APP_URL), label: "Website home" },
+  { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.WALKS_URL), label: "Walks programme" },
+  { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.SOCIAL_EVENTS_URL), label: "Social events" },
   { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.PW_RESET_LINK), label: "Account activation link" },
   { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.FACEBOOK_URL), label: "Facebook page" },
   { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.TWITTER_URL), label: "Twitter / X page" },
@@ -886,6 +888,8 @@ export const MERGE_FIELD_CATALOGUE: MergeFieldGroup[] = [
       { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.APP_SHORTNAME), label: "Group short name" },
       { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.APP_LONGNAME), label: "Group long name" },
       { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.APP_URL), label: "Website address" },
+      { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.WALKS_URL), label: "Walks programme address" },
+      { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.SOCIAL_EVENTS_URL), label: "Social events address" },
       { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.PW_RESET_LINK), label: "Account activation link" },
       { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.FACEBOOK_URL), label: "Facebook page" },
       { token: mergeFieldToken(MergeFieldParamsGroup.SYSTEM, SystemMergeField.TWITTER_URL), label: "Twitter / X page" },

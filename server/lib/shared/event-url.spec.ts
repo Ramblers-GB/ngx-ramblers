@@ -7,7 +7,12 @@ import { RamblersEventType } from "../../../projects/ngx-ramblers/src/app/models
 
 describe("event-url", () => {
 
-  const group = {} as Organisation;
+  function groupWith(walks: string, socialEvents: string): Organisation {
+    const eventArea = (area: string) => ({area, programmePath: area, programmePaths: [area]});
+    return {eventAreas: {walks: eventArea(walks), socialEvents: eventArea(socialEvents)}} as Organisation;
+  }
+
+  const group = groupWith("walks", "social");
 
   function event(url: string, itemType = RamblersEventType.GROUP_WALK, id = "abc123"): ExtendedGroupEvent {
     return {id, groupEvent: {url, item_type: itemType}} as unknown as ExtendedGroupEvent;
@@ -36,10 +41,15 @@ describe("event-url", () => {
     expect(eventBasePathFor(event("x", RamblersEventType.GROUP_EVENT), group)).toEqual("social");
   });
 
-  it("honours configured base paths and trims any slashes", () => {
-    const configured = {walksBasePath: "/our-walks/", socialEventsBasePath: "events"} as Organisation;
-    expect(eventBasePathFor(event("x", RamblersEventType.GROUP_WALK), configured)).toEqual("our-walks");
-    expect(eventBasePathFor(event("x", RamblersEventType.GROUP_EVENT), configured)).toEqual("events");
+  it("uses whatever addresses the site has", () => {
+    const renamed = groupWith("go-walking", "events");
+    expect(eventBasePathFor(event("x", RamblersEventType.GROUP_WALK), renamed)).toEqual("go-walking");
+    expect(eventBasePathFor(event("x", RamblersEventType.GROUP_EVENT), renamed)).toEqual("events");
+  });
+
+  it("gives no path when the site has no walks page", () => {
+    expect(eventPathFor(event("hillside-park"), {} as Organisation)).toBeNull();
+    expect(eventUrlFor(event("hillside-park"), {} as Organisation, "https://example.org")).toBeNull();
   });
 
   it("builds the site path for an event", () => {

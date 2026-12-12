@@ -9,12 +9,12 @@ import {
   LegacyAdminPlatformPath,
 } from "../../../../../projects/ngx-ramblers/src/app/models/admin-route-paths.model";
 import {
-  DEFAULT_WALKS_AREA,
   WALKS_HOW_TO_DOCUMENTATION_URL,
   WalksAdminSegment,
   walksAdminPath,
   walksLeaderPath
 } from "../../../../../projects/ngx-ramblers/src/app/models/walks-route-paths.model";
+import { DEFAULT_WALKS_AREA } from "./walks-area";
 
 export const CONTRIBUTOR_ENVIRONMENT_MENU_ITEM: ActionButtonColumn = {
   accessLevel: "memberAdmin",

@@ -85,9 +85,9 @@ export class RouterHistoryService {
   }
 
   private walksProgrammeDestination(): string | null {
-    const walksPath = this.pageService.walksPage()?.href;
+    const programmePath = this.pageService.walksProgrammePath();
     const currentPath = this.router.url.split("?")[0];
-    return walksPath && currentPath.startsWith(`/${walksPath}/`) ? `/${walksPath}` : null;
+    return programmePath && currentPath.startsWith(`/${this.pageService.walksArea()}/`) && currentPath !== `/${programmePath}` ? `/${programmePath}` : null;
   }
 
   navigateBackWithinApp(): void {

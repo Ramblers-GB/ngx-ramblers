@@ -12,7 +12,10 @@ import {
 
 describe("event-structured-data", () => {
 
-  const config = {group: {href: "https://example.org", longName: "Canterbury Ramblers"}} as unknown as SystemConfig;
+  const config = {group: {href: "https://example.org", longName: "Canterbury Ramblers", eventAreas: {
+    walks: {area: "walks", programmePath: "walks", programmePaths: ["walks"]},
+    socialEvents: {area: "social", programmePath: "social", programmePaths: ["social"]}
+  }}} as unknown as SystemConfig;
 
   function walk(overrides: any = {}, fields: any = null): ExtendedGroupEvent {
     return {

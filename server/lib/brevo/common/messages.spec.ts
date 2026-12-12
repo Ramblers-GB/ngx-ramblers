@@ -687,7 +687,7 @@ describe("brevo messages", () => {
         MEMBER_NUM: "", MEMBER_EXP: "", USERNAME: "jane", PW_RESET: "abc-def-123"
       },
       systemMergeFields: {
-        APP_SHORTNAME: "GROUP", APP_LONGNAME: "Example Walking Group", APP_URL: "https://example.org.uk",
+        APP_SHORTNAME: "GROUP", APP_LONGNAME: "Example Walking Group", APP_URL: "https://example.org.uk", WALKS_URL: "https://example.org.uk/go-walking/programme", SOCIAL_EVENTS_URL: "https://example.org.uk/notice-board",
         PW_RESET_LINK: passwordResetLink,
         FACEBOOK_URL: "", TWITTER_URL: "", INSTAGRAM_URL: ""
       },
@@ -706,8 +706,8 @@ describe("brevo messages", () => {
       const result = renderLocalBrandedTemplate(EmailTemplateName.WELCOME_TO_THE_GROUP, paramsWith("https://example.org.uk/admin/set-password/abc-def-123"));
       expect(result).toContain("Welcome to <a href=\"https://example.org.uk\"");
       expect(result).toContain("Example Walking Group");
-      expect(result).toContain("https://example.org.uk/walks");
-      expect(result).toContain("https://example.org.uk/social");
+      expect(result).toContain("https://example.org.uk/go-walking/programme");
+      expect(result).toContain("https://example.org.uk/notice-board");
       expect(result).toContain("<h4>");
       expect(result).not.toContain("{% block");
       expect(result).not.toContain("%7B%7B");

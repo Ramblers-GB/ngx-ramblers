@@ -95,7 +95,6 @@ export class EmailComposerEventSelectionService {
 
   async eventToSummary(event: ExtendedGroupEvent): Promise<GroupEventSummary> {
     const type = event?.groupEvent?.item_type || RamblersEventType.GROUP_WALK;
-    const pages = await this.committeeQueryService.eventPagesForSummary([type]);
     const derivedEventStatus = this.groupEventService.statusFor(event);
     return {
       id: event.id || event?.groupEvent?.id,
@@ -115,7 +114,7 @@ export class EmailComposerEventSelectionService {
       grade: eventHasWalkWorkflow(event?.groupEvent?.item_type) ? event?.groupEvent?.difficulty?.description || null : null,
       ascent: this.committeeQueryService.walkAscentForSummary(event),
       shape: event?.groupEvent?.shape || null,
-      eventUrl: this.committeeQueryService.eventUrlForSummary(event, pages.get(type)?.href),
+      eventUrl: this.committeeQueryService.eventUrlForSummary(event),
       location: locationDescriptionWithoutGridReference(event?.groupEvent?.start_location || event?.groupEvent?.location),
       postcode: (event?.groupEvent?.start_location || event?.groupEvent?.location)?.postcode,
       ...programmeLocation(event?.groupEvent?.start_location || event?.groupEvent?.location),

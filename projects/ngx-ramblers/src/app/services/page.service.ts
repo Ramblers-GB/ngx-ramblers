@@ -1,6 +1,7 @@
-import {GroupEventSummary} from "../models/committee.model";
+import {GroupEventSummary, GroupEventTypes} from "../models/committee.model";
 import {PageContentService} from "./page-content.service";
-import {navbarEventPage, navbarPagePaths} from "../functions/walks/walk-album-lookup";
+import {navbarPagePaths} from "../functions/walks/walk-album-lookup";
+import {eventAreaFor} from "../functions/walks/event-areas";
 import {PageContent} from "../models/content-text.model";
 import {RamblersEventType} from "../models/ramblers-walks-manager.model";
 import { inject, Injectable, Injector, signal } from "@angular/core";
@@ -8,11 +9,12 @@ import { Title } from "@angular/platform-browser";
 import { last } from "es-toolkit/compat";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Link } from "../models/page.model";
-import { Organisation } from "../models/system.model";
+import { EventArea, Organisation } from "../models/system.model";
 import { Logger, LoggerFactory } from "./logger-factory.service";
 import { StringUtilsService } from "./string-utils.service";
 import { SystemConfigService } from "./system/system-config.service";
 import { UrlService } from "./url.service";
+import { walksAdminPath, WalksAdminSegment } from "../models/walks-route-paths.model";
 import { isEmpty } from "es-toolkit/compat";
 import { first } from "es-toolkit/compat";
 import { uniq } from "es-toolkit/compat";
@@ -52,8 +54,35 @@ export class PageService {
     return this.stringUtils.asTitle(this.urlService.area() || "home");
   }
 
-  public groupEventPage(): Link {
-    return this.findPageForArea(this.urlService.area());
+  eventArea(eventType: RamblersEventType): EventArea | null {
+    return eventAreaFor(this.group, eventType);
+  }
+
+  walksArea(currentArea = this.urlService.area()): string {
+    const eventArea = this.eventArea(RamblersEventType.GROUP_WALK);
+    const onProgramme = eventArea?.programmePaths.some(path => first(path.split("/")) === currentArea);
+    return !eventArea || onProgramme ? currentArea : first(eventArea.area.split("/"));
+  }
+
+  walksAdminLink(segment?: WalksAdminSegment): string | null {
+    const eventArea = this.eventArea(RamblersEventType.GROUP_WALK);
+    return eventArea ? "/" + walksAdminPath(first(eventArea.area.split("/")), segment) : null;
+  }
+
+  walksLinkArea(): string {
+    return this.eventArea(RamblersEventType.GROUP_WALK)?.area || this.urlService.area();
+  }
+
+  walksProgrammePath(): string {
+    return this.eventArea(RamblersEventType.GROUP_WALK)?.programmePath || "";
+  }
+
+  socialEventsArea(): string {
+    return this.eventArea(RamblersEventType.GROUP_EVENT)?.area || this.urlService.area();
+  }
+
+  public currentAreaPage(): Link {
+    return this.group?.pages?.find(page => page.href === this.urlService.area());
   }
 
   async navbarPageContents(pages: Link[]): Promise<PageContent[]> {
@@ -61,29 +90,10 @@ export class PageService {
     return paths.length ? this.injector.get(PageContentService).all({criteria: {path: {$in: paths}}}) : [];
   }
 
-  async eventPagesFor(types: RamblersEventType[]): Promise<Map<RamblersEventType, Link>> {
-    const links = this.group?.pages || [];
-    const pages = await this.navbarPageContents(links);
-    return types.reduce((result, type) => {
-      const page = navbarEventPage(links, pages, type);
-      if (page) {
-        result.set(type, page);
-      }
-      return result;
-    }, new Map<RamblersEventType, Link>());
-  }
-
-  eventPageLink(event: Pick<GroupEventSummary, "slug" | "id" | "eventType">, configuredArea?: string): string {
+  eventPageLink(event: Pick<GroupEventSummary, "slug" | "id" | "ramblersEventType">): string {
     const id = event.slug || event.id;
-    return id ? this.urlService.publicLinkUrl({area: configuredArea || event.eventType.area, id}) : null;
-  }
-
-  walksPage(): Link {
-    return this.findPageForArea(this.urlService.area());
-  }
-
-  private findPageForArea(area: string): Link {
-    return this.group?.pages?.find(page => page.href === area);
+    const area = event.ramblersEventType === GroupEventTypes.COMMITTEE.eventType ? GroupEventTypes.COMMITTEE.area : this.eventArea(event.ramblersEventType as RamblersEventType)?.area;
+    return id && area ? this.urlService.publicLinkUrl({area, id}) : null;
   }
 
   pageSubtitle(): string {

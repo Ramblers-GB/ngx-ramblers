@@ -1,3 +1,4 @@
+import { PageService } from "../../services/page.service";
 import { eventListQueryParams } from "../../functions/walks/advanced-search";
 import {
   ApplicationRef,
@@ -758,6 +759,7 @@ export class AreaMap implements OnInit, OnDestroy, OnChanges {
   private mapControlsStateService = inject(MapControlsStateService);
   private mapRecreation = inject(MapRecreationService);
   private uiActions = inject(UiActionsService);
+  private pageService = inject(PageService);
   private systemConfigService = inject(SystemConfigService);
   private broadcastService = inject(BroadcastService);
   private memberLoginService = inject(MemberLoginService);
@@ -2304,13 +2306,14 @@ export class AreaMap implements OnInit, OnDestroy, OnChanges {
     this.logger.info("showAreaPopup area data:", area);
     const isMainAreaGroup = area.groupCode && this.mainAreaGroupCodes.includes(area.groupCode);
     const hasExternalUrl = !!area.externalUrl;
-    const walksUrl = isMainAreaGroup ? `/walks?${new URLSearchParams(eventListQueryParams({[StoredValue.SEARCH]: area.groupCode})).toString()}` : null;
+    const programmePath = this.pageService.walksProgrammePath();
+    const walksUrl = isMainAreaGroup && programmePath ? `/${programmePath}?${new URLSearchParams(eventListQueryParams({[StoredValue.SEARCH]: area.groupCode})).toString()}` : null;
     const content = `
       <div style="text-align: center;">
         <div style="font-weight: 600; margin-bottom: 6px; font-size: 12px;">${area.name}</div>
         ${hasExternalUrl ? `<button type="button" class="badge bg-success border-0 me-1" onclick="document.querySelector('.leaflet-popup-close-button')?.click(); setTimeout(() => window.open('${area.externalUrl}', '_blank'), 100);">group website</button>` : ""}
         ${area.url ? `<button type="button" class="badge bg-primary border-0 me-1" onclick="document.querySelector('.leaflet-popup-close-button')?.click(); setTimeout(() => window.open('${area.url}', '_blank'), 100);">ramblers page</button>` : ""}
-        ${isMainAreaGroup ? `<button type="button" class="badge bg-primary border-0" onclick="document.querySelector('.leaflet-popup-close-button')?.click(); setTimeout(() => window.location.href='${walksUrl}', 100);">view walks</button>` : ""}
+        ${walksUrl ? `<button type="button" class="badge bg-primary border-0" onclick="document.querySelector('.leaflet-popup-close-button')?.click(); setTimeout(() => window.location.href='${walksUrl}', 100);">view walks</button>` : ""}
       </div>
     `;
 

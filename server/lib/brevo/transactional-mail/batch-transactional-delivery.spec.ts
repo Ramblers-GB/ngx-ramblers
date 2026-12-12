@@ -36,6 +36,7 @@ describe("composer batch delivery and sent inbox headers", () => {
     sandbox.stub(permissions, "assertSendAllowed").resolves();
     sandbox.stub(salesforcePermissions, "protectedEmailSendError").resolves(null);
     sandbox.stub(config, "queryKey").callsFake(async key => ({value: key === ConfigKey.COMMITTEE ? {roles: [role]} : {}}));
+    sandbox.stub(config, "queryKeyProjected").resolves({value: {}} as any);
     sandbox.stub(banner, "find").returns({lean: async () => []} as any);
     sandbox.stub(member, "find").returns({lean: async () => []} as any);
     sandbox.stub(member, "findById").returns({select: () => ({lean: async () => ({firstName: "Alex", lastName: "Reed"})})} as any);

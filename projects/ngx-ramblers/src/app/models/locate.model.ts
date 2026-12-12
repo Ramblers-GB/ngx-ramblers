@@ -1,7 +1,6 @@
 import { EPSG_27700_LEISURE_NATIVE_ZOOM } from "../common/maps/map-projection.constants";
 
 export const LOCATE_PAGE_PATH = "locate";
-export const LOCATE_DEFAULT_BASE_PATH = "walks";
 export const LOCATE_PAGE_TITLE = "Locate a place";
 export const UK_POSTCODE_PATTERN = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
 export const LOCATE_POINT_ZOOM = EPSG_27700_LEISURE_NATIVE_ZOOM;

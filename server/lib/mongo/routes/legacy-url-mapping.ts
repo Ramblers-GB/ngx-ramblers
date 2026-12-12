@@ -8,7 +8,8 @@ import debug from "debug";
 import { envConfig } from "../../env-config/env-config";
 import { pageContent } from "../models/page-content";
 import { extendedGroupEvent } from "../models/extended-group-event";
-import { lastItemFrom } from "../../shared/string-utils";
+import { systemConfig } from "../../config/system-config";
+import { eventPathFor } from "../../shared/event-url";
 
 const debugLog = debug(envConfig.logNamespace("legacy-url-mapping-routes"));
 const controller = crudController.create<any>(legacyUrlMapping as any);
@@ -51,11 +52,12 @@ router.get("/summary", authConfig.authenticate(), async (req, res) => {
 router.get("/target-urls", async (_req, res) => {
   try {
     const pageContentPaths = await pageContent.distinct("path");
-    const walkUrls = await extendedGroupEvent.distinct("groupEvent.url");
-    const walkSlugs = new Set(walkUrls.filter(Boolean).map((url: string) => lastItemFrom(url)).filter(Boolean));
+    const group = (await systemConfig())?.group;
+    const events = await extendedGroupEvent.find({"groupEvent.url": {$nin: [null, ""]}}, {"groupEvent.url": 1, "groupEvent.item_type": 1}).lean();
+    const eventPaths = new Set(events.map(event => eventPathFor(event as any, group)).filter(Boolean));
     const targetUrls = [
       ...pageContentPaths.filter(Boolean).map((path: string) => ({ path: path.replace(/^\/+/, ""), source: "page" })),
-      ...Array.from(walkSlugs).map(slug => ({ path: `walks/${slug}`, source: "walk" }))
+      ...Array.from(eventPaths).map(path => ({ path: path.replace(/^\/+/, ""), source: "walk" }))
     ];
     res.json(targetUrls);
   } catch (error) {

@@ -20,6 +20,7 @@ import { broadcast } from "../../websockets/websocket-broadcaster";
 import { MessageType } from "../../../../projects/ngx-ramblers/src/app/models/websocket.model";
 import { dateTimeNowAsValue } from "../../shared/dates";
 import { recaptchaFromGlobalConfig } from "../../config/recaptcha-keys";
+import { withEventAreas, withoutEventAreas } from "../../config/event-areas";
 
 const debugLog = debug(envConfig.logNamespace("config"));
 debugLog.enabled = false;
@@ -154,6 +155,9 @@ async function updateConfigDocument(req: Request, res: Response) {
         req.body.value = preserveCustomGeometry(existingValue, req.body.value);
       }
     }
+    if (req.body?.key === ConfigKey.SYSTEM && req.body?.value) {
+      req.body.value = withoutEventAreas(req.body.value);
+    }
     if (req.body?.key === ConfigKey.ENVIRONMENTS && req.body?.value) {
       req.body.value = encryptEnvironmentsSecrets(req.body.value);
     }
@@ -161,7 +165,8 @@ async function updateConfigDocument(req: Request, res: Response) {
     const documentRequest = createDocumentRequest(req);
     const result = await config.findOneAndUpdate(criteria, documentRequest, {upsert: true, new: true, useFindAndModify: false});
     debugLog("post-update:document:", documentRequest, "result:", result);
-    const savedDocument = decryptedDocument(req.body?.key, toObjectWithId(result));
+    const decrypted = decryptedDocument(req.body?.key, toObjectWithId(result));
+    const savedDocument = decrypted && req.body?.key === ConfigKey.SYSTEM ? {...decrypted, value: await withEventAreas(decrypted.value)} : decrypted;
     res.status(200).json({
       action: ApiAction.UPDATE,
       response: savedDocument ? {...savedDocument, value: configValueForRequester(req.body?.key, savedDocument.value, true)} : savedDocument
@@ -262,7 +267,7 @@ export async function createOrUpdateKey(configKey: ConfigKey, value: any): Promi
     : null;
   const valueToStore = configKey === ConfigKey.ENVIRONMENTS
     ? encryptEnvironmentsSecrets(withPreservedFlyPreviousCredentials(existingValue, value))
-    : value;
+    : configKey === ConfigKey.SYSTEM ? withoutEventAreas(value) : value;
   const result = await config.findOneAndUpdate(
     criteria,
     { key: configKey, value: valueToStore },
@@ -302,7 +307,7 @@ export async function handleQuery(req: Request, res: Response): Promise<any> {
           const fromGlobal = await recaptchaFromGlobalConfig();
           const recaptcha = configDocument.value.recaptcha || {};
           configDocument.value = {
-            ...configDocument.value,
+            ...await withEventAreas(configDocument.value),
             recaptcha: {
               ...recaptcha,
               siteKey: recaptcha.siteKey || fromGlobal.siteKey || "",

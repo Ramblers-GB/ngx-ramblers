@@ -177,7 +177,6 @@ import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { RangeSliderComponent } from "../../components/range-slider";
 import { MapRoute, PaletteColor, RouteParam } from "../../models/content-text.model";
 import { MapRouteStylePaletteComponent } from "../../modules/common/dynamic-content/map-route-style-palette.component";
-import { DEFAULT_WALKS_AREA } from "../../models/walks-route-paths.model";
 import { StoredValue } from "../../models/ui-actions.model";
 import { UiActionsService } from "../../services/ui-actions.service";
 import { MapLoadingOverlay } from "../../shared/components/map-loading-overlay";
@@ -3847,8 +3846,7 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
     if (returnUrl && !this.isFollowPath(returnUrl)) {
       void this.router.navigateByUrl(returnUrl, {replaceUrl: true});
     } else if (this.loadedWalk) {
-      const area = (this.walkDisplay.groupEventArea() || DEFAULT_WALKS_AREA).replace(/^\/+/, "");
-      void this.router.navigate(["/" + area, this.walkDisplay.walkSlug(this.loadedWalk)], {replaceUrl: true});
+      void this.router.navigate(this.walkDisplay.publicWalkLink(this.loadedWalk), {replaceUrl: true});
     } else if (this.payload?.path) {
       void this.router.navigateByUrl("/" + this.payload.path, {replaceUrl: true});
     } else {

@@ -1,6 +1,8 @@
 import debug from "debug";
 import { isValidObjectId } from "mongoose";
 import { envConfig } from "../../env-config/env-config";
+import { systemConfig } from "../../config/system-config";
+import { eventUrlFor } from "../../shared/event-url";
 import * as config from "../../mongo/controllers/config";
 import * as transforms from "../../mongo/controllers/transforms";
 import { ConfigKey } from "../../../../projects/ngx-ramblers/src/app/models/config.model";
@@ -14,7 +16,7 @@ import {
 } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { resolveAccentColor } from "../../../../projects/ngx-ramblers/src/app/models/email-accent-palette.model";
 import { CommitteeConfig, CommitteeMember } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
-import { SystemConfig } from "../../../../projects/ngx-ramblers/src/app/models/system.model";
+import { Organisation, SystemConfig } from "../../../../projects/ngx-ramblers/src/app/models/system.model";
 import { BannerConfig } from "../../../../projects/ngx-ramblers/src/app/models/banner-configuration.model";
 import { Member } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
 import { ExtendedGroupEvent } from "../../../../projects/ngx-ramblers/src/app/models/group-event.model";
@@ -72,20 +74,19 @@ function dropBoxRecipients(committeeRoles: CommitteeMember[], systemCfg: SystemC
   return uniqueByEmail(roleType ? [emailAddressForRole(committeeRoles, roleType)] : []);
 }
 
-function walkHtml(walk: ExtendedGroupEvent, groupHref: string): string {
+function walkHtml(walk: ExtendedGroupEvent, group: Organisation): string {
   const walkTitle = walk.groupEvent?.title || "the walk";
   const walkDate = walk.groupEvent?.start_date_time ? formatDateTime(dateTimeFromIso(walk.groupEvent.start_date_time), UIDateFormat.DISPLAY_DATE) : "";
-  const walkSlug = stripTrailingSlash(walk.groupEvent?.url).split("/").filter(Boolean).pop() || walk.id;
-  const walkLink = groupHref ? `${groupHref}/walks/${encodeURIComponent(walkSlug)}` : "";
+  const walkLink = eventUrlFor(walk, group, group?.href);
   const walkText = walkDate ? `${escapeHtml(walkTitle)} on ${escapeHtml(walkDate)}` : escapeHtml(walkTitle);
   return walkLink ? `<a href="${walkLink}">${walkText}</a>` : walkText;
 }
 
-function bodyHtml(uploaderName: string, photoCount: number, walk: ExtendedGroupEvent | null, groupHref: string, reviewLink: string, note: string): string {
+function bodyHtml(uploaderName: string, photoCount: number, walk: ExtendedGroupEvent | null, group: Organisation, reviewLink: string, note: string): string {
   const noun = walk ? "photo" : "file";
   const items = photoCount === 1 ? `a ${noun}` : `${photoCount} ${noun}s`;
   const intro = walk
-    ? `<p>${escapeHtml(uploaderName)} has added ${items} to the album for ${walkHtml(walk, groupHref)}.</p>`
+    ? `<p>${escapeHtml(uploaderName)} has added ${items} to the album for ${walkHtml(walk, group)}.</p>`
     : `<p>${escapeHtml(uploaderName)} has sent ${items} to the committee.</p>`;
   const hidden = walk
     ? "<p>The photos stay hidden from visitors until the walk leader or an administrator approves them.</p>"
@@ -106,7 +107,7 @@ export async function sendWalkPhotosAddedEmail(request: WalkPhotosAddedNotificat
     : null;
   const walk: ExtendedGroupEvent = request.walkId ? await extendedGroupEvent.findOne(walkQuery(request.walkId)).lean().then(doc => doc ? transforms.toObjectWithId(doc) as ExtendedGroupEvent : null) : null;
   const uploader: Member = uploadedByMemberId && isValidObjectId(uploadedByMemberId) ? await member.findById(uploadedByMemberId).lean().then(doc => doc ? transforms.toObjectWithId(doc) as Member : null) : null;
-  const systemCfg: SystemConfig = (await config.queryKey(ConfigKey.SYSTEM))?.value;
+  const systemCfg: SystemConfig = await systemConfig();
   const committeeCfg: CommitteeConfig = (await config.queryKey(ConfigKey.COMMITTEE))?.value;
   const committeeRoles: CommitteeMember[] = committeeCfg?.roles || [];
   const recipients = request.walkId ? await walkRecipients(walk) : dropBoxRecipients(committeeRoles, systemCfg, notifConfig);
@@ -138,7 +139,7 @@ export async function sendWalkPhotosAddedEmail(request: WalkPhotosAddedNotificat
         subject: "",
         BANNER_IMAGE_SOURCE: bannerImageSource(allBanners, notifConfig.bannerId, groupHref),
         ADDRESS_LINE: "Hi all,",
-        BODY_CONTENT: bodyHtml(uploaderName, request.photoCount, walk, groupHref, reviewLink, request.note),
+        BODY_CONTENT: bodyHtml(uploaderName, request.photoCount, walk, systemCfg?.group, reviewLink, request.note),
         BODY_CONTENT_BOTTOM: signoffHtmlForConfig(notifConfig, committeeRoles, groupHref),
         ACCENT_COLOR: resolveAccentColor(notifConfig?.accentColor)
       },

@@ -9,5 +9,6 @@ export {
   deletePageContent,
   fetchAllPages,
   fetchPagesUnder,
-  fetchAllWalks
+  fetchAllWalks,
+  walksAreaFor
 } from "../shared/cms-client";

@@ -384,7 +384,25 @@ const queryParamRestrictions = [
   }
 ];
 
+const hardCodedEventAddress = "Never hard-code the walks or social events address: each site chooses its own. Read it from group.eventAreas (PageService or eventAreaFor), which is worked out from the navbar and the page that has the events row.";
+
+const eventAddressRestrictions = [
+  {
+    "selector": "Literal[value=/^(\\u002F(walks|social|social-events|group-events)([\\u002F?#]|$)|(walks|social-events|group-events)\\u002F)/]",
+    "message": hardCodedEventAddress
+  },
+  {
+    "selector": "TemplateElement[value.raw=/(^|[\"'])(\\u002F(walks|social|social-events|group-events)([\\u002F?#\"']|$)|(walks|social-events|group-events)\\u002F)/]",
+    "message": hardCodedEventAddress
+  },
+  {
+    "selector": "LogicalExpression[operator='||'] > Literal.right[value=/^(walks|social-events|group-events)$/]",
+    "message": hardCodedEventAddress
+  }
+];
+
 const sharedSyntaxRestrictions = [
+  ...eventAddressRestrictions,
   ...queryParamRestrictions,
   {
     "selector": "CallExpression[callee.object.name='console'][callee.property.name='log']",
@@ -537,6 +555,16 @@ export default defineConfig([
       "no-restricted-syntax": [
         "error",
         ...sharedSyntaxRestrictions,
+        ...serverDateRestrictions
+      ],
+    },
+  },
+  {
+    files: ["server/**/*.spec.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...sharedSyntaxRestrictions.filter(restriction => !eventAddressRestrictions.includes(restriction)),
         ...serverDateRestrictions
       ],
     },

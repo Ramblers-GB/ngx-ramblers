@@ -6,7 +6,7 @@ import { PageContent, PageContentPatch } from "../../../../projects/ngx-ramblers
 import { DocumentationLinkChange, DocumentationLinkSweepOptions, DocumentationSweepReport } from "../../../../projects/ngx-ramblers/src/app/models/documentation-links.model";
 import { Environment } from "../../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { documentationSiteOrigin } from "../../../../projects/ngx-ramblers/src/app/functions/documentation-links";
-import { login, queryPages, updatePageContent } from "../../shared/cms-client";
+import { login, queryPages, updatePageContent, walksAreaFor } from "../../shared/cms-client";
 import { documentationFeaturePath, documentationMenuLinks, sweepDocumentationPage } from "../../documentation/documentation-link-sweep";
 import { publicDocumentationSites } from "../../documentation/documentation-sites";
 import { connect } from "../../mongo/mongoose-client";
@@ -69,7 +69,8 @@ export async function sweepCmsDocumentation(options: DocumentationLinkSweepOptio
   const pages = await fetchDocumentationPages(auth);
   await connect();
   const sites = await publicDocumentationSites();
-  const context = {origins: [documentationSiteOrigin(options.url), ...sites.map(site => site.url)].filter(Boolean), menuLinks: documentationMenuLinks(pages)};
+  const walksArea = await walksAreaFor(options.url);
+  const context = {origins: [documentationSiteOrigin(options.url), ...sites.map(site => site.url)].filter(Boolean), menuLinks: documentationMenuLinks(pages, walksArea), walksArea};
   const docs = documentationPages(pages);
   const proposed = docs.map(page => {
     const changes: DocumentationLinkChange[] = [];

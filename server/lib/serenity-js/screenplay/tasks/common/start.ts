@@ -1,6 +1,7 @@
 import { Task } from "@serenity-js/core";
 import { Navigate } from "@serenity-js/web";
 import { StartWithNavigation } from "./start-with-navigation";
+import { walksProgrammeAddress } from "../../questions/common/walks-programme-address";
 import { Accept } from "../ramblers/common/accept-cookie-prompt";
 import { OS_MAPS_EXPLORE_URL } from "../../../../../../projects/ngx-ramblers/src/app/models/os-maps-export.model";
 
@@ -8,7 +9,7 @@ export class Start {
 
   static onWalksProgramme(): Task {
     return Task.where("#actor starts on the walks tab",
-      Navigate.to("/walks"),
+      Navigate.to(walksProgrammeAddress()),
     );
   }
 

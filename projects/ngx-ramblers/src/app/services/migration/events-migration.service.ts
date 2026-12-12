@@ -228,10 +228,10 @@ export class EventsMigrationService {
   walkLink(walkOrSocialEvent: Walk | SocialEvent): string {
     return this.isWalk(walkOrSocialEvent) ?
       this.urlService.linkUrl({
-        area: "walks", id: walkOrSocialEvent?.id || walkOrSocialEvent.ramblersWalkId
+        area: this.pageService.walksLinkArea(), id: walkOrSocialEvent?.id || walkOrSocialEvent.ramblersWalkId
       }) :
       this.urlService.linkUrl({
-        area: this.pageService.groupEventPage()?.href || "events", id: walkOrSocialEvent?.id
+        area: this.pageService.socialEventsArea(), id: walkOrSocialEvent?.id
       });
   }
 

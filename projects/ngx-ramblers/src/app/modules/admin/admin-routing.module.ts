@@ -1,3 +1,4 @@
+import { walksRoutesRedirect } from "../../guards/walks-admin-area-guard";
 import { NgModule } from "@angular/core";
 import { RouterModule } from "@angular/router";
 import { LoggedInGuard } from "../../guards/admin-login-guard";
@@ -215,8 +216,8 @@ const rp = adminRelativePath;
     { path: "content-migration", redirectTo: rp(AdminContentPath.CONTENT_MIGRATION), pathMatch: "full" },
     { path: "image-migration", redirectTo: rp(AdminContentPath.CONTENT_MIGRATION), pathMatch: "full" },
     { path: "legacy-redirects", redirectTo: rp(AdminContentPath.LEGACY_REDIRECTS), pathMatch: "full" },
-    { path: "content/os-maps-export", redirectTo: "/walks/admin/routes", pathMatch: "full" },
-    { path: "content/routes", redirectTo: "/walks/admin/routes", pathMatch: "full" },
+    { path: "content/os-maps-export", redirectTo: walksRoutesRedirect, pathMatch: "full" },
+    { path: "content/routes", redirectTo: walksRoutesRedirect, pathMatch: "full" },
 
     {
       path: rp(AdminSettingsPath.SYSTEM_SETTINGS),

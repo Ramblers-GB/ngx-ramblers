@@ -13,6 +13,7 @@ import {
   RootFolder,
   SystemConfig
 } from "../../../../projects/ngx-ramblers/src/app/models/system.model";
+import { RegistrationNavbarPath } from "../../../../projects/ngx-ramblers/src/app/models/site-registration.model";
 import { WalkListView } from "../../../../projects/ngx-ramblers/src/app/models/walk.model";
 import { CopiedAssets, CopiedImage, RamblersApiConfig } from "../../../../projects/ngx-ramblers/src/app/models/environment-setup.model";
 import { ramblersNationalUrl } from "../../../../projects/ngx-ramblers/src/app/functions/hosts";
@@ -138,8 +139,8 @@ export function createSystemConfig(params: SystemConfigTemplateParams): SystemCo
       pages: [
         { title: "Home", href: "", accessLevel: AccessLevel.PUBLIC },
         { title: "About Us", href: "about-us", accessLevel: AccessLevel.PUBLIC },
-        { title: "Walks", href: "walks", accessLevel: AccessLevel.PUBLIC },
-        { title: "Social Events", href: "social", accessLevel: AccessLevel.PUBLIC },
+        { title: "Walks", href: RegistrationNavbarPath.WALKS, accessLevel: AccessLevel.PUBLIC },
+        { title: "Social Events", href: RegistrationNavbarPath.EVENTS, accessLevel: AccessLevel.PUBLIC },
         { title: "News", href: "news", accessLevel: AccessLevel.PUBLIC },
         { title: "Committee", href: "committee", accessLevel: AccessLevel.PUBLIC },
         { title: "Contact Us", href: "contact-us", accessLevel: AccessLevel.PUBLIC },

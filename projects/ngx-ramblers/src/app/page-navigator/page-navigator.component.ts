@@ -21,8 +21,6 @@ import { UrlService } from "../services/url.service";
 import { NgClass } from "@angular/common";
 import { RouterLink } from "@angular/router";
 
-const NGX_LITE_SOCIAL_PATHS = ["social-events", "group-events"];
-
 @Component({
     selector: "app-page-navigator",
     templateUrl: "./page-navigator.component.html",
@@ -126,13 +124,8 @@ export class PageNavigatorComponent implements OnInit, OnDestroy {
   }
 
   private allowedInNgxLite(link: Link): boolean {
-    if (!this.ngxLiteService.ngxLite) {
-      return true;
-    }
-    if (NGX_LITE_SOCIAL_PATHS.includes(link.href || "")) {
-      return this.ngxLiteService.hasLocalSocialEvents;
-    }
-    return true;
+    const socialEventsLink = !!link.href && link.href === this.pageService.group?.eventAreas?.socialEvents?.area;
+    return !this.ngxLiteService.ngxLite || !socialEventsLink || this.ngxLiteService.hasLocalSocialEvents;
   }
 
   unToggleMenu() {

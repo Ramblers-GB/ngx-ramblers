@@ -1,6 +1,7 @@
 import { Db, MongoClient } from "mongodb";
 import { BuiltInAnchor } from "../../../../../projects/ngx-ramblers/src/app/models/content-text.model";
-import { DEFAULT_WALKS_AREA, walksAdminPath } from "../../../../../projects/ngx-ramblers/src/app/models/walks-route-paths.model";
+import { DEFAULT_WALKS_AREA } from "../shared/walks-area";
+import { walksAdminPath } from "../../../../../projects/ngx-ramblers/src/app/models/walks-route-paths.model";
 import createMigrationLogger from "../migrations-logger";
 import { ensureActionButton } from "../shared/page-content-actions";
 import { OS_MAPS_EXPORT_MENU_ITEM } from "../shared/admin-menu-items";

@@ -1,3 +1,5 @@
+import { PageService } from "../../../../services/page.service";
+import { WalksAdminSegment } from "../../../../models/walks-route-paths.model";
 import { Component, inject, Input, OnInit } from "@angular/core";
 import { faAdd, faRemove } from "@fortawesome/free-solid-svg-icons";
 import { NgxLoggerLevel } from "ngx-logger";
@@ -133,7 +135,7 @@ import { AreaSelector } from "../../../walks/walk-edit/area-selector";
     <div class="row thumbnail-heading-frame mt-3">
       <div class="thumbnail-heading">Event Configuration</div>
       <div class="col-sm-12">
-        <p class="mb-3">Per-link toggles for the Related Links box live in <a routerLink="/walks/admin/config" [queryParams]="walkViewQueryParams"><strong>Admin &gt; Walks &gt; Walk Configuration &gt; Walk View</strong></a>.</p>
+        <p class="mb-3">Per-link toggles for the Related Links box live in <a [routerLink]="pageService.walksAdminLink(WalksAdminSegment.CONFIG)" [queryParams]="walkViewQueryParams"><strong>Admin &gt; Walks &gt; Walk Configuration &gt; Walk View</strong></a>.</p>
         <div class="row">
           <div class="col-md-6">
             <app-event-type-settings [config]="config" [eventType]="RamblersEventType.GROUP_WALK"/>
@@ -165,6 +167,8 @@ import { AreaSelector } from "../../../walks/walk-edit/area-selector";
 })
 export class AreaAndGroupSettingsComponent implements OnInit {
   private logger: Logger = inject(LoggerFactory).createLogger("GroupSettingsComponent", NgxLoggerLevel.ERROR);
+  protected pageService = inject(PageService);
+  protected readonly WalksAdminSegment = WalksAdminSegment;
   stringUtils = inject(StringUtilsService);
   dateUtils = inject(DateUtilsService);
   ramblersWalksAndEventsService = inject(RamblersWalksAndEventsService);

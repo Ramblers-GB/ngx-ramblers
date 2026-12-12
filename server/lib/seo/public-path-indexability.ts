@@ -3,7 +3,7 @@ import { PageSeoDescriptor } from "../../../projects/ngx-ramblers/src/app/models
 import { PathSegment } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import { Organisation } from "../../../projects/ngx-ramblers/src/app/models/system.model";
 import { WALKS_ADD_WALK_SEGMENT, WALKS_ADMIN_SEGMENT, WALKS_LEADER_SEGMENT } from "../../../projects/ngx-ramblers/src/app/models/walks-route-paths.model";
-import { DEFAULT_SOCIAL_EVENTS_BASE_PATH, DEFAULT_WALKS_BASE_PATH, eventPathFor } from "../shared/event-url";
+import { eventPathFor } from "../shared/event-url";
 import { ExtendedGroupEvent } from "../../../projects/ngx-ramblers/src/app/models/group-event.model";
 import { isMongoIdString } from "../mongo/controllers/transforms";
 import { lastItemFrom } from "../shared/string-utils";
@@ -78,9 +78,10 @@ export function missingPageSeoDescriptor(): PageSeoDescriptor {
 }
 
 export function eventListRootsFrom(group: Organisation): string[] {
-  const walks = (group?.walksBasePath || DEFAULT_WALKS_BASE_PATH).replace(/^\/+|\/+$/g, "");
-  const social = (group?.socialEventsBasePath || DEFAULT_SOCIAL_EVENTS_BASE_PATH).replace(/^\/+|\/+$/g, "");
-  return Array.from(new Set([walks, social, DEFAULT_WALKS_BASE_PATH, DEFAULT_SOCIAL_EVENTS_BASE_PATH].filter(root => !!root)));
+  return [group?.eventAreas?.walks, group?.eventAreas?.socialEvents]
+    .filter(Boolean)
+    .flatMap(eventArea => [eventArea.area, ...eventArea.programmePaths])
+    .filter((root, index, all) => all.indexOf(root) === index);
 }
 
 export function isReservedSeoAppPath(path: string, eventListRoots: string[] = eventListRootsFrom(null)): boolean {
@@ -94,9 +95,9 @@ export function isReservedSeoAppPath(path: string, eventListRoots: string[] = ev
       return true;
     } else if (segments.length === 1 && EXACT_APP_PATHS.has(first)) {
       return true;
-    } else if (eventListRoots.includes(first) && segments.length === 1) {
+    } else if (eventListRoots.includes(segments.join("/").toLowerCase())) {
       return true;
-    } else if (eventListRoots.includes(first) && RESERVED_WALK_SEGMENTS.has(segments[1].toLowerCase())) {
+    } else if (segments.length > 1 && eventListRoots.some(root => root.split("/")[0] === first) && RESERVED_WALK_SEGMENTS.has(segments[1].toLowerCase())) {
       return true;
     } else if (RESERVED_TRAILING_SEGMENTS.has(last)) {
       return true;

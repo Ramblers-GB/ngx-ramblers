@@ -1,3 +1,4 @@
+import { eventPageMergeFields } from "../../functions/walks/event-areas";
 import { inject, Injectable } from "@angular/core";
 import { subscribedByDefault } from "../../functions/mail-subscription-defaults";
 import { ADMIN_SET_PASSWORD_PATH } from "../../models/system.model";
@@ -508,6 +509,7 @@ export class MailMessagingService {
       APP_SHORTNAME: this.mailMessagingConfig.group?.shortName,
       APP_LONGNAME: this.mailMessagingConfig.group?.longName,
       APP_URL: appUrl,
+      ...eventPageMergeFields(this.mailMessagingConfig.group, appUrl),
       PW_RESET_LINK: member?.passwordResetId ? `${appUrl}/${ADMIN_SET_PASSWORD_PATH}/${member?.passwordResetId}` : null
     };
   }

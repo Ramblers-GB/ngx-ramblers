@@ -8,7 +8,6 @@ import debug from "debug";
 import { envConfig } from "../../env-config/env-config";
 import { createErrorDebugLog } from "../../shared/error-debug-log";
 import { dateTimeNowAsValue } from "../../shared/dates";
-import { lastItemFrom } from "../../shared/string-utils";
 import { isQuoted, stripTrailingSlash } from "../../../../projects/ngx-ramblers/src/app/functions/strings";
 import { excerptAround, matches, termOverlap } from "./site-search-matching";
 import { pageEntriesFrom } from "./site-search-pages";
@@ -95,11 +94,10 @@ function toEventEntry(event: ExtendedGroupEvent, group: Organisation): EventEntr
   } else {
     const isGroupEvent = groupEvent.item_type === RamblersEventType.GROUP_EVENT;
     const officialPath = eventPathFor(event, group);
-    const slug = lastItemFrom(groupEvent.url) || (event as any)._id?.toString() || event.id;
-    const path = officialPath ? officialPath.replace(/^\/+/, "") : `walks/${slug}`;
+    const path = (officialPath || "").replace(/^\/+/, "");
     const description = groupEvent.description || groupEvent.additional_details || "";
     const contactName = event.fields?.contactDetails?.displayName || "";
-    return {
+    return !path ? null : {
       type: isGroupEvent ? SiteSearchResultType.EVENT : SiteSearchResultType.WALK,
       title: groupEvent.title,
       path,

@@ -63,6 +63,7 @@ These cause build failures - use the listed replacements:
 | A second enum for query string keys (`*QueryParam`), or string literals as query keys | `StoredValue` in `models/ui-actions.model.ts` - kebab-case values, **sorted by value**, one enum for every query string key in the app |
 | Early return / guard `if (x) return` without `else` | Structured `if` / `else if` / `else`, or one expression (`ngx/no-early-return`, baseline-backed) |
 | Inline `(req, res) => { ... }` or local functions in a `*-routes.ts` file, or a routes file with no matching `*-controllers.ts` | Named exports in `*-controllers.ts`, referenced from a declarative routes file (`ngx/no-inline-route-handler`, baseline-backed) |
+| A literal `/walks`, `/social`, `/social-events` or `/group-events` address, or one as an `\|\|` fallback | `PageService` (`walksProgrammePath()`, `walksLinkArea()`, `walksArea()`, `socialEventsArea()`, `walksAdminLink()`) on the client, `eventPathFor` / `eventAreaFor` on the server. See **Walks and social event addresses** |
 | ngx-bootstrap `dropdownToggle` in a page or feature template | `app-button-dropdown` (`ngx/no-hand-rolled-dropdown`, baseline-backed). Allowed only in the shared dropdown components |
 
 Existing early-return sites are listed in `.eslint-baselines/no-early-return.json` so lint stays green. **New** early returns fail lint. After removing legacy ones, shrink the baseline with `npm run lint:baseline:early-return`.
@@ -144,6 +145,16 @@ When fixing a problem discovered after committing:
 
 - No empty catch blocks - always log or return a safe default
 - Prefer small, targeted try/catch blocks
+
+## Walks and social event addresses
+
+**Never assume where a site keeps its walks or social events.** Each site chooses its own address, and it can have more than one part (`go-walking/programme`). The address is worked out in one place, `eventAreasFrom` in `projects/ngx-ramblers/src/app/functions/walks/event-areas.ts`:
+
+1. Take the links in the navbar.
+2. Look at the content of each linked page, and the pages beneath it.
+3. The one with an events row for that event type is the address.
+
+A stored `walksBasePath` or `socialEventsBasePath` is used only when the navbar gives no answer. If nothing is found there is no address: leave the link out, never substitute a guess. The server attaches the result to system config as `group.eventAreas` on every read and removes it on save. Code that only tests for a page being a single walk must match the walk's own id or slug, never the number of parts in the address.
 
 ## Backend / Express Patterns
 

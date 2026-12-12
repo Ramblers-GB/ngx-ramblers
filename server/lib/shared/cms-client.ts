@@ -1,3 +1,5 @@
+import { EventArea } from "../../../projects/ngx-ramblers/src/app/models/system.model";
+import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
 import debug from "debug";
 import { envConfig } from "../env-config/env-config";
 import type { PageContent, PageContentPatch } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
@@ -257,6 +259,23 @@ export async function fetchPagesUnder(auth: CMSAuth, pathPrefix: string, options
 
 export async function fetchAllPages(auth: CMSAuth): Promise<PageContent[]> {
   return queryEveryPage(auth, {});
+}
+
+async function walksEventArea(baseUrl: string): Promise<EventArea | null> {
+  const response = await fetch(`${stripTrailingSlash(baseUrl)}/api/database/config?key=${ConfigKey.SYSTEM}`);
+  if (!response.ok) {
+    throw new Error(`walksEventArea failed: ${response.status} ${response.statusText}`);
+  }
+  const data = await response.json();
+  return data.response?.group?.eventAreas?.walks || null;
+}
+
+export async function walksAreaFor(baseUrl: string): Promise<string | null> {
+  return (await walksEventArea(baseUrl))?.area.split("/")[0] || null;
+}
+
+export async function walksProgrammePathFor(baseUrl: string): Promise<string> {
+  return (await walksEventArea(baseUrl))?.programmePath || "";
 }
 
 export async function fetchAllWalks(baseUrl: string): Promise<any[]> {

@@ -10,7 +10,7 @@ export function WalksAuthGuard(): boolean {
 
   const allowed = memberLoginService.allowWalkAdminEdits();
   if (!allowed) {
-    router.navigate(["/" + (pageService.walksPage()?.href || "walks")]);
+    router.navigate(["/" + pageService.walksProgrammePath()]);
   }
   return allowed;
 }

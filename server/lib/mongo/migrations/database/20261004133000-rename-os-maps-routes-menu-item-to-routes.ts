@@ -2,10 +2,9 @@ import { Db, MongoClient } from "mongodb";
 import { BuiltInAnchor, PageContentType } from "../../../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import { RamblersEventType } from "../../../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
 import {
-  DEFAULT_WALKS_AREA,
-  walksAdminPath,
-  walksAreaOrDefault
+  walksAdminPath
 } from "../../../../../projects/ngx-ramblers/src/app/models/walks-route-paths.model";
+import { DEFAULT_WALKS_AREA, walksAreaOrDefault } from "../shared/walks-area";
 import createMigrationLogger from "../migrations-logger";
 import { routesMenuItem } from "../shared/admin-menu-items";
 import { PAGE_CONTENT_COLLECTION } from "../shared/collection-names";

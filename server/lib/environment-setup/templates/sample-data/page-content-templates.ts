@@ -1,4 +1,4 @@
-import { WALKS_HOW_TO_DOCUMENTATION_URL } from "../../../../../projects/ngx-ramblers/src/app/models/walks-route-paths.model";
+import { WALKS_HOW_TO_DOCUMENTATION_URL, walksAdminPath } from "../../../../../projects/ngx-ramblers/src/app/models/walks-route-paths.model";
 import { PageContent, PageContentRow, PageContentType } from "../../../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import { AccessLevel } from "../../../../../projects/ngx-ramblers/src/app/models/member-resource.model";
 import { FilterCriteria, SortOrder } from "../../../../../projects/ngx-ramblers/src/app/models/api-request.model";
@@ -70,7 +70,7 @@ function createEventsRow(eventType: RamblersEventType, viewSelector: boolean): P
 
 export function createWalksPage(params: PageContentTemplateParams): PageContent {
   return {
-    path: "walks",
+    path: RegistrationNavbarPath.WALKS,
     rows: [
       createTextRow("# Walks Programme"),
       createEventsRow(RamblersEventType.GROUP_WALK, true),
@@ -82,7 +82,7 @@ export function createWalksPage(params: PageContentTemplateParams): PageContent 
           {
             columns: 6,
             title: "Walks Information",
-            href: "walks/information",
+            href: `${RegistrationNavbarPath.WALKS}/information`,
             accessLevel: AccessLevel.PUBLIC,
             contentText: "More information about our walks",
             showPlaceholderImage: true
@@ -90,7 +90,7 @@ export function createWalksPage(params: PageContentTemplateParams): PageContent 
           {
             columns: 6,
             title: "Admin",
-            href: "walks/admin",
+            href: walksAdminPath(RegistrationNavbarPath.WALKS),
             accessLevel: AccessLevel.COMMITTEE,
             contentText: "Walk administration and settings",
             showPlaceholderImage: true
@@ -113,7 +113,7 @@ export function createGroupEventsPage(): PageContent {
 
 export function createWalksInformation(params: PageContentTemplateParams): PageContent {
   return {
-    path: "walks/information",
+    path: `${RegistrationNavbarPath.WALKS}/information`,
     rows: [
       createTextRow(`# Walks Information\n\n## Before you join a walk make sure that...\n\n- You have suitable footwear and clothing for the terrain and the weather\n- You have sufficient water and food with you\n- You are comfortable with the length/distance of the walk\n- You are familiar with the safety information on the [Ramblers website](https://www.ramblers.org.uk/go-walking-hub/safety)`)
     ]

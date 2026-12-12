@@ -1029,7 +1029,7 @@ export class OsMapsExportPage implements OnInit, OnDestroy {
     if (this.isAdmin()) {
       this.urlService.backToAdmin();
     } else {
-      void this.router.navigate(["/" + this.walkDisplay.walksArea()]);
+      void this.router.navigate(this.walkDisplay.programmeLink());
     }
   }
 

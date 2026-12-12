@@ -1,3 +1,5 @@
+import { WalksAuthGuard } from "./guards/walks-auth-guard";
+import { WalksPopulationLocalGuard } from "./guards/walks-population-local-guard";
 import { MobileAppAccessGuard } from "./guards/mobile-app-access-guard";
 import { inject, NgModule } from "@angular/core";
 import { NoPreloading, RouterModule, Routes, UrlMatchResult, UrlSegment } from "@angular/router";
@@ -40,11 +42,6 @@ const routes: Routes = [
   {
     path: "admin", loadChildren: () => import("./modules/admin/admin-routing.module")
       .then(module => module.AdminRoutingModule)
-  },
-  {
-    path: "walks", loadChildren: () => import("./modules/walks/walks-routing.module")
-      .then(module => module.WalksRoutingModule),
-    canActivate: [SystemHealthyGuard]
   },
   {
     path: `${AppPath.ROOT}/${AppPath.ROUTE}/:${RouteParam.ROUTE_NUMBER}/:${RouteParam.SLUG}`,
@@ -159,13 +156,13 @@ const routes: Routes = [
     matcher: hasEditSubPath,
     loadComponent: () => import("./pages/walks/walk-edit-fullpage/walk-edit-full-page.component")
       .then(m => m.WalkEditFullPageComponent),
-    canActivate: [SystemHealthyGuard]
+    canActivate: [SystemHealthyGuard, WalksPopulationLocalGuard]
   },
   {
     matcher: hasViewSubPath,
     loadComponent: () => import("./pages/walks/walk-edit-fullpage/walk-edit-full-page.component")
       .then(m => m.WalkEditFullPageComponent),
-    canActivate: [SystemHealthyGuard]
+    canActivate: [SystemHealthyGuard, WalksAuthGuard]
   },
   {
     matcher: hasTrailingNewPath,

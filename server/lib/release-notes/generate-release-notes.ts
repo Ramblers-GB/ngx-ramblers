@@ -198,6 +198,10 @@ async function resolveNonCollidingReleasePath(
   return tryCandidate(1);
 }
 
+async function withWalksArea(config: ReleaseNotesConfig): Promise<ReleaseNotesConfig> {
+  return {...config, walksArea: await cms.walksAreaFor(config.cmsUrl)};
+}
+
 async function dayNotePathFor(auth: CMSAuth, config: ReleaseNotesConfig, date: string): Promise<string | null> {
   const datePath = `${config.indexPath}/${formatDateForPath(date)}`;
   const datePage = await cms.pageContent(auth, datePath);
@@ -217,7 +221,7 @@ async function appendUnassignedToDayNote(
   const dayNotePath = await dayNotePathFor(auth, config, data.date);
   if (dayNotePath) {
     const dayNote = await cms.pageContent(auth, dayNotePath);
-    const merged = appendReleaseNoteSection(dayNote, generateMarkdown(data, config.githubRepo));
+    const merged = appendReleaseNoteSection(dayNote, generateMarkdown(data, config.githubRepo, config.walksArea));
     await cms.updatePageContent(auth, dayNote.id!, merged);
     debugLog(`Appended unassigned commits for ${data.date} to existing note ${dayNotePath}`);
     return true;
@@ -299,7 +303,7 @@ async function createReleaseNotePage(
     debugLog(`  Commits: ${data.allCommits.length}`);
     debugLog(`  Path: ${releasePath}`);
 
-    const pageContent = generatePageContent(data, config.githubRepo, releasePath);
+    const pageContent = generatePageContent(data, config.githubRepo, releasePath, config.walksArea);
     written.page = pageContent;
 
     if (dryRun) {
@@ -569,7 +573,7 @@ async function generateInteractiveMode(config: ReleaseNotesConfig, includeUnassi
     return generateInteractiveMode(config, includeUnassigned);
   }
 
-  const configWithCreds = await promptForCredentials(config);
+  const configWithCreds = await withWalksArea(await promptForCredentials(config));
   const auth = await cms.login(configWithCreds.cmsUrl, configWithCreds.username, configWithCreds.password);
   const published = { pages: [] as PageContent[] };
 
@@ -643,7 +647,7 @@ async function commandLineMode(options: GenerateOptions, config: ReleaseNotesCon
   const published = { pages: [] as PageContent[] };
 
   if (!options.dryRun) {
-    configWithCreds = await promptForCredentials(config);
+    configWithCreds = await withWalksArea(await promptForCredentials(config));
     auth = await cms.login(configWithCreds.cmsUrl, configWithCreds.username, configWithCreds.password);
   } else {
     debugLog("DRY RUN MODE - Skipping authentication");

@@ -33,6 +33,7 @@ export interface DocumentationMenuLink {
 export interface DocumentationSweepContext {
   origins: string[];
   menuLinks: DocumentationMenuLink[];
+  walksArea?: string;
   url?: string;
 }
 

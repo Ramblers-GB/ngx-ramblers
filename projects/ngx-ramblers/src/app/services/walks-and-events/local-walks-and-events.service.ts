@@ -15,6 +15,7 @@ import { DeletionResponse, DeletionResponseApiResponse } from "../../models/mong
 import { EventQueryParameters } from "../../models/ramblers-walks-manager.model";
 import { ExtendedGroupEventQueryService } from "./extended-group-event-query.service";
 import { toSlug } from "../../functions/strings";
+import { eventHasId } from "../../functions/walks/event-slug";
 
 @Injectable({
   providedIn: "root"
@@ -98,11 +99,7 @@ export class LocalWalksAndEventsService {
 
   async queryByIds(eventIds: string[], select: Record<string, number>): Promise<Map<string, ExtendedGroupEvent>> {
     const results = await this.all({ids: eventIds, inputSource: null, suppressEventLinking: true, dataQueryOptions: {select}});
-    return new Map(eventIds.map(eventId => [eventId, this.bestMatchFrom(results.filter(result => this.identifiedBy(result, eventId)), eventId)]));
-  }
-
-  private identifiedBy(extendedGroupEvent: ExtendedGroupEvent, eventId: string): boolean {
-    return [extendedGroupEvent?.id, extendedGroupEvent?.groupEvent?.id, extendedGroupEvent?.fields?.migratedFromId].includes(eventId);
+    return new Map(eventIds.map(eventId => [eventId, this.bestMatchFrom(results.filter(result => eventHasId(result, eventId)), eventId)]));
   }
 
   private bestMatchFrom(results: ExtendedGroupEvent[], slug: string): ExtendedGroupEvent {

@@ -21,7 +21,7 @@ describe("RouterHistoryService app navigation", () => {
       providers: [
         RouterHistoryService,
         {provide: Router, useValue: {...state.router, events: state.events}},
-        {provide: PageService, useValue: {group: {pages: []}, walksPage: () => ({href: "go-walking"})}},
+        {provide: PageService, useValue: {group: {pages: []}, walksArea: () => "go-walking", walksProgrammePath: () => "go-walking"}},
         {provide: UrlService, useValue: {navigateTo: vi.fn(), navigateUnconditionallyTo: vi.fn()}}
       ]
     });

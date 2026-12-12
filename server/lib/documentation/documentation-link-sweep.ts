@@ -7,7 +7,7 @@ import { EXTERNAL_SYSTEMS_SUB_TABS, SystemSettingsTab } from "../../../projects/
 import { SCHEDULED_TASK_SUB_TABS, ScheduledTaskSubTab } from "../../../projects/ngx-ramblers/src/app/models/scheduled-task.model";
 import { SectionToggleTab } from "../../../projects/ngx-ramblers/src/app/models/section-toggle.model";
 import { StoredValue } from "../../../projects/ngx-ramblers/src/app/models/ui-actions.model";
-import { DEFAULT_WALKS_AREA, WalksAdminSegment, walksAdminPath } from "../../../projects/ngx-ramblers/src/app/models/walks-route-paths.model";
+import { WALKS_AREA_FEATURE_SEGMENTS, WalksAdminSegment, walksAdminPath } from "../../../projects/ngx-ramblers/src/app/models/walks-route-paths.model";
 import { apexHostFromUrl } from "../../../projects/ngx-ramblers/src/app/functions/hosts";
 import { documentationHrefParts, documentationLinkPath } from "../../../projects/ngx-ramblers/src/app/functions/documentation-links";
 import { isApplicationContentPath } from "../../../projects/ngx-ramblers/src/app/functions/application-content-paths";
@@ -19,20 +19,28 @@ const platformMenuLinks: DocumentationMenuLink[] = [
   {label: "Platform", path: `/${AdminPlatformPath.ROOT}`},
   {label: "Environment management", path: `/${AdminPlatformPath.ROOT}`}
 ];
-const walksAdminRoot = `/${walksAdminPath(DEFAULT_WALKS_AREA)}`;
-const walksMenuRoots: DocumentationMenuLink[] = [
-  {label: DEFAULT_WALKS_AREA, path: `/${DEFAULT_WALKS_AREA}`},
-  {label: "admin", path: walksAdminRoot},
-  {label: "walks admin", path: walksAdminRoot}
-];
+
+function featureLinkPattern(walksArea: string): RegExp {
+  const features = ["admin", ...walksArea ? WALKS_AREA_FEATURE_SEGMENTS.map(segment => `${escapeRegExp(walksArea)}\\/${segment}`) : []].join("|");
+  return new RegExp(`(?<![\\w/])(?:https?:\\/\\/[^\\s<>\`"\\[\\]()]+|(?:${features})\\/[^\\s<>\`"\\[\\]()]+|(?:<your[- ]website[- ]address>|your[- ]website[- ]address|your-group(?:-site)?\\.(?:org\\.uk|example\\.org\\.uk)|example\\.org\\.uk)?\\/(?:app|${features})(?:[/?#][^\\s<>\`"\\[\\]()]*)?)`, "gi");
+}
+
 const proseFields = new Set(["contentText", "text", "introductoryText", "preAlbumText", "summary", "writtenDirections", "description"]);
 const protectedMarkdown = /(^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\2[^\n]*(?:\n|$)|$(?![\s\S]))|^ {4}(?![-*+]\s)[^\n]*(?:\n|$)|!?\[(?:\\.|[^\]\\])*\]\((?:\\.|[^)\\\n])*\)|<a\b[^>]*>[\s\S]*?<\/a>|<img\b[^>]*>|`+[^`\n]*`+|<[^>\n]+>)/gim;
 const placeholderHost = /^(?:https?:\/\/)?(?:<your[- ]website[- ]address>|your[- ]website[- ]address|your-group(?:-site)?\.(?:org\.uk|example\.org\.uk)|example\.org\.uk)/i;
 
-export function documentationMenuLinks(pages: PageContent[]): DocumentationMenuLink[] {
+function walksMenuRoots(walksArea: string): DocumentationMenuLink[] {
+  return walksArea ? [
+    {label: "walks", path: `/${walksArea}`},
+    {label: "admin", path: `/${walksAdminPath(walksArea)}`},
+    {label: "walks admin", path: `/${walksAdminPath(walksArea)}`}
+  ] : [];
+}
+
+export function documentationMenuLinks(pages: PageContent[], walksArea?: string): DocumentationMenuLink[] {
   const fromPaths = adminPaths.map(path => ({label: path.split("/").at(-1).replace(/-/g, " "), path: `/${path}`}));
   const fromPages = pages.flatMap(page => collectMenuLinks(page));
-  const walkLinks = values(WalksAdminSegment).map(segment => ({label: segment.replace(/-/g, " "), path: `/${walksAdminPath(DEFAULT_WALKS_AREA, segment)}`}));
+  const walkLinks = !walksArea ? [] : values(WalksAdminSegment).map(segment => ({label: segment.replace(/-/g, " "), path: `/${walksAdminPath(walksArea, segment)}`}));
   return [...fromPaths, ...platformMenuLinks, ...fromPages, ...walkLinks];
 }
 
@@ -136,7 +144,7 @@ function mailSettingsMenuPath(trail: string[]): string | null {
 }
 
 function menuLabels(context: DocumentationSweepContext): string[] {
-  return [...new Set([...context.menuLinks.map(link => link.label), ...walksMenuRoots.map(link => link.label), ...values(SystemSettingsTab), ...values(MailSettingsTab), ...[...EXTERNAL_SYSTEMS_SUB_TABS, ...SCHEDULED_TASK_SUB_TABS].map(tab => tab.label)])];
+  return [...new Set([...context.menuLinks.map(link => link.label), ...walksMenuRoots(context.walksArea).map(link => link.label), ...values(SystemSettingsTab), ...values(MailSettingsTab), ...[...EXTERNAL_SYSTEMS_SUB_TABS, ...SCHEDULED_TASK_SUB_TABS].map(tab => tab.label)])];
 }
 
 function menuPath(label: string, context: DocumentationSweepContext): string | null {
@@ -156,7 +164,7 @@ function screenPath(parts: string[], context: DocumentationSweepContext): string
       return [mailSettingsMenuPath(parts.slice(index))].filter(path => path);
     } else {
       const step = kebabCase(parts[index]);
-      const candidates = [...new Set([...context.menuLinks, ...walksMenuRoots].filter(link => kebabCase(link.label) === step).map(link => link.path))];
+      const candidates = [...new Set([...context.menuLinks, ...walksMenuRoots(context.walksArea)].filter(link => kebabCase(link.label) === step).map(link => link.path))];
       const next = index === 0 ? candidates : candidates.filter(path => current.some(parent => path === parent || path.startsWith(`${parent}/`)));
       return next.length ? resolve(index + 1, next) : [];
     }
@@ -166,7 +174,7 @@ function screenPath(parts: string[], context: DocumentationSweepContext): string
 }
 
 function rewriteProse(text: string, context: DocumentationSweepContext): string {
-  const linked = text.replace(/(?<![\w/])(?:https?:\/\/[^\s<>`"\[\]()]+|(?:walks|admin)\/[^\s<>`"\[\]()]+|(?:<your[- ]website[- ]address>|your[- ]website[- ]address|your-group(?:-site)?\.(?:org\.uk|example\.org\.uk)|example\.org\.uk)?\/(?:admin|walks|social-events|app|committee|contact-us|area-map)(?:[/?#][^\s<>`"\[\]()]*)?)/gi, raw => {
+  const linked = text.replace(featureLinkPattern(context.walksArea), raw => {
     const suffix = /[.,;:]+$/.exec(raw)?.[0] || "";
     const value = suffix ? raw.slice(0, -suffix.length) : raw;
     const path = documentationFeaturePath(value, context);

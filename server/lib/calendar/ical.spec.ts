@@ -8,7 +8,10 @@ import { dateTimeFromObject } from "../shared/dates";
 
 describe("ical", () => {
 
-  const config = {group: {href: "https://example.org", shortName: "Canterbury"}} as unknown as SystemConfig;
+  const config = {group: {href: "https://example.org", shortName: "Canterbury", eventAreas: {
+    walks: {area: "walks", programmePath: "walks", programmePaths: ["walks"]},
+    socialEvents: {area: "social", programmePath: "social", programmePaths: ["social"]}
+  }}} as unknown as SystemConfig;
 
   function walk(overrides: any = {}): ExtendedGroupEvent {
     return {

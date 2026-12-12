@@ -88,6 +88,8 @@ import { protectedEmailSendError } from "../../salesforce/salesforce-permissions
 import { batchSharesRecipientHeaders, sharedRecipientHeaders } from "./shared-recipient-headers";
 import { createErrorDebugLog } from "../../shared/error-debug-log";
 import { siteBaseUrl } from "../../config/site-base-url";
+import { systemConfig } from "../../config/system-config";
+import { eventPageMergeFields } from "../../../../projects/ngx-ramblers/src/app/functions/walks/event-areas";
 import { memberFullName, MemberNameParts } from "../../../../projects/ngx-ramblers/src/app/functions/member-names";
 
 interface AuthenticatedRequest extends Request {
@@ -178,6 +180,7 @@ function systemMergeFields(systemCfg: SystemConfig, groupHref: string, passwordR
     [SystemMergeField.APP_SHORTNAME]: systemCfg?.group?.shortName ?? "",
     [SystemMergeField.APP_LONGNAME]: systemCfg?.group?.longName ?? "",
     [SystemMergeField.APP_URL]: groupHref,
+    ...eventPageMergeFields(systemCfg?.group, groupHref),
     [SystemMergeField.PW_RESET_LINK]: passwordResetLink,
     [SystemMergeField.FACEBOOK_URL]: systemCfg?.externalSystems?.facebook?.groupUrl ?? "",
     [SystemMergeField.TWITTER_URL]: systemCfg?.externalSystems?.twitter?.groupUrl ?? "",
@@ -599,8 +602,7 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
       return;
     }
 
-    const systemConfigDoc = await config.queryKey(ConfigKey.SYSTEM);
-    const systemCfg: SystemConfig = systemConfigDoc?.value;
+    const systemCfg: SystemConfig = await systemConfig();
     const committeeConfigDoc = await config.queryKey(ConfigKey.COMMITTEE);
     const committeeCfg: CommitteeConfig = committeeConfigDoc?.value;
     const brevoConfigDoc = await config.queryKey(ConfigKey.BREVO);

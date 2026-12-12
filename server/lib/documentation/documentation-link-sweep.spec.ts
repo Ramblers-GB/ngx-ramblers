@@ -4,7 +4,7 @@ import { documentationMenuLinks, rewriteDocumentationMarkdown, sweepDocumentatio
 import { DocumentationLinkChange } from "../../../projects/ngx-ramblers/src/app/models/documentation-links.model";
 import { PageContent } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
 
-const context = {origins: ["https://group.example.org.uk"], menuLinks: documentationMenuLinks([])};
+const context = {origins: ["https://group.example.org.uk"], walksArea: "go-walking", menuLinks: documentationMenuLinks([], "go-walking")};
 
 describe("documentation link sweep", () => {
   it("rewrites old admin destinations and tab aliases without changing documentation links", () => {
@@ -28,7 +28,7 @@ describe("documentation link sweep", () => {
 
   it("links a trail only when each step sits under the step before it", () => {
     expect(rewriteDocumentationMarkdown("Open **Walks → Admin → Config**.", context))
-      .toEqual("Open [**Walks → Admin → Config**](/walks/admin/config \"{{siteUrl}}\").");
+      .toEqual("Open [**Walks → Admin → Config**](/go-walking/admin/config \"{{siteUrl}}\").");
     expect(rewriteDocumentationMarkdown("Open Admin → Profile → External Email Setup.", context))
       .toEqual("Open [Admin → Profile → External Email Setup](/admin/profile/external-email-setup \"{{siteUrl}}\").");
     expect(rewriteDocumentationMarkdown("Open Admin → System Settings → Photo drop box.", context))
@@ -73,8 +73,8 @@ describe("documentation link sweep", () => {
   });
 
   it("links bare paths without splitting a walks path", () => {
-    expect(rewriteDocumentationMarkdown("Open walks/admin/import, then `/admin/member-admin`.", context))
-      .toEqual("Open [/walks/admin/import](/walks/admin/import \"{{siteUrl}}\"), then [/admin/members/member-admin](/admin/members/member-admin \"{{siteUrl}}\").");
+    expect(rewriteDocumentationMarkdown("Open go-walking/admin/import, then `/admin/member-admin`.", context))
+      .toEqual("Open [/go-walking/admin/import](/go-walking/admin/import \"{{siteUrl}}\"), then [/admin/members/member-admin](/admin/members/member-admin \"{{siteUrl}}\").");
   });
 
   it("removes ad-hoc host labels and preserves surrounding content", () => {

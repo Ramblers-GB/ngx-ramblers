@@ -190,7 +190,7 @@ function formatDisplayDateString(dateStr: string): string | null {
   return formatted.toFormat(UIDateFormat.DAY_MONTH_YEAR_DASHED_ZERO_PADDED);
 }
 
-export function generateMarkdown(data: ReleaseNotesData, githubRepo: string): string {
+export function generateMarkdown(data: ReleaseNotesData, githubRepo: string, walksArea?: string): string {
   const formattedDate = formatDate(data.date);
   const title = stripRedundantIssueRefs(data.title);
   const issueLink = data.issueNumber
@@ -236,7 +236,7 @@ export function generateMarkdown(data: ReleaseNotesData, githubRepo: string): st
     ...dedupedSections
   ].filter(section => section.trim().length > 0);
 
-  return rewriteDocumentationMarkdown(sections.join("\n\n").trim(), {origins: [], menuLinks: documentationMenuLinks([])});
+  return rewriteDocumentationMarkdown(sections.join("\n\n").trim(), {origins: [], menuLinks: documentationMenuLinks([], walksArea), walksArea});
 }
 
 function formatGroupCommits(group: CommitGroup, githubRepo: string): string[] {
@@ -600,10 +600,10 @@ export function releaseNoteTextRow(contentText: string): PageContentRow {
   };
 }
 
-export function generatePageContent(data: ReleaseNotesData, githubRepo: string, path: string): PageContent {
+export function generatePageContent(data: ReleaseNotesData, githubRepo: string, path: string, walksArea?: string): PageContent {
   return {
     path,
-    rows: [releaseNoteTextRow(generateMarkdown(data, githubRepo))]
+    rows: [releaseNoteTextRow(generateMarkdown(data, githubRepo, walksArea))]
   };
 }
 

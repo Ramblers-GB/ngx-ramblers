@@ -2,6 +2,7 @@ import { NgModule } from "@angular/core";
 import { RouterModule } from "@angular/router";
 import { AreaExistsGuard } from "../../guards/area-exists-guard";
 import { GroupEventAuthGuard } from "../../guards/group-event-auth-guard";
+import { WalksAdminAreaGuard } from "../../guards/walks-admin-area-guard";
 import { WalksAuthGuard } from "../../guards/walks-auth-guard";
 import { WalkLeaderAuthGuard } from "../../guards/walk-leader-auth-guard";
 import { WalksPopulationLocalGuard } from "../../guards/walks-population-local-guard";
@@ -23,7 +24,7 @@ import { SystemHealthyGuard } from "../../guards/system-healthy-guard";
       path: "admin",
       loadComponent: () => import("../../pages/walks/walk-admin/walk-admin.component")
         .then(m => m.WalkAdminComponent),
-      canActivate: [WalksAuthGuard]
+      canActivate: [WalksAdminAreaGuard, WalksAuthGuard]
     },
     {
       path: WALKS_LEADER_SEGMENT,

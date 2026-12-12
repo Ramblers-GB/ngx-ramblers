@@ -1,6 +1,6 @@
-import {vi} from "vitest";
-import {PageContentService} from "./page-content.service";
 import {PageContent, PageContentType} from "../models/content-text.model";
+import {eventAreasFrom} from "../functions/walks/event-areas";
+import {WalksAdminSegment} from "../models/walks-route-paths.model";
 import {Organisation} from "../models/system.model";
 import {RamblersEventType} from "../models/ramblers-walks-manager.model";
 import { provideHttpClientTesting } from "@angular/common/http/testing";
@@ -30,16 +30,36 @@ describe("PageService", () => {
     service = TestBed.inject(PageService);
   });
 
-  it("resolves event destinations from the navbar and its page content", async () => {
-    service.group = {pages: [{href: "our-programme", title: "Programme"}, {href: "gatherings", title: "Gatherings"}]} as Organisation;
-    const all = vi.spyOn(TestBed.inject(PageContentService), "all").mockResolvedValue([
-      {path: "our-programme", rows: [{type: PageContentType.EVENTS, events: {eventTypes: [RamblersEventType.GROUP_WALK]}}]},
-      {path: "gatherings", rows: [{type: PageContentType.EVENTS, events: {eventTypes: [RamblersEventType.GROUP_EVENT]}}]}
-    ] as PageContent[]);
-    const pages = await service.eventPagesFor([RamblersEventType.GROUP_WALK, RamblersEventType.GROUP_EVENT]);
-    expect(pages.get(RamblersEventType.GROUP_WALK)?.href).toBe("our-programme");
-    expect(pages.get(RamblersEventType.GROUP_EVENT)?.href).toBe("gatherings");
-    expect(all).toHaveBeenCalledTimes(1);
+  describe("walks and social event addresses", () => {
+    function siteWith(pages: {href: string; title: string}[], contents: {path: string; eventType: RamblersEventType}[]): Organisation {
+      const group = {pages} as Organisation;
+      const pageContents = contents.map(item => ({path: item.path, rows: [{type: PageContentType.EVENTS, events: {eventTypes: [item.eventType]}}]})) as PageContent[];
+      return {...group, eventAreas: eventAreasFrom(group, pageContents)};
+    }
+
+    it("links each event beneath the navbar page that has its events row", () => {
+      service.group = siteWith([{href: "our-programme", title: "Programme"}, {href: "gatherings", title: "Gatherings"}], [
+        {path: "our-programme", eventType: RamblersEventType.GROUP_WALK},
+        {path: "gatherings", eventType: RamblersEventType.GROUP_EVENT}
+      ]);
+      expect(service.eventPageLink({id: "1", slug: "hillside-park", ramblersEventType: RamblersEventType.GROUP_WALK})).toMatch(/\/our-programme\/hillside-park$/);
+      expect(service.eventPageLink({id: "2", slug: "quiz-night", ramblersEventType: RamblersEventType.GROUP_EVENT})).toMatch(/\/gatherings\/quiz-night$/);
+    });
+
+    it("uses the navbar page when the programme is on a page beneath it", () => {
+      service.group = siteWith([{href: "go-walking", title: "Go Walking"}], [{path: "go-walking/programme", eventType: RamblersEventType.GROUP_WALK}]);
+      expect(service.walksLinkArea()).toBe("go-walking");
+      expect(service.walksProgrammePath()).toBe("go-walking/programme");
+      expect(service.walksArea("admin")).toBe("go-walking");
+      expect(service.walksAdminLink(WalksAdminSegment.CONFIG)).toBe("/go-walking/admin/config");
+    });
+
+    it("offers no walks address when no page lists walks", () => {
+      service.group = siteWith([{href: "about-us", title: "About Us"}], []);
+      expect(service.walksProgrammePath()).toBe("");
+      expect(service.walksAdminLink()).toBeNull();
+      expect(service.eventPageLink({id: "1", slug: "hillside-park", ramblersEventType: RamblersEventType.GROUP_WALK})).toBeNull();
+    });
   });
 
   describe("titleFromPath", () => {

@@ -1,5 +1,4 @@
 import { googleMapsDestination, locatePagePath } from "../../functions/locate";
-import { LOCATE_DEFAULT_BASE_PATH } from "../../models/locate.model";
 import { Location } from "@angular/common";
 import { inject, Injectable } from "@angular/core";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
@@ -55,7 +54,7 @@ import { eventAccessPermitted } from "../../functions/event-access-level";
 import { AppPath } from "../../models/route-follow.model";
 import { FeaturesService } from "../../services/features.service";
 import { validEmail } from "../../functions/strings";
-import { eventSlug } from "../../functions/walks/event-slug";
+import { eventMatchesIdentifier, eventSlug } from "../../functions/walks/event-slug";
 import { memberLeadsWalk } from "../../functions/walks/walk-leader-fields";
 import { PageService } from "../../services/page.service";
 import { StoredValue } from "../../models/ui-actions.model";
@@ -120,11 +119,15 @@ export class WalkDisplayService {
   }
 
   walksArea(): string {
-    return this.urlService.area();
+    return this.pageService.walksArea();
+  }
+
+  programmeLink(): string[] {
+    return ["/" + (this.pageService.walksProgrammePath() || this.walksArea())];
   }
 
   groupEventArea(): string {
-    return this.pageService.groupEventPage()?.href;
+    return this.pageService.socialEventsArea();
   }
 
   public notAwaitingLeader(walk: ExtendedGroupEvent): boolean {
@@ -222,9 +225,13 @@ export class WalkDisplayService {
 
   walkMode(walk: ExtendedGroupEvent): WalkViewMode {
     const expandedWalk = find(this.expandedWalks, {walkId: this.walkIdFrom(walk)}) as ExpandedWalk;
-    const walkViewMode = expandedWalk ? expandedWalk.mode : this.urlService.pathContainsEventIdOrSlug() ? WalkViewMode.VIEW_SINGLE : this.urlService.pathContains(PathSegment.EDIT) ? WalkViewMode.EDIT_FULL_SCREEN : WalkViewMode.LIST;
+    const walkViewMode = expandedWalk ? expandedWalk.mode : this.pageIsFor(walk) ? WalkViewMode.VIEW_SINGLE : this.urlService.pathSegments().includes(PathSegment.EDIT) ? WalkViewMode.EDIT_FULL_SCREEN : WalkViewMode.LIST;
     this.logger.off("walkMode:", walkViewMode, "expandedWalk:", expandedWalk);
     return walkViewMode;
+  }
+
+  private pageIsFor(walk: ExtendedGroupEvent): boolean {
+    return eventMatchesIdentifier(walk, this.urlService.eventIdentifier());
   }
 
   private walkIdFrom(walk: ExtendedGroupEvent) {
@@ -435,7 +442,7 @@ export class WalkDisplayService {
       const newWalk = {walkId, mode: toggleTo};
       this.expandedWalks.push(newWalk);
       this.logger.info("display.toggleViewFor", toggleTo, "added", newWalk, "expandedWalks:", this.expandedWalks);
-      if (this.urlService.pathContainsEventIdOrSlug() && toggleTo === WalkViewMode.EDIT) {
+      if (this.pageIsFor(walk) && toggleTo === WalkViewMode.EDIT) {
         this.editFullScreen(walk);
       }
     }
@@ -458,7 +465,7 @@ export class WalkDisplayService {
   locationGridReferenceLink(location: LocationDetails, absolute = false): string {
     const gridRef = storedGridReference(location);
     const path = gridRef ? locatePagePath({gridRef, lat: location.latitude, lon: location.longitude},
-      absolute ? LOCATE_DEFAULT_BASE_PATH : this.urlService.relativeUrl()) : null;
+      absolute ? "" : this.urlService.relativeUrl()) : null;
     return absolute && path ? this.urlService.absoluteUrlFor(path, this.urlService.publicBaseUrl()) : path;
   }
 
@@ -529,24 +536,28 @@ export class WalkDisplayService {
     return eventSlug(extendedGroupEvent);
   }
 
+  private linkAreaFor(event: ExtendedGroupEvent): string {
+    return event?.groupEvent?.item_type === RamblersEventType.GROUP_EVENT ? this.pageService.socialEventsArea() : this.pageService.walksLinkArea();
+  }
+
   walkLink(extendedGroupEvent: ExtendedGroupEvent): string {
     this.logger.info("walkLink:groupEvent:url:", extendedGroupEvent?.groupEvent.url, "title:", extendedGroupEvent?.groupEvent?.title);
     return this.urlService.linkUrl({
-      area: this.walksArea(),
+      area: this.linkAreaFor(extendedGroupEvent),
       id: this.walkSlug(extendedGroupEvent)
     });
   }
 
   walkPublicLink(extendedGroupEvent: ExtendedGroupEvent): string {
     return this.urlService.publicLinkUrl({
-      area: this.walksArea(),
+      area: this.linkAreaFor(extendedGroupEvent),
       id: this.walkSlug(extendedGroupEvent)
     });
   }
 
   walkRouterLink(extendedGroupEvent: ExtendedGroupEvent): string {
     const relativeUrl = this.urlService.linkUrl({
-      area: this.walksArea(),
+      area: this.linkAreaFor(extendedGroupEvent),
       id: this.walkSlug(extendedGroupEvent),
       relative: true
     });
@@ -628,7 +639,7 @@ export class WalkDisplayService {
     } else if (walk) {
       this.router.navigate(this.publicWalkLink(walk), {replaceUrl: replaceHistory});
     } else {
-      this.router.navigate(["/" + this.walksListArea()], {replaceUrl: replaceHistory});
+      this.router.navigate(this.programmeLink(), {replaceUrl: replaceHistory});
     }
   }
 
@@ -679,9 +690,7 @@ export class WalkDisplayService {
 
   public openGroupEventView(walk: ExtendedGroupEvent): Promise<boolean> {
     this.rememberReturnUrl();
-    const groupEventArea = this.groupEventArea();
-    const areaSegments = groupEventArea ? groupEventArea.split("/").filter(segment => segment) : [this.walksArea()];
-    return this.router.navigate(["/" + [...areaSegments, this.editIdentifierFor(walk)].join("/")]);
+    return this.router.navigate(["/" + [this.groupEventArea(), this.editIdentifierFor(walk)].join("/")]);
   }
 
   closeEditView(walk: ExtendedGroupEvent) {
@@ -690,11 +699,7 @@ export class WalkDisplayService {
   }
 
   public publicWalkLink(walk: ExtendedGroupEvent): string[] {
-    return ["/" + this.walksListArea(), this.walkSlug(walk)];
-  }
-
-  private walksListArea(): string {
-    return (this.group?.walksBasePath || this.groupEventArea() || this.walksArea() || "").replace(/^\/+|\/+$/g, "");
+    return ["/" + this.pageService.walksLinkArea(), this.walkSlug(walk)];
   }
 
   private isFollowPath(url: string): boolean {

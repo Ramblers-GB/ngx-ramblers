@@ -7,7 +7,8 @@ import { SystemConfigService } from "../../../../services/system/system-config.s
 import { SecretInputComponent } from "../../../../modules/common/secret-input/secret-input.component";
 import { InputSize } from "../../../../models/ui-size.model";
 import { RouterLink } from "@angular/router";
-import { DEFAULT_WALKS_AREA, walksAdminPath, WalksAdminSegment } from "../../../../models/walks-route-paths.model";
+import { PageService } from "../../../../services/page.service";
+import { WalksAdminSegment } from "../../../../models/walks-route-paths.model";
 
 @Component({
   selector: "app-system-os-maps-settings",
@@ -48,7 +49,7 @@ import { DEFAULT_WALKS_AREA, walksAdminPath, WalksAdminSegment } from "../../../
               </div>
             </div>
             <div class="col-12">
-              <a class="btn btn-primary" [routerLink]="walksAdminHref">Manage routes</a>
+              <a class="btn btn-primary" [routerLink]="pageService.walksAdminLink(WalksAdminSegment.ROUTES)">Manage routes</a>
             </div>
           </div>
         </div>
@@ -62,8 +63,8 @@ export class SystemOsMapsSettings implements OnInit, OnDestroy {
   private logger = inject(LoggerFactory).createLogger("SystemOsMapsSettings", NgxLoggerLevel.ERROR);
   private systemConfigService = inject(SystemConfigService);
   protected readonly InputSize = InputSize;
-  protected readonly walksAdminHref = "/" + walksAdminPath(DEFAULT_WALKS_AREA, WalksAdminSegment.ROUTES);
-
+  protected pageService = inject(PageService);
+  protected readonly WalksAdminSegment = WalksAdminSegment;
 
   @Input({ alias: "config", required: true }) set configValue(systemConfig: SystemConfig) {
     this.configInternal = systemConfig;
