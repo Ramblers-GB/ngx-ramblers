@@ -5,6 +5,7 @@ import { faRotateLeft } from "@fortawesome/free-solid-svg-icons";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { ImageFit, PageContentColumn } from "../../../models/content-text.model";
 import { FocalPoint } from "../../../models/image-cropper.model";
+import { isCropped } from "../../../functions/image-cropper-styles";
 import { UrlService } from "../../../services/url.service";
 import { FocalPointPickerComponent } from "../focal-point-picker/focal-point-picker";
 
@@ -47,7 +48,7 @@ import { FocalPointPickerComponent } from "../focal-point-picker/focal-point-pic
       }
       <div class="form-group">
         <label class="form-label">Focal Point</label>
-        <p class="small text-muted mb-2">Click the image to choose which part stays in view. Scroll or use the slider to zoom.</p>
+        <p class="small text-muted mb-2">Click the image to choose which part stays in view. Use the slider to zoom.</p>
         <app-focal-point-picker
           [imageSrc]="resolvedImageSrc()"
           [minZoom]="0.2"
@@ -61,7 +62,7 @@ import { FocalPointPickerComponent } from "../focal-point-picker/focal-point-pic
         <div class="form-group">
           <button type="button"
                   class="badge-button border-0"
-                  tooltip="Reset image fit, padding and focal point to their defaults"
+                  tooltip="Show the whole image at its normal size, with no crop, zoom, padding or set height"
                   container="body"
                   (click)="resetImageSettings()">
             <fa-icon [icon]="faRotateLeft"></fa-icon>
@@ -113,12 +114,15 @@ export class ColumnImageDisplaySettingsComponent {
   }
 
   imageSettingsChanged(): boolean {
-    return !!this.column?.imageFit || (this.column?.imagePadding || 0) > 0 || !!this.column?.imageFocalPoint;
+    return !!this.column?.imageFit || (this.column?.imagePadding || 0) > 0 || !!this.column?.imageFocalPoint
+      || !!this.column?.imageHeight || isCropped(this.column?.imageCropperPosition);
   }
 
   resetImageSettings() {
     this.column.imageFit = null;
     this.column.imagePadding = null;
     this.column.imageFocalPoint = null;
+    this.column.imageHeight = null;
+    this.column.imageCropperPosition = null;
   }
 }

@@ -40,6 +40,9 @@ export const isUsefulCropperPosition = (position: ImageCropperPosition | null | 
   return scale < 3;
 };
 
+export const isCropped = (position: ImageCropperPosition | null | undefined): boolean =>
+  !!position && (position.x1 > 0 || position.y1 > 0 || position.x2 < 100 || position.y2 < 100);
+
 export const cropperFrameAspectRatio = (
   position: ImageCropperPosition | null | undefined,
   naturalWidth?: number,

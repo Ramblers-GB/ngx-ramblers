@@ -507,7 +507,6 @@ const SITE_EDIT_ALBUM_QUERY_SPECS: QueryParamSpecs = {
                         <div class="col-sm-12">
                           <app-zoom-slider [min]="coverImageMinZoom" [max]="coverImageMaxZoom"
                                            [value]="focalPointZoom()"
-                                           hint="Use mouse wheel over image above or drag slider"
                                            (valueChange)="onZoomChange($event)"/>
                         </div>
                       </div>

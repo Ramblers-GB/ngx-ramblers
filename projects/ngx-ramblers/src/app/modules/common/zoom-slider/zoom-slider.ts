@@ -27,7 +27,6 @@ import { rangeSliderStyles } from "../../../components/range-slider.styles";
         </div>
         <span class="range-edge zoom-edge text-end">{{ max }}x</span>
       </div>
-      <div class="small text-muted mt-1">{{ hint }}</div>
     </div>
   `,
   styles: [rangeSliderStyles + `
@@ -51,7 +50,6 @@ export class ZoomSliderComponent {
   @Input() max = 10;
   @Input() value = 1;
   @Input() label = "Zoom";
-  @Input() hint = "Use mouse wheel over image or drag slider";
   @Output() valueChange = new EventEmitter<number>();
 
   protected readonly steps = 1000;

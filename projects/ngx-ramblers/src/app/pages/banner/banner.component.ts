@@ -250,7 +250,7 @@ const QUERY_SPECS: QueryParamSpecs = {
                       @if (editableBanner?.banner?.photo?.image?.awsFileName && !bannerPhotoEditActive && !bannerSavedImageEditActive) {
                         <div class="col-sm-12 mt-4">
                           <label class="form-label">Photo focal point</label>
-                          <div class="small text-muted mb-2">Click or drag on the image to set the focus point. Use mouse wheel or slider to zoom. Drag the bottom handle to set the photo height.
+                          <div class="small text-muted mb-2">Click or drag on the image to set the focus point. Use the slider to zoom. Drag the bottom handle to set the photo height.
                             @if (photoNaturalWidth && photoNaturalHeight) {
                               Source image: {{ photoNaturalWidth }} × {{ photoNaturalHeight }} px.
                             }

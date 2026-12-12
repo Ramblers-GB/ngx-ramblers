@@ -2,7 +2,7 @@ import { Component, ElementRef, EventEmitter, inject, Input, NgZone, Output, Vie
 import { NgStyle } from "@angular/common";
 import { rangeSliderStyles } from "../../../components/range-slider.styles";
 import { ResizerComponent, ResizerOrientation, ResizerVariant } from "../resizer/resizer";
-import { roundZoom, ZoomSliderComponent } from "../zoom-slider/zoom-slider";
+import { ZoomSliderComponent } from "../zoom-slider/zoom-slider";
 import { FocalPoint } from "../../../models/image-cropper.model";
 
 export type { FocalPoint } from "../../../models/image-cropper.model";
@@ -13,8 +13,7 @@ export type { FocalPoint } from "../../../models/image-cropper.model";
     <div class="focal-point-container" #container
          [ngStyle]="containerStyle()"
          (click)="onClick($event)"
-         (mousedown)="onMouseDown($event)"
-         (wheel)="onWheel($event)">
+         (mousedown)="onMouseDown($event)">
       <img [src]="imageSrc"
            class="focal-point-image"
            [ngStyle]="imageStyle()"
@@ -198,13 +197,6 @@ export class FocalPointPickerComponent {
 
     document.addEventListener("mousemove", onMouseMove);
     document.addEventListener("mouseup", onMouseUp);
-  }
-
-  onWheel(event: WheelEvent) {
-    event.preventDefault();
-    const factor = event.deltaY > 0 ? 1 / 1.1 : 1.1;
-    const newZoom = Math.max(this.minZoom, Math.min(this.maxZoom, (this.focalPoint?.zoom ?? 1) * factor));
-    this.onZoomChange(roundZoom(newZoom));
   }
 
   onZoomChange(zoom: number) {
