@@ -1,5 +1,6 @@
 import { Marked } from "marked";
 import { escapeHtml } from "./strings";
+import { mergeFieldLinkAtStart } from "./email-merge-field-urls";
 import { resourceAwsImageUrls } from "./aws-image-paths";
 import { expandMarkdownTableRules } from "./email-composer-programme";
 import {EmailImageLayout, EVENT_EMAIL_IMAGE_HEIGHT, eventEmailImageStyle} from "../models/email-composer.model";
@@ -12,6 +13,18 @@ const emailComposerMarked = new Marked({
       renderer(token: any) {
         const inner = token.tokens ? (this as any).parser.parseInline(token.tokens) : (token.text ?? "");
         return `<u>${inner}</u>`;
+      }
+    },
+    {
+      name: "mergeFieldLink",
+      level: "inline",
+      start: (source: string) => source.indexOf("["),
+      tokenizer(source: string) {
+        const link = mergeFieldLinkAtStart(source);
+        return link ? {type: "mergeFieldLink", ...link, tokens: this.lexer.inlineTokens(link.label)} : undefined;
+      },
+      renderer(token: any) {
+        return `<a href="${escapeHtml(token.href)}">${(this as any).parser.parseInline(token.tokens)}</a>`;
       }
     }
   ]

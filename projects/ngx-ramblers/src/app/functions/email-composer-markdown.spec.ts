@@ -2,6 +2,19 @@ import { renderEmailComposerMarkdown } from "./email-composer-markdown";
 import {EmailImageLayout, EVENT_EMAIL_IMAGE_HEIGHT} from "../models/email-composer.model";
 
 describe("renderEmailComposerMarkdown", () => {
+  it("sends a placeholder link as a link, with the placeholder left for the mail provider to fill in", () => {
+    expect(renderEmailComposerMarkdown("[View this email in your browser]({{ mirror }})"))
+      .toContain("<a href=\"{{ mirror }}\">View this email in your browser</a>");
+    expect(renderEmailComposerMarkdown("See [**our site**]({{params.systemMergeFields.APP_URL}}/walks) for more"))
+      .toContain("See <a href=\"{{params.systemMergeFields.APP_URL}}/walks\"><strong>our site</strong></a> for more");
+  });
+
+  it("leaves ordinary links and code as they were", () => {
+    expect(renderEmailComposerMarkdown("[Walks](https://group.example.org.uk/walks)"))
+      .toContain("<a href=\"https://group.example.org.uk/walks\">Walks</a>");
+    expect(renderEmailComposerMarkdown("`[View]({{ mirror }})`")).toContain("<code>[View]({{ mirror }})</code>");
+  });
+
   it("centres programme images in a fixed height area without cropping", () => {
     const html = renderEmailComposerMarkdown("![Walk](https://example.com/walk.jpg)", EmailImageLayout.EVENT);
     expect(html).toContain(`height:${EVENT_EMAIL_IMAGE_HEIGHT}px`);

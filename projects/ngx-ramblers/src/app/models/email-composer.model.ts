@@ -1279,3 +1279,9 @@ export interface ComposerHeaderExpansion {
   unresolvedMemberIds: string[];
   pendingSets: boolean;
 }
+
+export interface MergeFieldLink {
+  raw: string;
+  label: string;
+  href: string;
+}

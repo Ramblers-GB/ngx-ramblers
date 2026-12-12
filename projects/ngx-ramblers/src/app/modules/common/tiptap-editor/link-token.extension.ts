@@ -1,4 +1,5 @@
 import { Node, mergeAttributes } from "@tiptap/core";
+import { mergeFieldLinkAtStart } from "../../../functions/email-merge-field-urls";
 import { exampleText, friendlyFieldLabel, friendlyText } from "../../../functions/merge-fields";
 
 export const LINK_TOKEN_NODE_NAME = "linkToken";
@@ -41,11 +42,8 @@ export const LinkToken = Node.create({
     level: "inline",
     start: (source: string) => source.indexOf("["),
     tokenize: (source: string) => {
-      const match = /^\[([^\]]*)\]\(\s*(\{\{[^}]+?\}\}[^)\s]*)\s*\)/.exec(source);
-      if (!match) {
-        return undefined;
-      }
-      return { type: LINK_TOKEN_NODE_NAME, raw: match[0], label: match[1], href: match[2].trim() };
+      const link = mergeFieldLinkAtStart(source);
+      return link ? { type: LINK_TOKEN_NODE_NAME, ...link } : undefined;
     }
   },
   parseMarkdown: token => ({ type: LINK_TOKEN_NODE_NAME, attrs: { href: token["href"], label: token["label"] } }),

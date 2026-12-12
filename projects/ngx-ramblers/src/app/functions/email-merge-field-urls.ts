@@ -1,4 +1,5 @@
 import { escapeRegExp } from "es-toolkit/compat";
+import { MergeFieldLink } from "../models/email-composer.model";
 
 const VIEW_IN_BROWSER_HREF = /(\shref\s*=\s*)(["'])\s*(?:\{\{\s*mirror\s*\}\}|#view-in-browser)\s*\2/gi;
 const VIEW_IN_BROWSER_ANCHOR = /<a\b[^>]*\shref\s*=\s*(["'])\s*(?:\{\{\s*mirror\s*\}\}|#view-in-browser)\s*\1[^>]*>([\s\S]*?)<\/a>/i;
@@ -33,4 +34,9 @@ export function neutraliseUnresolvedMergeFieldUrls(html: string): string {
       .replace(/\s(?:href|src)\s*=\s*(["'])\s*\{\{\s*[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*\s*\}\}\s*\1/gi, "")
       .replace(/\s(?:href|src)\s*=\s*(["'])#view-in-browser\1/gi, "");
   }
+}
+
+export function mergeFieldLinkAtStart(markdown: string): MergeFieldLink | null {
+  const match = /^\[([^\]]*)\]\(\s*(\{\{[^}]+?\}\}[^)\s]*)\s*\)/.exec(markdown || "");
+  return match ? {raw: match[0], label: match[1], href: match[2].trim()} : null;
 }
