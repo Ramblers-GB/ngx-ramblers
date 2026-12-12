@@ -13,7 +13,7 @@ import {
 import { mergeTransactionalSendsIntoEvents } from "../../../../projects/ngx-ramblers/src/app/functions/brevo-contact-activity";
 import { attachDiagnosticsToEvents } from "../../../../projects/ngx-ramblers/src/app/functions/brevo-bounce-diagnostics";
 import { diagnosticsForEmail } from "./bounce-diagnostics";
-import { scheduleBrevo } from "../common/rate-limiting";
+import { scheduleBrevo, scheduleBrevoEvents } from "../common/rate-limiting";
 import { clampDateRange } from "../common/date-range";
 import { dateTimeNow } from "../../shared/dates";
 import { Brevo, BrevoClient } from "@getbrevo/brevo";
@@ -81,7 +81,7 @@ export async function contactEvents(req: Request, res: Response): Promise<void> 
     const sort = req.query.sort === SortDirection.ASC ? SortDirection.ASC : SortDirection.DESC;
     const event = isString(req.query.event) ? req.query.event as Brevo.GetEmailEventReportRequest["event"] : undefined;
     const client = await brevoClient();
-    const data = await scheduleBrevo(() => client.transactionalEmails.getEmailEventReport({
+    const data = await scheduleBrevoEvents(() => client.transactionalEmails.getEmailEventReport({
       limit,
       offset,
       startDate,
@@ -89,7 +89,7 @@ export async function contactEvents(req: Request, res: Response): Promise<void> 
       email,
       event,
       sort
-    }));
+    }, {maxRetries: 0}));
     const statsEvents: BrevoEmailEvent[] = data.events ?? [];
     const sendRows = offset === 0 && email.includes("@") && (!event || event === BrevoEventType.REQUESTS)
       ? await loadTransactionalSends(client, email, startDate, endDate, sort)

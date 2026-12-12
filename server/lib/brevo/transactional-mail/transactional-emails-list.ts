@@ -10,7 +10,8 @@ import { clampDateRange } from "../common/date-range";
 import {
   BrevoEventType,
   BrevoTransactionalEmailListResponse,
-  BrevoTransactionalEmailSummary
+  BrevoTransactionalEmailSummary,
+  MailTransactionalDeliveryStatus
 } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { enrichTransactionalEmailOrigins } from "./enrich-transactional-origins";
 import { normaliseEmail } from "../../../../projects/ngx-ramblers/src/app/functions/strings";
@@ -21,7 +22,9 @@ import {
 } from "../../../../projects/ngx-ramblers/src/app/functions/brevo-bounce-diagnostics";
 import { diagnosticsBetween, diagnosticsForEmails } from "../contacts/bounce-diagnostics";
 import { dateTimeFromIso, dateTimeNowAsValue } from "../../shared/dates";
-import { applyTransactionalDeliveryStatus } from "../../../../projects/ngx-ramblers/src/app/functions/transactional-delivery-status";
+import { applyTransactionalDeliveryStatus, deliveryStatusForEvent } from "../../../../projects/ngx-ramblers/src/app/functions/transactional-delivery-status";
+import { transactionalEventSelection } from "./transactional-event-report";
+import { SortDirection } from "../../../../projects/ngx-ramblers/src/app/models/sort.model";
 
 const messageType = "brevo:transactional-emails-list";
 const debugLog = debug(envConfig.logNamespace(messageType));
@@ -59,55 +62,18 @@ function bounceEventType(event: string | undefined): BrevoEventType | null {
   return providerEventToBrevoEventType(event);
 }
 
-const DELIVERY_FOLLOW_UP_EVENTS: Brevo.GetEmailEventReportRequest["event"][] = [
-  "delivered",
-  "softBounces",
-  "hardBounces",
-  "blocked"
-];
-
-async function laterDeliveryEvents(
-  client: Awaited<ReturnType<typeof brevoClient>>,
-  startDate: string | undefined,
-  endDate: string | undefined,
-  days: number | undefined,
-  sort: Brevo.GetEmailEventReportRequest["sort"],
-  limit: number
-): Promise<BrevoTransactionalEmailSummary[]> {
-  const reports = await Promise.all(DELIVERY_FOLLOW_UP_EVENTS.map(event =>
-    scheduleBrevo(() => client.transactionalEmails.getEmailEventReport({
-      limit,
-      offset: 0,
-      startDate,
-      endDate,
-      days,
-      event,
-      sort
-    }))
-  ));
-  return reports.flatMap(report => (report.events ?? []).map(mapEventToSummary));
-}
-
-async function withDeliveryStatus(
+function withDeliveryStatus(
   emails: BrevoTransactionalEmailSummary[],
-  event: string | undefined,
-  client: Awaited<ReturnType<typeof brevoClient>>,
-  startDate: string | undefined,
-  endDate: string | undefined,
-  days: number | undefined,
-  sort: Brevo.GetEmailEventReportRequest["sort"],
-  limit: number
-): Promise<BrevoTransactionalEmailSummary[]> {
-  if (event && event !== BrevoEventType.REQUESTS) {
-    return emails;
+  event: string,
+  allEvents: Brevo.GetEmailEventReportResponse.Events.Item[]
+): BrevoTransactionalEmailSummary[] {
+  if (event === BrevoEventType.REQUESTS) {
+    const deliveryResults = allEvents
+      .filter(item => deliveryStatusForEvent(item.event) !== MailTransactionalDeliveryStatus.SENT)
+      .map(mapEventToSummary);
+    return applyTransactionalDeliveryStatus(emails, deliveryResults);
   } else {
-    try {
-      const later = await laterDeliveryEvents(client, startDate, endDate, days, sort, limit);
-      return applyTransactionalDeliveryStatus(emails, later);
-    } catch (error: any) {
-      debugLog("laterDeliveryEvents:failed", error?.message || error);
-      return applyTransactionalDeliveryStatus(emails, []);
-    }
+    return emails;
   }
 }
 
@@ -143,7 +109,7 @@ export async function transactionalEmailsList(req: Request, res: Response): Prom
     const messageId = isString(req.query.messageId) ? req.query.messageId : undefined;
     const rawStartDate = isString(req.query.startDate) ? req.query.startDate : undefined;
     const rawEndDate = isString(req.query.endDate) ? req.query.endDate : undefined;
-    const sort = req.query.sort === "asc" ? "asc" : "desc";
+    const sort = req.query.sort === SortDirection.ASC ? SortDirection.ASC : SortDirection.DESC;
     const client = await brevoClient();
     const { startDate, endDate } = clampDateRange(rawStartDate, rawEndDate);
     if (hasIdentityFilter(email, templateId, messageId)) {
@@ -172,38 +138,22 @@ export async function transactionalEmailsList(req: Request, res: Response): Prom
       successfulResponse({ req, res, response: body, messageType, debugLog });
     } else {
       const days = startDate || endDate ? undefined : DEFAULT_EVENT_DAYS;
-      const event = isString(req.query.event)
-        ? req.query.event as Brevo.GetEmailEventReportRequest["event"]
-        : "requests";
-      const response = await scheduleBrevo(() => client.transactionalEmails.getEmailEventReport({
-        limit,
-        offset,
-        startDate,
-        endDate,
-        days,
-        event,
-        sort
-      }));
-      const transactionalEmails = await withDeliveryStatus(
+      const event = isString(req.query.event) ? req.query.event : BrevoEventType.REQUESTS;
+      const selection = await transactionalEventSelection(client, {event, limit, offset, startDate, endDate, days, sort});
+      const transactionalEmails = withDeliveryStatus(
         await withBounceDiagnostics(
-          await enrichTransactionalEmailOrigins(
-            (response.events ?? []).map(mapEventToSummary)
-          ),
+          await enrichTransactionalEmailOrigins(selection.events.map(mapEventToSummary)),
           event,
           startDate,
           endDate
         ),
         event,
-        client,
-        startDate,
-        endDate,
-        days,
-        sort,
-        limit
+        selection.allEvents
       );
       const body: BrevoTransactionalEmailListResponse = {
         count: transactionalEmails.length,
-        transactionalEmails
+        transactionalEmails,
+        deliveryResultsIncomplete: event === BrevoEventType.REQUESTS && selection.deliveryResultsIncomplete
       };
       successfulResponse({ req, res, response: body, messageType, debugLog });
     }

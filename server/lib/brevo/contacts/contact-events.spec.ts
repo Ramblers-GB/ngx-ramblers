@@ -25,6 +25,7 @@ async function report(query: Record<string, string>) {
 describe("contact activity reports", () => {
   beforeEach(() => {
     sandbox.stub(rateLimiting, "scheduleBrevo").callsFake(async task => task());
+    sandbox.stub(rateLimiting, "scheduleBrevoEvents").callsFake(async task => task());
     sandbox.stub(bounceDiagnostics, "diagnosticsForEmail").resolves([]);
   });
   afterEach(() => sandbox.restore());

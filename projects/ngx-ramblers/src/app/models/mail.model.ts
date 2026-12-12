@@ -1420,6 +1420,7 @@ export interface TransactionalSendActionGroup {
 export interface BrevoTransactionalEmailListResponse {
   count?: number;
   transactionalEmails: BrevoTransactionalEmailSummary[];
+  deliveryResultsIncomplete?: boolean;
 }
 
 export interface BrevoTransactionalEmailContentEvent {

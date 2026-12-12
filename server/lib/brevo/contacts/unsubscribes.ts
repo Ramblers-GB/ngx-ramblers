@@ -1,5 +1,5 @@
 import { MemberCookie } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
-import { BrevoClient, BrevoError } from "@getbrevo/brevo";
+import { Brevo, BrevoClient, BrevoError } from "@getbrevo/brevo";
 import debug from "debug";
 import { Request, Response } from "express";
 import { isArray, isNumber, isString, keys } from "es-toolkit/compat";
@@ -41,6 +41,8 @@ import {
   relatedDenialDetail
 } from "./email-denied-blocks";
 import { attachBounceDiagnosticsToBlockedContacts } from "./bounce-diagnostics";
+import { denialEventsByEmail } from "../transactional-mail/transactional-event-report";
+import { normaliseEmail } from "../../../../projects/ngx-ramblers/src/app/functions/strings";
 
 const messageType = "brevo:unsubscribes";
 const debugLog = debug(envConfig.logNamespace(messageType));
@@ -215,9 +217,19 @@ function contactStatsDateRange(): {startDate: string; endDate: string} {
   };
 }
 
+async function transactionalEventsByEmail(client: BrevoClient): Promise<Map<string, Brevo.GetEmailEventReportResponse.Events.Item[]>> {
+  try {
+    return await denialEventsByEmail(client);
+  } catch (error: any) {
+    debugLog("transactionalEventsByEmail:failed", error?.message || error);
+    return new Map();
+  }
+}
+
 async function enrichOneContact(
   client: BrevoClient,
-  contact: BlockedContact
+  contact: BlockedContact,
+  transactionalEvents: Brevo.GetEmailEventReportResponse.Events.Item[]
 ): Promise<{
   contact: BlockedContact;
   hint: ReturnType<typeof denialHintFromContactStatistics>;
@@ -246,18 +258,6 @@ async function enrichOneContact(
       } catch (statsError: any) {
         debugLog("enrichOneContact:getContactStats-failed", contact.email, statsError?.message || statsError);
       }
-      let transactionalEvents: any[] = [];
-      try {
-        const report = await scheduleBrevo(() => client.transactionalEmails.getEmailEventReport({
-          email: contact.email,
-          days: 90,
-          limit: 50,
-          sort: "desc"
-        }));
-        transactionalEvents = report?.events || [];
-      } catch (eventsError: any) {
-        debugLog("enrichOneContact:getEmailEventReport-failed", contact.email, eventsError?.message || eventsError);
-      }
       const base: BlockedContact = {
         ...contact,
         listIds: data.listIds ?? contact.listIds ?? [],
@@ -268,9 +268,9 @@ async function enrichOneContact(
         || denialHintFromContactStatistics(data.statistics as any);
       const transactionalHint = denialHintFromTransactionalEvents(transactionalEvents);
       const hint = preferredDenialHint(campaignHint, transactionalHint);
-      const matchingTransactional = (transactionalEvents || []).find(event =>
+      const matchingTransactional = transactionalEvents.find(event =>
         !!hint?.eventTime && event?.date === hint.eventTime
-      ) || (transactionalEvents || []).find(event =>
+      ) || transactionalEvents.find(event =>
         !!transactionalHint?.eventTime && event?.date === transactionalHint.eventTime
       );
       const shouldApply = base.emailBlocked
@@ -292,14 +292,17 @@ async function enrichOneContact(
   }
 }
 
-async function enrichWithContactInfo(
+export async function enrichWithContactInfo(
   client: BrevoClient,
   contacts: BlockedContact[]
 ): Promise<BlockedContact[]> {
   if (contacts.length === 0) {
     return contacts;
   } else {
-    const lookups = await Promise.all(contacts.map(contact => enrichOneContact(client, contact)));
+    const eventsByEmail = await transactionalEventsByEmail(client);
+    const lookups = await Promise.all(contacts.map(contact =>
+      enrichOneContact(client, contact, eventsByEmail.get(normaliseEmail(contact.email)) ?? [])
+    ));
     const campaignIds = lookups
       .map(item => item.hint?.campaignId)
       .filter((id): id is number => Number.isFinite(id as number));

@@ -270,6 +270,15 @@ const QUERY_SPECS: QueryParamSpecs = {
                   }
                 </div>
               </div>
+              @if (deliveryResultsIncomplete && !loadingTransactionalEmails) {
+                <div class="alert alert-warning d-flex align-items-start">
+                  <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
+                  <div>
+                    <strong>Some delivery results are missing</strong>
+                    <div>There is too much mail in this period to check it all. Choose a shorter date range to see every result.</div>
+                  </div>
+                </div>
+              }
               @if (visibleTransactionalSendGroups.length > 0) {
                 @for (group of visibleTransactionalSendGroups; track group.id) {
                   <div class="send-action-card mb-3">
@@ -644,6 +653,7 @@ export class MailReportsComponent implements OnInit, OnDestroy {
   protected transactionalEventSortDirection = DESCENDING;
   protected showInboxDigests = false;
   protected loadingTransactionalEmails = false;
+  protected deliveryResultsIncomplete = false;
   protected previewLoadingKey: string | null = null;
   protected emailPreview: {
     summary: BrevoTransactionalEmailSummary;
@@ -1245,6 +1255,7 @@ export class MailReportsComponent implements OnInit, OnDestroy {
     this.transactionalEmailLoad.id += 1;
     const loadId = this.transactionalEmailLoad.id;
     this.loadingTransactionalEmails = true;
+    this.deliveryResultsIncomplete = false;
     try {
       const event = this.selectedTransactionalEvent
         ? brevoEventForMailReport(this.selectedTransactionalEvent)
@@ -1252,6 +1263,7 @@ export class MailReportsComponent implements OnInit, OnDestroy {
       const response = await this.mailService.transactionalEmails(startDate, endDate, event);
       if (loadId === this.transactionalEmailLoad.id) {
         this.applyTransactionalEmailList(response?.transactionalEmails ?? []);
+        this.deliveryResultsIncomplete = !!response?.deliveryResultsIncomplete;
         this.error = null;
         this.loadingTransactionalEmails = false;
       }

@@ -16,6 +16,11 @@ const MIN_RATE_PER_SECOND = 5;
 const RATE_RECOVERY_QUIET_PERIOD_MS = 3000;
 const THROTTLE_COOLDOWN_MS = 2000;
 
+const EVENTS_MIN_TIME_MS = 500;
+const EVENTS_MAX_RETRIES = 3;
+const EVENTS_MAX_WAIT_MS = 60000;
+const EVENTS_RESET_MARGIN_MS = 500;
+
 const BREVO_CONTACTS_DOCUMENTED_RPS = 10;
 const BREVO_RATE_PER_SECOND = BREVO_CONTACTS_DOCUMENTED_RPS;
 
@@ -94,6 +99,39 @@ export function createBottleneckWithRatePerSecond(ratePerSecond: number): Bottle
 
   limiter.on("done", () => recoverIfSettled());
   return limiter;
+}
+
+function temporaryFailure(statusCode: number): boolean {
+  return statusCode === 429 || statusCode === 408 || statusCode >= 500;
+}
+
+function rateLimitResetMsOf(error: any): number | null {
+  const header = error?.rawResponse?.headers?.get?.("x-sib-ratelimit-reset");
+  const seconds = Number(header);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * ONE_SECOND_MS + EVENTS_RESET_MARGIN_MS : null;
+}
+
+export function createEventsBottleneck(): Bottleneck {
+  const limiter = new Bottleneck({maxConcurrent: 1, minTime: EVENTS_MIN_TIME_MS});
+  limiter.on("failed", async (error: any, jobInfo: { retryCount: number }) => {
+    const statusCode = statusCodeOf(error);
+    const resetDelay = statusCode === 429 ? rateLimitResetMsOf(error) : null;
+    const delay = resetDelay ?? retryDelayMs(jobInfo.retryCount, error);
+    const willRetry = temporaryFailure(statusCode) && jobInfo.retryCount < EVENTS_MAX_RETRIES && delay <= EVENTS_MAX_WAIT_MS + EVENTS_RESET_MARGIN_MS;
+    if (willRetry) {
+      debugLog("Brevo events request failed with", statusCode, "- retry", jobInfo.retryCount + 1, "of", EVENTS_MAX_RETRIES, "in", friendlyDuration(delay));
+      return delay;
+    } else {
+      return undefined;
+    }
+  });
+  return limiter;
+}
+
+const brevoEventsLimiter = createEventsBottleneck();
+
+export function scheduleBrevoEvents<T>(task: () => Promise<T>): Promise<T> {
+  return brevoEventsLimiter.schedule(task);
 }
 
 const brevoLimiter = createBottleneckWithRatePerSecond(BREVO_RATE_PER_SECOND);
