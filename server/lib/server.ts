@@ -142,6 +142,7 @@ import { contentExportForPageUrl } from "./content-export/content-export";
 import { reconcileOrphanedScrapeRuns } from "./legacy-redirect/legacy-redirect-ws-handler";
 import { ramblersFavicon } from "./shared/favicon-controller";
 import { serveWebManifest } from "./shared/serve-web-manifest";
+import { strictTransportSecurity } from "./shared/strict-transport-security";
 
 install();
 const debugLog = debug(envConfig.logNamespace("server"));
@@ -198,6 +199,7 @@ app.get("/.well-known/acme-challenge/:token", serveMailClientAcmeChallenge);
 app.use(reconnectDatabaseAfterResume);
 app.use(compression());
 app.set("trust proxy", 1);
+app.use(strictTransportSecurity);
 app.set("port", port);
 app.disable("view cache");
 const faviconPath = path.join(distFolder, "favicon.ico");
