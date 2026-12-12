@@ -8,7 +8,7 @@ import { DeleteObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/cl
 import { BackupAndRestoreService } from "./backup-and-restore-service";
 import { backupEvents } from "./backup-events";
 import { backupSession } from "../mongo/models/backup-session";
-import { BackupSessionStatus } from "../../../projects/ngx-ramblers/src/app/models/backup-session.model";
+import { BackupSessionStatus, BackupSessionTrigger } from "../../../projects/ngx-ramblers/src/app/models/backup-session.model";
 
 describe("backup database traffic", () => {
   const sandbox = sinon.createSandbox();
@@ -38,6 +38,16 @@ describe("backup database traffic", () => {
     expect(send.callCount).toBe(2);
     expect((send.firstCall.args[0] as ListObjectsV2Command).input).toMatchObject({Bucket: "archive-previous", Prefix: `${prefix}/`});
     expect((send.secondCall.args[0] as DeleteObjectCommand).input).toEqual({Bucket: "archive-previous", Key: `${prefix}/dump.bson`});
+  });
+
+  it("fails only the scheduled backups that a lost nightly run left in progress", async () => {
+    const lean = sandbox.stub().resolves([{_id: "session-1", environment: "group-example"}]);
+    const find = sandbox.stub(backupSession, "find").returns({select: () => ({lean})} as any);
+    const failed = sandbox.stub(service as any, "updateSessionError").resolves();
+
+    expect(await service.failInterruptedBackups(1000, 2000, "stopped")).toEqual(["group-example"]);
+    expect(find.firstCall.args[0]).toMatchObject({status: BackupSessionStatus.IN_PROGRESS, "metadata.triggeredBy": BackupSessionTrigger.SCHEDULED});
+    expect(failed.args).toEqual([["session-1", "stopped"]]);
   });
 
   it("requests network compression alongside the existing connection timeouts", () => {

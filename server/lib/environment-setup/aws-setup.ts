@@ -209,7 +209,7 @@ function bucketPolicyAllowing(bucketName: string, actions: string[]): string {
 }
 
 function createBucketPolicy(bucketName: string): string {
-  return bucketPolicyAllowing(bucketName, ["s3:PutObject", "s3:GetObject", "s3:DeleteObject", "s3:ListBucket"]);
+  return bucketPolicyAllowing(bucketName, ["s3:PutObject", "s3:AbortMultipartUpload", "s3:GetObject", "s3:DeleteObject", "s3:ListBucket"]);
 }
 
 export function readOnlyBucketPolicy(bucketName: string): string {

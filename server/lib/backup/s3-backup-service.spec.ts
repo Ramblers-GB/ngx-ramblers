@@ -3,7 +3,9 @@ import sinon from "sinon";
 import { afterEach, beforeEach, describe, it } from "mocha";
 import { Readable } from "stream";
 import {
+  CompleteMultipartUploadCommand,
   CreateBucketCommand,
+  CreateMultipartUploadCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
@@ -12,7 +14,8 @@ import {
   PutBucketPolicyCommand,
   PutObjectCommand,
   PutPublicAccessBlockCommand,
-  S3Client
+  S3Client,
+  UploadPartCommand
 } from "@aws-sdk/client-s3";
 import {
   buildBackupPrefix,
@@ -415,12 +418,25 @@ describe("s3-backup-service", () => {
       "b.jpg": { ContentLength: 2, ETag: "\"bbb\"" },
       "c.jpg": { ContentLength: 3, ETag: "\"stale\"" }
     };
-    const state = { sandbox: sinon.createSandbox(), sent: [] as any[], bucketMissing: false };
+    const state = { sandbox: sinon.createSandbox(), sent: [] as any[], bucketMissing: false, bodyChunks: 1, chunksRead: 0, mostChunksHeld: 0, partsSent: 0 };
+    const chunk = Buffer.alloc(1024 * 1024);
+
+    function* bodyChunks(): Generator<Buffer> {
+      for (const _index of Array.from({ length: state.bodyChunks })) {
+        state.chunksRead++;
+        state.mostChunksHeld = Math.max(state.mostChunksHeld, state.chunksRead - state.partsSent * 8);
+        yield chunk;
+      }
+    }
 
     beforeEach(() => {
       state.sandbox = sinon.createSandbox();
       state.sent = [];
       state.bucketMissing = false;
+      state.bodyChunks = 1;
+      state.chunksRead = 0;
+      state.mostChunksHeld = 0;
+      state.partsSent = 0;
       state.sandbox.stub(S3Client.prototype, "send").callsFake(async (command: any) => {
         state.sent.push(command);
         if (command instanceof ListObjectsV2Command) {
@@ -439,7 +455,13 @@ describe("s3-backup-service", () => {
             throw Object.assign(new Error("missing"), { name: "NotFound", $metadata: { httpStatusCode: 404 } });
           }
         } else if (command instanceof GetObjectCommand) {
-          return { Body: Readable.from(["x"]), ContentType: "image/jpeg", CacheControl: "max-age=3600", Metadata: { album: "walks" } };
+          return { Body: Readable.from(bodyChunks(), { objectMode: false }), ContentType: "image/jpeg", CacheControl: "max-age=3600", Metadata: { album: "walks" } };
+        } else if (command instanceof CreateMultipartUploadCommand) {
+          return { UploadId: "upload-1" };
+        } else if (command instanceof UploadPartCommand) {
+          await new Promise(resolve => setTimeout(resolve, 5));
+          state.partsSent++;
+          return { ETag: `"part-${command.input.PartNumber}"` };
         } else {
           return {};
         }
@@ -487,6 +509,21 @@ describe("s3-backup-service", () => {
       expect(summary.lastCopiedKey).toEqual("d.jpg");
       expect(checkpoints[checkpoints.length - 1]).toEqual({ lastKey: "d.jpg", copiedObjects: 2, skippedObjects: 2, copiedBytes: 7 });
       expect(sentOf(ListObjectsV2Command).length).toEqual(1);
+    });
+
+    it("copies a large object in parts without holding the whole of it in memory", async () => {
+      state.bodyChunks = 100;
+      await migrateLiveBucket({ site: "staging", source, target, dryRun: false, resumeAfterKey: "c.jpg" });
+
+      const parts = sentOf(UploadPartCommand).map((command: any) => command.input);
+      const started = sentOf(CreateMultipartUploadCommand).map((command: any) => command.input);
+      expect(sentOf(PutObjectCommand).length).toEqual(0);
+      expect(started.map(input => input.Key)).toEqual(["d.jpg"]);
+      expect(started[0].ContentType).toEqual("image/jpeg");
+      expect(started[0].Metadata["ngx-source-etag"]).toEqual("ddd");
+      expect(parts.reduce((total, part) => total + part.Body.length, 0)).toEqual(100 * chunk.length);
+      expect(sentOf(CompleteMultipartUploadCommand).length).toEqual(1);
+      expect(state.mostChunksHeld).toBeLessThan(40);
     });
 
     it("creates a missing destination bucket with the same public access and CORS setup as a new site", async () => {

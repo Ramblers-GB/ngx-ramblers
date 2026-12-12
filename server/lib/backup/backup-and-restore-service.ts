@@ -15,7 +15,7 @@ import {
   S3Client
 } from "@aws-sdk/client-s3";
 import { uploadDirectoryToS3 } from "../aws/s3-utils";
-import { dateTimeNow } from "../shared/dates";
+import { dateTimeFromMillis, dateTimeNow } from "../shared/dates";
 import { backupSession, BackupSession } from "../mongo/models/backup-session";
 import { BackupNotificationService } from "./backup-notification-service";
 import {
@@ -953,6 +953,17 @@ export class BackupAndRestoreService {
 
   private async addLog(sessionId: string, message: string): Promise<void> {
     await this.addLogs(sessionId, [message]);
+  }
+
+  async failInterruptedBackups(startedFrom: number, startedBefore: number, error: string): Promise<string[]> {
+    const interrupted = await backupSession.find({
+      type: BackupSessionType.BACKUP,
+      status: BackupSessionStatus.IN_PROGRESS,
+      "metadata.triggeredBy": BackupSessionTrigger.SCHEDULED,
+      startTime: { $gte: dateTimeFromMillis(startedFrom).toJSDate(), $lt: dateTimeFromMillis(startedBefore).toJSDate() }
+    }).select({ environment: 1 }).lean() as unknown as Pick<BackupSession, "_id" | "environment">[];
+    await Promise.all(interrupted.map(session => this.updateSessionError(session._id!.toString(), error)));
+    return interrupted.map(session => session.environment);
   }
 
   async cleanupStuckSessions(): Promise<number> {

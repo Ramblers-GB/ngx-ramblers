@@ -16,11 +16,15 @@ import { stripTrailingSlash } from "../../../projects/ngx-ramblers/src/app/funct
 import { backupsWorkerSession, completeBackupsWorkerSession, registerBackupsWorkerSession } from "../backup/backups-worker-session";
 import { dateTimeNowAsValue } from "../shared/dates";
 import { startIntegrationWorkerKeepAlive } from "./integration-worker-browser-client";
+import { lostWorkerJobCheck } from "./integration-worker-job-watch";
+import { fetchWorkerQueueStatus } from "./integration-worker-queue-client";
+import { createBackupAndRestoreService } from "../backup/backup-service-factory";
 
 const debugLog = debug(envConfig.logNamespace("integration-worker-backups-client"));
 debugLog.enabled = true;
 
 const wholeJobTimeoutMs = 4 * 60 * 60 * 1000;
+const workerCheckIntervalMs = 60 * 1000;
 const delay = (ms: number): Promise<void> => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 function required(key: Environment): string {
@@ -109,8 +113,25 @@ export async function submitEnvironmentMoveToIntegrationWorker(migrationId: stri
   }
 }
 
-async function waitForBackupResult(jobId: string, startedAt: number): Promise<IntegrationWorkerBackupsResultCallback> {
-  const state: { result: IntegrationWorkerBackupsResultCallback | null } = {result: null};
+async function lostBackupJobMessage(startedAt: number, lostAt: number): Promise<string> {
+  const service = await createBackupAndRestoreService();
+  const interrupted = await service.failInterruptedBackups(startedAt, lostAt, "The integration worker restarted before this backup finished");
+  return interrupted.length > 0
+    ? `The integration worker restarted while backing up ${interrupted.join(", ")}. Sites due after that were not backed up`
+    : "The integration worker stopped without reporting a result, so some sites may not have been backed up";
+}
+
+async function waitForBackupResult(jobId: string, startedAt: number, submitted: () => boolean): Promise<IntegrationWorkerBackupsResultCallback> {
+  const state: { result: IntegrationWorkerBackupsResultCallback | null; checkedAt: number } = {result: null, checkedAt: startedAt};
+  const jobLostAt = lostWorkerJobCheck(jobId, fetchWorkerQueueStatus);
+  const checkWorker = async (): Promise<number | null> => {
+    if (submitted() && dateTimeNowAsValue() - state.checkedAt >= workerCheckIntervalMs) {
+      state.checkedAt = dateTimeNowAsValue();
+      return jobLostAt();
+    } else {
+      return null;
+    }
+  };
   registerBackupsWorkerSession({
     jobId,
     onProgress: body => {
@@ -127,7 +148,12 @@ async function waitForBackupResult(jobId: string, startedAt: number): Promise<In
       throw new Error(`Timed out waiting for integration worker backup job ${jobId}`);
     } else {
       await delay(5000);
-      return poll();
+      const lostAt = await checkWorker();
+      if (lostAt && !state.result) {
+        throw new Error(await lostBackupJobMessage(startedAt, lostAt));
+      } else {
+        return poll();
+      }
     }
   };
   return poll();
@@ -147,11 +173,13 @@ export async function runAllEnvironmentsBackupOnIntegrationWorker(): Promise<voi
     };
     const stopKeepAlive = startIntegrationWorkerKeepAlive();
     const startedAt = dateTimeNowAsValue();
-    const waiting = waitForBackupResult(jobId, startedAt);
+    const submission = {accepted: false};
+    const waiting = waitForBackupResult(jobId, startedAt, () => submission.accepted);
     const submitError: {value: Error | null} = {value: null};
     try {
       try {
         await postBackupJob(request);
+        submission.accepted = true;
       } catch (error) {
         submitError.value = error instanceof Error ? error : new Error(`${error}`);
       }

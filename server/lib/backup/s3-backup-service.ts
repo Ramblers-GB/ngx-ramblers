@@ -11,6 +11,7 @@ import {
   PutObjectCommand,
   S3Client
 } from "@aws-sdk/client-s3";
+import { Upload } from "@aws-sdk/lib-storage";
 import { streamToBuffer } from "../aws/aws-controllers";
 import { envConfig } from "../env-config/env-config";
 import { dateTimeNow, dateTimeNowAsValue } from "../shared/dates";
@@ -359,6 +360,9 @@ export async function siteAccessFor(config: SiteConfig): Promise<S3SiteAccess> {
   }
 }
 
+const COPY_PART_SIZE_BYTES = 8 * 1024 * 1024;
+const COPY_PARTS_IN_FLIGHT = 2;
+
 interface S3ObjectLocation {
   client: S3Client;
   bucket: string;
@@ -367,19 +371,23 @@ interface S3ObjectLocation {
 
 async function copyObjectAcrossClients(source: S3ObjectLocation, dest: S3ObjectLocation, listedETag: string): Promise<string> {
   const got = await source.client.send(new GetObjectCommand({ Bucket: source.bucket, Key: source.key }));
-  const body = got.Body ? await streamToBuffer(got.Body) : Buffer.alloc(0);
   const readETag = (got.ETag || "").replace(/"/g, "") || listedETag;
-  await dest.client.send(new PutObjectCommand({
-    Bucket: dest.bucket,
-    Key: dest.key,
-    Body: body,
-    ContentLength: isNumber(got.ContentLength) ? got.ContentLength : body.length,
-    ContentType: got.ContentType,
-    CacheControl: got.CacheControl,
-    ContentDisposition: got.ContentDisposition,
-    ContentEncoding: got.ContentEncoding,
-    Metadata: { ...(got.Metadata || {}), [SOURCE_ETAG_METADATA_KEY]: readETag }
-  }));
+  await new Upload({
+    client: dest.client,
+    params: {
+      Bucket: dest.bucket,
+      Key: dest.key,
+      Body: got.Body || Buffer.alloc(0),
+      ContentType: got.ContentType,
+      CacheControl: got.CacheControl,
+      ContentDisposition: got.ContentDisposition,
+      ContentEncoding: got.ContentEncoding,
+      Metadata: { ...(got.Metadata || {}), [SOURCE_ETAG_METADATA_KEY]: readETag }
+    },
+    partSize: COPY_PART_SIZE_BYTES,
+    queueSize: COPY_PARTS_IN_FLIGHT,
+    leavePartsOnError: false
+  }).done();
   return readETag;
 }
 
