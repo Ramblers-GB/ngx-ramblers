@@ -127,9 +127,6 @@ export class LoginModalComponent implements OnInit, OnDestroy, AfterViewInit {
         });
       } else if (loginResponse.memberLoggedIn) {
         this.continueAfterAuth();
-        if (!this.memberLoginService.loggedInMember().profileSettingsConfirmed) {
-          this.urlService.navigateTo(["admin", "mailing-preferences"]);
-        }
       } else if (loginResponse.showResetPassword) {
         this.modalService.show(ResetPasswordModalComponent, {
           animated: false,
@@ -199,6 +196,8 @@ export class LoginModalComponent implements OnInit, OnDestroy, AfterViewInit {
     this.bsModalRef.hide();
     if (this.redirect) {
       this.urlService.navigateAfterLogin(this.redirect);
+    } else if (!this.memberLoginService.loggedInMember().profileSettingsConfirmed) {
+      this.urlService.navigateTo(["admin", "mailing-preferences"]);
     }
   }
 

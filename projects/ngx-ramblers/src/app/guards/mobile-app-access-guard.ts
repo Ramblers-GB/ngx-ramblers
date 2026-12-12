@@ -3,7 +3,7 @@ import { ActivatedRouteSnapshot, Router } from "@angular/router";
 import { MobileAppAccessService } from "../services/maps/mobile-app-access.service";
 import { MobileAppAction } from "../models/walks-config.model";
 import { StoredValue } from "../models/ui-actions.model";
-import { encodedQueryParams, QUERY_ID } from "../functions/query-params";
+import { loginQueryParams } from "../functions/login-redirect";
 import { NativeSiteService } from "../services/maps/native-site.service";
 import { AppPath } from "../models/route-follow.model";
 
@@ -22,7 +22,7 @@ export async function MobileAppAccessGuard(route: ActivatedRouteSnapshot): Promi
     await access.ready();
     const allowed = access.allowed(action);
     if (!allowed) {
-      void router.navigate(["/login"], {queryParams: encodedQueryParams({[StoredValue.REDIRECT]: "/" + AppPath.ROOT}, {[StoredValue.REDIRECT]: QUERY_ID})});
+      void router.navigate(["/login"], {queryParams: loginQueryParams("/" + AppPath.ROOT)});
     }
     return allowed;
   }

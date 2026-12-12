@@ -1,14 +1,6 @@
-import { inject } from "@angular/core";
-import { Router } from "@angular/router";
-import { MemberLoginService } from "../services/member/member-login.service";
+import { RouterStateSnapshot } from "@angular/router";
+import { memberAccess } from "./member-access";
 
-export function EmailComposerAuthGuard(): boolean {
-  const memberLoginService: MemberLoginService = inject(MemberLoginService);
-  const router: Router = inject(Router);
-
-  const allowed = memberLoginService.allowEmailComposer();
-  if (!allowed) {
-    router.navigate(["/"]);
-  }
-  return allowed;
+export function EmailComposerAuthGuard(_route: unknown, state: RouterStateSnapshot): boolean {
+  return memberAccess(login => login.allowEmailComposer(), state.url);
 }

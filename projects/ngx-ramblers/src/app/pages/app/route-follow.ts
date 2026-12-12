@@ -155,6 +155,7 @@ import { MapTilesService } from "../../services/maps/map-tiles.service";
 import { MapMarkerStyleService } from "../../services/maps/map-marker-style.service";
 import { branchChoiceLabel, viaFromQuery } from "../../functions/route-branches";
 import { encodedQueryParams, QUERY_BOOLEAN, QUERY_ID, queryEnum, QueryParamSpecs, queryValueFrom } from "../../functions/query-params";
+import { loginQueryParams } from "../../functions/login-redirect";
 import { ROUTE_FOLLOW_QUERY_SPECS } from "../../functions/route-follow-link";
 import { RouteFollowPayloadService } from "../../services/maps/route-follow-payload.service";
 import { RamblersLibraryRouteService } from "../../services/maps/ramblers-library-route.service";
@@ -4133,7 +4134,7 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
   }
 
   protected loginQueryParams(): Params {
-    return encodedQueryParams({[StoredValue.REDIRECT]: window.location.pathname + window.location.search}, {[StoredValue.REDIRECT]: QUERY_ID});
+    return loginQueryParams(window.location.pathname + window.location.search);
   }
 
   private async cachedPayload(key: string | null): Promise<RouteFollowPayload | null> {

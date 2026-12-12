@@ -165,6 +165,8 @@ export class ResetPasswordModalComponent implements OnInit, OnDestroy, AfterView
     this.bsModalRef.hide();
     if (this.redirect) {
       this.urlService.navigateAfterLogin(this.redirect);
+    } else if (!this.memberLoginService.loggedInMember().profileSettingsConfirmed) {
+      this.urlService.navigateTo(["admin", "mailing-preferences"]);
     } else {
       this.urlService.navigateTo([]);
     }
@@ -182,9 +184,6 @@ export class ResetPasswordModalComponent implements OnInit, OnDestroy, AfterView
         this.logger.debug("response:", response);
         if (response?.memberLoggedIn) {
           this.continueAfterAuth();
-          if (!this.memberLoginService.loggedInMember().profileSettingsConfirmed) {
-            this.urlService.navigateTo(["admin", "mailing-preferences"]);
-          }
         } else if (response?.showResetPassword) {
           this.notify.showContactUs(true);
           this.notify.error({
