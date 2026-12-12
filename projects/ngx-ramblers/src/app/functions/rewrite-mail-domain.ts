@@ -1,10 +1,12 @@
 import { keys } from "es-toolkit/compat";
-import { CommitteeConfig, CommitteeMember, InboxRoleRecipient } from "../models/committee.model";
+import { CommitteeConfig, CommitteeMember, InboxRoleRecipient, roleMatchesEmail } from "../models/committee.model";
 import { emailDomain, emailLocalPart } from "./strings";
 import { apexHost, hostFromUrl } from "./hosts";
 
+const NGX_RAMBLERS_SUBDOMAIN_SUFFIX = ".ngx-ramblers.org.uk";
+
 export function ngxRamblersMailDomain(environmentName: string): string {
-  return `${(environmentName || "").trim().toLowerCase()}.ngx-ramblers.org.uk`;
+  return `${(environmentName || "").trim().toLowerCase()}${NGX_RAMBLERS_SUBDOMAIN_SUFFIX}`;
 }
 
 export function mailDomainForSiteHost(hostname: string): string {
@@ -23,6 +25,24 @@ export function replaceEmailDomain(email: string, oldDomain: string, newDomain: 
   } else {
     return `${emailLocalPart(trimmed)}@${to}`;
   }
+}
+
+export function currentMailAddress(deliveredTo: string, roleEmail: string): string {
+  const deliveredDomain = emailDomain((deliveredTo || "").trim());
+  const roleDomain = emailDomain((roleEmail || "").trim());
+  const sentToFormerDomain = deliveredDomain.endsWith(NGX_RAMBLERS_SUBDOMAIN_SUFFIX)
+    && !!roleDomain
+    && !roleDomain.endsWith(NGX_RAMBLERS_SUBDOMAIN_SUFFIX);
+  return sentToFormerDomain ? replaceEmailDomain(deliveredTo, deliveredDomain, roleDomain) : (deliveredTo || "").trim();
+}
+
+export function roleReceivesFormerDomainMail(role: CommitteeMember, deliveredTo: string): boolean {
+  const currentAddress = currentMailAddress(deliveredTo, role.email);
+  return emailDomain(currentAddress) !== emailDomain((deliveredTo || "").trim()) && roleMatchesEmail(role, currentAddress);
+}
+
+export function roleReceivesMailFor(role: CommitteeMember, deliveredTo: string): boolean {
+  return roleMatchesEmail(role, currentMailAddress(deliveredTo, role.email));
 }
 
 function rewriteEmailList(emails: string[] | undefined, oldDomain: string, newDomain: string): string[] | undefined {
@@ -78,11 +98,11 @@ export function rewriteCommitteeMailAddresses(committee: CommitteeConfig, oldDom
 export function committeeNeedsMailMove(committee: CommitteeConfig | null, oldDomain: string, newDomain: string): boolean {
   const from = (oldDomain || "").trim().toLowerCase();
   const to = (newDomain || "").trim().toLowerCase();
-  if (!committee || !from || !to || from === to || to.endsWith(".ngx-ramblers.org.uk")) {
+  if (!committee || !from || !to || from === to || to.endsWith(NGX_RAMBLERS_SUBDOMAIN_SUFFIX)) {
     return false;
   } else {
     return committeeMailboxDomains(committee).some(domain =>
-      domain === from || domain.endsWith(".ngx-ramblers.org.uk"));
+      domain === from || domain.endsWith(NGX_RAMBLERS_SUBDOMAIN_SUFFIX));
   }
 }
 

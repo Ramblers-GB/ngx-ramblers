@@ -1,5 +1,5 @@
 import mongoose, { Model, Query, Schema } from "mongoose";
-import { AnyBulkWriteOperation, Document } from "mongodb";
+import { AnyBulkWriteOperation, Db, Document } from "mongodb";
 import { isArray, isObject, keys, values } from "es-toolkit/compat";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
 import { InboxMailboxStateField } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
@@ -46,13 +46,13 @@ async function completeWrite<T>(model: Model<T>, context: MailClientUidWriteCont
   await synchroniseImapThreadUids(model.db.db, model.db.getClient(), [...context.threadIds, ...threadIdsFor(direct, messages), ...threadIdsFor(updated, messages)]);
 }
 
-async function imapUidTrackingEnabled<T>(model: Model<T>): Promise<boolean> {
-  if (model.db.readyState === 1) {
-    const config = await model.db.db.collection(CONFIG_COLLECTION).findOne({key: ConfigKey.BREVO}, {projection: {"value.allowMailClientAccess": 1}});
-    return config?.value?.allowMailClientAccess === true;
-  } else {
-    return false;
-  }
+export async function imapUidTrackingEnabled(db: Db): Promise<boolean> {
+  const config = await db.collection(CONFIG_COLLECTION).findOne({key: ConfigKey.BREVO}, {projection: {"value.allowMailClientAccess": 1}});
+  return config?.value?.allowMailClientAccess === true;
+}
+
+async function modelTracksImapUids<T>(model: Model<T>): Promise<boolean> {
+  return model.db.readyState === 1 && await imapUidTrackingEnabled(model.db.db);
 }
 
 function mailboxStateChanged(update: unknown): boolean {
@@ -67,18 +67,18 @@ function mailboxStateChanged(update: unknown): boolean {
 export function maintainImapUids(schema: Schema): void {
   schema.post("save", async function(document) {
     const model = document.constructor as Model<unknown>;
-    if (await imapUidTrackingEnabled(model)) {
+    if (await modelTracksImapUids(model)) {
       await completeWrite(model, {threadIds: [], documentIds: [], filters: [], operations: []}, document);
     }
   });
   schema.post("insertMany", async function(this: Model<unknown>, documents) {
-    if (await imapUidTrackingEnabled(this)) {
+    if (await modelTracksImapUids(this)) {
       await completeWrite(this, {threadIds: [], documentIds: [], filters: [], operations: []}, documents);
     }
   });
   for (const mutation of queryMutations) {
     schema.pre(mutation, async function(this: Query<unknown, unknown>) {
-      if ((structuralQueryMutations.includes(mutation) || mailboxStateChanged(this.getUpdate())) && await imapUidTrackingEnabled(this.model)) {
+      if ((structuralQueryMutations.includes(mutation) || mailboxStateChanged(this.getUpdate())) && await modelTracksImapUids(this.model)) {
         writes.set(this, await captureWrite(this.model, [this.getFilter()]));
       }
     });
@@ -100,7 +100,7 @@ export function withImapUidBulkWrites<T>(model: Model<T>): Model<T> {
         : "replaceOne" in operation ? [operation.replaceOne.filter]
           : "deleteOne" in operation ? [operation.deleteOne.filter]
             : "deleteMany" in operation ? [operation.deleteMany.filter] : []);
-    if (await imapUidTrackingEnabled(model)) {
+    if (await modelTracksImapUids(model)) {
       const context = await captureWrite(model, filters, operations);
       const result = await bulkWrite(operations, options);
       await completeWrite(model, context, result);

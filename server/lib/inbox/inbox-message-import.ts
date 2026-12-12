@@ -23,6 +23,7 @@ import { unreadConversationCountForRole } from "./inbox-unread-counts";
 import { dateTimeFromMillis, dateTimeNow } from "../shared/dates";
 import { pluraliseWithCount } from "../shared/string-utils";
 import { sendInboxPushToMember } from "./inbox-web-push";
+import { currentMailAddress } from "../../../projects/ngx-ramblers/src/app/functions/rewrite-mail-domain";
 import { aliasMailboxAddresses, deliveredToFromMessage, inboxThreadSlug } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
 import { applyInboundMeetingCalendarReply } from "../video-meetings/apply-meeting-calendar-reply";
 import { derivedAliasForEmail, derivedAliases, messageRecipientEmails } from "./inbox-aliases";
@@ -156,7 +157,8 @@ function addressIsInternal(address: InboxAddress | null | undefined, internalEma
 
 export function isDeliveredToRole(message: InboxMessage, aliasConfig: InboxAliasConfig): boolean {
   const roleAddresses = aliasMailboxAddresses(aliasConfig).map(normaliseEmail);
-  return messageRecipientEmails(message).some(email => roleAddresses.includes(email));
+  const deliveredAddresses = (message.deliveryRecipients ?? []).map(address => normaliseEmail(currentMailAddress(address.email, aliasConfig.roleEmail)));
+  return [...messageRecipientEmails(message), ...deliveredAddresses].some(email => roleAddresses.includes(email));
 }
 
 export function isOwnSentCopy(message: InboxMessage, internalEmails?: Set<string>, aliasConfig?: InboxAliasConfig): boolean {

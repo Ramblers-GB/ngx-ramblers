@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CommitteeConfig, CommitteeMember, RoleType } from "../models/committee.model";
 import {
   committeeMailRewriteCount,
+  currentMailAddress,
   committeeNeedsMailMove,
   mailDomainForSiteHost,
   ngxRamblersMailDomain,
@@ -18,6 +19,20 @@ function role(email: string): CommitteeMember {
     roleType: RoleType.COMMITTEE_MEMBER
   };
 }
+
+describe("currentMailAddress", () => {
+
+  it("treats a former ngx-ramblers address as the same address on the role's domain", () => {
+    expect(currentMailAddress("chairman@group.ngx-ramblers.org.uk", "treasurer@group.example.org.uk")).toEqual("chairman@group.example.org.uk");
+  });
+
+  it("leaves other addresses alone, including on a site still using its ngx-ramblers address", () => {
+    expect(currentMailAddress("alex@example.com", "treasurer@group.example.org.uk")).toEqual("alex@example.com");
+    expect(currentMailAddress("chairman@other.ngx-ramblers.org.uk", "chairman@group.ngx-ramblers.org.uk")).toEqual("chairman@other.ngx-ramblers.org.uk");
+    expect(currentMailAddress("chairman@group.ngx-ramblers.org.uk", "")).toEqual("chairman@group.ngx-ramblers.org.uk");
+  });
+
+});
 
 describe("replaceEmailDomain", () => {
 

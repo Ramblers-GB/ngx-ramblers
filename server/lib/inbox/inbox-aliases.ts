@@ -6,6 +6,7 @@ import { InboxAccessMode, InboxAliasConfig, inboxGeneralRoleTypeFor, InboxMailbo
 import * as config from "../mongo/controllers/config";
 import { inboxMailboxConnection as inboxMailboxConnectionModel } from "../mongo/models/inbox-mailbox-connection";
 import { member as memberModel } from "../mongo/models/member";
+import { roleReceivesMailFor } from "../../../projects/ngx-ramblers/src/app/functions/rewrite-mail-domain";
 import { emailDomain, normaliseEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 import { systemConfig } from "../config/system-config";
 
@@ -50,7 +51,7 @@ export function roleForwardingRecipients(role: CommitteeMember, linkedMemberEmai
 
 export async function legacyRoleForwardingRecipients(roleEmail: string): Promise<string[] | null> {
   const wanted = normaliseEmail(roleEmail);
-  const role = (await committeeRoles()).find(candidate => roleMatchesEmail(candidate, wanted)) ?? null;
+  const role = (await committeeRoles()).find(candidate => roleReceivesMailFor(candidate, wanted)) ?? null;
   if (role) {
     const linkedMembers = await assignedMembersByMemberId([role.memberId]);
     const linkedMemberEmail = role.memberId ? linkedMembers.get(role.memberId)?.email ?? null : null;
@@ -113,12 +114,12 @@ function aliasFor(role: CommitteeMember, connection: InboxMailboxConnection, ten
 }
 
 export function cloudflareIngressAliasesFromMessage(message: InboxMessage, connection: InboxMailboxConnection, roles: CommitteeMember[], tenantSlug: string): InboxAliasConfig[] {
-  const recipientEmails = message.deliveryRecipients?.length
-    ? message.deliveryRecipients.map(address => normaliseEmail(address.email))
-    : messageRecipientEmails(message);
+  const deliveredEmails = (message.deliveryRecipients ?? []).map(address => normaliseEmail(address.email));
+  const roleReceives = (role: CommitteeMember): boolean => deliveredEmails.length > 0
+    ? deliveredEmails.some(deliveredEmail => roleReceivesMailFor(role, deliveredEmail))
+    : messageRecipientEmails(message).some(recipientEmail => roleMatchesEmail(role, recipientEmail));
   const roleAliases = roles.reduce<InboxAliasConfig[]>((aliases, role) => {
-    const matches = recipientEmails.some(recipientEmail => roleMatchesEmail(role, recipientEmail));
-    return matches ? aliases.concat(roleAliasWith(role, connectionIdentifier(connection), tenantSlug)) : aliases;
+    return roleReceives(role) ? aliases.concat(roleAliasWith(role, connectionIdentifier(connection), tenantSlug)) : aliases;
   }, []);
   return roleAliases.length > 0 ? roleAliases : [generalAliasFor(connection, tenantSlug)];
 }

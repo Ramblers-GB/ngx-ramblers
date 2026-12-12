@@ -214,7 +214,7 @@ import { environmentOperationErrorDetail } from "./environment-operation-error";
           Rewrites committee role mailboxes and Brevo senders from
           <code>&#64;{{ ngxMailDomain() }}</code> to <code>&#64;{{ mailDomain() }}</code>.
           Moves inbound MX onto the NGX estate (replaces StackMail or other non-Cloudflare MX with Cloudflare Email Routing).
-          Leaves an existing Gmail inbox or Direct to inbox setup as it is. Works after the site URL is already the group domain. Mail never uses a www address. Does not change member personal emails.
+          Leaves an existing Gmail inbox or Direct to inbox setup as it is. Works after the site URL is already the group domain. Mail never uses a www address. Does not change member personal emails. Mail sent to an old address still reaches the same role.
         </p>
         <button type="button" class="btn btn-primary"
                 (click)="moveMailToCustomDomain()"

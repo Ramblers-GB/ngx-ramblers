@@ -38,6 +38,7 @@ describe("self-addressed inbox delivery", () => {
     expect(isDeliveredToRole({...received, to: [], cc: [roleAddress]}, alias)).toBe(true);
     expect(isDeliveredToRole({...received, to: [], deliveryRecipients: [roleAddress]}, alias)).toBe(true);
     expect(isDeliveredToRole({...received, to: [{name: null, email: "test@group.example.org.uk"}]}, {...alias, additionalEmails: ["test@group.example.org.uk"]})).toBe(true);
+    expect(isDeliveredToRole({...received, to: [], deliveryRecipients: [{name: null, email: "webmaster@group.ngx-ramblers.org.uk"}]}, alias)).toBe(true);
     expect(isOwnSentCopy({...received, to: [roleAddress, {name: null, email: "member@example.com"}]}, internalEmails, alias)).toBe(false);
   });
 

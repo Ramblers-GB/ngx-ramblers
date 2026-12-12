@@ -15,6 +15,8 @@ import { configuredEnvironments } from "../environments/environments-config";
 import { buildMongoUri } from "../shared/mongodb-uri";
 import { switchBrevoSendingDomain } from "../brevo/domains/domain-switch";
 import { apexHost } from "../../../projects/ngx-ramblers/src/app/functions/hosts";
+import { fileUnassignedThreadsWithTheirRole } from "../inbox/inbox-former-domain-threads";
+import { pluraliseWithCount } from "../shared/string-utils";
 import { enableInboundMailForEnvironment } from "./enable-inbound-mail";
 
 export interface MoveMailToCustomDomainResult {
@@ -76,6 +78,10 @@ export async function moveMailToCustomDomainForEnvironment(environmentName: stri
   } else {
     step("  - Committee role mailboxes already on the new domain or not present");
   }
+  const conversationsFiled = await fileUnassignedThreadsWithTheirRole(db, client);
+  step(conversationsFiled > 0
+    ? `  ✓ Moved ${pluraliseWithCount(conversationsFiled, "unassigned conversation")} to the role they were sent to`
+    : "  - No unassigned conversations to move to a role");
   const mail = (await db.collection("config").findOne({key: ConfigKey.BREVO}))?.value as MailConfig;
   await client.close();
 

@@ -88,6 +88,15 @@ describe("inbox-aliases", () => {
       expect(result.map(alias => alias.roleType)).toEqual([inboxGeneralRoleTypeFor("cf1")]);
     });
 
+    it("maps mail delivered to the site's former ngx-ramblers address to the same role alias", () => {
+      const connectionRecord = connection({id: "cf1", gmailAccountEmail: null, provider: InboxReaderProvider.CLOUDFLARE_INGRESS});
+      const roles = [role({type: "secretary", email: "secretary@example.co.uk"}), role({type: "treasurer", email: "treasurer@example.co.uk", fullName: "Alex Reed"})];
+      const roleTypesFor = (message: Partial<InboxMessage>): string[] => cloudflareIngressAliasesFromMessage({to: [], cc: [], ...message} as InboxMessage, connectionRecord, roles, "group").map(alias => alias.roleType);
+      expect(roleTypesFor({deliveryRecipients: [{name: null, email: "Secretary@group.ngx-ramblers.org.uk"}]})).toEqual(["secretary"]);
+      expect(roleTypesFor({deliveryRecipients: [{name: null, email: "alex.reed@group.ngx-ramblers.org.uk"}]})).toEqual(["treasurer"]);
+      expect(roleTypesFor({deliveryRecipients: [{name: null, email: "unknown@group.ngx-ramblers.org.uk"}]})).toEqual([inboxGeneralRoleTypeFor("cf1")]);
+    });
+
     it("maps mail addressed to an additional role address to the same role alias", async () => {
       const connectionRecord = connection({id: "cf1", gmailAccountEmail: null, provider: InboxReaderProvider.CLOUDFLARE_INGRESS});
       const message = {to: [{email: "Tom@example.co.uk"}], cc: []} as InboxMessage;
