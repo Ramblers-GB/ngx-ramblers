@@ -547,6 +547,7 @@ async function resolveMembersForBatchSend(request: BatchTransactionalSendRequest
   memberIds: string[];
   members: Member[];
   externalRecipients: ComposerExternalRecipient[];
+  memberIdsMatchedByEmail: Set<string>;
 }> {
   const suppliedExternal = (request.externalRecipients ?? []).filter(item => !!item?.email?.trim());
   const idsFromHeaders = batchSendRecipientSplit(suppliedExternal).memberIds;
@@ -559,6 +560,7 @@ async function resolveMembersForBatchSend(request: BatchTransactionalSendRequest
     emailsToMatch.length ? memberModel.find({email: {$in: emailsToMatch}}).lean() : Promise.resolve([])
   ]);
   const members = uniqueMembers([...byId, ...(byEmail as any[]).map(transforms.toObjectWithId)] as Member[]);
+  const requestedIds = new Set(memberIds);
   const matchedIds = new Set(members.map(member => member.id).filter(Boolean));
   const matchedEmails = new Set(members.map(member => (member.email || "").trim().toLowerCase()).filter(Boolean));
   const externalRecipients = suppliedExternal.filter(item => {
@@ -575,7 +577,8 @@ async function resolveMembersForBatchSend(request: BatchTransactionalSendRequest
   return {
     memberIds: members.map(member => member.id).filter((id): id is string => !!id),
     members,
-    externalRecipients
+    externalRecipients,
+    memberIdsMatchedByEmail: new Set(members.map(member => member.id).filter((id): id is string => !!id && !requestedIds.has(id)))
   };
 }
 
@@ -626,7 +629,7 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
       return;
     }
     const { sender, replyTo, bcc, senderRoleType } = addresses;
-    const useCommitteeRoleAddresses = request.useCommitteeRoleAddresses === true;
+    const useCommitteeRoleAddressFor = (memberId: string) => request.useCommitteeRoleAddresses === true && !resolvedRecipients.memberIdsMatchedByEmail.has(memberId);
     const bannerImageSrc = bannerImageSource(allBanners, request.bannerId, groupHref);
     const accountFields = ramblersAccountMergeFields();
     const volunteerSource = await volunteerMergeFieldSource(request);
@@ -643,7 +646,7 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
       const memberRecord = membersById.get(id);
       return {
         memberId: id,
-        email: memberRecord ? recipientEmailForMember(memberRecord, committeeRoles, notifConfig, useCommitteeRoleAddresses) : "",
+        email: memberRecord ? recipientEmailForMember(memberRecord, committeeRoles, notifConfig, useCommitteeRoleAddressFor(id)) : "",
         fullName: memberFullName(memberRecord ?? null),
         status: BatchSendEntryStatus.Pending
       } satisfies BatchSendProgressEntry;
@@ -670,9 +673,9 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
       const eligibleMemberAddresses: EmailAddress[] = [];
       memberEntries.forEach(entry => {
         const memberRecord = membersById.get(entry.memberId);
-        if (applyMemberSendEligibility(entry, memberRecord, committeeRoles, notifConfig, useCommitteeRoleAddresses, referenceListId, respectEmailBlocks, respectHeadOfficeConsent, progress) && memberRecord) {
+        if (applyMemberSendEligibility(entry, memberRecord, committeeRoles, notifConfig, useCommitteeRoleAddressFor(entry.memberId), referenceListId, respectEmailBlocks, respectHeadOfficeConsent, progress) && memberRecord) {
           eligibleMemberAddresses.push({
-            email: recipientEmailForMember(memberRecord, committeeRoles, notifConfig, useCommitteeRoleAddresses),
+            email: recipientEmailForMember(memberRecord, committeeRoles, notifConfig, useCommitteeRoleAddressFor(entry.memberId)),
             name: entry.fullName
           });
         }
@@ -780,7 +783,7 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
       progress.currentEntry = entry;
       publishBatchProgress(jobId);
       const skippedMember = item.kind === "member"
-        && !applyMemberSendEligibility(entry, membersById.get(entry.memberId), committeeRoles, notifConfig, useCommitteeRoleAddresses, referenceListId, respectEmailBlocks, respectHeadOfficeConsent, progress);
+        && !applyMemberSendEligibility(entry, membersById.get(entry.memberId), committeeRoles, notifConfig, useCommitteeRoleAddressFor(entry.memberId), referenceListId, respectEmailBlocks, respectHeadOfficeConsent, progress);
       if (item.kind === "external" && !item.recipient.email) {
         entry.status = BatchSendEntryStatus.Failed;
         entry.errorMessage = "Recipient missing email";
@@ -810,7 +813,7 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
         const subject = notifConfig ? buildSubject(notifConfig, request.subject, params) : request.subject;
         params.messageMergeFields.subject = subject;
         const recipientEmail = item.kind === "member"
-          ? recipientEmailForMember(item.memberRecord, committeeRoles, notifConfig, useCommitteeRoleAddresses)
+          ? recipientEmailForMember(item.memberRecord, committeeRoles, notifConfig, useCommitteeRoleAddressFor(entry.memberId))
           : item.recipient.email;
         const replyHeaders = request.inboxReplyContext
           ? {"In-Reply-To": request.inboxReplyContext.inReplyTo, "References": request.inboxReplyContext.references.join(" ")}

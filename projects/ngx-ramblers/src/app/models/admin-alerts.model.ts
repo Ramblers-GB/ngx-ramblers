@@ -3,6 +3,7 @@ import { RecipientAddressMode } from "./email-composer.model";
 export interface AdminAlertRecipient {
   email: string;
   name: string;
+  exactAddress?: boolean;
 }
 
 export enum AdminAlertAudience {

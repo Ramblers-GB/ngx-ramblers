@@ -53,6 +53,13 @@ describe("admin alert audiences", () => {
     expect(save.firstCall.args[1]).toEqual({recipients: [operations], membershipRecipients: [membership], recipientAddressModes: {[AdminAlertAudience.MEMBERSHIP]: RecipientAddressMode.COMMITTEE_ROLE}});
   });
 
+  it("remembers an address that must be kept exactly as given", async () => {
+    storedConfiguration({});
+    const save = sandbox.stub(config, "createOrUpdateKey").resolves({} as any);
+    await setAdminAlertRecipients([{...operations, exactAddress: true}, membership]);
+    expect(save.firstCall.args[1].recipients).toEqual([{...operations, exactAddress: true}, membership]);
+  });
+
   it("sends to committee role addresses unless personal addresses were chosen", async () => {
     storedConfiguration({recipients: [operations], recipientAddressModes: {[AdminAlertAudience.OPERATIONS]: RecipientAddressMode.PERSONAL}});
     expect((await configuredAdminAlertAudience(AdminAlertAudience.OPERATIONS)).recipientAddressMode).toEqual(RecipientAddressMode.PERSONAL);

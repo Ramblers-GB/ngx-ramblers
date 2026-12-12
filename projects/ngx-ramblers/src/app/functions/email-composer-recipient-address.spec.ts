@@ -15,6 +15,7 @@ import {
   composerRecipientIsExpandableSet,
   composerRecipientFromMember,
   composerRecipientsForAddressMode,
+  composerRecipientsLinkedToMembers,
   batchSendRecipientSplit,
   composerSendsAsCampaign,
   composerCampaignListId,
@@ -746,7 +747,7 @@ describe("composer recipient lists", () => {
       [member],
       [],
       RecipientAddressMode.PERSONAL
-    )).toEqual([{email: "alex@home.example", name: "Alex Reed", memberId: "m1", saveForReuse: false}]);
+    )).toEqual([{email: "alex@home.example", name: "Alex Reed", saveForReuse: false}]);
   });
 
   it("rewrites a member chip to the committee role mailbox when sending to role addresses", () => {
@@ -865,6 +866,23 @@ describe("typed addresses", () => {
     expect(composerRecipientsForAddressMode([typedRoleMailbox], [member], roles, RecipientAddressMode.PERSONAL)).toEqual([typedRoleMailbox]);
   });
 
+  it("keeps any address that did not come from picking a member, whichever way role addresses are set", () => {
+    const fromPersonal = {email: "alex@home.example", name: "Alex Reed", saveForReuse: false};
+    const fromRole = {email: "chair@group.org", name: "Alex Reed", saveForReuse: false};
+    [RecipientAddressMode.PERSONAL, RecipientAddressMode.COMMITTEE_ROLE].forEach(mode => {
+      const once = composerRecipientsForAddressMode([fromPersonal, fromRole], [member], roles, mode);
+      expect(composerRecipientsForAddressMode(once, [member], roles, mode)).toEqual([fromPersonal, fromRole]);
+    });
+  });
+
+  it("links saved addresses to their member so they follow the setting, but not typed addresses", () => {
+    const saved = [{email: "alex@home.example", name: "Alex Reed"}, {email: "visitor@example.com", name: "Visitor"}];
+    const linked = composerRecipientsLinkedToMembers(saved, [member], roles);
+    expect(linked).toEqual([{...saved[0], memberId: "m1"}, saved[1]]);
+    expect(composerRecipientsForAddressMode(linked, [member], roles, RecipientAddressMode.COMMITTEE_ROLE).map(recipient => recipient.email)).toEqual(["chair@group.org", "visitor@example.com"]);
+    expect(composerRecipientsLinkedToMembers([typedPersonal], [member], roles)).toEqual([typedPersonal]);
+  });
+
   it("drops a member chip that turns into an address already typed", () => {
     const memberChip = {email: "alex@home.example", name: "Alex Reed", memberId: "m1", saveForReuse: false};
     expect(composerRecipientsForAddressMode([typedRoleMailbox, memberChip], [member], roles, RecipientAddressMode.COMMITTEE_ROLE)).toEqual([typedRoleMailbox]);
@@ -902,7 +920,7 @@ describe("composerRecipientsHoldCommitteeRole", () => {
   });
 
   it("swaps a committee member to their role address and back", () => {
-    const personal = [{email: alex.email, name: "Alex Reed", saveForReuse: false}, {email: "visitor@example.com", name: "Visitor", saveForReuse: false}];
+    const personal = [{email: alex.email, name: "Alex Reed", memberId: "m1", saveForReuse: false}, {email: "visitor@example.com", name: "Visitor", saveForReuse: false}];
     const committee = composerRecipientsForAddressMode(personal, [alex], [chair], RecipientAddressMode.COMMITTEE_ROLE);
     expect(committee.map(recipient => recipient.email)).toEqual([chair.email, "visitor@example.com"]);
     expect(composerRecipientsForAddressMode(committee, [alex], [chair], RecipientAddressMode.PERSONAL).map(recipient => recipient.email)).toEqual([alex.email, "visitor@example.com"]);

@@ -204,6 +204,17 @@ describe("composer batch delivery and sent inbox headers", () => {
     expect((member.find as sinon.SinonStub).called).toBe(false);
   });
 
+  [
+    {label: "keeps an address given without picking a member", recipient: {email: "alex.reed@example.com"}, expected: "alex.reed@example.com"},
+    {label: "uses the role address for a picked member", recipient: {email: "alex.reed@example.com", memberId: senderId}, expected: role.email}
+  ].forEach(({label, recipient, expected}) => {
+    it(`${label} on a branded send to role addresses`, async () => {
+      (member.find as sinon.SinonStub).returns({lean: async () => [{_id: senderId, firstName: "Alex", lastName: "Reed", email: "alex.reed@example.com"}]});
+      const sent = await send({brandingMode: BrandingMode.BRANDED, sharedToRecipients: false, externalRecipients: [recipient], ccRecipients: [], bccRecipients: [], useCommitteeRoleAddresses: true});
+      expect(sent.flatMap(request => request.to.map(address => address.email))).toEqual([expected]);
+    });
+  });
+
   it("sends one shared unbranded email with a retained newsletter type", async () => {
     const sent = await send({compositionKind: EmailCompositionKind.NEWSLETTER});
     expect(sent).toHaveLength(1);

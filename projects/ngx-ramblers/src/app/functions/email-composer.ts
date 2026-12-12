@@ -875,27 +875,24 @@ export function composerRecipientsForAddressMode(
   roles: CommitteeMember[],
   mode: RecipientAddressMode
 ): ComposerExternalRecipient[] {
-  const byId = new Map((members ?? []).filter(member => member.id).map(member => [member.id as string, member]));
   const mapped = (recipients ?? []).map(recipient => {
     if (composerRecipientKeepsOwnAddress(recipient) || composerRecipientIsExpandableSet(recipient)) {
       return recipient;
     } else {
-      const member = composerMemberForRecipient(recipient, members, roles)
-        || (recipient.memberId ? byId.get(recipient.memberId) ?? null : null);
+      const member = composerMemberForRecipient(recipient, members, roles);
       if (!member) {
         return recipient;
+      } else if (!recipient.memberId) {
+        return recipient.name ? recipient : {...recipient, name: memberDisambiguatedLabel(member) || undefined};
       } else {
         const email = mode === RecipientAddressMode.COMMITTEE_ROLE
           ? (outboundEmailForMember(member, roles) || member.email || recipient.email)
           : (member.email || recipient.email);
         const name = recipient.name || memberDisambiguatedLabel(member) || undefined;
-        const memberId = member.id || recipient.memberId;
-        if ((email || "").toLowerCase() === (recipient.email || "").toLowerCase()
-          && name === recipient.name
-          && memberId === recipient.memberId) {
+        if ((email || "").toLowerCase() === (recipient.email || "").toLowerCase() && name === recipient.name) {
           return recipient;
         } else {
-          return {...recipient, email, name, memberId};
+          return {...recipient, email, name};
         }
       }
     }
@@ -905,6 +902,13 @@ export function composerRecipientsForAddressMode(
   return withoutDuplicates.length === mapped.length && mapped.every((recipient, index) => recipient === (recipients ?? [])[index])
     ? recipients
     : withoutDuplicates;
+}
+
+export function composerRecipientsLinkedToMembers(recipients: ComposerExternalRecipient[], members: Member[], roles: CommitteeMember[]): ComposerExternalRecipient[] {
+  return (recipients ?? []).map(recipient => {
+    const member = composerRecipientKeepsOwnAddress(recipient) ? null : composerMemberForRecipient(recipient, members, roles);
+    return member?.id && !recipient.memberId ? {...recipient, memberId: member.id} : recipient;
+  });
 }
 
 export function composerRecipientKeepsOwnAddress(recipient: ComposerExternalRecipient): boolean {

@@ -76,7 +76,7 @@ Inbox-reply state that the composer will load:
 - `recipientMode: "selected-members"`
 - `sendingChannel: "transactional-batch"`
 - `addresseeType: "none"`
-- `externalRecipients` from `reply.to`
+- `externalRecipients` from `reply.to`, each with `exactAddress: true`. Without it, a site not yet on the latest version can swap a committee role address for the member's personal one when the draft is opened. Do the same for `ccRecipients`, and for any draft addressed to a role address
 - `unbrandedSenderRoleType` / `unbrandedSenderEmail` from the compose-reply response
 - `introMarkdown`: new body, then a quoted copy of the latest message
 - `inboxReplyContext`: `threadId`, `aliasId`, `senderRoleType`, `mailboxConnectionId`, `inboxMessageId`, `inReplyTo`, `references` from the compose-reply response (so sending stays in the thread)

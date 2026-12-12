@@ -118,7 +118,7 @@ export async function notifyAdminIncident(request: AdminIncidentEmail & { subjec
 export function normalisedAlertRecipients(value: unknown): AdminAlertRecipient[] {
   const entries: Partial<AdminAlertRecipient>[] = isArray(value) ? value : [];
   return uniqBy(entries
-    .map(entry => ({email: isString(entry?.email) ? entry.email.trim() : "", name: isString(entry?.name) ? entry.name.trim() : ""}))
+    .map(entry => ({email: isString(entry?.email) ? entry.email.trim() : "", name: isString(entry?.name) ? entry.name.trim() : "", ...(entry?.exactAddress === true ? {exactAddress: true} : {})}))
     .filter(recipient => validEmail(recipient.email)), recipient => recipient.email.toLowerCase());
 }
 
@@ -179,7 +179,7 @@ export async function alertRecipientsFor(audiences: AdminAlertAudience[]): Promi
 
 async function adminAlertRecipients(audiences: AdminAlertAudience[]): Promise<Brevo.SendTransacEmailRequest["to"]> {
   const recipients = await alertRecipientsFor(audiences);
-  return recipients.map(recipient => recipient.name ? recipient : {email: recipient.email});
+  return recipients.map(recipient => recipient.name ? {email: recipient.email, name: recipient.name} : {email: recipient.email});
 }
 
 export async function sendAdminAlertEmail(request: AdminAlertEmailRequest): Promise<boolean> {

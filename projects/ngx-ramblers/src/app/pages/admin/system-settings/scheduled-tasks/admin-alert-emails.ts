@@ -5,7 +5,7 @@ import { faCircleExclamation, faEnvelope, faSave, faSpinner } from "@fortawesome
 import { AdminAlertsService } from "../../../../services/admin-alerts.service";
 import { EmailComposerAudienceService } from "../../../../services/email-composer/email-composer-audience.service";
 import { CommitteeConfigService } from "../../../../services/committee/commitee-config.service";
-import { composerCommitteeRecipients, composerRecipientsForAddressMode, composerRecipientsHoldCommitteeRole } from "../../../../functions/email-composer";
+import { composerCommitteeRecipients, composerRecipientKeepsOwnAddress, composerRecipientsForAddressMode, composerRecipientsHoldCommitteeRole, composerRecipientsLinkedToMembers } from "../../../../functions/email-composer";
 import { CommitteeAddressModeComponent } from "../../../../modules/common/recipient-field/committee-address-mode";
 import { MemberService } from "../../../../services/member/member.service";
 import { Member } from "../../../../models/member.model";
@@ -112,7 +112,7 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
     this.subscriptions.push(this.committeeConfigService.committeeConfigEvents().subscribe(config => {
       this.committeeRoles = config?.roles ?? [];
       this.committeeAddresses = composerCommitteeRecipients(this.committeeRoles);
-      this.applyAddressMode();
+      this.linkSavedRecipients();
     }));
   }
 
@@ -133,13 +133,13 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
     this.savedAddressMode = saved.recipientAddressMode;
     this.draftAddressMode = saved.recipientAddressMode;
     this.draftRecipients = saved.recipients.map(recipient => ({...recipient}));
-    this.applyAddressMode();
+    this.linkSavedRecipients();
   }
 
   private async loadMembers(): Promise<void> {
     try {
       this.members = await this.memberService.all();
-      this.applyAddressMode();
+      this.linkSavedRecipients();
     } catch (error) {
       this.notify.error({title: "Members not loaded", message: extractErrorMessage(error), continue: true});
     }
@@ -152,6 +152,11 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
   protected addressModeChanged(mode: RecipientAddressMode): void {
     this.notify.hide();
     this.draftAddressMode = mode;
+    this.applyAddressMode();
+  }
+
+  private linkSavedRecipients(): void {
+    this.draftRecipients = composerRecipientsLinkedToMembers(this.draftRecipients, this.members, this.committeeRoles);
     this.applyAddressMode();
   }
 
@@ -185,7 +190,11 @@ export class AdminAlertEmailsComponent implements OnInit, OnDestroy {
     this.busy = true;
     this.notify.hide();
     try {
-      this.showSaved(await this.service.setRecipients(this.draftRecipients.map(recipient => ({email: recipient.email, name: recipient.name || ""})), this.draftAddressMode, this.audience));
+      this.showSaved(await this.service.setRecipients(this.draftRecipients.map(recipient => ({
+        email: recipient.email,
+        name: recipient.name || "",
+        ...(composerRecipientKeepsOwnAddress(recipient) ? {exactAddress: true} : {})
+      })), this.draftAddressMode, this.audience));
       this.notify.success({title: "Alert emails saved", message: "Alerts go to these recipients from now on."});
     } catch (error) {
       this.notify.error({title: "Alert emails not saved", message: extractErrorMessage(error), continue: true});
