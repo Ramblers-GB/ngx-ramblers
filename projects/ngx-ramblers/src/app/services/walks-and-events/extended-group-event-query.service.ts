@@ -135,12 +135,12 @@ export class ExtendedGroupEventQueryService {
           $expr: {
             $regexMatch: {
               input: {$arrayElemAt: [{$split: [`$${GroupEventField.URL}`, "/"]}, -1]},
-              regex: slug,
+              regex: `^${slug}$`,
               options: "i"
             }
           }
         },
-        {[GroupEventField.URL]: {$regex: slug, $options: "i"}},
+        {[GroupEventField.URL]: {$regex: `(?:^|/)${slug}/?$`, $options: "i"}},
         {
           $expr: {
             $eq: [
