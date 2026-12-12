@@ -243,8 +243,9 @@ describe("composer branding mode", () => {
       ccRecipients: [{email: "alex.reed@example.com"}],
       bccRecipients: [{email: "sam.taylor@example.com"}]
     });
-    instance.session.syncStateToUrl = vi.fn().mockResolvedValue(true);
+    instance.session.syncStateToUrl = vi.fn(() => new Promise(() => {}));
     await instance.startBatchTransactionalSend();
+    expect(instance.pollBatchStatus).toHaveBeenCalledWith(instance.batchSendJobId);
     expect(startBatch).toHaveBeenCalledWith(expect.objectContaining({
       sharedToRecipients: true,
       useCommitteeRoleAddresses: true,

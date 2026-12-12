@@ -5108,8 +5108,9 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       startedAt: 0,
       entries: []
     };
-    await this.syncQueryValues({[StoredValue.BATCH_SEND_JOB_ID]: start.jobId});
     this.pollBatchStatus(start.jobId);
+    void this.syncQueryValues({[StoredValue.BATCH_SEND_JOB_ID]: start.jobId})
+      .catch(error => this.logger.error("could not add the send to the page address:", error));
   }
 
   private clearBatchProgress(): void {
