@@ -330,6 +330,7 @@ export interface CommitteeMember {
   inboxVisibleToRoleTypes?: string[];
   ramblersRoleNames?: string[];
   customDescription?: boolean;
+  combinedRoleTypes?: string[];
 }
 
 export enum CommitteeRoleChangeKind {
@@ -592,6 +593,16 @@ export function reusableNotificationRecipients(role: CommitteeMember): InboxRole
   return roleNotificationRecipients(role)
     .filter(recipient => recipient.notify)
     .filter(recipient => !(role.memberId && recipient.memberId === role.memberId));
+}
+
+export function committeeRoleForType(roles: CommitteeMember[], roleType: string | null | undefined): CommitteeMember | null {
+  if (!roleType) {
+    return null;
+  } else {
+    return (roles ?? []).find(role => role.type === roleType)
+      ?? (roles ?? []).find(role => role.combinedRoleTypes?.includes(roleType))
+      ?? null;
+  }
 }
 
 export function committeeRolesByType(roles: CommitteeMember[]): Map<string, CommitteeMember> {

@@ -308,3 +308,11 @@ export function pluralise(count: number, singular: string, plural?: string): str
 export function pluraliseWithCount(count: number, singular: string, plural?: string): string {
   return `${count} ${pluralise(count, singular, plural)}`;
 }
+
+export function joinedWithAmpersand(parts: string[]): string {
+  if (parts.length <= 1) {
+    return parts[0] ?? "";
+  } else {
+    return `${parts.slice(0, -1).join(", ")} & ${parts[parts.length - 1]}`;
+  }
+}

@@ -1,5 +1,6 @@
 import { isEqual, keys, toPairs, uniq } from "es-toolkit/compat";
 import { CommitteeConfig, CommitteeMember, HiddenCommitteeMailbox, HiddenMailboxReason } from "../models/committee.model";
+import { InboxRoleTypeRenameRequest } from "../models/inbox.model";
 
 export function roleHasInboxMailbox(role: CommitteeMember | null | undefined): boolean {
   return !!role && !role.vacant && Boolean(role.email?.trim());
@@ -66,12 +67,29 @@ export function rolesWithReplacedRole(roles: CommitteeMember[], previousType: st
   return rolesFollowingRename((roles ?? []).map(role => role.type === previousType ? updatedRole : role), previousType, updatedRole.type);
 }
 
+function withoutUnchangedTypes(renames: Record<string, string>): Record<string, string> {
+  const entries = toPairs(renames);
+  return Object.fromEntries(entries.filter(([from, to]) => from !== to || entries.some(([otherFrom, otherTo]) => otherFrom !== from && otherTo === to)));
+}
+
 export function roleTypeRenamesWith(renames: Record<string, string>, fromRoleType: string, toRoleType: string): Record<string, string> {
   if (!fromRoleType || fromRoleType === toRoleType) {
     return renames;
   } else {
-    const original = keys(renames).find(key => renames[key] === fromRoleType) ?? fromRoleType;
-    const others = Object.fromEntries(toPairs(renames).filter(([key]) => key !== original));
-    return original === toRoleType ? others : {...others, [original]: toRoleType};
+    const originals = keys(renames).filter(key => renames[key] === fromRoleType);
+    const untracked = keys(renames).includes(fromRoleType) ? [] : [fromRoleType];
+    const moved = (originals.length > 0 ? originals : untracked).map(original => [original, toRoleType]);
+    return withoutUnchangedTypes({...renames, ...Object.fromEntries(moved)});
   }
+}
+
+export function roleTypeRenamesCombining(renames: Record<string, string>, fromRoleTypes: string[], toRoleType: string): Record<string, string> {
+  const keptTracked = keys(renames).some(key => renames[key] === toRoleType) ? renames : {...renames, [toRoleType]: toRoleType};
+  return fromRoleTypes.reduce((result, fromRoleType) => roleTypeRenamesWith(result, fromRoleType, toRoleType), keptTracked);
+}
+
+export function roleTypeMoves(renames: Record<string, string>, roles: CommitteeMember[]): InboxRoleTypeRenameRequest[] {
+  return toPairs(renames)
+    .filter(([fromRoleType, toRoleType]) => fromRoleType !== toRoleType && (roles ?? []).some(role => role.type === toRoleType))
+    .map(([fromRoleType, toRoleType]) => ({fromRoleType, toRoleType}));
 }

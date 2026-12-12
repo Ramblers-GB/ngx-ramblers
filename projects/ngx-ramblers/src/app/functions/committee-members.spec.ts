@@ -29,6 +29,8 @@ import {
   remapAddressEmailsToCommitteeRoles,
   uniqueCommitteeMembersByType,
   assignedMemberId,
+  committeeMembersCriteria,
+  roleHolderNotMarkedCommittee,
   rolesWithOneContactUs
 } from "./committee-members";
 
@@ -415,5 +417,25 @@ describe("rolesWithOneContactUs", () => {
     const roles = rolesWithOneContactUs([{...membership, builtInRoleMappings: [BuiltInRole.CONTACT_US]}, {...membership, type: "chair", builtInRoleMappings: [BuiltInRole.CONTACT_US]}]);
     expect(roles.map(role => [role.type, role.roleType, role.fullName])).toEqual([["contact-us", RoleType.SYSTEM_ROLE, "Contact Us"], ["chair", RoleType.COMMITTEE_MEMBER, "Pat Smith"]]);
     expect(roles.filter(role => role.builtInRoleMappings?.includes(BuiltInRole.CONTACT_US)).length).toEqual(1);
+  });
+});
+
+describe("committeeMembersCriteria", () => {
+  it("includes anyone who holds a role, whether or not they are marked as a Committee Member", () => {
+    const holder = "64ee7a505d69af00140a8d01";
+    expect(committeeMembersCriteria([member("chair", "Alex Reed", holder), member("walks", "Alex Reed", holder), member("social", "None", "(none)")]))
+      .toEqual({$or: [{committee: {$eq: true}}, {_id: {$in: [holder]}}]});
+    expect(committeeMembersCriteria([])).toEqual({committee: {$eq: true}});
+  });
+});
+
+describe("roleHolderNotMarkedCommittee", () => {
+  it("points out a committee role holder without the Committee Member flag, but not system roles, vacant roles or unknown holders", () => {
+    const chair = member("chair", "Alex Reed", "64ee7a505d69af00140a8d01");
+    expect(roleHolderNotMarkedCommittee(chair, {committee: undefined})).toBe(true);
+    expect(roleHolderNotMarkedCommittee(chair, {committee: true})).toBe(false);
+    expect(roleHolderNotMarkedCommittee(chair, null)).toBe(false);
+    expect(roleHolderNotMarkedCommittee({...chair, vacant: true}, {committee: false})).toBe(false);
+    expect(roleHolderNotMarkedCommittee({...chair, roleType: RoleType.SYSTEM_ROLE}, {committee: false})).toBe(false);
   });
 });

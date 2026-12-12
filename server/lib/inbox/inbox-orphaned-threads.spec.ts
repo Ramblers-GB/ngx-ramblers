@@ -114,10 +114,17 @@ describe("moving conversations to a renamed role", () => {
     ], ["chair", "secretary"])).toBeNull();
   });
 
-  it("refuses two roles renamed to the same type", () => {
+  it("accepts two roles combined into one that still exists", () => {
     expect(roleTypeRenamesProblem([
       {fromRoleType: "chair", toRoleType: "secretary"},
       {fromRoleType: "vice-chair", toRoleType: "secretary"}
-    ], ["secretary"])).toContain("only be renamed once");
+    ], ["secretary"])).toBeNull();
+  });
+
+  it("refuses one role sent to two types", () => {
+    expect(roleTypeRenamesProblem([
+      {fromRoleType: "chair", toRoleType: "secretary"},
+      {fromRoleType: "chair", toRoleType: "treasurer"}
+    ], ["secretary", "treasurer"])).toContain("only be renamed once");
   });
 });

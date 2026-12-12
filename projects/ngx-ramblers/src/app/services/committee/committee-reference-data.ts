@@ -1,6 +1,6 @@
 import { committeeFileVisible, committeeFileAccessLevel } from "../../functions/committee-file-access";
 import { AccessLevel } from "../../models/member-resource.model";
-import { BuiltInRole, CommitteeConfig, CommitteeMember, ExpensesConfig, RoleType, roleRecipientMemberIds, roleHasBuiltInRole } from "../../models/committee.model";
+import { BuiltInRole, CommitteeConfig, CommitteeMember, committeeRoleForType, ExpensesConfig, RoleType, roleRecipientMemberIds, roleHasBuiltInRole } from "../../models/committee.model";
 import { committeeRoleForMemberId } from "../../functions/committee-members";
 import { MemberLoginService } from "../member/member-login.service";
 import { FileType } from "./committee-file-type.model";
@@ -63,7 +63,7 @@ export class CommitteeReferenceData {
   }
 
   committeeMemberForRole(role: string): CommitteeMember {
-    const exact = this.committeeMembers().find(member => member.type === role);
+    const exact = committeeRoleForType(this.committeeMembers(), role);
     if (exact) {
       return exact;
     }
@@ -101,7 +101,8 @@ export class CommitteeReferenceData {
   }
 
   private roleMatch(member: CommitteeMember, role: string) {
-    return !!role?.trim() && kebabCase(member?.type)?.toLowerCase().includes(kebabCase(role));
+    const combinedRoleTypes = (member?.combinedRoleTypes ?? []).filter(roleType => committeeRoleForType(this.committeeMembers(), roleType) === member);
+    return !!role?.trim() && [member?.type, ...combinedRoleTypes].some(roleType => kebabCase(roleType)?.toLowerCase().includes(kebabCase(role)));
   }
 
   contactUsField(role: BuiltInRole | string, field: string): string {

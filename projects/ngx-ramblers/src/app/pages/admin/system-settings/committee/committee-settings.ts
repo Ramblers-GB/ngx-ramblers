@@ -1,4 +1,5 @@
 import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { MemberService } from "../../../../services/member/member.service";
 import { MemberResourcesReferenceDataService } from "../../../../services/member/member-resources-reference-data.service";
 import { AccessLevel } from "../../../../models/member-resource.model";
 import { committeeFileAccessLevel, committeeFileTypeComplete, mapCommitteeFileTypeAccessLevels } from "../../../../functions/committee-file-access";
@@ -12,6 +13,7 @@ import {
   faEdit,
   faExternalLinkAlt,
   faIdBadge,
+  faObjectGroup,
   faSave,
   faSearch,
   faSort,
@@ -45,7 +47,8 @@ import {
   uniqueCommitteeRoleType,
   uniqueCommitteeRoleTypes,
   roleTypeLabel, roleHasBuiltInRole, HiddenCommitteeMailbox, HiddenMailboxReason } from "../../../../models/committee.model";
-import { committeeConfigWithIncoming, mailboxesHiddenBy, roleTypeRenamesWith, rolesFollowingRename } from "../../../../functions/committee-config-changes";
+import { committeeConfigWithIncoming, mailboxesHiddenBy, roleTypeMoves, roleTypeRenamesCombining, roleTypeRenamesWith, rolesFollowingRename } from "../../../../functions/committee-config-changes";
+import { combiningSharesMail, roleMemberLooksWrong, rolesCombinableWith, roleSharesMemberByName, rolesWithCombined } from "../../../../functions/committee-role-combine";
 import { RANGE_UNIT_OPTIONS } from "../../../../models/search.model";
 import { Member } from "../../../../models/member.model";
 import {
@@ -73,7 +76,7 @@ import { EnvironmentSettingsSubTab, SystemConfig } from "../../../../models/syst
 import { EnvironmentSetupTab } from "../../../../models/environment-setup.model";
 import { StoredValue } from "../../../../models/ui-actions.model";
 import { sortBy } from "../../../../functions/arrays";
-import { assignedMemberId } from "../../../../functions/committee-members";
+import { assignedMemberId, roleHolderNotMarkedCommittee } from "../../../../functions/committee-members";
 import { extractErrorMessage, toDotCase, toKebabCase } from "../../../../functions/strings";
 import { CommitteeSenderPlan, sendingDomainAuthenticated, unregisteredCommitteeSenders } from "../../../../functions/committee-senders";
 import { SortDirection } from "../../../../models/sort.model";
@@ -99,7 +102,7 @@ import { filter, Subscription } from "rxjs";
 import { ConfigKey } from "../../../../models/config.model";
 import { MessageType } from "../../../../models/websocket.model";
 import { WebSocketClientService } from "../../../../services/websockets/websocket-client.service";
-import { cloneDeep, isBoolean, isEqual, isString, toPairs, values } from "es-toolkit/compat";
+import { cloneDeep, isBoolean, isEqual, isString, values } from "es-toolkit/compat";
 import { PageComponent } from "../../../../page/page.component";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { ContentTextEditor } from "../../../../modules/common/tiptap-editor/content-text-editor";
@@ -396,8 +399,9 @@ const QUERY_SPECS: QueryParamSpecs = {
                   }
                   <app-committee-unassigned-roles/>
                   <app-committee-ramblers-roles [roles]="committeeConfig.roles" [baseDomain]="baseDomain" [rejections]="committeeConfig.rejectedRamblersRoles ?? []"
-                                                (rolesChange)="ramblersRolesApplied($event)" (changesChange)="ramblersChanges = $event"
-                                                (rejectionsChange)="committeeConfig.rejectedRamblersRoles = $event"/>
+                                                (membersChange)="members = $event" (rolesChange)="ramblersRolesApplied($event)" (changesChange)="ramblersChanges = $event"
+                                                (rejectionsChange)="committeeConfig.rejectedRamblersRoles = $event"
+                                                [(suggestionsHidden)]="ramblersSuggestionsHidden"/>
                   @if (mailMessagingService.brevoAccountConfigured() && missingCommitteeSenderPlans.length > 0 && !committeeSendersAlertDismissed && !editingRoleDraft) {
                     <div class="alert alert-warning d-flex align-items-start mt-2 mb-3">
                       <fa-icon [icon]="ALERT_ERROR.icon" class="me-2 mt-1"></fa-icon>
@@ -500,12 +504,22 @@ const QUERY_SPECS: QueryParamSpecs = {
                         </thead>
                         <tbody>
                           @for (role of filteredRoles; track $index) {
-                            <tr [class.row-selected]="editingRoleOriginal === role || pendingDeleteRole === role"
-                                [class.has-role-chips]="ramblersChangesFor(role).length > 0"
+                            <tr [class.row-selected]="editingRoleOriginal === role || pendingDeleteRole === role || pendingCombineRole === role"
+                                [class.has-role-chips]="ramblersChangesFor(role).length > 0 || holderNotMarkedCommittee(role)"
                                 class="pointer" (click)="toggleEditRole(role)">
                               <td>
                                 {{ role.fullName || '\u2014' }}
-                                @if (isDuplicateMemberIdRole(role)) {
+                                @if (memberLooksWrong(role)) {
+                                  <span class="badge bg-warning ms-2"
+                                        [tooltip]="wrongMemberTooltip(role)"><fa-icon [icon]="ALERT_ERROR.icon" class="me-1"/>Wrong member?</span>
+                                } @else if (combinableRoles(role).length > 0) {
+                                  <button type="button" class="badge bg-warning border-0 ms-2"
+                                          (click)="startCombine(role); $event.stopPropagation()"
+                                          [disabled]="!!editingRoleDraft || !!pendingDeleteRole"
+                                          [tooltip]="duplicateMemberIdTooltip(role)">
+                                    <fa-icon [icon]="faObjectGroup" class="me-1"/>Same member: combine
+                                  </button>
+                                } @else if (isDuplicateMemberIdRole(role)) {
                                   <span class="badge bg-warning ms-2"
                                         [tooltip]="duplicateMemberIdTooltip(role)">Same member</span>
                                 }
@@ -569,12 +583,30 @@ const QUERY_SPECS: QueryParamSpecs = {
                                 } @else {
                                   <button type="button" class="role-delete-button"
                                           (click)="confirmDeleteRole(role); $event.stopPropagation()"
-                                          [disabled]="!!editingRoleDraft || !!pendingDeleteRole" tooltip="Delete role">
+                                          [disabled]="!!editingRoleDraft || !!pendingDeleteRole || !!pendingCombineRole" tooltip="Delete role">
                                     <fa-icon [icon]="faTrash"></fa-icon>
                                   </button>
                                 }
                               </td>
                             </tr>
+                            @if (holderNotMarkedCommittee(role)) {
+                              <tr class="no-hover role-chips-row" [class.has-role-chips]="ramblersChangesFor(role).length > 0">
+                                <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6">
+                                  <div class="role-chips">
+                                    <span class="role-chips-label"><fa-icon [icon]="ALERT_ERROR.icon"/>Has a role here, but isn't marked as a Committee Member in Member Admin, so can't see committee documents:</span>
+                                    <span class="role-chip">
+                                      <span>Mark as Committee Member</span>
+                                      <button type="button" class="role-chip-action" (click)="markHolderAsCommittee(role)"
+                                              [disabled]="markingCommitteeMemberId === role.memberId"
+                                              tooltip="Mark as Committee Member. This is saved straight away." placement="bottom" container="body"
+                                              [attr.aria-label]="'Mark ' + role.fullName + ' as a Committee Member'">
+                                        <fa-icon [icon]="markingCommitteeMemberId === role.memberId ? faSpinner : faCheck" [animation]="markingCommitteeMemberId === role.memberId ? 'spin' : undefined"/>
+                                      </button>
+                                    </span>
+                                  </div>
+                                </td>
+                              </tr>
+                            }
                             @if (ramblersChangesFor(role).length > 0) {
                               <tr class="no-hover role-chips-row">
                                 <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6">
@@ -595,6 +627,39 @@ const QUERY_SPECS: QueryParamSpecs = {
                                         </button>
                                       </span>
                                     }
+                                  </div>
+                                </td>
+                              </tr>
+                            }
+                            @if (pendingCombineRole === role) {
+                              <tr class="no-hover">
+                                <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6" class="p-2">
+                                  <div class="alert alert-warning d-flex align-items-start mb-0">
+                                    <fa-icon [icon]="ALERT_ERROR.icon" class="me-2 mt-1"></fa-icon>
+                                    <div class="flex-grow-1">
+                                      <strong>Combine {{ role.fullName }}'s roles</strong>
+                                      <div class="mt-1">{{ role.description }} is kept, and mail is sent from {{ role.email || "the first address below" }}. Choose which roles to add to it:</div>
+                                      @for (other of combinableRoles(role); track other.type) {
+                                        <div class="form-check mt-1">
+                                          <input type="checkbox" class="form-check-input" [id]="'combine-' + other.type"
+                                                 [checked]="rolesToCombine.includes(other)" (change)="toggleRoleToCombine(other)">
+                                          <label class="form-check-label" [for]="'combine-' + other.type">{{ other.description }} ({{ roleMailboxAddresses(other).join(", ") }})</label>
+                                        </div>
+                                      }
+                                      <div class="mt-2">All their addresses and inbox conversations move to the one role. Nothing changes until you Save, but conversations can't be separated again afterwards.</div>
+                                      @if (combiningSharesMail([role].concat(rolesToCombine))) {
+                                        <div class="mt-2">Other people receive mail for some of these roles. They will receive it for the combined role.</div>
+                                      }
+                                      <div class="d-flex gap-2 mt-2">
+                                        <button type="button" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2"
+                                                [disabled]="rolesToCombine.length === 0" (click)="combineRoles()">
+                                          <fa-icon [icon]="faObjectGroup"/>Combine
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-quiet d-inline-flex align-items-center gap-2" (click)="cancelCombine()">
+                                          <fa-icon [icon]="faTimes"/>Cancel
+                                        </button>
+                                      </div>
+                                    </div>
                                   </div>
                                 </td>
                               </tr>
@@ -1131,6 +1196,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
     return inboxRouterWorkerName(this.cloudflareZoneName || this.baseDomain);
   }
   private committeeQueryService = inject(CommitteeQueryService);
+  private memberService = inject(MemberService);
   private environmentSetupService = inject(EnvironmentSetupService);
   private inboxService = inject(InboxService);
   mailMessagingService = inject(MailMessagingService);
@@ -1159,8 +1225,13 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   protected readonly faAdd = faAdd;
   protected readonly faCheck = faCheck;
   protected readonly faIdBadge = faIdBadge;
+  protected readonly faObjectGroup = faObjectGroup;
+  protected readonly combiningSharesMail = combiningSharesMail;
   protected readonly RoleType = RoleType;
   ramblersChanges: CommitteeRoleChange[] = [];
+  ramblersSuggestionsHidden = false;
+  members: Member[] = [];
+  markingCommitteeMemberId: string | null = null;
   protected readonly faEdit = faEdit;
   protected readonly faSave = faSave;
   protected readonly faSpinner = faSpinner;
@@ -1175,6 +1246,8 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   editingRoleOriginal: CommitteeMember | null = null;
   editingRoleDraft: CommitteeMember | null = null;
   pendingDeleteRole: CommitteeMember | null = null;
+  pendingCombineRole: CommitteeMember | null = null;
+  rolesToCombine: CommitteeMember[] = [];
   searchTerm = "";
   sortField: keyof CommitteeMember | "emailForward" | null = "fullName";
   sortDirection: SortDirection = SortDirection.ASC;
@@ -1311,6 +1384,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
         this.committeeConfig = this.discardUnsavedChanges ? incoming : committeeConfigWithIncoming(this.committeeConfig, this.savedCommitteeConfig, incoming);
         this.savedCommitteeConfig = cloneDeep(incoming);
         this.discardUnsavedChanges = false;
+        this.cancelCombine();
         if (!this.committeeConfig?.expenses) {
           this.committeeConfig.expenses = {costPerMile: DEFAULT_COST_PER_MILE};
         }
@@ -1430,7 +1504,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
 
   get committeeMembersWithoutRole(): Member[] {
     const linkedMemberIds = new Set((this.committeeConfig?.roles ?? []).map(role => role.memberId).filter(Boolean));
-    return (this.committeeQueryService.committeeMembers ?? []).filter(member => !linkedMemberIds.has(member.id));
+    return (this.committeeQueryService.committeeMembers ?? []).filter(member => member.committee && !linkedMemberIds.has(member.id));
   }
 
   memberFullName(member: Member): string {
@@ -1464,13 +1538,17 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
     this.committeeConfig.roles = roles.map(role => ({...role, nameAndDescription: this.committeeConfigService.nameAndDescriptionFrom(role)}));
   }
 
+  private visibleRamblersChanges(): CommitteeRoleChange[] {
+    return this.ramblersSuggestionsHidden ? [] : this.ramblersChanges;
+  }
+
   ramblersChangesFor(role: CommitteeMember): CommitteeRoleChange[] {
-    return this.ramblersChanges.filter(change => change.kind !== CommitteeRoleChangeKind.CREATE && change.roleType === role.type);
+    return this.visibleRamblersChanges().filter(change => change.kind !== CommitteeRoleChangeKind.CREATE && change.roleType === role.type);
   }
 
   ramblersRolesToAdd(): CommitteeRoleChange[] {
     const term = this.searchTerm?.toLowerCase();
-    return this.ramblersChanges
+    return this.visibleRamblersChanges()
       .filter(change => change.kind === CommitteeRoleChangeKind.CREATE)
       .filter(change => !term || change.description.toLowerCase().includes(term) || (change.memberName ?? "").toLowerCase().includes(term));
   }
@@ -1510,14 +1588,50 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   }
 
   isDuplicateMemberIdRole(role: CommitteeMember): boolean {
-    const memberId = assignedMemberId(role.memberId);
-    if (!memberId || this.isContactUsSystemRole(role)) {
-      return false;
-    } else {
-      return (this.committeeConfig?.roles ?? [])
-        .filter(candidate => !this.isContactUsSystemRole(candidate) && assignedMemberId(candidate.memberId) === memberId)
-        .length > 1;
+    return !this.isContactUsSystemRole(role) && roleSharesMemberByName(role, this.rolesExceptContactUs());
+  }
+
+  private rolesExceptContactUs(): CommitteeMember[] {
+    return (this.committeeConfig?.roles ?? []).filter(role => !this.isContactUsSystemRole(role));
+  }
+
+  private linkedMember(role: CommitteeMember): Member | null {
+    return this.members.find(member => member.id === role.memberId) ?? null;
+  }
+
+  holderNotMarkedCommittee(role: CommitteeMember): boolean {
+    return roleHolderNotMarkedCommittee(role, this.linkedMember(role)) && !this.memberLooksWrong(role);
+  }
+
+  async markHolderAsCommittee(role: CommitteeMember): Promise<void> {
+    this.markingCommitteeMemberId = role.memberId;
+    try {
+      const latest = await this.memberService.getById(role.memberId);
+      const updated = await this.memberService.update({...latest, committee: true});
+      this.members = this.members.map(member => member.id === updated.id ? updated : member);
+      await this.committeeQueryService.queryCommitteeMembers();
+      this.notify.success({title: "Committee Member", message: `${this.memberFullName(updated)} is now marked as a Committee Member`});
+    } catch (error) {
+      this.notify.error(error);
+    } finally {
+      this.markingCommitteeMemberId = null;
     }
+  }
+
+  private linkedMemberName(role: CommitteeMember): string | null {
+    const linked = this.linkedMember(role);
+    return linked ? this.memberFullName(linked) : null;
+  }
+
+  memberLooksWrong(role: CommitteeMember): boolean {
+    return !this.isContactUsSystemRole(role) && roleMemberLooksWrong(role, this.rolesExceptContactUs(), this.linkedMemberName(role));
+  }
+
+  wrongMemberTooltip(role: CommitteeMember): string {
+    const linkedName = this.linkedMemberName(role);
+    return linkedName
+      ? `Linked to ${linkedName}, not ${role.fullName}. Edit the role to choose the right member.`
+      : `Linked to the same member as a role held by someone else. Edit the role to check the member is ${role.fullName}.`;
   }
 
   isDuplicateRoleType(role: CommitteeMember): boolean {
@@ -2294,6 +2408,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   }
 
   toggleEditRole(role: CommitteeMember) {
+    this.cancelCombine();
     if (this.editingRoleOriginal === role) {
       this.cancelRoleEdit();
       return;
@@ -2407,6 +2522,35 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
     return role?.roleType === RoleType.SYSTEM_ROLE && roleHasBuiltInRole(role, BuiltInRole.CONTACT_US);
   }
 
+  combinableRoles(role: CommitteeMember): CommitteeMember[] {
+    return rolesCombinableWith(role, this.committeeConfig?.roles ?? []);
+  }
+
+  startCombine(role: CommitteeMember): void {
+    this.pendingCombineRole = role;
+    this.rolesToCombine = this.combinableRoles(role);
+  }
+
+  toggleRoleToCombine(role: CommitteeMember): void {
+    this.rolesToCombine = this.combinableRoles(this.pendingCombineRole)
+      .filter(candidate => candidate === role ? !this.rolesToCombine.includes(candidate) : this.rolesToCombine.includes(candidate));
+  }
+
+  cancelCombine(): void {
+    this.pendingCombineRole = null;
+    this.rolesToCombine = [];
+  }
+
+  combineRoles(): void {
+    const kept = this.pendingCombineRole;
+    const others = this.rolesToCombine;
+    if (kept && others.length > 0) {
+      this.roleTypeRenames = roleTypeRenamesCombining(this.roleTypeRenames, others.map(role => role.type), kept.type);
+      this.ramblersRolesApplied(rolesWithCombined(this.committeeConfig.roles, kept, others, this.baseDomain || null));
+    }
+    this.cancelCombine();
+  }
+
   confirmDeleteRole(role: CommitteeMember) {
     if (this.isContactUsSystemRole(role)) {
       return;
@@ -2497,7 +2641,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   }
 
   private async moveRenamedRoleConversations(): Promise<void> {
-    const renames = toPairs(this.roleTypeRenames).map(([fromRoleType, toRoleType]) => ({fromRoleType, toRoleType}));
+    const renames = roleTypeMoves(this.roleTypeRenames, this.committeeConfig.roles);
     this.roleTypeRenames = {};
     if (renames.length > 0) {
       try {
@@ -2581,6 +2725,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
     this.pendingDeleteRole = null;
     this.pendingHiddenMailboxes = [];
     this.roleTypeRenames = {};
+    this.ramblersSuggestionsHidden = true;
     this.discardUnsavedChanges = true;
     this.committeeConfigService.refreshConfig();
   }

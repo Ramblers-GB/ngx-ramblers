@@ -13,6 +13,7 @@ import {
   CommitteeMember,
   BuiltInRole,
   ForwardEmailTarget,
+  committeeRoleForType,
   committeeRoleMatchingEmail,
   roleEmailAddresses,
   roleNotificationRecipients, roleHasBuiltInRole } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
@@ -47,10 +48,6 @@ debugLog.enabled = true;
 
 function findRoleByEmail(roles: CommitteeMember[], email: string): CommitteeMember | null {
   return committeeRoleMatchingEmail(roles, email);
-}
-
-function findRoleByType(roles: CommitteeMember[], roleType: string): CommitteeMember | null {
-  return roleType ? (roles.find(role => role.type === roleType) || null) : null;
 }
 
 async function linkedMemberEmailFor(memberId: string): Promise<string | null> {
@@ -168,7 +165,7 @@ function roleForContactRequest(
   roles: CommitteeMember[]
 ): CommitteeMember | null {
   const fromField = emailRequest.contactUsRecipientRole;
-  const byType = findRoleByType(roles, fromField);
+  const byType = committeeRoleForType(roles, fromField);
   const fromOriginal = originalTo
     .map(address => findRoleByEmail(roles, address.email))
     .find(Boolean);

@@ -1,4 +1,4 @@
-import { kebabCase } from "es-toolkit/compat";
+import { kebabCase, uniq } from "es-toolkit/compat";
 import {
   BuiltInRole,
   CommitteeAssignedEmail,
@@ -12,6 +12,7 @@ import {
   roleRecipientMemberIds,
   RoleType
 } from "../models/committee.model";
+import { Member } from "../models/member.model";
 import { KEY_NULL_VALUE_NONE } from "./enums";
 import { StoredValue } from "../models/ui-actions.model";
 import { isNullText, normaliseEmail } from "./strings";
@@ -25,6 +26,19 @@ export function assignedMemberId(memberId: string | null | undefined): string | 
   } else {
     return value;
   }
+}
+
+export function roleHolderMemberIds(roles: CommitteeMember[]): string[] {
+  return uniq((roles ?? []).map(role => assignedMemberId(role.memberId)).filter((memberId): memberId is string => !!memberId));
+}
+
+export function roleHolderNotMarkedCommittee(role: CommitteeMember, holder: Pick<Member, "committee"> | null | undefined): boolean {
+  return !!holder && !role.vacant && role.roleType === RoleType.COMMITTEE_MEMBER && !holder.committee;
+}
+
+export function committeeMembersCriteria(roles: CommitteeMember[]): object {
+  const memberIds = roleHolderMemberIds(roles);
+  return memberIds.length > 0 ? {$or: [{committee: {$eq: true}}, {_id: {$in: memberIds}}]} : {committee: {$eq: true}};
 }
 
 export function contactUsSystemRoleIndex(roles: CommitteeMember[]): number {

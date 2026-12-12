@@ -15,7 +15,7 @@ import {
 import { Member } from "../models/member.model";
 import { DEFAULT_COMMITTEE_VOLUNTEER_ROLE_NAMES, VolunteerSettingsConfig } from "../models/system.model";
 import { memberFullName } from "./member-names";
-import { toDotCase } from "./strings";
+import { joinedWithAmpersand, toDotCase } from "./strings";
 import { volunteerRoleCounts, volunteerRoleList } from "./volunteer-roles";
 
 const AREA_ROLE = /^area\s/i;
@@ -62,11 +62,7 @@ export function orderedRamblersRoles(ramblersRoles: string[]): string[] {
 
 export function committeeRoleDescriptionFromRamblersRoles(ramblersRoles: string[]): string {
   const parts = (ramblersRoles ?? []).map(ramblersRole => committeeRoleDescriptionFor(ramblersRole)).filter(part => !!part);
-  if (parts.length <= 1) {
-    return parts[0] ?? "";
-  } else {
-    return `${parts.slice(0, -1).join(", ")} & ${parts[parts.length - 1]}`;
-  }
+  return joinedWithAmpersand(parts);
 }
 
 function editableRoles(roles: CommitteeMember[]): CommitteeMember[] {

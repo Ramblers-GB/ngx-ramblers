@@ -40,6 +40,7 @@ import { EventType, GroupEventField } from "../../models/walk.model";
 import { GroupEventService } from "../walks-and-events/group-event.service";
 import { SystemConfigService } from "../system/system-config.service";
 import { EventPopulation, Organisation } from "../../models/system.model";
+import { committeeMembersCriteria, roleHolderMemberIds } from "../../functions/committee-members";
 import { validEmail } from "../../functions/strings";
 import {groupEventIdsCriteria} from "../../functions/group-event-id-criteria";
 import {programmeLocation} from "../../functions/email-composer-programme";
@@ -69,13 +70,19 @@ export class CommitteeQueryService {
   public ascentValidationService = inject(AscentValidationService);
   private committeeReferenceData: CommitteeReferenceData;
   public committeeMembers: Member[] = [];
+  private committeeMembersRequestNumber = 0;
   private committeeConfig = inject(CommitteeConfigService);
   private systemConfigService = inject(SystemConfigService);
   private subscriptions: Subscription[] = [];
   private group: Organisation | null = null;
 
   constructor() {
-    this.committeeConfig.committeeReferenceDataEvents().subscribe(data => this.committeeReferenceData = data);
+    this.committeeConfig.committeeReferenceDataEvents().subscribe(data => {
+      this.committeeReferenceData = data;
+      if (roleHolderMemberIds(data?.committeeMembers()).some(memberId => !this.committeeMembers.some(member => member.id === memberId))) {
+        this.queryCommitteeMembers().catch(error => this.logger.error("committee members not available:", error));
+      }
+    });
     this.subscriptions.push(this.systemConfigService.events().subscribe(config => this.group = config?.group || null));
     this.queryCommitteeMembers();
   }
@@ -261,15 +268,19 @@ export class CommitteeQueryService {
   queryCommitteeMembers(): Promise<Member[]> {
     this.logger.info("queryCommitteeMembers:loggedInMember:", this.memberLoginService.memberLoggedIn());
     if (this.memberLoginService.memberLoggedIn()) {
+      const requestNumber = ++this.committeeMembersRequestNumber;
       return this.memberService.all({
-        criteria: {committee: {$eq: true}}, sort: {firstName: 1, lastName: 1}
+        criteria: committeeMembersCriteria(this.committeeReferenceData?.committeeMembers()), sort: {firstName: 1, lastName: 1}
       }).then(members => {
         this.logger.info("queried committeeMembers:", members);
-        this.committeeMembers = members;
+        if (requestNumber === this.committeeMembersRequestNumber) {
+          this.committeeMembers = members;
+        }
         return members;
       });
+    } else {
+      return Promise.resolve(this.committeeMembers);
     }
-    return Promise.resolve(this.committeeMembers);
   }
 
 }

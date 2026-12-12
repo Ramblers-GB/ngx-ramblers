@@ -52,7 +52,7 @@ import {
   faUndo
 } from "@fortawesome/free-solid-svg-icons";
 import { Subscription } from "rxjs";
-import { BuiltInRole, CommitteeMember, CONTACT_US_TYPE, roleHasBuiltInRole } from "../../../models/committee.model";
+import { BuiltInRole, CommitteeMember, committeeRoleForType, CONTACT_US_TYPE, roleHasBuiltInRole } from "../../../models/committee.model";
 import { CommitteeConfigService } from "../../../services/committee/commitee-config.service";
 import { MemberNamingService } from "../../../services/member/member-naming.service";
 import {
@@ -1849,7 +1849,8 @@ export class TiptapMarkdownEditor implements OnInit, OnDestroy {
       const linkText = this.selectedPlainText();
       if (parsed) {
         this.contactUpdatingExisting = true;
-        const roleType = parsed.role === "enquiries" ? CONTACT_US_TYPE : parsed.role;
+        const linkedRoleType = parsed.role === "enquiries" ? CONTACT_US_TYPE : parsed.role;
+        const roleType = committeeRoleForType(this.contactRoles, linkedRoleType)?.type ?? linkedRoleType;
         this.contactRoleType = roleType;
         this.previousContactRoleType = roleType;
         this.contactLabel = linkText || this.defaultLabelForRole(roleType);

@@ -1,6 +1,6 @@
 import { Component, EventEmitter, inject, Input, OnChanges, OnDestroy, OnInit, Output } from "@angular/core";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faCheckDouble, faIdBadge, faRotateLeft } from "@fortawesome/free-solid-svg-icons";
+import { faCheckDouble, faEye, faEyeSlash, faIdBadge, faRotateLeft } from "@fortawesome/free-solid-svg-icons";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subscription } from "rxjs";
 import { isEqual } from "es-toolkit/compat";
@@ -26,7 +26,11 @@ import { DateUtilsService } from "../../../../services/date-utils.service";
         <div class="flex-grow-1 min-w-0">
           @if (changes.length > 0) {
             <strong class="d-block">{{ stringUtils.pluraliseWithCount(changes.length, "suggestion") }} from the Ramblers roles</strong>
-            <span>{{ loadedDescription() }}. Accept or reject each one under its role, then Save.{{ afterLoadDescription() }}</span>
+            @if (suggestionsHidden) {
+              <span>Hidden, so the list below shows only your committee settings.</span>
+            } @else {
+              <span>{{ loadedDescription() }}. Accept or reject each one under its role, then Save.{{ afterLoadDescription() }}</span>
+            }
           } @else {
             <strong class="d-block">No suggestions left from the Ramblers roles</strong>
           }
@@ -34,12 +38,17 @@ import { DateUtilsService } from "../../../../services/date-utils.service";
             <span class="ms-1">{{ stringUtils.pluraliseWithCount(rejections.length, "suggestion") }} rejected.</span>
           }
         </div>
-        @if ((rejections?.length ?? 0) > 0) {
+        @if (changes.length > 0) {
+          <button type="button" class="btn btn-sm btn-quiet text-nowrap" (click)="suggestionsHiddenChange.emit(!suggestionsHidden)">
+            <fa-icon [icon]="suggestionsHidden ? faEye : faEyeSlash" class="me-1"/>{{ suggestionsHidden ? "Show suggestions" : "Hide suggestions" }}
+          </button>
+        }
+        @if ((rejections?.length ?? 0) > 0 && !(suggestionsHidden && changes.length > 0)) {
           <button type="button" class="btn btn-sm btn-quiet text-nowrap" (click)="restoreRejected()">
             <fa-icon [icon]="faRotateLeft" class="me-1"/>Restore rejected
           </button>
         }
-        @if (changes.length > 0) {
+        @if (changes.length > 0 && !suggestionsHidden) {
           <button type="button" class="btn btn-sm btn-primary text-nowrap" (click)="applyAll()">
             <fa-icon [icon]="faCheckDouble" class="me-1"/>Accept all
           </button>
@@ -52,10 +61,15 @@ export class CommitteeRamblersRolesComponent implements OnInit, OnChanges, OnDes
   @Input() roles: CommitteeMember[] = [];
   @Input() baseDomain: string | null = null;
   @Input() rejections: RejectedRamblersRole[] | null = [];
+  @Input() suggestionsHidden = false;
+  @Output() suggestionsHiddenChange = new EventEmitter<boolean>();
+  @Output() membersChange = new EventEmitter<Member[]>();
   @Output() rolesChange = new EventEmitter<CommitteeMember[]>();
   @Output() changesChange = new EventEmitter<CommitteeRoleChange[]>();
   @Output() rejectionsChange = new EventEmitter<RejectedRamblersRole[]>();
 
+  protected readonly faEye = faEye;
+  protected readonly faEyeSlash = faEyeSlash;
   protected readonly faIdBadge = faIdBadge;
   protected readonly faRotateLeft = faRotateLeft;
   protected readonly faCheckDouble = faCheckDouble;
@@ -79,6 +93,7 @@ export class CommitteeRamblersRolesComponent implements OnInit, OnChanges, OnDes
     try {
       const [members, salesforceConfig] = await Promise.all([this.memberService.all(), this.salesforceConfigService.refresh()]);
       this.members = members;
+      this.membersChange.emit(members);
       this.lastLoadedAt = salesforceConfig?.lastSyncedAt ?? null;
       this.refreshChanges();
     } catch (error) {

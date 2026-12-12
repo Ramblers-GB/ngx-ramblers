@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CommitteeConfig, CommitteeMember, EmailDerivation, HiddenMailboxReason, RoleType, roleWithoutMailboxAddress } from "../models/committee.model";
-import { committeeConfigWithIncoming, mailboxesHiddenBy, roleTypeRenamesWith, rolesWithReplacedRole } from "./committee-config-changes";
+import { committeeConfigWithIncoming, mailboxesHiddenBy, roleTypeMoves, roleTypeRenamesCombining, roleTypeRenamesWith, rolesWithReplacedRole } from "./committee-config-changes";
 
 function role(type: string, overrides: Partial<CommitteeMember> = {}): CommitteeMember {
   return {type, description: type, email: `${type}@example.org.uk`, fullName: null, memberId: null, nameAndDescription: null, roleType: RoleType.COMMITTEE_MEMBER, ...overrides};
@@ -88,6 +88,16 @@ describe("renaming a role's type", () => {
     expect(roleTypeRenamesWith(roleTypeRenamesWith({}, "footpaths", "paths"), "paths", "rights-of-way")).toEqual({footpaths: "rights-of-way"});
     expect(roleTypeRenamesWith({footpaths: "paths"}, "paths", "footpaths")).toEqual({});
     expect(roleTypeRenamesWith({}, "chairman", "chairman")).toEqual({});
+  });
+
+  it("moves combined roles and the kept role together when the kept role is then renamed", () => {
+    const combined = roleTypeRenamesCombining({}, ["walks", "webmaster"], "secretary");
+    expect(roleTypeMoves(combined, [role("secretary")])).toEqual([
+      {fromRoleType: "walks", toRoleType: "secretary"},
+      {fromRoleType: "webmaster", toRoleType: "secretary"}
+    ]);
+    expect(roleTypeRenamesWith(combined, "secretary", "admin")).toEqual({secretary: "admin", walks: "admin", webmaster: "admin"});
+    expect(roleTypeMoves(combined, [role("treasurer")])).toEqual([]);
   });
 
   it("does not warn about a mailbox whose role was renamed and keeps an address", () => {

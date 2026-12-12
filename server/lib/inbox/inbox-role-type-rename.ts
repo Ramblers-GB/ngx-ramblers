@@ -3,7 +3,10 @@ import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.
 import { CommitteeConfig } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import { InboxRoleTypeRenameRequest, InboxRoleTypeRenameResponse } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { notificationConfigWithReplacedRoles } from "../../../projects/ngx-ramblers/src/app/functions/notification-config-role-types";
+import { SystemConfig } from "../../../projects/ngx-ramblers/src/app/models/system.model";
 import * as config from "../mongo/controllers/config";
+import { config as configModel } from "../mongo/models/config";
+import { systemConfig } from "../config/system-config";
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { inboxFolder as inboxFolderModel } from "../mongo/models/inbox-folder";
 import { inboxImport as inboxImportModel } from "../mongo/models/inbox-import";
@@ -35,8 +38,8 @@ export function roleTypeRenamesProblem(renames: InboxRoleTypeRenameRequest[], co
   const toTypes = (renames ?? []).map(rename => rename?.toRoleType);
   if (fromTypes.length === 0) {
     return "No role type changes were sent";
-  } else if (uniq(fromTypes).length !== fromTypes.length || uniq(toTypes).length !== toTypes.length) {
-    return "Each role type can only be renamed once, and to a different type";
+  } else if (uniq(fromTypes).length !== fromTypes.length) {
+    return "Each role type can only be renamed once";
   } else {
     return (renames ?? []).map(rename => renameProblem(rename, configuredRoleTypes, toTypes)).find(problem => !!problem) ?? null;
   }
@@ -59,6 +62,14 @@ async function sequentially<T, R>(items: T[], action: (item: T, index: number) =
   return items.reduce(async (done, item, index) => [...await done, await action(item, index)], Promise.resolve([] as R[]));
 }
 
+export function specialVisibilityUpdate(inbox: SystemConfig["inbox"] | undefined, replacements: Map<string, string>): Record<string, string[]> | null {
+  const changes = (["junk", "other"] as const)
+    .map(folder => ({folder, current: inbox?.specialVisibility?.[folder]?.inboxVisibleToRoleTypes ?? []}))
+    .filter(item => item.current.some(roleType => replacements.has(roleType)))
+    .map(item => [`value.inbox.specialVisibility.${item.folder}.inboxVisibleToRoleTypes`, uniq(item.current.map(roleType => replacements.get(roleType) ?? roleType))] as const);
+  return changes.length > 0 ? Object.fromEntries(changes) : null;
+}
+
 export async function moveRoleTypeReferences(renames: InboxRoleTypeRenameRequest[]): Promise<InboxRoleTypeRenameResponse[]> {
   const committeeConfigDocument = await config.queryKey(ConfigKey.COMMITTEE);
   const committeeConfig: CommitteeConfig = committeeConfigDocument?.value;
@@ -74,6 +85,10 @@ export async function moveRoleTypeReferences(renames: InboxRoleTypeRenameRequest
       .map(notification => ({id: notification._id, update: notificationConfigWithReplacedRoles(notification, replacements)}))
       .filter(item => !!item.update);
     await Promise.all(updates.map(item => notificationConfigModel.updateOne({_id: item.id}, {$set: item.update})));
+    const visibility = specialVisibilityUpdate((await systemConfig())?.inbox, replacements);
+    if (visibility) {
+      await configModel.updateOne({key: ConfigKey.SYSTEM}, {$set: visibility});
+    }
     clearDerivedAliasCache();
     return renames.map((rename, index) => ({
       fromRoleType: rename.fromRoleType,
