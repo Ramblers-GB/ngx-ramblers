@@ -58,6 +58,18 @@ function auditFor(overrides: Partial<MemberUpdateAudit>): MemberUpdateAudit {
 }
 
 describe("member bulk load rows", () => {
+  it("shows the saved result against every record that was combined, and keeps later rows lined up", () => {
+    const rows = memberBulkLoadUploadedRows(
+      [elizabeth, {...elizabeth, membershipNumber: ""}, nicholas],
+      [
+        auditFor({rowNumber: 1, combinedRowNumbers: [2], memberAction: MemberAction.updated}),
+        auditFor({rowNumber: 3, memberAction: MemberAction.created})
+      ],
+      []
+    );
+    expect(rows.map(row => row.memberAction)).toEqual([MemberAction.updated, MemberAction.updated, MemberAction.created]);
+  });
+
   it("joins uploaded members to their audit action by row number", () => {
     const rows = memberBulkLoadUploadedRows(
       [elizabeth, nicholas],

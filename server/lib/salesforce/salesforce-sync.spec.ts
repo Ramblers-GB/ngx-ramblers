@@ -82,20 +82,28 @@ describe("salesforce-sync supporter snapshot reconciliation", () => {
     expect(result.newCount).toEqual(0);
   });
 
-  it("deduplicates the same supporter returned for more than one configured team", () => {
-    const result = reconcileSupporterSnapshot([], [supporter("SUP-1"), supporter("SUP-1")]);
+  it("stores every record received, including joint members who share an email address", () => {
+    const email = "reed.family@example.com";
+    const result = reconcileSupporterSnapshot([], [
+      supporter("SUP-1", {membershipNo: "500", firstName: "Alex", email}),
+      supporter("SUP-2", {membershipNo: "501", firstName: "Sam", email}),
+      supporter("SUP-2", {membershipNo: "501", firstName: "Sam", email})
+    ]);
 
-    expect(result.members).toHaveLength(1);
+    expect(result.members.map(member => member.firstName)).toEqual(["Alex", "Sam", "Sam"]);
+    expect(result.members.map(member => member.membershipNumber)).toEqual(["500", "501", "501"]);
   });
 
-  it("keeps group membership when the area returns the same supporter later as a volunteer", () => {
-    const groupRecord = supporter("SUP-1", {teamStatus: "Member", volunteerRoles: [{roleName: "Walk Leader", startDate: "2024-01-01", displayName: null}]});
-    const areaRecord = supporter("SUP-1", {teamStatus: "Volunteer", volunteerRoles: [{roleName: "Footpath Warden", startDate: "2024-01-01", displayName: null}]});
-    const result = reconcileSupporterSnapshot([], [groupRecord, areaRecord]);
+  it("does not fill one person's record from another person who had the same email address in the last load", () => {
+    const email = "reed.family@example.com";
+    const result = reconcileSupporterSnapshot(
+      [existing("SUP-1", {membershipNumber: "500", firstName: "Alex", email})],
+      [supporter("SUP-2", {membershipNo: "501", firstName: "Sam", email})]
+    );
 
-    expect(result.members).toHaveLength(1);
-    expect(result.members[0].salesforceTeamStatus).toEqual("Member");
-    expect(result.members[0].ramblersVolunteerRoles.map(role => role.roleName)).toEqual(["Walk Leader", "Footpath Warden"]);
+    expect(result.newCount).toEqual(1);
+    expect(result.disappearedCount).toEqual(1);
+    expect(result.members[0].postcode).toBeUndefined();
   });
 });
 

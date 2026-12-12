@@ -1575,7 +1575,7 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   }
 
   trackUploadedMember(_index: number, row: MemberBulkLoadUploadedRow): string {
-    return row.membershipNumber || row.email || `row-${row.rowNumber}`;
+    return `row-${row.rowNumber}`;
   }
 
   trackMemberAudit(_index: number, row: MemberUpdateAuditRow): string {

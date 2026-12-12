@@ -8,6 +8,7 @@ const memberUpdateAuditSchema = new mongoose.Schema({
   memberMatch: {type: String},
   memberAction: {type: String},
   rowNumber: {type: Number},
+  combinedRowNumbers: {type: [Number], default: undefined},
   changes: {type: Number},
   fieldChanges: [{fieldName: String, from: String, to: String, resolution: String}],
   memberId: {type: String},

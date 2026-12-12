@@ -471,6 +471,7 @@ export interface MemberUpdateAudit extends Auditable {
   memberMatch: MemberAction;
   memberAction: MemberAction;
   rowNumber: number;
+  combinedRowNumbers?: number[];
   changes: number;
   fieldChanges?: MemberAuditFieldChange[];
   memberId?: string;

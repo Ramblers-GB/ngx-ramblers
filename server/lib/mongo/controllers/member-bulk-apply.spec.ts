@@ -6,7 +6,7 @@ import { Member, MemberAction } from "../../../../projects/ngx-ramblers/src/app/
 import { MailProvider } from "../../../../projects/ngx-ramblers/src/app/models/system.model";
 
 function outcome(memberAction: MemberAction, memberMatch: MemberAction = MemberAction.found, member: Partial<Member> = {id: "64b000000000000000000001"}): MemberApplyOutcome {
-  return {member: member as Member, memberMatch, memberAction, fieldChanges: [], changes: 0, notificationCandidates: []};
+  return {member: member as Member, memberMatch, memberAction, fieldChanges: [], changes: 0, notificationCandidates: [], emailWithheld: false};
 }
 
 describe("member-bulk-apply", () => {
@@ -92,14 +92,14 @@ describe("member-bulk-apply", () => {
 
   describe("auditFor", () => {
     it("records a failed creation as an error with no member id", () => {
-      const audit = auditFor("session", outcome(MemberAction.created, MemberAction.created, {firstName: "Ann"}), 4, "64b000000000000000000009", "lastName is required", true, 100, "admin");
+      const audit = auditFor("session", outcome(MemberAction.created, MemberAction.created, {firstName: "Ann"}), [5, 7], "64b000000000000000000009", "lastName is required", true, 100, "admin");
 
-      expect(audit).toMatchObject({memberAction: MemberAction.error, memberId: null, rowNumber: 5});
+      expect(audit).toMatchObject({memberAction: MemberAction.error, memberId: null, rowNumber: 5, combinedRowNumbers: [7]});
       expect(audit.auditErrorMessage).toEqual({message: "Creation of member failed", error: "lastName is required"});
     });
 
     it("records a successful update against the member", () => {
-      const audit = auditFor("session", outcome(MemberAction.updated), 0, "64b000000000000000000001", undefined, false, 100, "admin");
+      const audit = auditFor("session", outcome(MemberAction.updated), [1], "64b000000000000000000001", undefined, false, 100, "admin");
 
       expect(audit).toMatchObject({memberAction: MemberAction.updated, memberId: "64b000000000000000000001"});
       expect(audit.auditErrorMessage).toBeUndefined();

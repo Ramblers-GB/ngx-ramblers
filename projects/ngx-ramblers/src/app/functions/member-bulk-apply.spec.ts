@@ -94,6 +94,18 @@ describe("member-bulk-apply", () => {
   });
 
   describe("member sync notifications", () => {
+    it("does not report a blank yes/no field as different when Head office sends no", () => {
+      const candidates: MemberSyncNotificationCandidate[] = [];
+      applyField(contextWith(), "walkLeader", {id: "existing"} as Member, {walkLeader: false} as RamblersMember, candidates);
+      expect(candidates).toEqual([]);
+    });
+
+    it("still reports a yes held locally when Head office sends no", () => {
+      const candidates: MemberSyncNotificationCandidate[] = [];
+      applyField(contextWith(), "walkLeader", {id: "existing", walkLeader: true} as Member, {walkLeader: false} as RamblersMember, candidates);
+      expect(candidates.map(item => [item.fieldName, item.localValue, item.headOfficeValue])).toEqual([["walkLeader", "true", "false"]]);
+    });
+
     it("does not queue a notification when Head office values are applied automatically", () => {
       const candidates: MemberSyncNotificationCandidate[] = [];
       applyField(contextWith(MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE), "email", {id: "member-1", email: "old@example.org"} as Member, {email: "new@example.org"} as RamblersMember, candidates);
@@ -178,16 +190,18 @@ describe("member-bulk-apply", () => {
       [[membershipRow, volunteerRow], [volunteerRow, membershipRow]].forEach(rows => {
         const combined = rowsCombinedForSameMember(rows, [existing()]);
         expect(combined).toHaveLength(1);
-        expect(combined[0].membershipNumber).toBe("300");
-        expect(combined[0].salesforceId).toBe("contact-member");
-        expect(combined[0].walkLeader).toBe(true);
-        expect(combined[0].ramblersVolunteerRoles.map(role => role.roleName).sort()).toEqual(["Group Publicity Officer", "Walk Leader"]);
+        expect(combined[0].rowNumbers).toEqual([1, 2]);
+        expect(combined[0].ramblersMember.membershipNumber).toBe("300");
+        expect(combined[0].ramblersMember.salesforceId).toBe("contact-member");
+        expect(combined[0].ramblersMember.salesforceTeamStatus).toBe("Member");
+        expect(combined[0].ramblersMember.walkLeader).toBe(true);
+        expect(combined[0].ramblersMember.ramblersVolunteerRoles.map(role => role.roleName).sort()).toEqual(["Group Publicity Officer", "Walk Leader"]);
       });
     });
 
     it("updates the member once and no longer marks them as ignored", () => {
       const members = [existing()];
-      const outcomes = rowsCombinedForSameMember([membershipRow, volunteerRow], members).map(row => applyRamblersMember(contextWith(), row, members));
+      const outcomes = rowsCombinedForSameMember([membershipRow, volunteerRow], members).map(row => applyRamblersMember(contextWith(), row.ramblersMember, members));
       expect(outcomes).toHaveLength(1);
       expect(members[0].membershipNumber).toBe("300");
       expect(members[0].teamEmailsIgnoredReason).toBeFalsy();
@@ -195,7 +209,56 @@ describe("member-bulk-apply", () => {
 
     it("leaves records for different members alone", () => {
       const other = {firstName: "Bob", lastName: "Hart", membershipNumber: "400"} as RamblersMember;
-      expect(rowsCombinedForSameMember([membershipRow, other], [existing()])).toEqual([membershipRow, other]);
+      expect(rowsCombinedForSameMember([membershipRow, other], [existing()])).toEqual([{ramblersMember: membershipRow, rowNumbers: [1]}, {ramblersMember: other, rowNumbers: [2]}]);
+    });
+
+    it("combines both records of a person who is not a member of the site yet", () => {
+      const email = "ann.lee@example.com";
+      const combined = rowsCombinedForSameMember([{...volunteerRow, email}, {...membershipRow, email}], []);
+      expect(combined).toHaveLength(1);
+      expect(combined[0].ramblersMember.membershipNumber).toBe("300");
+    });
+
+    it("combines the same Head office record sent for more than one team", () => {
+      const combined = rowsCombinedForSameMember([{...membershipRow, groupCodes: ["XX01"]}, {...membershipRow, groupCodes: ["XX02"]}], []);
+      expect(combined).toHaveLength(1);
+      expect(combined[0].ramblersMember.groupCodes).toEqual(["XX01", "XX02"]);
+    });
+  });
+
+  describe("joint members sharing an email address", () => {
+    const email = "reed.family@example.com";
+    const alex = {firstName: "Alex", lastName: "Reed", title: "Mr", membershipNumber: "500", salesforceId: "contact-alex", email, memberStatus: "Active", salesforceTeamStatus: "Member", ramblersVolunteerRoles: [{roleName: "Group Secretary", displayName: "Group Secretary"}]} as RamblersMember;
+    const sam = {...alex, firstName: "Sam", title: "Mrs", membershipNumber: "501", salesforceId: "contact-sam", ramblersVolunteerRoles: [{roleName: "Group Treasurer", displayName: "Group Treasurer"}]} as RamblersMember;
+    const load = (rows: RamblersMember[], members: Member[]) => rowsCombinedForSameMember(rows, members).map(row => applyRamblersMember(contextWith(), row.ramblersMember, members));
+
+    it("saves both people with their own roles, and the address only for the member who already has it", () => {
+      const existingAlex = {id: "member-alex", firstName: "Alex", lastName: "Reed", userName: "alex.reed", membershipNumber: "500", email} as Member;
+      [[alex, sam], [sam, alex]].forEach(rows => {
+        const outcomes = load(rows, [{...existingAlex}]);
+        const alexOutcome = outcomes.find(outcome => outcome.member.membershipNumber === "500");
+        const samOutcome = outcomes.find(outcome => outcome.member.membershipNumber === "501");
+        expect(outcomes).toHaveLength(2);
+        expect(alexOutcome.member.email).toBe(email);
+        expect(alexOutcome.emailWithheld).toBe(false);
+        expect(alexOutcome.member.ramblersVolunteerRoles.map(role => role.roleName)).toEqual(["Group Secretary"]);
+        expect(samOutcome.memberMatch).toBe(MemberAction.created);
+        expect(samOutcome.member.email).toBeFalsy();
+        expect(samOutcome.emailWithheld).toBe(true);
+        expect(samOutcome.member.ramblersVolunteerRoles.map(role => role.roleName)).toEqual(["Group Treasurer"]);
+        expect(samOutcome.fieldChanges.find(change => change.fieldName === "email").resolution).toBe("Not saved: Alex Reed already has this email address");
+      });
+    });
+
+    it("gives the address to the first one listed when neither is a member yet", () => {
+      const outcomes = load([alex, sam], []);
+      expect(outcomes.map(outcome => outcome.member.email || null)).toEqual([email, null]);
+    });
+
+    it("keeps a different address the second person already has, even when Head office values always apply", () => {
+      const members = [{id: "member-alex", membershipNumber: "500", firstName: "Alex", lastName: "Reed", email} as Member, {id: "member-sam", membershipNumber: "501", firstName: "Sam", lastName: "Reed", email: "sam.reed@example.com"} as Member];
+      const outcome = applyRamblersMember(contextWith(MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE), sam, members);
+      expect(outcome.member.email).toBe("sam.reed@example.com");
     });
   });
 

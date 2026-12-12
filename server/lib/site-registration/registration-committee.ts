@@ -139,14 +139,15 @@ export async function registrationCommitteeCandidates(pages: PageContent[], ai: 
   }
 }
 
-function memberFrom(candidate: RegistrationCommitteeCandidate): Member {
+export function memberFrom(candidate: RegistrationCommitteeCandidate): Member {
   const names = candidate.name.trim().split(/\s+/);
   const createdAt = dateTimeNowAsValue();
   const firstName = names[0];
   const lastName = names.slice(1).join(" ") || names[0];
   const generatedUserName = `migration-${generateUid()}`;
+  const email = candidate.email.trim().toLowerCase();
   return {
-    userName: candidate.email.toLowerCase() || generatedUserName, email: candidate.email.toLowerCase(), firstName, lastName,
+    userName: email || generatedUserName, ...(email ? {email} : {}), firstName, lastName,
     displayName: candidate.name, groupMember: true, committee: true, revoked: false, createdDate: createdAt, createdBy: "site-registration",
     updatedDate: createdAt, updatedBy: "site-registration"
   };

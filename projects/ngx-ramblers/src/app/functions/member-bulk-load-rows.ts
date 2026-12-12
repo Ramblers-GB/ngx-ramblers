@@ -62,9 +62,7 @@ export function memberBulkLoadUploadedRows(
     return acc;
   }, {});
   const auditsByRowNumber = (audits || []).reduce((acc: Record<number, MemberUpdateAudit>, audit) => {
-    if (audit.rowNumber) {
-      acc[audit.rowNumber] = audit;
-    }
+    [audit.rowNumber, ...(audit.combinedRowNumbers || [])].filter(rowNumber => !!rowNumber).forEach(rowNumber => acc[rowNumber] = audit);
     return acc;
   }, {});
   const auditsByMembershipNumber = (audits || []).reduce((acc: Record<string, MemberUpdateAudit>, audit) => {

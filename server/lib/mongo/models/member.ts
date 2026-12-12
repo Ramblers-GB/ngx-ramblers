@@ -25,7 +25,7 @@ export const memberSchema = new mongoose.Schema({
   groupMember: {type: Boolean},
   password: {type: String},
   nameAlias: {type: String},
-  email: {type: String},
+  email: {type: String, unique: true, sparse: true},
   mobileNumber: {type: String},
   displayName: {type: String, required: true},
   contactId: {type: String},

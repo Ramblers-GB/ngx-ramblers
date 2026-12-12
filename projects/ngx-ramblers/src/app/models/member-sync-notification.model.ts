@@ -73,3 +73,9 @@ export interface MemberSyncNotificationApiResponse extends ApiResponse {
   request: any;
   response?: MemberSyncNotification | MemberSyncNotification[];
 }
+
+export enum ReconcileOutcome {
+  INSERTED = "inserted",
+  UPDATED = "updated",
+  SUPERSEDED_AND_INSERTED = "superseded-and-inserted"
+}

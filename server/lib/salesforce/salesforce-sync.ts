@@ -25,9 +25,7 @@ import {
   SnapshotReconciliation,
 } from "./salesforce.model";
 import { memberBulkLoadAudit } from "../mongo/models/member-bulk-load-audit";
-import { uniq } from "es-toolkit/compat";
-import { strongestTeamStatus } from "../../../projects/ngx-ramblers/src/app/functions/team-emails-membership";
-import { combinedRamblersVolunteerRoles, combinedVolunteerRoles } from "../../../projects/ngx-ramblers/src/app/functions/volunteer-roles";
+import { sameHeadOfficeRecord } from "../../../projects/ngx-ramblers/src/app/functions/head-office-records";
 
 const debugLog = debug(envConfig.logNamespace("salesforce-sync"));
 debugLog.enabled = true;
@@ -63,29 +61,8 @@ function ensureGroupCodes(systemConfig: SystemConfig): string[] {
   return parseGroupCodes(systemConfig?.group?.groupCode);
 }
 
-function identityKeysOf(member: Partial<RamblersMember>): string[] {
-  return [
-    member.salesforceMemberRef,
-    member.salesforceId,
-    member.membershipNumber,
-    member.email,
-  ].filter((key): key is string => !!key);
-}
-
-export function combinedTeamRecord(existing: RamblersMember, candidate: RamblersMember): RamblersMember {
-  return {
-    ...existing,
-    ...candidate,
-    salesforceTeamStatus: strongestTeamStatus(existing.salesforceTeamStatus, candidate.salesforceTeamStatus),
-    volunteerRoles: combinedVolunteerRoles(existing.volunteerRoles, candidate.volunteerRoles),
-    ramblersVolunteerRoles: combinedRamblersVolunteerRoles(existing.ramblersVolunteerRoles, candidate.ramblersVolunteerRoles),
-    groupCodes: uniq([...(existing.groupCodes ?? []), ...(candidate.groupCodes ?? [])])
-  };
-}
-
 function findMatchingMember(members: RamblersMember[], candidate: RamblersMember): RamblersMember | null {
-  const candidateKeys = new Set(identityKeysOf(candidate));
-  return members.find(member => identityKeysOf(member).some(key => candidateKeys.has(key))) ?? null;
+  return members.find(member => sameHeadOfficeRecord(member, candidate)) ?? null;
 }
 
 export function reconcileSupporterSnapshot(
@@ -93,15 +70,9 @@ export function reconcileSupporterSnapshot(
   supporters: SalesforceMember[],
   groupCodesByIdentity: Map<string, string[]> | null = null,
 ): SnapshotReconciliation {
-  const mapped = supporters.map(supporter => groupCodesByIdentity
+  const currentMembers: RamblersMember[] = supporters.map(supporter => groupCodesByIdentity
     ? {...mapSalesforceMemberToRamblersMember(supporter), groupCodes: groupCodesByIdentity.get(supporterIdentity(supporter)) ?? []}
     : mapSalesforceMemberToRamblersMember(supporter));
-  const currentMembers = mapped.reduce((result, candidate) => {
-    const existing = findMatchingMember(result, candidate);
-    return existing
-      ? result.map(member => member === existing ? combinedTeamRecord(member, candidate) : member)
-      : [...result, candidate];
-  }, [] as RamblersMember[]);
 
   const counts = {newCount: 0, changedCount: 0, unchangedCount: 0};
   const reconciled = currentMembers.map(current => {

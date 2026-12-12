@@ -1,5 +1,5 @@
-import { groupBy, isArray, isBoolean, isEmpty, isNull, isNumber, isString, isUndefined, sortBy, uniq, uniqBy } from "es-toolkit/compat";
-import { MemberApplyContext, MemberApplyDates, MemberApplyOutcome, MemberMatchKeys } from "../models/member-bulk-apply.model";
+import { isArray, isBoolean, isEmpty, isNull, isNumber, isString, isUndefined, sortBy, uniq, uniqBy } from "es-toolkit/compat";
+import { CombinedMemberRow, MemberApplyContext, MemberApplyDates, MemberApplyOutcome, MemberMatchKeys } from "../models/member-bulk-apply.model";
 import {
   Member,
   MemberAction,
@@ -29,7 +29,8 @@ import { memberFullName } from "./member-names";
 import { createDisplayNameFromMember, createUserName, removeCharactersNotPartOfName, uniqueValueAgainst } from "./member-naming";
 import { asNumber } from "./numbers";
 import { booleanOf } from "./strings";
-import { fromTeamEmailsFeed, teamEmailsIgnoredReason } from "./team-emails-membership";
+import { differentMemberships, sameHeadOfficeRecord, samePerson } from "./head-office-records";
+import { fromTeamEmailsFeed, strongestTeamStatus, teamEmailsIgnoredReason } from "./team-emails-membership";
 import { ramblersVolunteerRoleName } from "./volunteer-roles";
 
 export const TEAM_EMAILS_IGNORED_RESOLUTION = "Ignored: would not be on Insight Hub";
@@ -129,6 +130,7 @@ function primaryRowRank(ramblersMember: RamblersMember): number {
 function combinedRow(rows: RamblersMember[]): RamblersMember {
   const primary = sortBy(rows, [primaryRowRank])[0];
   const roles = uniqBy(rows.flatMap(row => row.ramblersVolunteerRoles || []), role => ramblersVolunteerRoleName(role));
+  const teamStatus = rows.map(row => row.salesforceTeamStatus).reduce((strongest, status) => strongestTeamStatus(strongest, status));
   const groupCodes = uniq(rows.flatMap(row => row.groupCodes || []));
   const flags = Object.fromEntries(COMBINED_FLAG_FIELDS
     .filter(field => rows.some(row => isBoolean(row[field])))
@@ -136,20 +138,38 @@ function combinedRow(rows: RamblersMember[]): RamblersMember {
   return {
     ...primary,
     ...flags,
+    ...(teamStatus ? {salesforceTeamStatus: teamStatus} : {}),
     ...(rows.some(row => isArray(row.ramblersVolunteerRoles)) ? {ramblersVolunteerRoles: roles} : {}),
     ...(groupCodes.length > 0 ? {groupCodes} : {})
   };
 }
 
-export function rowsCombinedForSameMember(ramblersMembers: RamblersMember[], existingMembers: Member[]): RamblersMember[] {
-  const matched = ramblersMembers.map(row => ({row, memberId: existingMemberMatchFor({ramblersMember: row, contact: null}, existingMembers).member?.id || null}));
-  const rowsByMemberId = groupBy(matched.filter(entry => !!entry.memberId), entry => entry.memberId);
-  return matched
-    .filter((entry, index) => !entry.memberId || matched.findIndex(other => other.memberId === entry.memberId) === index)
-    .map(entry => {
-      const rows = entry.memberId ? rowsByMemberId[entry.memberId].map(grouped => grouped.row) : [entry.row];
-      return rows.length > 1 ? combinedRow(rows) : entry.row;
-    });
+export function rowsCombinedForSameMember(ramblersMembers: RamblersMember[], existingMembers: Member[]): CombinedMemberRow[] {
+  const matched = ramblersMembers.map((row, index) => ({
+    row,
+    rowNumber: index + 1,
+    memberId: existingMemberMatchFor({ramblersMember: row, contact: null}, existingMembers).member?.id || null
+  }));
+  const groups = matched.reduce((result: (typeof matched)[], entry) => {
+    const group = result.find(candidates =>
+      candidates.some(other => samePerson(other.row, entry.row) || (!!entry.memberId && other.memberId === entry.memberId))
+      && candidates.every(other => sameHeadOfficeRecord(other.row, entry.row) || !differentMemberships(other.row, entry.row)));
+    if (group) {
+      group.push(entry);
+    } else {
+      result.push([entry]);
+    }
+    return result;
+  }, []);
+  return groups.map(group => ({
+    ramblersMember: group.length > 1 ? combinedRow(group.map(entry => entry.row)) : group[0].row,
+    rowNumbers: group.map(entry => entry.rowNumber)
+  }));
+}
+
+function emailHolder(ramblersMember: RamblersMember, member: Member, existingMembers: Member[]): Member | null {
+  const email = normalizedText(ramblersMember.email);
+  return email ? existingMembers.find(existing => existing !== member && existingMemberKeys(existing).email === email) ?? null : null;
 }
 
 function createUniqueNameAlias(ramblersMember: RamblersMember | Member, existingMembers: Member[]): string {
@@ -274,6 +294,10 @@ function ruleBasedUpdate(field: AuditField, ramblersMember: RamblersMember, memb
   }
 }
 
+function bothMeanNo(field: AuditField, oldDataValue: any, newDataValue: any): boolean {
+  return field.type === WriteDataType.BOOLEAN && noValueFor(oldDataValue) && newDataValue === false;
+}
+
 export function applyAuditField(context: MemberApplyContext, updateAudit: UpdateAudit, member: Member, ramblersMember: RamblersMember, field: AuditField, candidates: MemberSyncNotificationCandidate[]): void {
   const dates = context.dates;
   const fieldName: string = field.fieldName;
@@ -305,7 +329,7 @@ export function applyAuditField(context: MemberApplyContext, updateAudit: Update
     }
     updateAudit.fieldChanges.push({fieldName, from: String(oldFormattedValue), to: String(newFormattedValue), resolution: auditResolutionFor(effectiveMode, performMemberUpdate)});
   }
-  if (member.id && effectiveMode !== MemberSyncPolicyMode.SKIP && dataDifferent && effectiveMode !== MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE && !performMemberUpdate) {
+  if (member.id && effectiveMode !== MemberSyncPolicyMode.SKIP && dataDifferent && effectiveMode !== MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE && !performMemberUpdate && !bothMeanNo(field, oldDataValue, newDataValue)) {
     candidates.push({
       memberId: member.id,
       fieldName,
@@ -374,7 +398,18 @@ export function applyRamblersMember(context: MemberApplyContext, ramblersMember:
   applySalesforceId(updateAudit, member, ramblersMember.salesforceId);
   const notificationCandidates: MemberSyncNotificationCandidate[] = [];
   const ignoredReason = teamEmailsIgnoredReason(ramblersMember);
+  const heldBy = emailHolder(ramblersMember, member, existingMembers);
+  if (heldBy) {
+    updateAudit.fieldsSkipped++;
+    updateAudit.fieldChanges.push({
+      fieldName: "email",
+      from: member.email || NONE,
+      to: ramblersMember.email,
+      resolution: `Not saved: ${memberFullName(heldBy) || heldBy.displayName || "another member"} already has this email address`
+    });
+  }
   AUDIT_FIELDS
+    .filter(field => !(heldBy && field.fieldName === "email"))
     .filter(field => !(ignoredReason && field.fieldName === "groupMember"))
     .forEach(field => applyAuditField(context, updateAudit, member, ramblersMember, field, notificationCandidates));
   if (memberMatch === MemberAction.created) {
@@ -400,6 +435,7 @@ export function applyRamblersMember(context: MemberApplyContext, ramblersMember:
     memberAction: memberActionFor(updateAudit, memberMatch),
     fieldChanges,
     changes: updateAudit.fieldsChanged,
-    notificationCandidates
+    notificationCandidates,
+    emailWithheld: !!heldBy
   };
 }

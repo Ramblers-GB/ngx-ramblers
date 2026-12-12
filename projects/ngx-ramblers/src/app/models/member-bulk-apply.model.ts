@@ -1,5 +1,5 @@
 import { ListSetting } from "./mail.model";
-import { Member, MemberAction, MemberAuditFieldChange } from "./member.model";
+import { Member, MemberAction, MemberAuditFieldChange, RamblersMember } from "./member.model";
 import { MemberSyncNotificationCandidate } from "./member-sync-notification.model";
 import { MemberSyncPolicy } from "./member-sync-policy.model";
 import { MailProvider } from "./system.model";
@@ -33,6 +33,12 @@ export interface MemberApplyOutcome {
   fieldChanges: MemberAuditFieldChange[];
   changes: number;
   notificationCandidates: MemberSyncNotificationCandidate[];
+  emailWithheld: boolean;
+}
+
+export interface CombinedMemberRow {
+  ramblersMember: RamblersMember;
+  rowNumbers: number[];
 }
 
 export interface MemberBulkApplyRequest {

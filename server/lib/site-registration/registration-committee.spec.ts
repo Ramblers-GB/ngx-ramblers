@@ -2,7 +2,7 @@ import expect from "expect";
 import {describe, it} from "mocha";
 import {PageContentType} from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import {keys} from "es-toolkit/compat";
-import {committeeMemberUpsert, importRegistrationCommittee, registrationCommitteeCandidates, registrationContactUsRows} from "./registration-committee";
+import {committeeMemberUpsert, memberFrom, importRegistrationCommittee, registrationCommitteeCandidates, registrationContactUsRows} from "./registration-committee";
 import {RoleType} from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import {ConfigKey} from "../../../projects/ngx-ramblers/src/app/models/config.model";
 
@@ -130,5 +130,10 @@ describe("registration committee import", () => {
     expect(keys(update.$set).filter(key => key in update.$setOnInsert)).toEqual([]);
     expect(update.$set).toEqual({committee: true, groupMember: true, updatedDate: 1, updatedBy: "site-registration"});
     expect(update.$setOnInsert).toEqual(expect.objectContaining({userName: "jane@example.org", createdBy: "site-registration", revoked: false}));
+  });
+
+  it("leaves the email off a member whose old site shows none, so several can be added", () => {
+    expect(memberFrom({role: "Secretary", name: "Sam Jordan", email: ""})).not.toHaveProperty("email");
+    expect(memberFrom({role: "Chair", name: "Jane Doe", email: "Jane@Example.org"}).email).toEqual("jane@example.org");
   });
 });

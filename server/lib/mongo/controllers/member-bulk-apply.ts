@@ -18,6 +18,7 @@ import { rematchWalkLeadersAfterMemberChange } from "../../walks/walk-leader-rem
 import { ConfigKey } from "../../../../projects/ngx-ramblers/src/app/models/config.model";
 import { MailConfig, MailSubscription } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import {
+  CombinedMemberRow,
   MemberApplyContext,
   MemberApplyMailContext,
   MemberApplyOutcome,
@@ -30,6 +31,7 @@ import { DEFAULT_MEMBER_SYNC_POLICY, MemberSyncPolicy } from "../../../../projec
 import { MailProvider } from "../../../../projects/ngx-ramblers/src/app/models/system.model";
 import { applyRamblersMember, rowsCombinedForSameMember } from "../../../../projects/ngx-ramblers/src/app/functions/member-bulk-apply";
 import { memberApplyDates } from "../../../../projects/ngx-ramblers/src/app/functions/member-apply-dates";
+import { pluraliseWithCount } from "../../../../projects/ngx-ramblers/src/app/functions/strings";
 import { mailContextFromParts } from "../../../../projects/ngx-ramblers/src/app/functions/mail-subscription-defaults";
 
 const debugLog = debug(envConfig.logNamespace("member-bulk-apply"));
@@ -132,13 +134,15 @@ async function writeMembers(writes: MemberPlannedWrite[], now: number, updatedBy
   }, Promise.resolve(new Map<number, string>()));
 }
 
-export function auditFor(uploadSessionId: string, outcome: MemberApplyOutcome, index: number, memberId: string | null, failure: string | undefined, created: boolean, now: number, updatedBy: string): MemberUpdateAudit {
+export function auditFor(uploadSessionId: string, outcome: MemberApplyOutcome, rowNumbers: number[], memberId: string | null, failure: string | undefined, created: boolean, now: number, updatedBy: string): MemberUpdateAudit {
+  const [rowNumber, ...combinedRowNumbers] = rowNumbers;
   const audit: MemberUpdateAudit = {
     uploadSessionId,
     updateTime: now,
     memberMatch: outcome.memberMatch,
     memberAction: failure ? MemberAction.error : outcome.memberAction,
-    rowNumber: index + 1,
+    rowNumber,
+    ...(combinedRowNumbers.length > 0 ? {combinedRowNumbers} : {}),
     changes: outcome.changes,
     fieldChanges: outcome.fieldChanges,
     memberId: failure && created ? null : memberId,
@@ -171,10 +175,8 @@ async function applyClaimedSession(request: MemberBulkApplyRequest, bulkLoad: Me
   const startedAt = dateTimeNowAsValue();
   const existingMembers: Member[] = (await member.find({}).lean().exec()).map(toMember);
   const snapshotRows: RamblersMember[] = bulkLoad.members ?? [];
-  const ramblersMembers: RamblersMember[] = rowsCombinedForSameMember(snapshotRows, existingMembers);
-  if (ramblersMembers.length < snapshotRows.length) {
-    debugLog("applyMemberBulkLoad: combined", snapshotRows.length - ramblersMembers.length, "extra Head office records that match a member already in the snapshot");
-  }
+  const combinedRows: CombinedMemberRow[] = rowsCombinedForSameMember(snapshotRows, existingMembers);
+  const ramblersMembers: RamblersMember[] = combinedRows.map(row => row.ramblersMember);
   const priorSubscriptionsById = new Map<string, MailSubscription[]>(existingMembers.map(existing => [existing.id, JSON.parse(JSON.stringify(existing.mail?.subscriptions ?? []))]));
   const context: MemberApplyContext = {dates: memberApplyDates(), syncPolicy: await syncPolicy(), mail: await serverMailContext()};
   debugLog("applyMemberBulkLoad:", ramblersMembers.length, "records against", existingMembers.length, "members for session", request.uploadSessionId);
@@ -192,9 +194,19 @@ async function applyClaimedSession(request: MemberBulkApplyRequest, bulkLoad: Me
   const writesByIndex = new Map(writes.map(write => [write.index, write]));
   const audits = outcomes.map((outcome, index) => {
     const write = writesByIndex.get(index);
-    return auditFor(request.uploadSessionId, outcome, index, write?.memberId ?? outcome.member.id ?? null, failures.get(index), !!write?.created, now, updatedBy);
+    return auditFor(request.uploadSessionId, outcome, combinedRows[index].rowNumbers, write?.memberId ?? outcome.member.id ?? null, failures.get(index), !!write?.created, now, updatedBy);
   });
   await Promise.all(chunk(audits, WRITE_BATCH_SIZE).map(batch => memberUpdateAudit.insertMany(batch, {ordered: false})));
+
+  const combinedCount = snapshotRows.length - combinedRows.length;
+  const emailWithheldCount = outcomes.filter(outcome => outcome.emailWithheld).length;
+  const loadMessages = [
+    ...(combinedCount > 0 ? [`${pluraliseWithCount(combinedCount, "extra record")} for people listed more than once, saved together with their other record.`] : []),
+    ...(emailWithheldCount > 0 ? [`${pluraliseWithCount(emailWithheldCount, "member")} sent with an email address that another member already has, so the address was not saved for them.`] : [])
+  ];
+  if (loadMessages.length > 0) {
+    await memberBulkLoadAudit.updateOne({_id: request.uploadSessionId}, {$push: {auditLog: {$each: loadMessages.map(message => ({status: "info", message}))}}}).exec();
+  }
 
   const saved: Member[] = writes
     .filter(write => !failures.has(write.index))
