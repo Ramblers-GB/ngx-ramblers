@@ -1062,7 +1062,7 @@ function emailComposerQueryValue(queryParams: ParamMap, key: StoredValue): strin
             @if (roleOptions.length > 1) {
               <fieldset class="email-composer-fieldset">
                 <legend>Send from which committee role?</legend>
-                <p class="text-muted small mb-2">You are linked to more than one role - pick which identity recipients should see.</p>
+                <p class="text-muted small mb-2">You can send this from more than one role - pick which identity recipients should see.</p>
                 <ng-select dropdownPosition="bottom" [clearable]="false" [searchable]="false" appendTo="body" [ngModel]="sender.resolvedUnbrandedRole()?.type"
                         (ngModelChange)="sender.onUnbrandedSenderRoleChange($event)">
                   @for (role of roleOptions; track role.type) {

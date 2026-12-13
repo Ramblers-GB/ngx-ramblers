@@ -758,6 +758,19 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
           @if (viewingDrafts) {
             <app-email-composition-list [showActions]="false" [embedded]="true" [records]="drafts" [searchTerm]="conversationSearchTerm" [busy]="busy"
                                         (open)="openDraft($event)" (deleted)="loadDrafts()"/>
+          } @else if (searching && filteredThreads.length === 0) {
+            <div class="p-3 text-muted">
+              @if (busy) {
+                Searching...
+              } @else {
+                <div>{{ noSearchMatchesText }}</div>
+                @if (!viewingAllFolders && userFolders.length > 0) {
+                  <button type="button" class="btn btn-sm btn-quiet mt-2" (click)="searchAllFolders()">
+                    <fa-icon [icon]="faSearch" class="me-1"/>Search all folders
+                  </button>
+                }
+              }
+            </div>
           } @else if (threadListTotalCount === 0 && selectedUserFolderId) {
             <div class="p-3">
               @if (selectedUserFolderChildren.length > 0) {
@@ -779,9 +792,7 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
           } @else if (threadListTotalCount === 0) {
             <div class="p-3 text-muted">No conversations yet. Once an alias is connected and synced, threads will appear here.</div>
           } @else if (filteredThreads.length === 0) {
-            @if (conversationSearchTerm) {
-              <div class="p-3 text-muted">No conversations match "{{conversationSearchTerm}}".</div>
-            } @else if (readFilter === InboxReadFilter.UNREAD) {
+            @if (readFilter === InboxReadFilter.UNREAD) {
               <div class="p-3 text-muted">
                 Nothing unread here. {{stringUtils.pluraliseWithCount(threadListTotalCount, "conversation")}} in this mailbox —
                 <button type="button" class="btn btn-link p-0 align-baseline" (click)="toggleUnreadFilter()">show all</button>.
@@ -1232,6 +1243,8 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       const alreadyLoaded = this.matchingThread(this.threads, requestedSlug, requestedMessageId);
       if (alreadyLoaded) {
         return alreadyLoaded;
+      } else if (this.searching) {
+        return null;
       } else {
         try {
           const response = await this.inboxService.getThread(requestedSlug, this.aliases.find(alias => alias.roleType === this.selectedMailboxView)?.roleType ?? null);
@@ -2674,7 +2687,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
         this.threadListTotalCount = sentResponse.totalCount;
         this.loadedOnce = true;
         const requestedSentThread = await this.threadRequestedInUrl();
-        if (this.queryValue(StoredValue.THREAD) && !requestedSentThread) {
+        if (this.queryValue(StoredValue.THREAD) && !requestedSentThread && !this.searching) {
           this.selectedThread = null;
           this.selectedThreadId = null;
           this.clearSelectedMessages();
@@ -2748,10 +2761,16 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       : null;
     const alreadyOpen = updated && this.selectedThread && this.selectedMessages.length > 0
       && this.threadIdOf(this.selectedThread) === this.threadIdOf(updated);
+    const openThreadSlug = this.searching && !updated ? this.queryValue(StoredValue.THREAD) : null;
+    const openThreadNotInResults = !!openThreadSlug && !this.matchingThread(this.threads, openThreadSlug);
     if (alreadyOpen) {
       this.selectedThread = updated;
     } else if (updated) {
       await this.openThread(updated, false);
+    } else if (openThreadNotInResults) {
+      this.selectedThread = null;
+      this.selectedThreadId = null;
+      this.clearSelectedMessages();
     } else if (fallbackInView) {
       await this.openThread(fallbackInView, false);
     } else if (this.threads.length > 0) {
@@ -2995,14 +3014,31 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     return this.selectedThreadIds.has(this.threadRowKey(thread));
   }
 
+  get searching(): boolean {
+    return !!this.conversationSearchTerm?.trim();
+  }
+
+  get noSearchMatchesText(): string {
+    const folder = this.userFolders.find(item => item.id === this.selectedUserFolderId);
+    const location = folder ? ` in ${folder.name}` : this.viewingAllFolders ? " in any folder" : "";
+    return `No ${this.listedItemNoun}s match "${this.conversationSearchTerm.trim()}"${location}.`;
+  }
+
+  private get listedItemNoun(): string {
+    const groupingNoun = this.layout.groupingMode === InboxGroupingMode.MESSAGES ? "message" : "conversation";
+    return this.readFilter === InboxReadFilter.UNREAD ? `unread ${groupingNoun}` : groupingNoun;
+  }
+
+  searchAllFolders(): void {
+    this.selectMailboxView(InboxViewScope.FOLDERS);
+  }
+
   get conversationCountCaption(): string {
     const shown = this.filteredThreads.length;
     const unreadOnly = this.readFilter === InboxReadFilter.UNREAD;
-    const groupingNoun = this.layout.groupingMode === InboxGroupingMode.MESSAGES ? "message" : "conversation";
-    const noun = unreadOnly ? `unread ${groupingNoun}` : groupingNoun;
-    const searching = !!this.conversationSearchTerm?.trim();
+    const noun = this.listedItemNoun;
     const inMailbox = unreadOnly ? this.threadListUnreadCount : this.threadListTotalCount;
-    const available = searching ? this.conversationRepresentatives(this.threads).length : inMailbox;
+    const available = this.searching ? this.conversationRepresentatives(this.threads).length : inMailbox;
     return shown < available
       ? `${shown} of ${this.stringUtils.pluraliseWithCount(available, noun)}`
       : this.stringUtils.pluraliseWithCount(shown, noun);

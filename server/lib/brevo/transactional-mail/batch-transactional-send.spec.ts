@@ -60,6 +60,18 @@ describe("batch composer sender name", () => {
     });
   });
 
+  it("lets someone who can read the inbox reply from it under their own name", () => {
+    const request = {brandingMode: BrandingMode.UNBRANDED, unbrandedSenderRoleType: "secretary", senderNameOverride: "Area Secretary (Kim Hill)"} as BatchTransactionalSendRequest;
+    expect(resolveSenderAddresses(request, roles, config, "kim-id", "Kim Hill", "secretary")).toMatchObject({
+      sender: {name: "Area Secretary (Kim Hill)", email: "secretary@group.example.org.uk"}
+    });
+  });
+
+  it("refuses the same role when it isn't a reply that person can read", () => {
+    const request = {brandingMode: BrandingMode.UNBRANDED, unbrandedSenderRoleType: "secretary"} as BatchTransactionalSendRequest;
+    expect(resolveSenderAddresses(request, roles, config, "kim-id", "Kim Hill")).toHaveProperty("error");
+  });
+
   it("checks a branded name the same way", () => {
     const request = {brandingMode: BrandingMode.BRANDED, senderEmailOverride: "secretary@group.example.org.uk", senderNameOverride: "Someone Else"} as BatchTransactionalSendRequest;
     expect(resolveSenderAddresses(request, roles, config, "alex-id", "Alex Reed")).toMatchObject({

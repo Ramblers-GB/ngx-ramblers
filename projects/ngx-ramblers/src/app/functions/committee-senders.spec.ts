@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CommitteeConfig, CommitteeMember, newCommitteeRoleType, newRoleFollowingDescription, RoleType, roleEmailAddresses, roleMailboxExtras, rolesWithMailboxMoved, roleWithoutMailboxAddress } from "../models/committee.model";
-import { committeeSenderDisplayName, committeeSenderPlans, missingCommitteeSenders, registeredSenderFor, sendingDomainAuthenticated, unregisteredCommitteeSenders } from "./committee-senders";
+import { committeeSenderDisplayName, committeeSenderPlans, committeeSendingRoles, missingCommitteeSenders, registeredSenderFor, sendingDomainAuthenticated, unregisteredCommitteeSenders } from "./committee-senders";
 
 function chair(): CommitteeMember {
   return {
@@ -12,6 +12,30 @@ function chair(): CommitteeMember {
     additionalEmails: ["alex.reed@group.example.org.uk", "alex.reed@example.com"]
   };
 }
+
+describe("committeeSendingRoles", () => {
+  const own: CommitteeMember = {...chair(), type: "paths-officer", memberId: "alex-id"};
+  const shared: CommitteeMember = {...chair(), type: "footpaths", memberId: null, email: "paths@group.example.org.uk"};
+  const roles = [shared, own, {...chair(), type: "treasurer", memberId: "sam-id"}];
+
+  it("offers only the member's own roles for a new email", () => {
+    expect(committeeSendingRoles(roles, "alex-id").map(role => role.type)).toEqual(["paths-officer"]);
+  });
+
+  it("adds the role being replied from, and keeps the member's own roles to change to", () => {
+    expect(committeeSendingRoles(roles, "alex-id", "footpaths").map(role => role.type)).toEqual(["footpaths", "paths-officer"]);
+  });
+
+  it("offers a role to a member who is one of its inbox recipients", () => {
+    const withRecipient = {...shared, inboxRecipients: [{memberId: "alex-id", email: null, notify: false}]};
+    expect(committeeSendingRoles([withRecipient], "alex-id")).toEqual([withRecipient]);
+  });
+
+  it("offers nothing to someone not logged in, or from a role without an address", () => {
+    expect(committeeSendingRoles(roles, null, "footpaths")).toEqual([]);
+    expect(committeeSendingRoles([{...shared, email: null}], "alex-id", "footpaths")).toEqual([]);
+  });
+});
 
 describe("registeredSenderFor", () => {
   const previousName = {id: 1, active: true, name: "Footpath Officer (Alex Reed)", email: "paths@group.example.org.uk"};

@@ -30,6 +30,7 @@ import {
   registerGmailWatch,
   removeSpamLabel
 } from "./gmail-inbox-reader";
+import { MissingSentComposition, SentBodyCheck } from "./inbox-poller.model";
 import { compositionSenderEmail, inboxAttachmentsFromComposer } from "./inbox-composition-sender";
 import { backfillStatedReplyAddress, isDeliveredToRole, recordOutboundMessage, storeInboundMessage } from "./inbox-message-import";
 import { sendInboxAlertToAllSubscribers } from "./inbox-web-push";
@@ -49,6 +50,9 @@ const errorDebugLog = createErrorDebugLog("inbox-poller");
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let pollInProgress = false;
+const SENT_BODY_RECHECK_MS = 60 * 60 * 1000;
+const SENT_COMPOSITION_SUMMARY_FIELDS = "ownerMemberId sentAt updatedAt state.subject state.unbrandedSenderRoleType state.fragmentOrder";
+const sentBodiesChecked = new Map<string, SentBodyCheck>();
 const connectionRetryAfter = new Map<string, number>();
 const connectionSyncInFlight = new Set<string>();
 const connectionSyncRerunRequested = new Set<string>();
@@ -168,7 +172,7 @@ async function reconcileRecentSentCompositions(connection: InboxMailboxConnectio
       {"state.unbrandedSenderRoleType": {$in: roleTypes}},
       {ownerMemberId: {$in: ownerMemberIds}}
     ]
-  }).sort({sentAt: 1}).lean() as EmailCompositionDocument[];
+  }).select(SENT_COMPOSITION_SUMMARY_FIELDS).sort({sentAt: 1}).lean() as EmailCompositionDocument[];
   const compositionIds = compositions.map(compositionId);
   const existingMessages = await inboxMessageModel.find({
     direction: InboxMessageDirection.OUTBOUND,
@@ -176,23 +180,11 @@ async function reconcileRecentSentCompositions(connection: InboxMailboxConnectio
       {externalSource: InboxReaderProvider.EMAIL_COMPOSER, externalId: {$in: compositionIds}},
       {mailboxConnectionId: identifier(connection), sentAt: {$gte: earliestSentAt}}
     ]
-  }).select("externalSource externalId subject sentAt from.email bodyHtml").lean();
-  const repairedMessagesByCompositionId = new Map(existingMessages
-    .filter(message => message.externalSource === InboxReaderProvider.EMAIL_COMPOSER && message.externalId)
-    .map(message => [message.externalId as string, message]));
-  const styleUpgradeOperations = compositions.flatMap(composition => {
-    const existingMessage = repairedMessagesByCompositionId.get(compositionId(composition));
-    const bodyHtml = renderedCompositionBodyHtml(composition);
-    return existingMessage && bodyHtml !== null && existingMessage.bodyHtml !== bodyHtml
-      ? [{updateOne: {filter: {_id: (existingMessage as unknown as {_id: unknown})._id}, update: {$set: {bodyHtml, bodyText: composition.state?.introMarkdown ?? ""}}}}]
-      : [];
-  });
-  if (styleUpgradeOperations.length > 0) {
-    await inboxMessageModel.bulkWrite(styleUpgradeOperations);
-  }
+  }).select("externalSource externalId subject sentAt from.email").lean();
   const repairedCompositionIds = new Set(existingMessages
     .filter(message => message.externalSource === InboxReaderProvider.EMAIL_COMPOSER && message.externalId)
     .map(message => message.externalId as string));
+  await correctStoredSentBodies(compositions.filter(composition => repairedCompositionIds.has(compositionId(composition))));
   const storedMessageTimes = existingMessages.reduce((timesByIdentity, message) => {
     const key = messageIdentity(message.subject, message.from?.email ?? "");
     const times = timesByIdentity.get(key) ?? [];
@@ -202,7 +194,8 @@ async function reconcileRecentSentCompositions(connection: InboxMailboxConnectio
     }
     return timesByIdentity;
   }, new Map<string, number[]>());
-  const candidates = compositions
+  const missing = compositions
+    .filter(onlyIntroFragments)
     .map(composition => {
       const alias = aliases.find(candidate => candidate.roleType === composition.state?.unbrandedSenderRoleType)
         ?? aliases.find(candidate => candidate.memberId === composition.ownerMemberId);
@@ -218,6 +211,14 @@ async function reconcileRecentSentCompositions(connection: InboxMailboxConnectio
         && !repairedCompositionIds.has(candidate.compositionId)
         && !matchingTimes.some(storedAt => Math.abs(storedAt - sentAt) <= 60_000);
     });
+  return missing.length === 0 ? 0 : recoverSentCompositions(connection, missing);
+}
+
+async function recoverSentCompositions(connection: InboxMailboxConnection, missing: MissingSentComposition[]): Promise<number> {
+  const compositionsById = await fullCompositionsById(missing.map(item => item.compositionId));
+  const candidates = missing
+    .map(item => ({...item, composition: compositionsById.get(item.compositionId)}))
+    .filter(item => !!item.composition);
   const selectedMemberIds = candidates.flatMap(candidate => candidate.composition.state?.selectedMemberIds ?? [])
     .concat(candidates.map(candidate => candidate.composition.ownerMemberId).filter(Boolean));
   const selectedMembers = selectedMemberIds.length > 0
@@ -280,15 +281,50 @@ async function reconcileRecentSentCompositions(connection: InboxMailboxConnectio
   }, Promise.resolve(0));
 }
 
+async function fullCompositionsById(ids: string[]): Promise<Map<string, EmailCompositionDocument>> {
+  const compositions = await emailCompositionModel.find({_id: {$in: ids}}).lean() as EmailCompositionDocument[];
+  return new Map(compositions.map(composition => [compositionId(composition), composition]));
+}
+
+async function correctStoredSentBodies(stored: EmailCompositionDocument[]): Promise<void> {
+  const now = dateTimeNow().toMillis();
+  const due = stored.filter(onlyIntroFragments).filter(composition => {
+    const checked = sentBodiesChecked.get(compositionId(composition));
+    return !checked || checked.updatedAt !== composition.updatedAt || now - checked.checkedAt >= SENT_BODY_RECHECK_MS;
+  });
+  if (due.length > 0) {
+    const ids = due.map(compositionId);
+    const compositionsById = await fullCompositionsById(ids);
+    const messages = await inboxMessageModel.find({
+      direction: InboxMessageDirection.OUTBOUND,
+      externalSource: InboxReaderProvider.EMAIL_COMPOSER,
+      externalId: {$in: ids}
+    }).select("externalId bodyHtml").lean();
+    const corrections = messages.flatMap(message => {
+      const composition = compositionsById.get(message.externalId);
+      const bodyHtml = composition ? renderedCompositionBodyHtml(composition) : null;
+      return bodyHtml !== null && message.bodyHtml !== bodyHtml
+        ? [{updateOne: {filter: {_id: message._id}, update: {$set: {bodyHtml, bodyText: composition.state?.introMarkdown ?? ""}}}}]
+        : [];
+    });
+    if (corrections.length > 0) {
+      await inboxMessageModel.bulkWrite(corrections);
+    }
+    due.forEach(composition => sentBodiesChecked.set(compositionId(composition), {updatedAt: composition.updatedAt, checkedAt: now}));
+  }
+}
+
+function onlyIntroFragments(composition: EmailCompositionDocument): boolean {
+  return (composition.state?.fragmentOrder ?? [])
+    .every((fragment: {kind: ComposerFragmentKind}) => fragment.kind === ComposerFragmentKind.INTRO);
+}
+
 function compositionId(composition: EmailCompositionDocument): string {
   return (composition as unknown as {_id: {toString(): string}})._id.toString();
 }
 
 function renderedCompositionBodyHtml(composition: EmailCompositionDocument): string | null {
-  const state = composition.state;
-  const supportedFragments = (state?.fragmentOrder ?? [])
-    .every((fragment: {kind: ComposerFragmentKind}) => fragment.kind === ComposerFragmentKind.INTRO);
-  return supportedFragments ? renderEmailComposerMarkdown(state?.introMarkdown ?? "") : null;
+  return onlyIntroFragments(composition) ? renderEmailComposerMarkdown(composition.state?.introMarkdown ?? "") : null;
 }
 
 function messageIdentity(subject: string, senderEmail: string): string {

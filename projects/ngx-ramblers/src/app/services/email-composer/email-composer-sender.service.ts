@@ -11,7 +11,7 @@ import { MemberService } from "../../services/member/member.service";
 import { MemberLoginService } from "../../services/member/member-login.service";
 import { committeeMailboxAddresses, CommitteeMember, roleEmailAddresses } from "../../models/committee.model";
 import { Injectable } from "@angular/core";
-import { committeeRoleEmailAddress, committeeSenderDisplayName, committeeSenderLabel } from "../../functions/committee-senders";
+import { committeeRoleEmailAddress, committeeSenderDisplayName, committeeSenderLabel, committeeSendingRoles } from "../../functions/committee-senders";
 import { memberFullName } from "../../functions/member-names";
 
 
@@ -42,7 +42,11 @@ export class EmailComposerSenderService {
     }
 
   unbrandedRoleOptions(): CommitteeMember[] {
-      return (this.recipientSources.committeeReferenceData?.loggedOnRoles() ?? []).filter(role => !!role.email);
+      return committeeSendingRoles(
+        this.recipientSources.committeeReferenceData?.committeeMembers() ?? [],
+        this.memberLoginService.loggedInMember()?.memberId ?? null,
+        this.session.inboxReplyContext?.senderRoleType ?? null
+      );
     }
 
   resolvedUnbrandedRole(): CommitteeMember | undefined {

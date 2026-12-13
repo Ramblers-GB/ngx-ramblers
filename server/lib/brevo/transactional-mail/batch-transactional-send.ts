@@ -38,9 +38,9 @@ import { BrandingMode, PostSendActionsResult, SendPurpose, WorkflowAction } from
 import { recordMemberEmailSends, releaseMemberEmailSends, saveMemberEmailSends } from "../../mongo/controllers/member-email-send";
 import { Member, MemberCookie, MemberEmailBlock } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
 import { applyPostSendActionsToMembers } from "../../mongo/controllers/member-bulk-delete";
-import { CommitteeConfig, CommitteeMember, committeeRoleMatchingEmail, roleEmailAddresses, roleRecipientMemberIds } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
+import { CommitteeConfig, CommitteeMember, committeeRoleMatchingEmail, roleEmailAddresses } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
 import { outboundEmailForMember } from "../../../../projects/ngx-ramblers/src/app/functions/committee-members";
-import { committeeSenderNameFor, emailAddressesForRoles, emailAddressForRole } from "../../../../projects/ngx-ramblers/src/app/functions/committee-senders";
+import { committeeSenderNameFor, committeeSendingRoles, emailAddressesForRoles, emailAddressForRole } from "../../../../projects/ngx-ramblers/src/app/functions/committee-senders";
 import { batchSendRecipientSplit, composerContentHasPersonalisation, composerRecipientKeepsOwnAddress, composerRecipientIsExpandableSet } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer";
 import { joinNotificationSubject } from "../../../../projects/ngx-ramblers/src/app/functions/notification-subject";
 import { resolveAccentColor } from "../../../../projects/ngx-ramblers/src/app/models/email-accent-palette.model";
@@ -72,6 +72,7 @@ import { ramblersAccountMergeFields } from "../../../../projects/ngx-ramblers/sr
 import { generatePasswordResetIdForMemberId } from "./send-forgot-password-email";
 import { inboxMailboxConnection as inboxMailboxConnectionModel } from "../../mongo/models/inbox-mailbox-connection";
 import { derivedAliasForRoleType, internalEmailsForConnection } from "../../inbox/inbox-aliases";
+import { readableReplyRoleType, withStoredReplyHeaders } from "../../inbox/inbox-reply-role";
 import {
   InboxAttachment,
   InboxMessage,
@@ -289,13 +290,10 @@ function externalRecipientName(recipient: ComposerExternalRecipient): { full: st
   return { full: trimmed, first, last };
 }
 
-function resolveUnbrandedRole(request: BatchTransactionalSendRequest, committeeRoles: CommitteeMember[], currentMemberId: string | null): CommitteeMember | undefined {
-  if (!currentMemberId) return undefined;
-  const memberRoles = committeeRoles.filter(role => roleRecipientMemberIds(role).includes(currentMemberId));
-  if (request.unbrandedSenderRoleType) {
-    return memberRoles.find(role => role.type === request.unbrandedSenderRoleType && !!role.email);
-  }
-  return memberRoles.find(role => !!role.email);
+function resolveUnbrandedRole(request: BatchTransactionalSendRequest, committeeRoles: CommitteeMember[], currentMemberId: string | null, replyRoleType: string | null): CommitteeMember | undefined {
+  return request.unbrandedSenderRoleType
+    ? committeeSendingRoles(committeeRoles, currentMemberId, replyRoleType).find(role => role.type === request.unbrandedSenderRoleType)
+    : committeeSendingRoles(committeeRoles, currentMemberId)[0];
 }
 
 function resolveUnbrandedSenderEmail(request: BatchTransactionalSendRequest, role: CommitteeMember): string {
@@ -304,9 +302,9 @@ function resolveUnbrandedSenderEmail(request: BatchTransactionalSendRequest, rol
   return matched ?? role.email;
 }
 
-export function resolveSenderAddresses(request: BatchTransactionalSendRequest, committeeRoles: CommitteeMember[], notifConfig: NotificationConfig | null, currentMemberId: string | null, sendingMemberName = ""): ResolvedSenderAddresses | { error: string } {
+export function resolveSenderAddresses(request: BatchTransactionalSendRequest, committeeRoles: CommitteeMember[], notifConfig: NotificationConfig | null, currentMemberId: string | null, sendingMemberName = "", replyRoleType: string | null = null): ResolvedSenderAddresses | { error: string } {
   if (request.brandingMode === BrandingMode.UNBRANDED) {
-    const role = resolveUnbrandedRole(request, committeeRoles, currentMemberId);
+    const role = resolveUnbrandedRole(request, committeeRoles, currentMemberId, replyRoleType);
     if (!role?.email) {
       return { error: "Cannot send unbranded email - you are not linked to a committee role with a valid email on this site. Unbranded sends must come from a verified committee role address." };
     } else {
@@ -623,7 +621,8 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
       : resolvedRecipients.members;
     const membersById = new Map(memberDocs.map(item => [item.id ?? "", item]));
     const sendingMember = currentMemberId ? await memberModel.findById(currentMemberId).select("firstName lastName title displayName").lean() as MemberNameParts | null : null;
-    const addresses = resolveSenderAddresses(request, committeeRoles, notifConfig, currentMemberId, memberFullName(sendingMember));
+    const replyRoleType = await readableReplyRoleType(request.inboxReplyContext?.threadId, currentMemberId);
+    const addresses = resolveSenderAddresses(request, committeeRoles, notifConfig, currentMemberId, memberFullName(sendingMember), replyRoleType);
     if ("error" in addresses) {
       progress.status = BatchSendStatus.FAILED;
       progress.errorMessage = addresses.error;
@@ -921,7 +920,7 @@ export async function startBatchTransactionalSend(req: Request, res: Response): 
 
 async function startValidatedBatchTransactionalSend(req: Request, res: Response): Promise<void> {
   try {
-    const request: BatchTransactionalSendRequest = req.body;
+    const request = await withStoredReplyHeaders(req.body);
     const externalCount = request?.externalRecipients?.filter(item => !!item?.email?.trim()).length ?? 0;
     const memberCount = request?.memberIds?.length ?? 0;
     if (memberCount === 0 && externalCount === 0) {
@@ -942,7 +941,8 @@ async function startValidatedBatchTransactionalSend(req: Request, res: Response)
     if (isUnbranded) {
       const committeeConfigDoc = await config.queryKey(ConfigKey.COMMITTEE);
       const committeeRoles: CommitteeMember[] = committeeConfigDoc?.value?.roles ?? [];
-      const role = resolveUnbrandedRole(request, committeeRoles, currentMemberIdForValidation);
+      const replyRoleType = await readableReplyRoleType(request.inboxReplyContext?.threadId, currentMemberIdForValidation);
+      const role = resolveUnbrandedRole(request, committeeRoles, currentMemberIdForValidation, replyRoleType);
       if (!role?.email) {
         const requestedType = request.unbrandedSenderRoleType;
         const errorMessage = requestedType

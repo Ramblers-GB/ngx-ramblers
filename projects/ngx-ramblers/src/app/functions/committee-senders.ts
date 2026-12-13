@@ -1,4 +1,4 @@
-import { CommitteeConfig, CommitteeMember, roleEmailAddresses } from "../models/committee.model";
+import { CommitteeConfig, CommitteeMember, roleEmailAddresses, roleRecipientMemberIds } from "../models/committee.model";
 import { EmailAddress, Sender } from "../models/mail.model";
 import { isHostUnderDomain } from "./hosts";
 import { emailIsOnDomain, normaliseEmail } from "./strings";
@@ -33,6 +33,12 @@ export function registeredSenderFor(senders: Sender[], email: string, expectedNa
   const wanted = normaliseEmail(email);
   const matching = wanted ? (senders ?? []).filter(sender => normaliseEmail(sender?.email) === wanted) : [];
   return matching.find(sender => sender.name === expectedName) ?? matching[0] ?? null;
+}
+
+export function committeeSendingRoles(roles: CommitteeMember[], memberId: string | null, replyRoleType: string | null = null): CommitteeMember[] {
+  return memberId
+    ? (roles ?? []).filter(role => !!role.email && (roleRecipientMemberIds(role).includes(memberId) || (!!replyRoleType && role.type === replyRoleType)))
+    : [];
 }
 
 export function committeeSenderLabel(name: string, email: string): string {
