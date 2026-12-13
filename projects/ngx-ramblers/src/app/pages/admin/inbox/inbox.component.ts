@@ -22,7 +22,7 @@ import { Logger, LoggerFactory } from "../../../services/logger-factory.service"
 import { InboxService } from "../../../services/inbox/inbox.service";
 import { ViewAsService } from "../../../services/member/view-as.service";
 import { InboxReplyHandoffService } from "../../../services/inbox/inbox-reply-handoff.service";
-import { addressLabel, aliasMailboxAddresses, aliasMailboxLabel, collapseInboxSends, formatInboxAddress, inboxDisplayedAddressLine, inboxFolderMovedToTrash, inboxJunkReasonLabels, inboxJunkSweepSenderSummary, inboxMessageIdsEqual, inboxMessageMatchingId, inboxMessageRecipientLine, inboxAddressSearchTerm, inboxEmailSearch, inboxFindablePeople, inboxPersonName, inboxPersonSearch, inboxMessageCcAddresses, inboxMessageToAddresses, inboxSendWasSeparateCopies, inboxThreadHeaderFrom, inboxThreadHeaderTo, inboxThreadId, inboxThreadLocationLabel, inboxThreadRoleLine, inboxThreadRowFrom, inboxThreadRowPreview, inboxThreadRowTo, inboxThreadUrlSlug, inboxUserFolderIdFromView, inboxUserFolderView, isInboxUserFolderView, newestInboxMessage, replyAllRecipients, validatedInboxColumnShare } from "../../../functions/inbox-thread";
+import { addressLabel, aliasMailboxAddresses, aliasMailboxLabel, collapseInboxSends, formatInboxAddress, inboxDisplayedAddressLine, inboxFolderMovedToTrash, inboxFolderViewParamKey, inboxUserFolderKeyFromView, inboxJunkReasonLabels, inboxJunkSweepSenderSummary, inboxMessageIdsEqual, inboxMessageMatchingId, inboxMessageRecipientLine, inboxAddressSearchTerm, inboxEmailSearch, inboxFindablePeople, inboxPersonName, inboxPersonSearch, inboxMessageCcAddresses, inboxMessageToAddresses, inboxSendWasSeparateCopies, inboxThreadHeaderFrom, inboxThreadHeaderTo, inboxThreadId, inboxThreadLocationLabel, inboxThreadRoleLine, inboxThreadRowFrom, inboxThreadRowPreview, inboxThreadRowTo, inboxThreadUrlSlug, inboxUserFolderIdFromView, inboxUserFolderView, isInboxUserFolderView, newestInboxMessage, replyAllRecipients, validatedInboxColumnShare } from "../../../functions/inbox-thread";
 import { InboxPushSubscriptionService } from "../../../services/inbox/inbox-push-subscription.service";
 import { InboxNotificationService } from "../../../services/inbox/inbox-notification.service";
 import { WebSocketClientService } from "../../../services/websockets/websocket-client.service";
@@ -3014,7 +3014,10 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private mailboxViewFolderParam(view: string): string {
-    return isInboxUserFolderView(view) ? `${MAILBOX_VIEW_FOLDER_QUERY_PREFIX}${view.slice(INBOX_USER_FOLDER_VIEW_PREFIX.length)}` : view;
+    const folderId = inboxUserFolderIdFromView(view, this.userFolders);
+    const folder = this.userFolders.find(item => item.id === folderId);
+    const key = folder ? inboxFolderViewParamKey(folder, this.userFolders) : inboxUserFolderKeyFromView(view);
+    return key ? `${MAILBOX_VIEW_FOLDER_QUERY_PREFIX}${key}` : view;
   }
 
   private roleEmailLocalPart(roleEmail: string): string {
@@ -3052,11 +3055,12 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       } else {
         this.foldersNodeExpanded = true;
         const slugView = inboxUserFolderView(folder);
-        if (this.selectedMailboxView !== slugView) {
-          this.selectedMailboxView = slugView;
+        const viewParam = this.mailboxViewFolderParam(slugView);
+        this.selectedMailboxView = slugView;
+        if (this.queryValue(StoredValue.MAILBOX_VIEW) !== viewParam) {
           void this.router.navigate([], {
             relativeTo: this.route,
-            queryParams: encodedQueryParams({[StoredValue.MAILBOX_VIEW]: this.mailboxViewFolderParam(slugView)}, QUERY_SPECS),
+            queryParams: encodedQueryParams({[StoredValue.MAILBOX_VIEW]: viewParam}, QUERY_SPECS),
             queryParamsHandling: "merge",
             replaceUrl: true
           });

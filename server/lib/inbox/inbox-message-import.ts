@@ -23,6 +23,7 @@ import { unreadConversationCountForRole } from "./inbox-unread-counts";
 import { dateTimeFromMillis, dateTimeNow } from "../shared/dates";
 import { pluraliseWithCount } from "../shared/string-utils";
 import { sendInboxPushToMember } from "./inbox-web-push";
+import { withCurrentMailDomain } from "./inbox-current-domain";
 import { currentMailAddress } from "../../../projects/ngx-ramblers/src/app/functions/rewrite-mail-domain";
 import { aliasMailboxAddresses, deliveredToFromMessage, inboxThreadSlug } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
 import { applyInboundMeetingCalendarReply } from "../video-meetings/apply-meeting-calendar-reply";
@@ -359,7 +360,8 @@ async function aliasForOwnSentCopy(fallback: InboxAliasConfig, message: InboxMes
   return senderAlias && !isInboxGeneralRoleType(senderAlias.roleType) ? senderAlias : fallback;
 }
 
-export async function storeInboundMessage(aliasConfig: InboxAliasConfig, message: InboxMessage, folder: InboxThreadFolder = InboxThreadFolder.INBOX, internalEmails?: Set<string>, options: InboxInboundStoreOptions = {notify: true}): Promise<InboxMessage> {
+export async function storeInboundMessage(aliasConfig: InboxAliasConfig, receivedMessage: InboxMessage, folder: InboxThreadFolder = InboxThreadFolder.INBOX, internalEmails?: Set<string>, options: InboxInboundStoreOptions = {notify: true}): Promise<InboxMessage> {
+  const message = await withCurrentMailDomain(receivedMessage);
   const skipped = await isRecordedDeletedInbound(aliasConfig.tenantSlug, message);
   const alreadyOutbound = !skipped && message.messageId
     ? await inboxMessageModel.findOne({messageId: message.messageId, direction: InboxMessageDirection.OUTBOUND}).lean() as InboxMessage | null
@@ -508,7 +510,8 @@ async function notifyAssignedRoleMembers(aliasConfig: InboxAliasConfig, message:
   }).catch(memberError => debugLog(`push to ${memberId} failed: ${(memberError as Error).message}`))));
 }
 
-export async function recordOutboundMessage(aliasConfig: InboxAliasConfig, outboundMessage: InboxMessage, internalEmails?: Set<string>): Promise<InboxMessage | null> {
+export async function recordOutboundMessage(aliasConfig: InboxAliasConfig, sentMessage: InboxMessage, internalEmails?: Set<string>): Promise<InboxMessage | null> {
+  const outboundMessage = await withCurrentMailDomain(sentMessage);
   const headerRecipients = [...(outboundMessage.to ?? []), ...(outboundMessage.cc ?? [])].filter(recipient => recipient?.email);
   const recipients = headerRecipients.length ? headerRecipients : (outboundMessage.deliveryRecipients ?? []).filter(recipient => recipient?.email);
   if (!recipients.length) {
@@ -526,7 +529,7 @@ export async function recordOutboundMessage(aliasConfig: InboxAliasConfig, outbo
 }
 
 async function keepOutboundOnlyThreadInSent(threadId: string, existingThread: InboxThread | null): Promise<void> {
-  if (existingThread?.folder === InboxThreadFolder.INBOX) {
+  if (existingThread?.folder === InboxThreadFolder.INBOX && !existingThread.userFolderId) {
     const inboundCount = await inboxMessageModel.countDocuments({threadId, direction: InboxMessageDirection.INBOUND});
     if (inboundCount === 0) {
       await inboxThreadModel.updateOne({_id: threadId}, {$set: {folder: InboxThreadFolder.SENT}});
@@ -534,7 +537,8 @@ async function keepOutboundOnlyThreadInSent(threadId: string, existingThread: In
   }
 }
 
-export async function recordOutboundReply(aliasConfig: InboxAliasConfig, replyMessage: InboxMessage, originalThreadId: string): Promise<InboxMessage> {
+export async function recordOutboundReply(aliasConfig: InboxAliasConfig, sentReply: InboxMessage, originalThreadId: string): Promise<InboxMessage> {
+  const replyMessage = await withCurrentMailDomain(sentReply);
   const now = dateTimeNow().toMillis();
   const messageAt = replyMessage.sentAt ?? now;
   const persistedMessage = await persistOutboundOnThread(aliasConfig, replyMessage, originalThreadId);
@@ -576,11 +580,13 @@ async function persistOutboundOnThread(aliasConfig: InboxAliasConfig, replyMessa
       sentAt: {$gte: sentAt - SENT_COPY_REPLACE_WINDOW_MS, $lte: sentAt + SENT_COPY_REPLACE_WINDOW_MS}
     }).lean() as InboxMessage[];
     const duplicate = recent.find(candidate => isRecentSentCopy({...replyMessage, sentAt}, candidate));
-    if (duplicate) {
+    if (duplicate && replyMessage.importId && duplicate.importId !== replyMessage.importId) {
+      return duplicate;
+    } else if (duplicate) {
       const documentId = duplicate.id ?? String((duplicate as InboxMessage & {_id?: unknown})._id ?? "");
       await inboxMessageModel.updateOne(
         {_id: documentId},
-        {$set: omit({...replyMessage, threadId: originalThreadId, messageId: duplicate.messageId}, ["id", "_id"])}
+        {$set: omit({...replyMessage, threadId: originalThreadId, messageId: duplicate.messageId, importId: replyMessage.importId ?? null}, ["id", "_id"])}
       );
       return {
         ...duplicate,

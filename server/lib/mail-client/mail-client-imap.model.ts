@@ -153,6 +153,8 @@ export interface MailClientStoreOptions {
   importId: string | null;
   quiet: boolean;
   sendingMemberName: string | null;
+  mailboxAddress?: string;
+  sentByMailbox?: boolean;
 }
 
 export interface MailClientStoredMessage {
@@ -160,4 +162,5 @@ export interface MailClientStoredMessage {
   documentId: string | null;
   redirectedToSent: boolean;
   placeholder: boolean;
+  alreadyHeld?: boolean;
 }

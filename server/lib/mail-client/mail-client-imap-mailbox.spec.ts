@@ -202,7 +202,7 @@ describe("mail application mailbox contents", () => {
     const messageFind = sandbox.stub(inboxMessage, "find").returns({select: () => ({sort: () => ({lean: async () => messages})})} as any);
     const result = await messagesInMailbox(role, {name: "Sent", folder: InboxThreadFolder.SENT, userFolderId: null}, member);
     expect(threadFind.firstCall.args[0]).toMatchObject({roleType: "chair", folder: {$nin: foldersExcludedFromLiveMatch()}});
-    expect(messageFind.firstCall.args[0]).toEqual({threadId: {$in: ["thread-1", "thread-2"]}, direction: InboxMessageDirection.OUTBOUND, autoReply: {$ne: true}});
+    expect(messageFind.firstCall.args[0]).toEqual({threadId: {$in: ["thread-1", "thread-2"]}, direction: InboxMessageDirection.OUTBOUND, autoReply: {$ne: true}, importId: null});
     expect(result.map(entry => entry.message.messageId)).toEqual(messages.map(message => message.messageId));
     expect(result.map(entry => entry.seq)).toEqual([1, 2]);
     expect((uidStore.synchroniseImapThreadUids as sinon.SinonStub).called).toBe(false);

@@ -2,6 +2,7 @@ import { CommitteeMember } from "../../../projects/ngx-ramblers/src/app/models/c
 import {
   foldersExcludedFromInboxList,
   INBOX_FOLDER_PATH_DELIMITER,
+  INBOX_MAILBOX_NAME_ALIASES,
   InboxFolderDeleteContents,
   InboxMessage,
   InboxThread,
@@ -62,15 +63,6 @@ export async function listMailboxes(roleType: string | null = null): Promise<Mai
   })));
 }
 
-const MAILBOX_NAME_ALIASES: Record<string, string> = {
-  "deleted items": "Deleted",
-  "junk email": "Junk",
-  "sent items": "Sent",
-  "sent messages": "Sent",
-  "sent mail": "Sent",
-  inbox: "INBOX"
-};
-
 const CLIENT_ONLY_MAILBOXES = ["archive", "conversation history", "outbox", "snoozed", "sync issues", "conflicts", "local failures", "server failures"];
 
 
@@ -102,7 +94,7 @@ function decodeModifiedUtf7(value: string): string {
 
 export function mailboxByName(mailboxes: MailClientMailbox[], name: string): MailClientMailbox | null {
   const wanted = normalisedMailboxName(name);
-  const canonical = MAILBOX_NAME_ALIASES[wanted.toLowerCase()] ?? wanted;
+  const canonical = INBOX_MAILBOX_NAME_ALIASES[wanted.toLowerCase()] ?? wanted;
   return mailboxes.find(mailbox => mailbox.name.toLowerCase() === canonical.toLowerCase()) ?? null;
 }
 

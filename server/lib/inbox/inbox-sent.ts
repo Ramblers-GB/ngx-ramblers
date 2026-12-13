@@ -8,7 +8,7 @@ export interface SentMessageRowsResult {
 }
 
 export function sentMessageFilter(): Record<string, unknown> {
-  return {direction: InboxMessageDirection.OUTBOUND, autoReply: {$ne: true}};
+  return {direction: InboxMessageDirection.OUTBOUND, autoReply: {$ne: true}, importId: null};
 }
 
 export function sentFolderFilter(): Record<string, unknown> {

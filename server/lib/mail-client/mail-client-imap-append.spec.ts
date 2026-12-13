@@ -1,7 +1,7 @@
 import expect from "expect";
 import sinon from "sinon";
 import {afterEach, beforeEach, describe, it} from "mocha";
-import {appendFlagsSeen, appendMailClientRfc822, copyMailClientMessage, mailClientMessageDate, quietAppend} from "./mail-client-imap-append";
+import {appendFlagsSeen, appendMailClientRfc822, storeMailClientRfc822, copyMailClientMessage, mailClientMessageDate, quietAppend} from "./mail-client-imap-append";
 import * as aliases from "../inbox/inbox-aliases";
 import * as mailboxQueries from "./mail-client-imap-mailbox";
 import * as submission from "./mail-client-submit";
@@ -285,6 +285,43 @@ describe("mail application saved copies", () => {
     await expect(appendMailClientRfc822(role, sent, raw, member)).rejects.toThrow("attachment could not be stored");
     expect(store.calledOnce).toBe(true);
     expect(create.called).toBe(false);
+  });
+
+  it("keeps the original sender of imported sent mail, and only files conversations that are nowhere else", async () => {
+    const folder = {name: "Paths/Sent Items", folder: null, userFolderId: "folder-7"};
+    const copied = Buffer.from(`From: Paths Team <paths@group.example.org.uk>\r\nTo: alex.reed@example.com\r\nMessage-ID: ${messageId}\r\nSubject: Stile broken\r\n\r\nReported\r\n`);
+    sandbox.stub(inboxMessage, "findOne").returns({lean: async () => null} as any);
+    sandbox.stub(submission, "storeMailClientAttachments").resolves([]);
+    const inbound = sandbox.stub(messageImport, "storeInboundMessage");
+    const outbound = sandbox.stub(messageImport, "recordOutboundMessage").resolves({threadId: "thread-9", importId: "import-1"} as any);
+    const filed = sandbox.stub(inboxThread, "updateOne").resolves({} as any);
+    await storeMailClientRfc822(role, folder, copied, {flags: [], readByMemberIds: [], importId: "import-1", quiet: true, sendingMemberName: null, mailboxAddress: "paths@group.example.org.uk", sentByMailbox: true});
+    expect(inbound.called).toBe(false);
+    expect(outbound.firstCall.args[1].from).toEqual({name: "Paths Team", email: "paths@group.example.org.uk"});
+    expect(filed.firstCall.args).toEqual([{_id: "thread-9", folder: InboxThreadFolder.SENT}, {$set: {userFolderId: "folder-7", folder: InboxThreadFolder.INBOX}}]);
+  });
+
+  it("leaves an email this site already sent where it is when an import finds another copy", async () => {
+    const folder = {name: "Paths/Sent Items", folder: null, userFolderId: "folder-7"};
+    sandbox.stub(inboxMessage, "findOne").returns({lean: async () => null} as any);
+    sandbox.stub(submission, "storeMailClientAttachments").resolves([]);
+    sandbox.stub(messageImport, "recordOutboundMessage").resolves({threadId: "thread-9", messageId: "<site-sent@example.org>"} as any);
+    const filed = sandbox.stub(inboxThread, "updateOne");
+    const stored = await storeMailClientRfc822(role, folder, raw, {flags: [], readByMemberIds: [], importId: "import-1", quiet: true, sendingMemberName: null, mailboxAddress: "chair@group.example.org.uk", sentByMailbox: true});
+    expect(stored.alreadyHeld).toBe(true);
+    expect(filed.called).toBe(false);
+  });
+
+  it("keeps an imported Inbox email in Inbox even when the role sent it", async () => {
+    const inbox = {name: "INBOX", folder: InboxThreadFolder.INBOX, userFolderId: null};
+    sandbox.stub(inboxMessage, "findOne").returns({lean: async () => null} as any);
+    sandbox.stub(submission, "storeMailClientAttachments").resolves([]);
+    const inbound = sandbox.stub(messageImport, "storeInboundMessage").resolves({threadId: "thread-9"} as any);
+    const outbound = sandbox.stub(messageImport, "recordOutboundMessage");
+    await storeMailClientRfc822(role, inbox, raw, {flags: [], readByMemberIds: [], importId: "import-1", quiet: true, sendingMemberName: null, mailboxAddress: "chair@group.example.org.uk", sentByMailbox: true});
+    expect(outbound.called).toBe(false);
+    expect(inbound.firstCall.args[2]).toBe(InboxThreadFolder.INBOX);
+    expect(inbound.firstCall.args[1]).toMatchObject({direction: InboxMessageDirection.INBOUND, importId: "import-1"});
   });
 });
 

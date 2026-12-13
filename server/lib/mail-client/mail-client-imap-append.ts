@@ -1,8 +1,9 @@
 import { simpleParser } from "mailparser";
-import { omit } from "es-toolkit/compat";
+import { omit, uniq } from "es-toolkit/compat";
 import { CommitteeMember } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import {
   InboxAddress,
+  InboxAliasConfig,
   InboxAttachment,
   InboxMessage,
   InboxThread,
@@ -73,7 +74,7 @@ export async function storeParsedMailMessage(
   const now = dateTimeNow().toMillis();
   const messageAt = mailClientMessageMillis(parsed.date, now);
   const seen = appendFlagsSeen(flags);
-  const from = fromAddressForRole(parsed.from, role, mailbox, options.sendingMemberName);
+  const from = options.importId && parsed.from?.email ? parsed.from : fromAddressForRole(parsed.from, role, mailbox, options.sendingMemberName);
   const to = parsed.to;
   const cc = parsed.cc;
   const messageId = parsed.messageId || `<imap-append-${dateTimeNow().toMillis()}@mail-client.example.invalid>`;
@@ -82,7 +83,7 @@ export async function storeParsedMailMessage(
     ? await inboxThreadModel.findById(existingById.threadId).select("roleType folder").lean() as InboxThread | null
     : null;
   const existing = existingThread?.roleType === role.type && existingThread.folder !== InboxThreadFolder.DELETED ? existingById : null;
-  const alias = await derivedAliasForEmail(role.email);
+  const alias = aliasIncludingMailbox(await derivedAliasForEmail(role.email), options.mailboxAddress);
   if (!alias) {
     throw new Error("That role address is not mapped in the committee inbox");
   } else {
@@ -122,7 +123,7 @@ export async function storeParsedMailMessage(
           || (existing.direction === InboxMessageDirection.INBOUND && sentCopyOnInbox(mailbox, outbound, role))) {
           await inboxMessageModel.updateOne(
             {threadId: existing.threadId, messageId},
-            {$set: omit(outbound, ["id", "_id", "threadId"])}
+            {$set: omit(outbound, ["id", "_id", "threadId", "importId"])}
           );
         }
         await placeExistingInMailbox(existing, mailbox, outbound, role);
@@ -138,7 +139,7 @@ export async function storeParsedMailMessage(
         if (seen) {
           await markSeenFor(stored?.threadId, options.readByMemberIds);
         }
-      } else if (mailbox.userFolderId && receivedByRole(outbound, role)) {
+      } else if (mailbox.userFolderId && !options.sentByMailbox && receivedByRole(outbound, role)) {
         const stored = await storeInboundMessage(alias, {...outbound, direction: InboxMessageDirection.INBOUND, receivedAt: messageAt}, InboxThreadFolder.INBOX, undefined, {notify: false});
         if (stored?.threadId) {
           await inboxThreadModel.updateOne({_id: stored.threadId}, {$set: {userFolderId: mailbox.userFolderId}});
@@ -151,8 +152,13 @@ export async function storeParsedMailMessage(
           ? await recordOutboundMessage(alias, outbound)
           : await persistWithoutRecipients(alias.roleType, outbound, InboxThreadFolder.INBOX, mailbox.userFolderId);
         const threadId = stored?.threadId || stored?.id;
-        if (threadId) {
-          await inboxThreadModel.updateOne({_id: stored.threadId || threadId}, {$set: {userFolderId: mailbox.userFolderId}});
+        if (options.importId && stored && stored.importId !== options.importId) {
+          return {messageId: stored.messageId, documentId: null, redirectedToSent: false, placeholder: false, alreadyHeld: true};
+        } else if (threadId) {
+          await inboxThreadModel.updateOne(
+            {_id: threadId, ...(options.importId ? {folder: InboxThreadFolder.SENT} : {})},
+            {$set: {userFolderId: mailbox.userFolderId, folder: InboxThreadFolder.INBOX}}
+          );
         }
       } else {
         await persistWithoutRecipients(alias.roleType, outbound, mailbox.folder ?? InboxThreadFolder.INBOX, mailbox.userFolderId);
@@ -160,6 +166,12 @@ export async function storeParsedMailMessage(
       return {messageId, documentId: null, redirectedToSent: sentCopyOnInbox(mailbox, outbound, role), placeholder: false};
     }
   }
+}
+
+function aliasIncludingMailbox(alias: InboxAliasConfig | null, mailboxAddress: string | undefined): InboxAliasConfig | null {
+  return alias && mailboxAddress?.includes("@")
+    ? {...alias, additionalEmails: uniq([...(alias.additionalEmails ?? []), mailboxAddress])}
+    : alias;
 }
 
 export function receivedByRole(message: InboxMessage, role: CommitteeMember): boolean {
@@ -253,7 +265,7 @@ function inboxMessageHasNoContent(message: InboxMessage): boolean {
 
 function sentMailbox(mailbox: MailClientMailbox): boolean {
   return mailbox.folder === InboxThreadFolder.SENT
-    || mailboxByName([{name: "Sent", folder: InboxThreadFolder.SENT, userFolderId: null}], mailbox.name) !== null;
+    || (!mailbox.userFolderId && mailboxByName([{name: "Sent", folder: InboxThreadFolder.SENT, userFolderId: null}], mailbox.name) !== null);
 }
 
 function sentCopyOnInbox(mailbox: MailClientMailbox, outbound: InboxMessage, role: CommitteeMember): boolean {
@@ -261,6 +273,7 @@ function sentCopyOnInbox(mailbox: MailClientMailbox, outbound: InboxMessage, rol
   const roleEmail = (role.email || "").trim().toLowerCase();
   return mailbox.folder === InboxThreadFolder.INBOX
     && !mailbox.userFolderId
+    && !outbound.importId
     && Boolean(from)
     && from === roleEmail
     && (outbound.deliveryRecipients?.length ?? 0) > 0;

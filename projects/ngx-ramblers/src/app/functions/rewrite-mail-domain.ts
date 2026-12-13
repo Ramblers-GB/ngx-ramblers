@@ -1,5 +1,6 @@
 import { keys } from "es-toolkit/compat";
 import { CommitteeConfig, CommitteeMember, InboxRoleRecipient, roleMatchesEmail } from "../models/committee.model";
+import { InboxAddress, InboxMessage } from "../models/inbox.model";
 import { emailDomain, emailLocalPart } from "./strings";
 import { apexHost, hostFromUrl } from "./hosts";
 
@@ -25,6 +26,29 @@ export function replaceEmailDomain(email: string, oldDomain: string, newDomain: 
   } else {
     return `${emailLocalPart(trimmed)}@${to}`;
   }
+}
+
+export function inboxMessageUsesDomain(message: InboxMessage, domain: string): boolean {
+  return [message.from, message.replyTo, ...(message.to ?? []), ...(message.cc ?? []), ...(message.deliveryRecipients ?? [])]
+    .some(address => !!address?.email && emailDomain(address.email.trim()) === domain);
+}
+
+export function inboxMessageOnDomain(message: InboxMessage, oldDomain: string, newDomain: string): InboxMessage {
+  const moved = (address: InboxAddress): InboxAddress => address?.email ? {...address, email: replaceEmailDomain(address.email, oldDomain, newDomain)} : address;
+  return {
+    ...message,
+    from: moved(message.from),
+    ...(message.replyTo ? {replyTo: moved(message.replyTo)} : {}),
+    ...(message.to ? {to: message.to.map(moved)} : {}),
+    ...(message.cc ? {cc: message.cc.map(moved)} : {}),
+    ...(message.deliveryRecipients ? {deliveryRecipients: message.deliveryRecipients.map(moved)} : {})
+  };
+}
+
+export function committeeDomainAfterMove(committee: CommitteeConfig | null, oldDomain: string): string | null {
+  const domains = committee ? committeeMailboxDomains(committee) : [];
+  const ownDomains = domains.filter(domain => !domain.endsWith(NGX_RAMBLERS_SUBDOMAIN_SUFFIX));
+  return domains.includes(oldDomain) || ownDomains.length !== 1 ? null : ownDomains[0];
 }
 
 export function currentMailAddress(deliveredTo: string, roleEmail: string): string {

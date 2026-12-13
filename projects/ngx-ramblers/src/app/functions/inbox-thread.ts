@@ -1,6 +1,7 @@
 import { kebabCase, uniqBy } from "es-toolkit/compat";
-import { InboxAddress, InboxAliasConfig, InboxColumnShare, InboxJunkReason, InboxJunkSweepSenderCount, InboxMessage, InboxMessageDirection, InboxAddressSearch, InboxAddressSearchField, InboxAddressSearchScope, InboxReplyComposeResponse, InboxThread, InboxTrashMailboxParent, InboxUserFolderView, INBOX_USER_FOLDER_VIEW_PREFIX, isInboxGeneralRoleType } from "../models/inbox.model";
+import { InboxAddress, InboxAliasConfig, InboxColumnShare, InboxFolderTreeNode, InboxJunkReason, InboxJunkSweepSenderCount, InboxMessage, InboxMessageDirection, InboxAddressSearch, InboxAddressSearchField, InboxAddressSearchScope, InboxReplyComposeResponse, InboxThread, InboxTrashMailboxParent, InboxUserFolderView, INBOX_FOLDER_SLUG_DELIMITER, INBOX_USER_FOLDER_VIEW_PREFIX, isInboxGeneralRoleType } from "../models/inbox.model";
 import { enumValues } from "./enums";
+import { inboxFolderPathNames } from "./inbox-folder-tree";
 import { emailDomain, normaliseEmail, transliterated } from "./strings";
 
 export const INBOX_SEND_COLLAPSE_WINDOW_MS = 5 * 60 * 1000;
@@ -79,6 +80,20 @@ export function inboxUserFolderView(folder: Pick<InboxUserFolderView, "id" | "na
   return `${INBOX_USER_FOLDER_VIEW_PREFIX}${folder.slug || inboxFolderSlug(folder.name) || folder.id}`;
 }
 
+export function inboxFolderPathSlug(folder: InboxFolderTreeNode, folders: InboxFolderTreeNode[]): string {
+  return inboxFolderPathNames(folder, folders).map(name => inboxFolderSlug(name)).join(INBOX_FOLDER_SLUG_DELIMITER);
+}
+
+export function inboxFolderViewParamKey(folder: InboxUserFolderView, folders: InboxUserFolderView[]): string {
+  const pathSlug = inboxFolderPathSlug(folder, folders);
+  const matchesAnother = folders.some(other => other.id !== folder.id && (inboxFolderPathSlug(other, folders) === pathSlug || storedFolderSlug(other) === pathSlug));
+  return matchesAnother ? storedFolderSlug(folder) : pathSlug;
+}
+
+function storedFolderSlug(folder: {name: string; slug?: string}): string {
+  return folder.slug || inboxFolderSlug(folder.name);
+}
+
 export function inboxUserFolderKeyFromView(view: string | null): string | null {
   if (view && view.startsWith(INBOX_USER_FOLDER_VIEW_PREFIX)) {
     const key = view.slice(INBOX_USER_FOLDER_VIEW_PREFIX.length);
@@ -101,7 +116,7 @@ export function inboxUserFolderIdFromView(view: string | null, folders: InboxUse
   if (!key) {
     return null;
   } else {
-    const bySlug = (folders || []).find(folder => (folder.slug || inboxFolderSlug(folder.name)) === key);
+    const bySlug = (folders || []).find(folder => storedFolderSlug(folder) === key) ?? (folders || []).find(folder => inboxFolderPathSlug(folder, folders) === key);
     if (bySlug) {
       return bySlug.id;
     } else {

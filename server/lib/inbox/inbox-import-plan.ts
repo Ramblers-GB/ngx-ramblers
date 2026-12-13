@@ -9,7 +9,8 @@ import {
   InboxImportStatus,
   InboxImportTotals
 } from "../../../projects/ngx-ramblers/src/app/models/inbox-import.model";
-import { INBOX_FOLDER_PATH_DELIMITER, InboxMessage } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { INBOX_FOLDER_PATH_DELIMITER, InboxAddress, InboxMessage } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { normaliseEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 
 const SENT_NAMES = ["sent", "sent items", "sent messages", "sent mail", "gesendet", "gesendete objekte", "gesendete elemente"];
 const DRAFT_NAMES = ["drafts", "draft", "entwürfe", "entwuerfe"];
@@ -34,14 +35,30 @@ function topLevel(folder: InboxImportSourceFolder): boolean {
   return segments.length === 1 || (segments.length === 2 && segments[0].toUpperCase() === "INBOX");
 }
 
+export function sourceSentFolder(folder: InboxImportSourceFolder): boolean {
+  return folder.specialUse === InboxImportSpecialUse.SENT || (!folder.specialUse && topLevel(folder) && SENT_NAMES.includes(lastSegment(folder)));
+}
+
+export function sentByImportedMailbox(folder: InboxImportSourceFolder, mailboxAddress: string, from: InboxAddress | null): boolean {
+  const sender = normaliseEmail(from?.email || "");
+  return sourceSentFolder(folder) || (!!sender && sender === normaliseEmail(mailboxAddress));
+}
+
+function offeredFolderAction(action: InboxImportFolderAction): InboxImportFolderAction {
+  return action === InboxImportFolderAction.SENT ? InboxImportFolderAction.FOLDER : action;
+}
+
+export function withOfferedFolderAction(folder: InboxImportFolderPlan): InboxImportFolderPlan {
+  const action = offeredFolderAction(folder.action);
+  return action === folder.action ? folder : {...folder, action, destinationPath: destinationPath(folder, action)};
+}
+
 export function defaultFolderAction(folder: InboxImportSourceFolder): InboxImportFolderAction {
   const name = lastSegment(folder);
   if (folder.noSelect) {
     return InboxImportFolderAction.SKIP;
   } else if (folder.path.toUpperCase() === "INBOX" || folder.specialUse === InboxImportSpecialUse.INBOX) {
     return InboxImportFolderAction.INBOX;
-  } else if (folder.specialUse === InboxImportSpecialUse.SENT || (!folder.specialUse && topLevel(folder) && SENT_NAMES.includes(name))) {
-    return InboxImportFolderAction.SENT;
   } else if (folder.specialUse === InboxImportSpecialUse.DRAFTS || (!folder.specialUse && topLevel(folder) && DRAFT_NAMES.includes(name))) {
     return InboxImportFolderAction.DRAFTS;
   } else if (SKIPPED_SPECIAL_USES.includes(folder.specialUse) || (!folder.specialUse && topLevel(folder) && [...DELETED_NAMES, ...JUNK_NAMES].includes(name))) {
@@ -63,7 +80,7 @@ export function destinationPath(folder: InboxImportSourceFolder, action: InboxIm
 
 export function folderPlan(folder: InboxImportSourceFolder, action: InboxImportFolderAction = defaultFolderAction(folder), previous?: InboxImportFolderPlan): InboxImportFolderPlan {
   const sameMailbox = !!previous && previous.uidValidity === folder.uidValidity;
-  return {
+  return withOfferedFolderAction({
     ...folder,
     action,
     destinationPath: destinationPath(folder, action),
@@ -73,7 +90,7 @@ export function folderPlan(folder: InboxImportSourceFolder, action: InboxImportF
     failed: sameMailbox ? previous.failed : 0,
     lastUid: sameMailbox ? previous.lastUid : 0,
     failedUids: sameMailbox ? previous.failedUids ?? [] : []
-  };
+  });
 }
 
 export function rehearsalPlanWithoutScan(folder: InboxImportSourceFolder, previous: InboxImportFolderPlan | undefined, stopping: boolean): InboxImportFolderPlan | null {
@@ -95,7 +112,7 @@ export function foldersWithActions(folders: InboxImportFolderPlan[], changes: In
   return folders.map(folder => {
     const requested = byPath.get(folder.path);
     const permitted = requested && !folder.noSelect ? requested : folder.action;
-    return permitted === folder.action ? folder : {...folder, action: permitted, destinationPath: destinationPath(folder, permitted)};
+    return withOfferedFolderAction(permitted === folder.action ? folder : {...folder, action: permitted, destinationPath: destinationPath(folder, permitted)});
   });
 }
 

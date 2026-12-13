@@ -19,7 +19,7 @@ const MAX_IMAP_UID = 4294967295;
 const IMAP_UID_WRITE_CONFLICT_ATTEMPTS = 3;
 const IMAP_UID_SYNC_BATCH_SIZE = 100;
 const IMAP_UID_THREAD_PROJECTION = {tenantSlug: 1, roleType: 1, folder: 1, userFolderId: 1};
-const IMAP_UID_MESSAGE_PROJECTION = {direction: 1, autoReply: 1, threadId: 1};
+const IMAP_UID_MESSAGE_PROJECTION = {direction: 1, autoReply: 1, importId: 1, threadId: 1};
 const BUMP_UNCHANGED_MAILBOXES: ImapUidSyncOptions = {bumpUnchangedMailboxes: true};
 const CHANGED_MAILBOXES_ONLY: ImapUidSyncOptions = {bumpUnchangedMailboxes: false};
 
@@ -43,7 +43,7 @@ export function userFolderMailboxKeyIsStale(mailboxKey: string): boolean {
 export function imapMessageMailboxes(thread: InboxThread, message: InboxMessage): MailClientUidMailbox[] {
   const scope = {tenantSlug: thread.tenantSlug, roleType: thread.roleType};
   const folder = thread.folder ?? InboxThreadFolder.INBOX;
-  const sentMessage = message.direction === InboxMessageDirection.OUTBOUND && !message.autoReply;
+  const sentMessage = message.direction === InboxMessageDirection.OUTBOUND && !message.autoReply && !message.importId;
   const location: MailClientUidMailbox[] = folder === InboxThreadFolder.SENT && !sentMessage ? [] : foldersExcludedFromInboxList().includes(folder)
     ? [{...scope, folder, userFolderId: null}]
     : thread.userFolderId

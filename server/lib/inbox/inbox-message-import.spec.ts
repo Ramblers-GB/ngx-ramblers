@@ -1,5 +1,9 @@
 import expect from "expect";
-import { describe, it } from "mocha";
+import { afterEach, describe, it } from "mocha";
+import sinon from "sinon";
+import { inboxMessage } from "../mongo/models/inbox-message";
+import * as unreadCounts from "./inbox-unread-counts";
+import { inboxThread } from "../mongo/models/inbox-thread";
 import {
   InboxAddress,
   InboxMessage,
@@ -7,7 +11,7 @@ import {
   InboxReaderProvider,
   InboxThreadFolder
 } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
-import { autoReplyFromHeaders, buildQuotedForwardHtml, buildQuotedReplyHtml, composeReplyAddress, conversationSubjectLinkQuery, folderAfterOwnSentReclassify, isOwnSentCopy, outboundCopyFromInbound, replyTargetExcludingViewer, resolveThreadExternalAddress, shouldRefreshUnreadForInbound, unreadAfterReclassify } from "./inbox-message-import";
+import { autoReplyFromHeaders, buildQuotedForwardHtml, buildQuotedReplyHtml, composeReplyAddress, conversationSubjectLinkQuery, folderAfterOwnSentReclassify, isOwnSentCopy, outboundCopyFromInbound, recordOutboundReply, replyTargetExcludingViewer, resolveThreadExternalAddress, shouldRefreshUnreadForInbound, unreadAfterReclassify } from "./inbox-message-import";
 
 function address(email: string, name: string | null = null): InboxAddress {
   return {email, name};
@@ -418,5 +422,34 @@ describe("conversationSubjectLinkQuery", () => {
       lastSeenAt: {$gte: 1_000 - 14 * 24 * 60 * 60 * 1000},
       "externalAddress.email": "lindsay@example.com"
     });
+  });
+});
+
+describe("an imported email matching one this site already has", () => {
+  const sandbox = sinon.createSandbox();
+  afterEach(() => sandbox.restore());
+
+  const sent = message({direction: InboxMessageDirection.OUTBOUND, from: address("walks@example.co.uk"), to: [address("external@example.com")], sentAt: 1_000_000, receivedAt: null});
+
+  async function record(stored: Partial<InboxMessage>, incoming: Partial<InboxMessage>) {
+    sandbox.stub(inboxMessage, "findOne").returns({lean: async () => null} as any);
+    sandbox.stub(inboxMessage, "find").returns({lean: async () => [{...sent, ...stored}]} as any);
+    sandbox.stub(inboxThread, "updateOne").resolves({} as any);
+    sandbox.stub(unreadCounts, "unreadConversationCountForRole").resolves(0);
+    const update = sandbox.stub(inboxMessage, "updateOne").resolves({} as any);
+    const result = await recordOutboundReply({} as any, {...sent, ...incoming}, "thread");
+    return {result, update};
+  }
+
+  it("leaves it untouched, so undoing the import can never delete it", async () => {
+    const {result, update} = await record({id: "stored", messageId: "site-copy"}, {messageId: "old-copy", importId: "import-1"});
+    expect(update.called).toBe(false);
+    expect(result.messageId).toBe("site-copy");
+    expect(result.importId).toBeUndefined();
+  });
+
+  it("no longer counts it as imported once the site has its own copy", async () => {
+    const {update} = await record({id: "stored", messageId: "old-copy", importId: "import-1"}, {messageId: "site-copy"});
+    expect((update.firstCall.args[1] as any).$set.importId).toBeNull();
   });
 });

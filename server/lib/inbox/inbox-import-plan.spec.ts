@@ -1,6 +1,6 @@
 import expect from "expect";
 import { describe, it } from "mocha";
-import { defaultFolderAction, destinationPath, folderAfterMessage, folderPlan, foldersWithActions, importTotals, rehearsalFinishStatus, rehearsalPlanWithoutScan, threadSummaryFromMessages } from "./inbox-import-plan";
+import { defaultFolderAction, destinationPath, folderAfterMessage, folderPlan, foldersWithActions, importTotals, rehearsalFinishStatus, rehearsalPlanWithoutScan, sentByImportedMailbox, threadSummaryFromMessages, withOfferedFolderAction } from "./inbox-import-plan";
 import { INBOX_IMPORT_MAX_MESSAGE_BYTES, InboxImportFolderAction, InboxImportStatus, InboxImportFolderPlan, InboxImportPageQuery, InboxImportOutcome, InboxImportSourceFolder, InboxImportSpecialUse } from "../../../projects/ngx-ramblers/src/app/models/inbox-import.model";
 import { InboxMessageDirection } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { friendlyImportError, messageIdFromSource, pageUids, sourceWithMessageId, uidsForPage } from "./inbox-import-page";
@@ -33,14 +33,14 @@ describe("mailbox import folder plan", () => {
 
   it("sends Inbox, Sent and Drafts to their NGX equivalents and skips Deleted and Junk", () => {
     expect(defaultFolderAction(sourceFolder("INBOX"))).toEqual(InboxImportFolderAction.INBOX);
-    expect(defaultFolderAction(sourceFolder("Sent Items", {specialUse: InboxImportSpecialUse.SENT}))).toEqual(InboxImportFolderAction.SENT);
+    expect(defaultFolderAction(sourceFolder("Sent Items", {specialUse: InboxImportSpecialUse.SENT}))).toEqual(InboxImportFolderAction.FOLDER);
     expect(defaultFolderAction(sourceFolder("Drafts", {specialUse: InboxImportSpecialUse.DRAFTS}))).toEqual(InboxImportFolderAction.DRAFTS);
     expect(defaultFolderAction(sourceFolder("Trash", {specialUse: InboxImportSpecialUse.TRASH}))).toEqual(InboxImportFolderAction.SKIP);
     expect(defaultFolderAction(sourceFolder("Spam", {specialUse: InboxImportSpecialUse.JUNK}))).toEqual(InboxImportFolderAction.SKIP);
   });
 
   it("recognises German folder names used by IONOS when the server gives no special use", () => {
-    expect(defaultFolderAction(sourceFolder("Gesendete Objekte"))).toEqual(InboxImportFolderAction.SENT);
+    expect(defaultFolderAction(sourceFolder("Gesendete Objekte"))).toEqual(InboxImportFolderAction.FOLDER);
     expect(defaultFolderAction(sourceFolder("Entwürfe"))).toEqual(InboxImportFolderAction.DRAFTS);
     expect(defaultFolderAction(sourceFolder("Papierkorb"))).toEqual(InboxImportFolderAction.SKIP);
   });
@@ -161,5 +161,17 @@ describe("conversation after an import is removed", () => {
 
   it("reports nothing left when every message came from the import", () => {
     expect(threadSummaryFromMessages([])).toBeNull();
+  });
+
+  it("copies an earlier plan's Sent folder into a folder of its own", () => {
+    const earlier = {...folderPlan(sourceFolder("Sent Items")), action: InboxImportFolderAction.SENT, destinationPath: null};
+    expect(withOfferedFolderAction(earlier)).toMatchObject({action: InboxImportFolderAction.FOLDER, destinationPath: "Sent Items"});
+  });
+
+  it("recognises mail the old mailbox sent, by its Sent folder or its own address", () => {
+    const sender = (email: string) => ({name: null, email});
+    expect(sentByImportedMailbox(sourceFolder("Sent Items"), "backup@example.com", sender("paths@group.example.org.uk"))).toBe(true);
+    expect(sentByImportedMailbox(sourceFolder("Archive/2021"), "paths@group.example.org.uk", sender("Paths@group.example.org.uk"))).toBe(true);
+    expect(sentByImportedMailbox(sourceFolder("Archive/2021"), "paths@group.example.org.uk", sender("alex.reed@example.com"))).toBe(false);
   });
 });

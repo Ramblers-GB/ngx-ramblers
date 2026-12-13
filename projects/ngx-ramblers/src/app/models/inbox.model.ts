@@ -1,3 +1,4 @@
+import { keys } from "es-toolkit/compat";
 import { Identifiable } from "./api-response.model";
 import { CommitteeAssignedMailboxGroup, CommitteeMember, InboxRoleRecipient } from "./committee.model";
 
@@ -184,6 +185,7 @@ export function foldersExcludedFromInboxList(): InboxThreadFolder[] {
 }
 
 export const INBOX_USER_FOLDER_VIEW_PREFIX = "folder:";
+export const INBOX_FOLDER_SLUG_DELIMITER = "-";
 
 export interface InboxFolderAccess {
   roleType?: string | null;
@@ -210,6 +212,17 @@ export interface InboxUserFolderView extends InboxFolderAccess {
   holdsHiddenFolders?: boolean;
   holdsUnreadableMail?: boolean;
 }
+
+export const INBOX_MAILBOX_NAME_ALIASES: Record<string, string> = {
+  "deleted items": "Deleted",
+  "junk email": "Junk",
+  "sent items": "Sent",
+  "sent messages": "Sent",
+  "sent mail": "Sent",
+  inbox: "INBOX"
+};
+
+export const INBOX_RESERVED_MAILBOX_NAMES: string[] = ["inbox", "sent", "drafts", "junk", "deleted", ...keys(INBOX_MAILBOX_NAME_ALIASES)];
 
 export interface InboxFolderRequester {
   folderRoleTypes: string[];

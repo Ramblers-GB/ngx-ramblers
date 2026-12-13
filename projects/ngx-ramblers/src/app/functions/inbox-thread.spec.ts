@@ -10,6 +10,7 @@ import {
   inboxSendWasSeparateCopies,
   inboxFolderMovedToTrash,
   inboxFolderSlug,
+  inboxFolderViewParamKey,
   inboxMessageAt,
   inboxMessageMatchingId,
   inboxThreadHeaderFrom,
@@ -684,5 +685,18 @@ describe("inboxFindablePeople", () => {
       {name: "Andrew Hickling", email: "secretary@craven.example.org.uk"},
       {name: null, email: "walker@example.com"}
     ]);
+  });
+
+  it("puts the parent folder in a nested folder's address, and still opens its older address", () => {
+    const folder = (id: string, name: string, slug: string, parentId: string | null = null) => ({id, name, slug, parentId, sortIndex: 0, unreadCount: 0});
+    const folders = [folder("1", "Paths", "paths"), folder("2", "Sent Items", "sent-items", "1"), folder("3", "Walks", "walks"), folder("4", "Sent Items", "sent-items-2", "3")];
+    expect(folders.map(item => inboxFolderViewParamKey(item, folders))).toEqual(["paths", "paths-sent-items", "walks", "walks-sent-items"]);
+    expect(inboxUserFolderIdFromView("folder:walks-sent-items", folders)).toBe("4");
+    expect(inboxUserFolderIdFromView("folder:sent-items", folders)).toBe("2");
+  });
+
+  it("uses a folder's own address when two folders would share the same one", () => {
+    const folders = [{id: "1", name: "A-B", slug: "a-b", sortIndex: 0, unreadCount: 0}, {id: "2", name: "A B", slug: "a-b-2", sortIndex: 1, unreadCount: 0}];
+    expect(folders.map(item => inboxFolderViewParamKey(item, folders))).toEqual(["a-b", "a-b-2"]);
   });
 });

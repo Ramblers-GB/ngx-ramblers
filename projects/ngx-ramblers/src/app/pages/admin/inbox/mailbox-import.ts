@@ -46,6 +46,7 @@ import {
 import { aliasMailboxHeading } from "../../../functions/inbox-thread";
 import { humanFileSize } from "../../../functions/file-utils";
 import { inboxFolderPathNames, inboxFolderPathSegments, inboxFolderTreeRows, inboxFolderVisibleToRoles } from "../../../functions/inbox-folder-tree";
+import { importDestinationSegments } from "../../../functions/inbox-import";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
 import { SortableTableComponent } from "../../../modules/common/sortable-table/sortable-table.component";
@@ -505,7 +506,7 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
   protected readonly AdminPath = AdminPath;
   protected readonly InboxImportStatus = InboxImportStatus;
   protected readonly InboxImportFolderAction = InboxImportFolderAction;
-  protected readonly actions = [InboxImportFolderAction.INBOX, InboxImportFolderAction.SENT, InboxImportFolderAction.DRAFTS, InboxImportFolderAction.FOLDER];
+  protected readonly actions = [InboxImportFolderAction.INBOX, InboxImportFolderAction.DRAFTS, InboxImportFolderAction.FOLDER];
   public showNewImport = false;
   public aliases: InboxAliasConfigView[] = [];
   public imports: InboxImport[] = [];
@@ -808,7 +809,7 @@ export class MailboxImportComponent implements OnInit, OnDestroy {
   }
 
   destinationLabel(item: InboxImport, folder: InboxImportFolderPlan): string {
-    return [...this.rootSegments(item), ...inboxFolderPathSegments(folder.destinationPath || folder.path)].join("/");
+    return importDestinationSegments(this.rootSegments(item), folder).join("/");
   }
 
   folderTicked(item: InboxImport, folder: InboxImportFolderPlan): boolean {
