@@ -47,7 +47,7 @@ import {
   uniqueCommitteeRoleType,
   uniqueCommitteeRoleTypes,
   roleTypeLabel, roleHasBuiltInRole, HiddenCommitteeMailbox, HiddenMailboxReason } from "../../../../models/committee.model";
-import { committeeConfigWithIncoming, mailboxesHiddenBy, roleTypeMoves, roleTypeRenamesCombining, roleTypeRenamesWith, rolesFollowingRename } from "../../../../functions/committee-config-changes";
+import { committeeConfigWithIncoming, mailboxesHiddenBy, roleDeletionConsequences, roleTypeMoves, roleTypeRenamesCombining, roleTypeRenamesWith, rolesFollowingRename } from "../../../../functions/committee-config-changes";
 import { combiningSharesMail, roleMemberLooksWrong, rolesCombinableWith, roleSharesMemberByName, rolesWithCombined } from "../../../../functions/committee-role-combine";
 import { RANGE_UNIT_OPTIONS } from "../../../../models/search.model";
 import { Member } from "../../../../models/member.model";
@@ -118,7 +118,7 @@ import { FormSaveActions } from "../../../../models/form-save-actions.model";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { FormsModule } from "@angular/forms";
-import { AsyncPipe } from "@angular/common";
+import { AsyncPipe, NgTemplateOutlet } from "@angular/common";
 import { AlertComponent } from "ngx-bootstrap/alert";
 import { EnvironmentSetupService } from "../../../../services/environment-setup/environment-setup.service";
 import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
@@ -147,13 +147,18 @@ const QUERY_SPECS: QueryParamSpecs = {
     styles: [`
       .table-container
         max-height: calc(100vh - 520px)
-        overflow-y: auto
-        overflow-x: hidden
+        overflow: auto
         border: 1px solid rgba(155, 200, 171, 0.4)
         border-radius: 8px
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08)
       .ngx-data-table th
         white-space: nowrap
+      .ngx-data-table th.role-email-column
+        min-width: 260px
+      .ngx-data-table tbody td.role-email
+        overflow-wrap: anywhere
+      .ngx-data-table tbody td.role-type
+        word-break: normal
       th .sort-icon
         margin-left: 0.25rem
         opacity: 0.5
@@ -462,6 +467,27 @@ const QUERY_SPECS: QueryParamSpecs = {
                         (deleteWorker)="deleteWorkerScript($event)"/>
                     </div>
                   }
+                  <ng-template #deleteRoleConfirm>
+                    <div class="alert alert-warning d-flex align-items-start justify-content-between gap-3 py-2 mb-0">
+                      <div class="d-flex align-items-start">
+                        <fa-icon [icon]="ALERT_ERROR.icon" class="me-2 mt-1"/>
+                        <div>
+                          <strong class="d-block">Delete {{ pendingDeleteRole?.description || "this role" }}{{ pendingDeleteRole?.fullName ? " (" + pendingDeleteRole.fullName + ")" : "" }}?</strong>
+                          @for (consequence of deleteRoleConsequences(); track consequence) {
+                            <div>{{ consequence }}</div>
+                          }
+                        </div>
+                      </div>
+                      <div class="d-flex gap-2 flex-shrink-0">
+                        <button type="button" class="btn btn-danger d-inline-flex align-items-center gap-2" (click)="executeDeleteRole()">
+                          <fa-icon [icon]="faTrash"/>Delete
+                        </button>
+                        <button type="button" class="btn btn-quiet d-inline-flex align-items-center gap-2" (click)="cancelDeleteRole()">
+                          <fa-icon [icon]="faTimes"/>Cancel
+                        </button>
+                      </div>
+                    </div>
+                  </ng-template>
                   @if (!editingRoleDraft) {
                     <div class="table-responsive table-container">
                       <table class="ngx-data-table">
@@ -472,7 +498,7 @@ const QUERY_SPECS: QueryParamSpecs = {
                               Name
                               <fa-icon [icon]="sortIcon('fullName')" class="sort-icon"></fa-icon>
                             </th>
-                            <th class="sortable" [class.sorted]="sortField === 'email'"
+                            <th class="sortable role-email-column" [class.sorted]="sortField === 'email'"
                                 (click)="toggleSort('email')">
                               Email
                               <fa-icon [icon]="sortIcon('email')" class="sort-icon"></fa-icon>
@@ -528,15 +554,15 @@ const QUERY_SPECS: QueryParamSpecs = {
                                         [tooltip]="duplicateRoleTypeTooltip(role)">Shared role type</span>
                                 }
                               </td>
-                              <td class="small">
-                                <div class="text-nowrap">{{ role.email || '\u2014' }}</div>
+                              <td class="small role-email">
+                                <div>{{ role.email || '\u2014' }}</div>
                                 @if (roleMailboxAddresses(role); as addresses) {
                                   @if (addresses.length > 1) {
                                     <div class="text-muted" [tooltip]="addresses.join(', ')" container="body">{{ stringUtils.pluraliseWithCount(addresses.length, "address", "addresses") }}</div>
                                   }
                                 }
                               </td>
-                              <td>{{ roleTypeLabel(role.roleType) }}</td>
+                              <td class="role-type">{{ roleTypeLabel(role.roleType) }}</td>
                               <td>{{ role.description }}</td>
                               <td class="text-center">
                                 @if (role.vacant) {
@@ -667,22 +693,7 @@ const QUERY_SPECS: QueryParamSpecs = {
                             @if (pendingDeleteRole === role) {
                               <tr class="no-hover">
                                 <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6" class="p-2">
-                                  <div class="alert alert-warning d-flex align-items-center justify-content-between py-2 mb-0">
-                                    <span>
-                                      <fa-icon [icon]="ALERT_ERROR.icon"></fa-icon>
-                                      <strong class="ms-2">Delete Role</strong>
-                                      <span class="ms-2">Are you sure you want to delete role "{{ pendingDeleteRole.description }}"
-                                        ({{ pendingDeleteRole.fullName || 'vacant' }})?</span>
-                                    </span>
-                                    <div class="d-flex gap-2">
-                                      <button type="button" class="btn btn-danger d-inline-flex align-items-center gap-2" (click)="executeDeleteRole()">
-                                        <fa-icon [icon]="faTrash"/>Delete
-                                      </button>
-                                      <button type="button" class="btn btn-quiet d-inline-flex align-items-center gap-2" (click)="cancelDeleteRole()">
-                                        <fa-icon [icon]="faTimes"/>Cancel
-                                      </button>
-                                    </div>
-                                  </div>
+                                  <ng-container [ngTemplateOutlet]="deleteRoleConfirm"/>
                                 </td>
                               </tr>
                             }
@@ -758,7 +769,16 @@ const QUERY_SPECS: QueryParamSpecs = {
                       <app-committee-member [committeeMember]="editingRoleDraft"
                                             [roles]="committeeConfig.roles"
                                             [index]="editingRoleIndex()"/>
+                      @if (pendingDeleteRole) {
+                        <div class="mt-3"><ng-container [ngTemplateOutlet]="deleteRoleConfirm"/></div>
+                      }
                       <div class="d-flex justify-content-end gap-2 mt-3 pe-2">
+                        @if (editedRoleDeletable()) {
+                          <button type="button" class="btn btn-danger d-inline-flex align-items-center gap-2 me-auto"
+                            [disabled]="!!pendingDeleteRole" (click)="confirmDeleteRole(editingRoleOriginal)">
+                            <fa-icon [icon]="faTrash"/>Delete role
+                          </button>
+                        }
                         <button type="button" class="btn btn-quiet d-inline-flex align-items-center gap-2"
                           (click)="cancelRoleEdit()">
                           <fa-icon [icon]="faTimes"/>Cancel
@@ -1155,7 +1175,7 @@ const QUERY_SPECS: QueryParamSpecs = {
         </div>
       </div>
     </app-page>`,
-    imports: [PageComponent, TabsetComponent, TabDirective, ContentTextEditor, CommitteeMemberEditor, EmailRoutingLogComponent, TooltipDirective, FontAwesomeModule, FormsModule, AlertComponent, AsyncPipe, RouterLink, RecipientMultiSelect, CloudflareButton, FormSaveActionsComponent, DurationPickerComponent, CommitteeUnassignedRolesComponent, CommitteeRamblersRolesComponent, SortableTableComponent, SortableTableCellDirective, CloudflareWorkersList]
+    imports: [PageComponent, NgTemplateOutlet, TabsetComponent, TabDirective, ContentTextEditor, CommitteeMemberEditor, EmailRoutingLogComponent, TooltipDirective, FontAwesomeModule, FormsModule, AlertComponent, AsyncPipe, RouterLink, RecipientMultiSelect, CloudflareButton, FormSaveActionsComponent, DurationPickerComponent, CommitteeUnassignedRolesComponent, CommitteeRamblersRolesComponent, SortableTableComponent, SortableTableCellDirective, CloudflareWorkersList]
 })
 export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   @ViewChild(CommitteeMemberEditor) private roleEditor: CommitteeMemberEditor | null = null;
@@ -1402,6 +1422,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
             this.editingRoleOriginal = updated;
           }
         }
+        this.pendingDeleteRole = this.committeeConfig.roles?.find(role => role.type === this.pendingDeleteRole?.type) ?? null;
         this.refreshMissingCommitteeSenders();
       }),
       this.cloudflareEmailRoutingService.rulesNotifications().subscribe(rules => {
@@ -2421,6 +2442,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   }
 
   cancelRoleEdit() {
+    this.pendingDeleteRole = null;
     this.editingRoleOriginal = null;
     this.editingRoleDraft = null;
     this.updateQueryParams();
@@ -2453,6 +2475,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
       } else {
         this.committeeConfig.roles = [this.editingRoleDraft, ...this.committeeConfig.roles];
       }
+      this.pendingDeleteRole = null;
       this.editingRoleOriginal = null;
       this.editingRoleDraft = null;
       this.updateQueryParams();
@@ -2471,6 +2494,8 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
       return `${this.editingRoleDraft.description || "Contact Us"} system role`;
     } else if (this.editingRoleDraft.fullName && this.editingRoleDraft.roleType) {
       return `${this.editingRoleDraft.fullName}'s ${roleTypeLabel(this.editingRoleDraft.roleType)} role`;
+    } else if (this.editingRoleOriginal && this.editingRoleDraft.description) {
+      return `${this.editingRoleDraft.description} (${roleTypeLabel(this.editingRoleDraft.roleType)})`;
     } else {
       return this.editingRoleDraft.fullName || "New Role";
     }
@@ -2493,6 +2518,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   }
 
   private startRoleEdit(role: CommitteeMember) {
+    this.pendingDeleteRole = null;
     this.editingRoleOriginal = role;
     this.editingRoleDraft = cloneDeep(role);
     this.updateQueryParams();
@@ -2513,6 +2539,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   }
 
   createNewRole() {
+    this.pendingDeleteRole = null;
     this.editingRoleOriginal = null;
     this.editingRoleDraft = this.committeeConfigService.emptyCommitteeMember();
     this.updateQueryParams();
@@ -2562,11 +2589,23 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
     this.pendingDeleteRole = null;
   }
 
-  executeDeleteRole() {
-    if (this.pendingDeleteRole && !this.isContactUsSystemRole(this.pendingDeleteRole)) {
-      const role = this.pendingDeleteRole;
-      this.pendingDeleteRole = null;
-      this.committeeConfig.roles = this.committeeConfig.roles.filter(r => r !== role);
+  editedRoleDeletable(): boolean {
+    return !!this.editingRoleOriginal && !this.isContactUsSystemRole(this.editingRoleOriginal);
+  }
+
+  deleteRoleConsequences(): string[] {
+    return roleDeletionConsequences(this.pendingDeleteRole, this.committeeConfig?.roles, this.baseDomain);
+  }
+
+  async executeDeleteRole(): Promise<void> {
+    const role = this.pendingDeleteRole;
+    if (role && !this.isContactUsSystemRole(role)) {
+      const deletingFromEditor = !!this.editingRoleDraft && this.editingRoleOriginal === role;
+      this.committeeConfig.roles = this.committeeConfig.roles.filter(existing => existing !== role);
+      this.cancelRoleEdit();
+      if (deletingFromEditor) {
+        await this.save();
+      }
     }
   }
 
@@ -2619,7 +2658,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
         this.savedCommitteeConfig = cloneDeep(this.committeeConfig);
         await this.moveRenamedRoleConversations();
         this.notify.success({title: "Committee settings", message: "Settings saved"});
-        await this.refreshHiddenConversationCount();
+        void this.refreshHiddenConversationCount();
         return true;
       } catch (error) {
         this.notify.error(error);

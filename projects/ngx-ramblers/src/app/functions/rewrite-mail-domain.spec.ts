@@ -20,6 +20,15 @@ function role(email: string): CommitteeMember {
   };
 }
 
+describe("moving a site to its own domain", () => {
+  it("does not give back an address that was moved to another role", () => {
+    const oldDomain = "group.ngx-ramblers.org.uk";
+    const roles = [{...role(`chairman@${oldDomain}`), removedEmails: [`chair@${oldDomain}`]}];
+    const moved = rewriteCommitteeMailAddresses({roles} as CommitteeConfig, oldDomain, "group.example.org.uk").roles[0];
+    expect(moved.removedEmails).toEqual(["chair@group.example.org.uk"]);
+  });
+});
+
 describe("currentMailAddress", () => {
 
   it("treats a former ngx-ramblers address as the same address on the role's domain", () => {

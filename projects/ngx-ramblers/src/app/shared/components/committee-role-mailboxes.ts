@@ -3,13 +3,15 @@ import { RouterLink } from "@angular/router";
 import { FormsModule } from "@angular/forms";
 import { coerceBooleanProperty } from "@angular/cdk/coercion";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faEnvelope, faTimes } from "@fortawesome/free-solid-svg-icons";
+import { faEnvelope, faRightLeft, faTimes, faTrash, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import {
   CommitteeAssignedMailboxGroup,
   CommitteeMailboxAddress,
   CommitteeMailboxDefaultChange,
   CommitteeMailboxKind,
+  CommitteeMailboxMove,
+  CommitteeMailboxMoveTarget,
   CommitteeMailboxRename
 } from "../../models/committee.model";
 import { AlertTarget } from "../../models/alert-target.model";
@@ -95,15 +97,67 @@ import { AlertInstance, NotifierService } from "../../services/notifier.service"
                       [class.badge-mintcake]="item.kind === defaultKind"
                       [class.badge-cloudy]="item.kind !== defaultKind">{{ caption(item) }}</span>
               }
-              @if (removable && !item.generated) {
+              @if (canMove(group, item)) {
                 <button type="button" class="btn btn-quiet mailbox-remove"
-                        tooltip="Remove address" container="body"
-                        (click)="removeAddress(item)"
+                        tooltip="Move to another role" container="body"
+                        [attr.aria-label]="'Move ' + item.email + ' to another role'"
+                        (click)="toggleMoving(item)"
+                        [disabled]="selectionDisabled">
+                  <fa-icon [icon]="faRightLeft"/>
+                </button>
+              }
+              @if (removable) {
+                <button type="button" class="btn btn-quiet mailbox-remove"
+                        tooltip="Delete address" container="body"
+                        [attr.aria-label]="'Delete ' + item.email"
+                        (click)="toggleRemoving(item)"
                         [disabled]="selectionDisabled">
                   <fa-icon [icon]="faTimes"/>
                 </button>
               }
             </li>
+            @if (removingEmail === item.email) {
+              <li class="pt-2">
+                <div class="alert alert-warning mb-0">
+                  <div class="d-flex align-items-start">
+                    <fa-icon [icon]="faTriangleExclamation" class="me-2 mt-1"/>
+                    @if (group.addresses.length > 1) {
+                      <div><strong class="d-block">Delete {{ item.email }}?</strong>New mail to it won't reach this role. Mail already received stays where it is.</div>
+                    } @else {
+                      <div><strong class="d-block">This is the role's only address</strong>Add another one first, then delete this.</div>
+                    }
+                  </div>
+                  <div class="d-flex gap-2 mt-2">
+                    @if (group.addresses.length > 1) {
+                      <button type="button" class="btn btn-danger d-inline-flex align-items-center gap-2" [disabled]="selectionDisabled" (click)="removeAddress(group, item)">
+                        <fa-icon [icon]="faTrash"/>Delete address
+                      </button>
+                    }
+                    <button type="button" class="btn btn-quiet d-inline-flex align-items-center gap-2" (click)="removingEmail = null">
+                      <fa-icon [icon]="faTimes"/>Cancel
+                    </button>
+                  </div>
+                </div>
+              </li>
+            }
+            @if (movingEmail === item.email && canMove(group, item)) {
+              <li class="pt-2 ps-4">
+                <label class="form-label mb-1" [for]="'move-' + item.email">Move {{ item.email }} to</label>
+                <div class="d-flex align-items-center gap-2">
+                  <select class="form-select" [id]="'move-' + item.email" [disabled]="selectionDisabled"
+                          (change)="moveAddress(group, item, $any($event.target).value)">
+                    <option value="" disabled selected>Choose a role</option>
+                    @for (target of moveTargets; track target.roleType) {
+                      <option [value]="target.roleType">{{ target.label }}</option>
+                    }
+                  </select>
+                  <button type="button" class="btn btn-quiet d-inline-flex align-items-center gap-2 flex-shrink-0" (click)="movingEmail = null">
+                    <fa-icon [icon]="faTimes"/>Cancel
+                  </button>
+                </div>
+                <small class="text-muted">New mail goes to the role you choose. Mail already received stays where it is.</small>
+              </li>
+            }
           }
         </ul>
       </div>
@@ -127,6 +181,13 @@ export class CommitteeRoleMailboxesComponent {
   @Output() defaultChange = new EventEmitter<CommitteeMailboxDefaultChange>();
   @Output() addressRemove = new EventEmitter<string>();
   @Output() addressRename = new EventEmitter<CommitteeMailboxRename>();
+  @Output() addressMove = new EventEmitter<CommitteeMailboxMove>();
+  @Input() moveTargets: CommitteeMailboxMoveTarget[] = [];
+  protected movingEmail: string | null = null;
+  protected removingEmail: string | null = null;
+  protected readonly faTrash = faTrash;
+  protected readonly faTriangleExclamation = faTriangleExclamation;
+  protected readonly faRightLeft = faRightLeft;
   protected readonly faEnvelope = faEnvelope;
   protected readonly faTimes = faTimes;
   protected readonly defaultKind = CommitteeMailboxKind.DEFAULT_SENDER;
@@ -216,9 +277,31 @@ export class CommitteeRoleMailboxesComponent {
     }
   }
 
-  protected removeAddress(item: CommitteeMailboxAddress): void {
-    if (this.removable && !item.generated && !this.selectionDisabled) {
+  protected toggleRemoving(item: CommitteeMailboxAddress): void {
+    this.movingEmail = null;
+    this.removingEmail = this.removingEmail === item.email ? null : item.email;
+  }
+
+  protected toggleMoving(item: CommitteeMailboxAddress): void {
+    this.removingEmail = null;
+    this.movingEmail = this.movingEmail === item.email ? null : item.email;
+  }
+
+  protected removeAddress(group: CommitteeAssignedMailboxGroup, item: CommitteeMailboxAddress): void {
+    if (this.removable && group.addresses.length > 1 && !this.selectionDisabled) {
+      this.removingEmail = null;
       this.addressRemove.emit(item.email);
+    }
+  }
+
+  protected canMove(group: CommitteeAssignedMailboxGroup, item: CommitteeMailboxAddress): boolean {
+    return group.addresses.length > 1 && !this.addressOffDomain(item) && (this.moveTargets ?? []).length > 0 && this.canChangeDefault();
+  }
+
+  protected moveAddress(group: CommitteeAssignedMailboxGroup, item: CommitteeMailboxAddress, toRoleType: string): void {
+    if (toRoleType && this.canMove(group, item)) {
+      this.movingEmail = null;
+      this.addressMove.emit({email: item.email, toRoleType});
     }
   }
 

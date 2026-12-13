@@ -1,8 +1,12 @@
 import expect from "expect";
-import { describe, it } from "mocha";
+import { afterEach, describe, it } from "mocha";
+import sinon from "sinon";
 import { InboxAliasConfig } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
-import { aliasesByRoleEmail, configuredRoleTypeSet, isOrphanedRoleType, proposedTargetFromInbound, remapCandidatesFrom, roleTypesStillConfigured } from "./inbox-orphaned-threads";
+import { aliasesByRoleEmail, configuredRoleTypeSet, orphanedInboxThreads, proposedTargetFromInbound, remapCandidatesFrom, roleTypesStillConfigured } from "./inbox-orphaned-threads";
 import { CommitteeMember } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
+import { inboxThread } from "../mongo/models/inbox-thread";
+import { inboxMessage } from "../mongo/models/inbox-message";
+import * as inboxAliases from "./inbox-aliases";
 import { roleTypeRenamesProblem } from "./inbox-role-type-rename";
 
 function alias(roleType: string, roleEmail: string, enabled = true): InboxAliasConfig {
@@ -38,11 +42,28 @@ describe("configuredRoleTypeSet", () => {
   });
 });
 
-describe("isOrphanedRoleType", () => {
-  it("treats a role type absent from the configured set as orphaned", () => {
-    const set = configuredRoleTypeSet(aliases);
-    expect(isOrphanedRoleType("support-representative", set)).toBe(true);
-    expect(isOrphanedRoleType("treasury", set)).toBe(false);
+describe("orphanedInboxThreads", () => {
+  const sandbox = sinon.createSandbox();
+  afterEach(() => sandbox.restore());
+
+  const stubThreads = (threads: object[]) => {
+    sandbox.stub(inboxAliases, "derivedAliases").resolves(aliases);
+    return sandbox.stub(inboxThread, "find").returns({sort: () => ({lean: async () => threads})} as any);
+  };
+
+  it("asks the database only for conversations whose role has no mailbox", async () => {
+    const find = stubThreads([]);
+    const findMessages = sandbox.stub(inboxMessage, "find");
+    expect(await orphanedInboxThreads()).toEqual([]);
+    expect(find.firstCall.args[0]).toMatchObject({roleType: {$nin: aliases.map(item => item.roleType)}});
+    expect(findMessages.called).toBe(false);
+  });
+
+  it("suggests the mailbox each one was sent to", async () => {
+    stubThreads([{_id: "one", roleType: "old-treasurer"}]);
+    sandbox.stub(inboxMessage, "find").returns({select: () => ({lean: async () => [{threadId: "one", to: [{name: null, email: "treasury@example.org"}]}]})} as any);
+    const [orphaned] = await orphanedInboxThreads();
+    expect(orphaned).toMatchObject({thread: {id: "one"}, proposedRoleType: "treasury"});
   });
 });
 

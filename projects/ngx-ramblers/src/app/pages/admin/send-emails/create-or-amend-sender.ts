@@ -8,14 +8,13 @@ import { AdminPath } from "../../../models/admin-route-paths.model";
 import { CreateSenderResponse, MailSettingsTab, Sender, SendersResponse } from "../../../models/mail.model";
 import { RouterLink } from "@angular/router";
 import { StoredValue } from "../../../models/ui-actions.model";
-import { sendingDomainAuthenticated } from "../../../functions/committee-senders";
+import { registeredSenderFor, sendingDomainAuthenticated } from "../../../functions/committee-senders";
 import { NonSensitiveCloudflareConfig } from "../../../models/cloudflare-email-routing.model";
 import { MailService } from "../../../services/mail/mail.service";
 import { MailMessagingService } from "../../../services/mail/mail-messaging.service";
 import { CommitteeMember, roleEmailAddresses } from "../../../models/committee.model";
-import { emailLocalPart, toKebabCase, validEmailLocalPart } from "../../../functions/strings";
+import { emailLocalPart, extractErrorMessage, toKebabCase, validEmailLocalPart } from "../../../functions/strings";
 import { ALERT_ERROR, ALERT_SUCCESS } from "../../../models/alert-target.model";
-import { StringUtilsService } from "../../../services/string-utils.service";
 import { CloudflareEmailRoutingService } from "../../../services/cloudflare/cloudflare-email-routing.service";
 import { AlertComponent } from "ngx-bootstrap/alert";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
@@ -59,20 +58,11 @@ import { MailSendersListComponent } from "../system-settings/mail/mail-senders-l
                     }
                   </ul>
                 </alert>
-              <div class="mt-2">
+              <div class="mt-3">
                 <app-brevo-button [disabled]="apiRequestPending" [loading]="apiRequestPending" button
                   (click)="updateSenderNames()"
                 title="Update Sender Name"></app-brevo-button>
               </div>
-              @if (error) {
-                <div class="d-flex align-items-start">
-                  <alert type="danger" class="flex-grow-1">
-                    <fa-icon [icon]="ALERT_ERROR.icon"></fa-icon>
-                    <strong class="ms-2">Error</strong>
-                    <span class="ms-2">{{ stringUtilsService.stringify(error) }}</span>
-                  </alert>
-                </div>
-              }
             } @else {
               @if (duplicateSenderAddresses().length > 0) {
                 <alert type="warning" class="flex-grow-1 mb-0">
@@ -127,20 +117,20 @@ import { MailSendersListComponent } from "../system-settings/mail/mail-senders-l
             <ng-container *ngTemplateOutlet="viewSendersButton"/>
           </div>
         </div>
-        @if (error) {
-          <div class="d-flex align-items-start">
-            <alert type="danger" class="flex-grow-1">
-              <fa-icon [icon]="ALERT_ERROR.icon"></fa-icon>
-              <strong class="ms-2">Error</strong>
-              <span class="ms-2">{{ stringUtilsService.stringify(error) }}</span>
-            </alert>
-          </div>
-        }
       </div>
     }
     @if (!emailOnDomain() || (matchedSenders().length === 0 && missingSenderAddresses().length === 0)) {
       <div class="col-sm-12 mt-2">
         <ng-container *ngTemplateOutlet="viewSendersButton"/>
+      </div>
+    }
+    @if (error) {
+      <div class="col-sm-12 mt-3">
+        <alert type="danger" class="d-block">
+          <fa-icon [icon]="ALERT_ERROR.icon"></fa-icon>
+          <strong class="ms-2">Email address problem</strong>
+          <span class="ms-2">{{ extractErrorMessage(error) }}</span>
+        </alert>
       </div>
     }
     @if (showingSenders) {
@@ -165,7 +155,7 @@ export class CreateOrAmendSenderComponent implements OnInit, OnDestroy {
   private mailService: MailService = inject(MailService);
   private cloudflareEmailRoutingService = inject(CloudflareEmailRoutingService);
   private committeeConfigService: CommitteeConfigService = inject(CommitteeConfigService);
-  public stringUtilsService: StringUtilsService = inject(StringUtilsService);
+  protected readonly extractErrorMessage = extractErrorMessage;
   private mailMessagingService = inject(MailMessagingService);
   private logger = this.loggerFactory.createLogger("CreateOrAmendSenderComponent", NgxLoggerLevel.ERROR);
   baseDomain = "";
@@ -353,8 +343,7 @@ export class CreateOrAmendSenderComponent implements OnInit, OnDestroy {
   }
 
   public senderMatchedByEmail(email: string): Sender {
-    const wanted = (email ?? "").toLowerCase();
-    return this?.sendersResponse?.senders?.find(sender => sender?.email?.toLowerCase() === wanted);
+    return registeredSenderFor(this.sendersResponse?.senders, email, this.expectedSenderName());
   }
 
   sendersWithNameMismatch(): Sender[] {

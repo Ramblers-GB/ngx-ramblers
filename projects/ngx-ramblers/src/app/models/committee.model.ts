@@ -1,6 +1,6 @@
 import { AccessLevel } from "./member-resource.model";
 import { map } from "es-toolkit/compat";
-import { addressOnDomain, emailDomain, emailLocalPart, fitEmailLocalPart, normaliseEmail, toDotCase, toKebabCase, validEmailLocalPart } from "../functions/strings";
+import { addressOnDomain, emailDomain, emailListed, emailLocalPart, fitEmailLocalPart, normaliseEmail, toDotCase, toKebabCase, validEmailLocalPart } from "../functions/strings";
 import { DateRangeUnit } from "./search.model";
 import { ApiResponse, Identifiable } from "./api-response.model";
 import { FileNameData } from "./aws-object.model";
@@ -315,6 +315,7 @@ export interface CommitteeMember {
   builtInRoleMappings?: BuiltInRole[];
   emailDerivation?: EmailDerivation;
   additionalEmails?: string[];
+  removedEmails?: string[];
   forwardEmailTarget?: ForwardEmailTarget;
   forwardEmailCustom?: string;
   forwardEmailRecipients?: string[];
@@ -406,7 +407,7 @@ export function derivedFullNameAddress(role: CommitteeMember, domain?: string | 
 }
 
 export function roleEmailAddresses(role: CommitteeMember, domain?: string | null): string[] {
-  const addresses = [role.email, derivedRoleTypeAddress(role, domain), derivedFullNameAddress(role, domain), ...(role.additionalEmails ?? [])]
+  const addresses = [role.email, ...generatedRoleMailboxAddresses(role, domain), ...(role.additionalEmails ?? [])]
     .map(address => (address ?? "").trim())
     .filter(address => address.length > 0 && validEmailLocalPart(emailLocalPart(address)));
   return addresses.reduce<string[]>((unique, address) => unique.some(existing => existing.toLowerCase() === address.toLowerCase()) ? unique : unique.concat(address), []);
@@ -462,6 +463,16 @@ export interface CommitteeMailboxDefaultChange {
   email: string;
 }
 
+export interface CommitteeMailboxMove {
+  email: string;
+  toRoleType: string;
+}
+
+export interface CommitteeMailboxMoveTarget {
+  roleType: string;
+  label: string;
+}
+
 export interface CommitteeMailboxRename {
   from: string;
   to: string;
@@ -491,8 +502,13 @@ export function committeeMailboxAddresses(role: CommitteeMember, emails?: string
   }));
 }
 
+export function unlessRemovedFromRole(role: CommitteeMember, address: string | null): string | null {
+  return emailListed(role.removedEmails ?? [], address) ? null : address;
+}
+
 export function generatedRoleMailboxAddresses(role: CommitteeMember, domain?: string | null): string[] {
   return [derivedRoleTypeAddress(role, domain), derivedFullNameAddress(role, domain)]
+    .map(address => unlessRemovedFromRole(role, address))
     .filter((address): address is string => Boolean(address))
     .reduce<string[]>((unique, address) => unique.some(existing => existing.toLowerCase() === address.toLowerCase()) ? unique : unique.concat(address), []);
 }
@@ -519,12 +535,26 @@ export function roleWithoutMailboxAddress(role: CommitteeMember, address: string
   const wanted = normaliseEmail(address);
   const additionalEmails = (role.additionalEmails ?? []).filter(email => normaliseEmail(email) !== wanted);
   const removingDefault = normaliseEmail(role.email ?? "") === wanted;
-  const without = {...role, additionalEmails, email: removingDefault ? null : role.email};
+  const removedEmails = emailListed(generatedRoleMailboxAddresses(role, domain), address) ? {removedEmails: [...(role.removedEmails ?? []), wanted]} : {};
+  const without = {...role, ...removedEmails, additionalEmails, email: removingDefault ? null : role.email};
   const promoted = removingDefault
-    ? [...additionalEmails, ...roleEmailAddresses(without, domain)].find(email => normaliseEmail(email) !== wanted) ?? null
+    ? [...additionalEmails, ...roleEmailAddresses({...without, email: null}, domain || emailDomain(address))].find(email => normaliseEmail(email) !== wanted) ?? null
     : role.email;
   const updated = {...without, email: promoted};
   return {...updated, additionalEmails: roleMailboxExtras(updated, domain)};
+}
+
+export function rolesWithMailboxMoved(roles: CommitteeMember[], fromRoleType: string, toRoleType: string, address: string, domain?: string | null): CommitteeMember[] {
+  return (roles ?? []).map(role => {
+    if (role.type === fromRoleType) {
+      return roleWithoutMailboxAddress(role, address, domain);
+    } else if (role.type === toRoleType && !roleMatchesEmail(role, address, domain)) {
+      const receiving = {...role, email: role.email || address, additionalEmails: [...(role.additionalEmails ?? []), address]};
+      return {...receiving, additionalEmails: roleMailboxExtras(receiving, domain)};
+    } else {
+      return role;
+    }
+  });
 }
 
 export function applyCommitteeRoleDefaultSender(role: CommitteeMember, address: string, domain?: string | null): CommitteeMember {
@@ -629,6 +659,17 @@ export function uniqueCommitteeRoleType(preferred: string, takenTypes: string[],
       return numbered ?? `${preferred}-${taken.length + 1}`;
     }
   }
+}
+
+export function newCommitteeRoleType(role: CommitteeMember, takenTypes: string[]): string {
+  const emailFollowsRole = emailLocalPart(role.email || "").toLowerCase() === (role.type || "").toLowerCase();
+  return uniqueCommitteeRoleType(committeeRoleTypeFromDescription(role.description), takenTypes, emailFollowsRole ? null : role.email);
+}
+
+export function newRoleFollowingDescription(role: CommitteeMember, takenTypes: string[], domain?: string | null): CommitteeMember {
+  const emailFollowsRole = Boolean(role.email) && normaliseEmail(role.email) === normaliseEmail(derivedRoleTypeAddress(role, domain) ?? "");
+  const renamed = {...role, type: newCommitteeRoleType(role, takenTypes)};
+  return emailFollowsRole ? {...renamed, email: derivedRoleTypeAddress(renamed, domain)} : renamed;
 }
 
 export function uniqueCommitteeRoleTypes(roles: CommitteeMember[]): CommitteeMember[] {

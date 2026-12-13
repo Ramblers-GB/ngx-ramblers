@@ -1,5 +1,5 @@
 import { isEqual, keys, toPairs, uniq } from "es-toolkit/compat";
-import { CommitteeConfig, CommitteeMember, HiddenCommitteeMailbox, HiddenMailboxReason } from "../models/committee.model";
+import { builtInRoleLabel, CommitteeConfig, CommitteeMember, HiddenCommitteeMailbox, HiddenMailboxReason, roleEmailAddresses } from "../models/committee.model";
 import { InboxRoleTypeRenameRequest } from "../models/inbox.model";
 
 export function roleHasInboxMailbox(role: CommitteeMember | null | undefined): boolean {
@@ -29,6 +29,17 @@ export function mailboxesHiddenBy(savedRoles: CommitteeMember[], nextRoles: Comm
       conversations: conversationsByRoleType[item.role.type],
       reason: item.reason
     }));
+}
+
+export function roleDeletionConsequences(role: CommitteeMember | null, roles: CommitteeMember[], domain?: string | null): string[] {
+  const addresses = role && !role.vacant ? roleEmailAddresses(role, domain) : [];
+  const builtInRoles = (role?.builtInRoleMappings ?? []).map(mapping => builtInRoleLabel(mapping));
+  const sharingRecipients = role ? (roles ?? []).filter(other => other.type !== role.type && other.inboxRecipientsFromRoleType === role.type) : [];
+  return [
+    addresses.length > 0 ? `No role will have these addresses any more: ${addresses.join(", ")}.` : null,
+    builtInRoles.length > 0 ? `It is mapped to ${builtInRoles.join(", ")}, so choose another role for that.` : null,
+    sharingRecipients.length > 0 ? `It supplies the notification recipients for ${sharingRecipients.map(other => other.description || other.type).join(", ")}, so choose new ones there.` : null
+  ].filter(Boolean);
 }
 
 function rolesWithIncoming(pageRoles: CommitteeMember[], previousRoles: CommitteeMember[], incomingRoles: CommitteeMember[]): CommitteeMember[] {

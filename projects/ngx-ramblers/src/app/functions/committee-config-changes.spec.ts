@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CommitteeConfig, CommitteeMember, EmailDerivation, HiddenMailboxReason, RoleType, roleWithoutMailboxAddress } from "../models/committee.model";
-import { committeeConfigWithIncoming, mailboxesHiddenBy, roleTypeMoves, roleTypeRenamesCombining, roleTypeRenamesWith, rolesWithReplacedRole } from "./committee-config-changes";
+import { BuiltInRole, CommitteeConfig, CommitteeMember, EmailDerivation, HiddenMailboxReason, RoleType, roleWithoutMailboxAddress } from "../models/committee.model";
+import { committeeConfigWithIncoming, mailboxesHiddenBy, roleDeletionConsequences, roleTypeMoves, roleTypeRenamesCombining, roleTypeRenamesWith, rolesWithReplacedRole } from "./committee-config-changes";
 
 function role(type: string, overrides: Partial<CommitteeMember> = {}): CommitteeMember {
   return {type, description: type, email: `${type}@example.org.uk`, fullName: null, memberId: null, nameAndDescription: null, roleType: RoleType.COMMITTEE_MEMBER, ...overrides};
@@ -38,6 +38,23 @@ describe("committee config arriving while the page has unsaved changes", () => {
   it("takes the incoming config when there is nothing on the page yet", () => {
     const incoming = config([role("chairman")]);
     expect(committeeConfigWithIncoming(null, null, incoming)).toBe(incoming);
+  });
+});
+
+describe("what deleting a role would mean", () => {
+  it("names the addresses, the built-in job and the roles that copy its recipients", () => {
+    const treasurer = role("treasurer", {description: "Treasurer", builtInRoleMappings: [BuiltInRole.TREASURER]});
+    const social = role("social", {description: "Social Secretary", inboxRecipientsFromRoleType: "treasurer"});
+    expect(roleDeletionConsequences(treasurer, [treasurer, social, role("chairman")], "example.org.uk")).toEqual([
+      "No role will have these addresses any more: treasurer@example.org.uk.",
+      "It is mapped to Treasurer, so choose another role for that.",
+      "It supplies the notification recipients for Social Secretary, so choose new ones there."
+    ]);
+  });
+
+  it("has nothing to warn about for a vacant role nothing depends on", () => {
+    const vacant = role("footpaths", {vacant: true, email: null});
+    expect(roleDeletionConsequences(vacant, [vacant, role("chairman")], "example.org.uk")).toEqual([]);
   });
 });
 

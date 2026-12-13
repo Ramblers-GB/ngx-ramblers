@@ -22,6 +22,11 @@ import {
   roleEmailAddresses,
   roleMailboxExtras,
   roleWithoutMailboxAddress,
+  unlessRemovedFromRole,
+  CommitteeMailboxMove,
+  CommitteeMailboxMoveTarget,
+  generatedRoleMailboxAddresses,
+  newRoleFollowingDescription,
   uniqueCommitteeRoleType, roleHasBuiltInRole } from "../../../../models/committee.model";
 import { Member } from "../../../../models/member.model";
 import {
@@ -68,22 +73,24 @@ import { StoredValue } from "../../../../models/ui-actions.model";
 import { FormsModule } from "@angular/forms";
 import { NgSelectComponent } from "@ng-select/ng-select";
 import { CommitteeMemberLookupComponent } from "./committee-member-lookup";
+import { registeredSenderFor } from "../../../../functions/committee-senders";
 import { CreateOrAmendSenderComponent } from "../../send-emails/create-or-amend-sender";
 import { EmailRoutingStatusComponent } from "./email-routing-status";
 
 import { CopyIconComponent } from "../../../../modules/common/copy-icon/copy-icon";
 import { MarkdownComponent } from "ngx-markdown";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faAdd, faArrowLeft, faArrowRight, faFileImport, faSpinner, faTimes } from "@fortawesome/free-solid-svg-icons";
+import { faAdd, faArrowLeft, faArrowRight, faFileImport, faSpinner, faTimes, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { committeeRoleDescriptionFromRamblersRoles, committeeRoleWithGeneratedDescription, committeeRoleWithRamblersRoleNames } from "../../../../functions/committee-ramblers-roles";
 import { NgTemplateOutlet } from "@angular/common";
 import { SectionToggle } from "../../../../shared/components/section-toggle";
 import { ContentTextEditor } from "../../../../modules/common/tiptap-editor/content-text-editor";
 import { AlertComponent } from "ngx-bootstrap/alert";
-import { RouterLink } from "@angular/router";
+import { ActivatedRoute, RouterLink } from "@angular/router";
+import { queryEnum, queryValueFrom } from "../../../../functions/query-params";
 import { AdminPath } from "../../../../models/admin-route-paths.model";
-import { InboxReaderProvider } from "../../../../models/inbox.model";
+import { InboxPrivacyMode, InboxReaderProvider } from "../../../../models/inbox.model";
 import { SystemConfigService } from "../../../../services/system/system-config.service";
 import { CommitteeRoleMailboxesComponent } from "../../../../shared/components/committee-role-mailboxes";
 
@@ -302,7 +309,16 @@ import { CommitteeRoleMailboxesComponent } from "../../../../shared/components/c
                   }
                   @if (existingRole) {
                     <p class="text-muted small mt-1 mb-0">Changing the description does not change this role's email address.</p>
-                  } @else if (roleTypeAddressShortenedFromDescription()) {
+                  } @else if (newInboxOpenToAllRoles) {
+                    <div class="alert alert-warning d-flex align-items-start mt-2 mb-0">
+                      <fa-icon [icon]="faTriangleExclamation" class="me-2"/>
+                      <div>
+                        <strong class="d-block">Every role-holder will be able to read this role's mail</strong>
+                        To choose who can, save the role, then open Mail Settings, Inbox, Visibility.
+                      </div>
+                    </div>
+                  }
+                  @if (!existingRole && roleTypeAddressShortenedFromDescription()) {
                     <p class="text-muted small mt-2 mb-0">The role email uses the first part of this description (before a comma or similar) so it stays a unique, valid address.</p>
                   }
                   @if (ramblersRoleNames().length > 0) {
@@ -414,7 +430,13 @@ import { CommitteeRoleMailboxesComponent } from "../../../../shared/components/c
                 } @else if (fullNameAddress(); as nameAddress) {
                   <p>{{ nameAddress }} is created automatically from {{ committeeMember.fullName }}. Incoming and outgoing mail for this role works with this address.</p>
                 }
-                <p>Choose which address is the default sender. That is the From address when this role sends mail. All addresses will automatically use your group's domain. Type the part before @ and click Add to save it. Register every extra address in Brevo with Create Senders before mail can be sent from it.</p>
+                <p>Choose which address is the default sender. That is the From address when this role sends mail. All addresses will automatically use your group's domain. Type the part before @ and click Add.
+                  @if (existingRole) {
+                    The address is saved and registered in Brevo straight away, so mail can be sent from it.
+                  } @else {
+                    The address is saved when you save the role. Then use Create Senders to register it in Brevo, so mail can be sent from it.
+                  }
+                </p>
                 <label class="control-label">Email addresses</label>
                 @if (mailboxAddresses.length === 0) {
                   <p class="text-muted small mb-2">Add a role description or assign a member to generate addresses on @{{baseDomain}}.</p>
@@ -429,6 +451,8 @@ import { CommitteeRoleMailboxesComponent } from "../../../../shared/components/c
                     [disabled]="committeeMember.vacant"
                     (defaultChange)="setDefaultSender($event.email)"
                     (addressRemove)="removeMailboxAddress($event)"
+                    [moveTargets]="mailboxMoveTargets()"
+                    (addressMove)="moveMailboxAddress($event)"
                     (addressRename)="renameMailboxAddress($event.from, $event.to)"/>
                 }
                 <div class="d-flex align-items-center gap-2 mt-2">
@@ -626,27 +650,15 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
   public committeeMember: CommitteeMember;
   protected readonly CommitteeMemberTab = CommitteeMemberTab;
   protected readonly StoredValue = StoredValue;
-  selectedTab: CommitteeMemberTab = CommitteeMemberTab.ROLE_DETAILS;
   private emailRoutingRules: EmailRoutingRule[] = [];
   tabs: CommitteeMemberTab[] = [
     CommitteeMemberTab.ROLE_DETAILS,
     CommitteeMemberTab.OUTBOUND_EMAIL,
-    CommitteeMemberTab.INBOUND_FORWARDING
+    CommitteeMemberTab.INBOUND_FORWARDING,
+    CommitteeMemberTab.CONTACT_US
   ];
 
-  private refreshTabs(): void {
-    const nextTabs: CommitteeMemberTab[] = [
-      CommitteeMemberTab.ROLE_DETAILS,
-      CommitteeMemberTab.OUTBOUND_EMAIL,
-      CommitteeMemberTab.INBOUND_FORWARDING,
-      CommitteeMemberTab.CONTACT_US
-    ];
-    const previous = this.tabs.join("|");
-    const next = nextTabs.join("|");
-    if (previous !== next) {
-      this.tabs = nextTabs;
-    }
-  }
+  selectedTab: CommitteeMemberTab = this.tabs.find(tab => tab === queryValueFrom(inject(ActivatedRoute).snapshot.queryParamMap, StoredValue.SUB_TAB, queryEnum(this.tabs))) ?? CommitteeMemberTab.ROLE_DETAILS;
 
   isContactUsSystemRole(): boolean {
     return this.committeeMember?.roleType === RoleType.SYSTEM_ROLE
@@ -662,7 +674,6 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
     this.syncRoleType();
     this.syncEmailDerivationFromEmail();
     this.syncMailboxAddresses();
-    this.refreshTabs();
   }
   @Input() roles!: CommitteeMember[];
   @Input() index!: number;
@@ -681,6 +692,7 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
   protected readonly mailSettingsPath = AdminPath.MAIL_SETTINGS;
   protected internalInbox = false;
   protected gmailInbox = false;
+  protected newInboxOpenToAllRoles = false;
   baseDomain = "";
   private subscriptions: Subscription[] = [];
   private destinationAddresses: DestinationAddress[] = [];
@@ -699,6 +711,7 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
   protected readonly faArrowLeft = faArrowLeft;
   protected readonly faArrowRight = faArrowRight;
   protected readonly faTimes = faTimes;
+  protected readonly faTriangleExclamation = faTriangleExclamation;
   existingRole = false;
   private recipientRegistrations = new Set<string>();
   readonly GMAIL_TOKEN_PREFIX = "gmail:";
@@ -745,19 +758,18 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
         this.committeeMember.contactUsRecipients = [...(this.committeeMember.forwardEmailRecipients || [])];
       }
     }
-    this.refreshTabs();
     this.subscriptions.push(
       this.cloudflareEmailRoutingService.cloudflareConfigNotifications().subscribe((config: NonSensitiveCloudflareConfig) => {
         this.baseDomain = config?.baseDomain || "";
         this.syncEmailDerivationFromEmail();
         this.syncMailboxAddresses();
-        this.refreshTabs();
       })
     );
     this.subscriptions.push(
       this.systemConfigService.events().subscribe(config => {
         this.internalInbox = config?.inbox?.provider === InboxReaderProvider.CLOUDFLARE_INGRESS;
         this.gmailInbox = config?.inbox?.provider === InboxReaderProvider.GMAIL_API;
+        this.newInboxOpenToAllRoles = (this.internalInbox || this.gmailInbox) && (config?.inbox?.privacyMode ?? InboxPrivacyMode.CONFIGURABLE) === InboxPrivacyMode.CONFIGURABLE;
       })
     );
     this.subscriptions.push(
@@ -825,12 +837,9 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
     if (this.existingRole) {
       this.changeNameAndDescription();
     } else {
-      const takenTypes = this.takenRoleTypes();
-      this.committeeMember.type = uniqueCommitteeRoleType(
-        committeeRoleTypeFromDescription(this.committeeMember.description),
-        takenTypes,
-        this.committeeMember.email
-      );
+      const renamed = newRoleFollowingDescription(this.committeeMember, this.takenRoleTypes(), this.baseDomain);
+      this.committeeMember.type = renamed.type;
+      this.committeeMember.email = renamed.email;
       this.deriveRoleEmail();
       this.changeNameAndDescription();
       this.syncEmailDerivationFromEmail();
@@ -876,11 +885,11 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
   }
 
   roleTypeAddress(): string | null {
-    return derivedRoleTypeAddress(this.committeeMember, this.baseDomain);
+    return unlessRemovedFromRole(this.committeeMember, derivedRoleTypeAddress(this.committeeMember, this.baseDomain));
   }
 
   fullNameAddress(): string | null {
-    return derivedFullNameAddress(this.committeeMember, this.baseDomain);
+    return unlessRemovedFromRole(this.committeeMember, derivedFullNameAddress(this.committeeMember, this.baseDomain));
   }
 
   hasDistinctGeneratedAddresses(): boolean {
@@ -1035,7 +1044,9 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
       if (!this.committeeMember.email) {
         this.setDefaultSender(address);
       }
-      this.persistMailboxChange(this.committeeConfigService.addRoleMailbox(this.committeeMember.type, address, this.baseDomain), address);
+      if (this.existingRole) {
+        this.persistMailboxChange(this.committeeConfigService.addRoleMailbox(this.committeeMember.type, address, this.baseDomain), address);
+      }
     }
   }
 
@@ -1055,17 +1066,50 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
       if (normaliseEmail(this.committeeMember.email ?? "") === fromNorm) {
         this.committeeMember.email = to;
       }
+      if (emailListed(generatedRoleMailboxAddresses(this.committeeMember, this.baseDomain), from)) {
+        this.committeeMember.removedEmails = [...(this.committeeMember.removedEmails ?? []), fromNorm];
+      }
+      this.committeeMember.additionalEmails = [...this.committeeMember.additionalEmails, to];
       this.syncMailboxAddresses();
-      this.persistMailboxChange(this.committeeConfigService.replaceRoleAndSave(previousType, this.committeeMember), to);
+      if (this.existingRole) {
+        this.persistMailboxChange(this.committeeConfigService.replaceRoleAndSave(previousType, this.committeeMember), to);
+      }
     }
   }
 
   removeMailboxAddress(address: string) {
+    this.applyWithoutMailboxAddress(address);
+    if (this.existingRole) {
+      this.persistMailboxChange(this.committeeConfigService.removeRoleMailbox(this.committeeMember.type, address, this.baseDomain));
+    }
+  }
+
+  private applyWithoutMailboxAddress(address: string) {
     const updated = roleWithoutMailboxAddress(this.committeeMember, address, this.baseDomain);
+    this.committeeMember.removedEmails = updated.removedEmails;
     this.committeeMember.additionalEmails = updated.additionalEmails;
     this.committeeMember.email = updated.email;
     this.syncMailboxAddresses();
-    this.persistMailboxChange(this.committeeConfigService.removeRoleMailbox(this.committeeMember.type, address, this.baseDomain));
+  }
+
+  protected mailboxMoveTargets(): CommitteeMailboxMoveTarget[] {
+    return this.existingRole && !this.mailboxSaving
+      ? (this.roles ?? [])
+        .filter(role => role.type !== this.committeeMember.type && !role.vacant)
+        .map(role => ({
+          roleType: role.type,
+          label: [this.committeeConfigService.nameAndDescriptionFrom(role), role.email].filter(Boolean).join(" - ")
+        }))
+      : [];
+  }
+
+  moveMailboxAddress(move: CommitteeMailboxMove) {
+    const moved = this.committeeConfigService.moveRoleMailbox(this.committeeMember.type, move.toRoleType, move.email, this.baseDomain)
+      .then(receivingRole => {
+        this.applyWithoutMailboxAddress(move.email);
+        return this.registerSender(move.email, receivingRole);
+      });
+    this.persistMailboxChange(moved);
   }
 
   private persistMailboxChange(save: Promise<void>, senderEmail?: string) {
@@ -1075,11 +1119,7 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
         if (!senderEmail) {
           return Promise.resolve();
         } else {
-          return this.mailService.createSender({
-            active: true,
-            name: this.committeeConfigService.nameAndDescriptionFrom(this.committeeMember),
-            email: senderEmail
-          }).then(() => undefined).catch(error => {
+          return this.registerSender(senderEmail).catch(error => {
             if (!/already exist/i.test(extractErrorMessage(error) || "")) {
               return Promise.reject(error);
             } else {
@@ -1096,6 +1136,16 @@ export class CommitteeMemberEditor implements OnInit, OnDestroy {
       .finally(() => {
         this.mailboxSaving = false;
       });
+  }
+
+  private async registerSender(email: string, role: CommitteeMember = this.committeeMember): Promise<void> {
+    const name = this.committeeConfigService.nameAndDescriptionFrom(role);
+    const registered = registeredSenderFor((await this.mailService.querySenders())?.senders, email, name);
+    if (!registered) {
+      await this.mailService.createSender({active: true, name, email});
+    } else if (registered.name !== name) {
+      await this.mailService.updateSender(registered.id, {active: registered.active, name, email: registered.email});
+    }
   }
 
   private persistAdditionalEmails() {

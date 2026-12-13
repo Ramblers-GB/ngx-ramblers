@@ -3,7 +3,7 @@ import { NgxLoggerLevel } from "ngx-logger";
 import { Observable, ReplaySubject } from "rxjs";
 import { committeeRoleChanges, committeeRolesWithChanges, ramblersCommitteeRoles } from "../../functions/committee-ramblers-roles";
 import { VolunteerSettingsConfig } from "../../models/system.model";
-import { applyCommitteeRoleDefaultSender, CommitteeConfig, CommitteeMember, CommitteeRoleChange, committeeMeetingTypesFromFileTypes, DEFAULT_COST_PER_MILE, reassignCommitteeRoleMember, RoleType, roleEmailAddresses, roleMailboxExtras, roleWithoutMailboxAddress } from "../../models/committee.model";
+import { applyCommitteeRoleDefaultSender, CommitteeConfig, CommitteeMember, CommitteeRoleChange, committeeMeetingTypesFromFileTypes, DEFAULT_COST_PER_MILE, reassignCommitteeRoleMember, RoleType, roleEmailAddresses, roleMailboxExtras, roleWithoutMailboxAddress, rolesWithMailboxMoved } from "../../models/committee.model";
 import { committeeSenderDisplayName } from "../../functions/committee-senders";
 import { emailListed, normaliseEmail } from "../../functions/strings";
 import { memberFullName } from "../../functions/member-names";
@@ -166,6 +166,26 @@ export class CommitteeConfigService {
       return Promise.reject("Committee settings could not be loaded.");
     } else {
       return this.replaceRoleAndSave(currentRole.type, roleWithoutMailboxAddress(currentRole, email, domain));
+    }
+  }
+
+  async moveRoleMailbox(fromRoleType: string, toRoleType: string, email: string, domain?: string): Promise<CommitteeMember> {
+    if (!this.memberLoginService.allowMemberAdminEdits()) {
+      return Promise.reject("You cannot change committee email addresses here.");
+    } else {
+      const config = await this.queryConfig();
+      const roleTypes = (config?.roles ?? []).map(role => role.type);
+      if (fromRoleType === toRoleType || !roleTypes.includes(fromRoleType) || !roleTypes.includes(toRoleType)) {
+        return Promise.reject("That role could not be found, so the address was not moved.");
+      } else {
+        const roles = rolesWithMailboxMoved(config.roles, fromRoleType, toRoleType, email, domain);
+        try {
+          await this.saveConfig({...config, roles});
+          return roles.find(role => role.type === toRoleType);
+        } finally {
+          this.refreshConfig();
+        }
+      }
     }
   }
 

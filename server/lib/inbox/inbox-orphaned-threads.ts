@@ -11,10 +11,6 @@ export function configuredRoleTypeSet(aliases: InboxAliasConfig[]): Set<string> 
   return new Set(aliases.map(alias => alias.roleType));
 }
 
-export function isOrphanedRoleType(roleType: string, configuredRoleTypes: Set<string>): boolean {
-  return !configuredRoleTypes.has(roleType);
-}
-
 export function aliasesByRoleEmail(aliases: InboxAliasConfig[]): Map<string, InboxAliasConfig> {
   return aliases.reduce((map, alias) => {
     [alias.roleEmail, ...(alias.additionalEmails ?? [])].forEach(address => {
@@ -51,13 +47,11 @@ function inboundMessagesByThread(messages: Pick<InboxMessage, "threadId" | "to">
 
 export async function orphanedInboxThreads(): Promise<OrphanedInboxThread[]> {
   const aliases = await derivedAliases();
-  const configuredRoleTypes = configuredRoleTypeSet(aliases);
+  const configuredRoleTypes = [...configuredRoleTypeSet(aliases)];
   const aliasesByEmail = aliasesByRoleEmail(aliases);
   const tenantSlug = defaultTenantSlug();
-  const threads = await inboxThreadModel.find({tenantSlug}).sort({lastSeenAt: -1}).lean() as unknown as (InboxThread & {_id: {toString(): string}})[];
-  const orphaned = threads
-    .filter(thread => isOrphanedRoleType(thread.roleType, configuredRoleTypes))
-    .map(thread => ({...thread, id: thread._id.toString()}));
+  const threads = await inboxThreadModel.find({tenantSlug, roleType: {$nin: configuredRoleTypes}}).sort({lastSeenAt: -1}).lean() as unknown as (InboxThread & {_id: {toString(): string}})[];
+  const orphaned = threads.map(thread => ({...thread, id: thread._id.toString()}));
   const orphanIds = orphaned.map(thread => thread.id);
   const inbound = orphanIds.length === 0
     ? []

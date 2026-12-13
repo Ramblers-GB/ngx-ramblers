@@ -69,6 +69,7 @@ export function rewriteCommitteeRoleMail(role: CommitteeMember, oldDomain: strin
     ...role,
     email: replaceEmailDomain(role.email, oldDomain, newDomain),
     additionalEmails: rewriteEmailList(role.additionalEmails, oldDomain, newDomain),
+    ...(role.removedEmails ? {removedEmails: rewriteEmailList(role.removedEmails, oldDomain, newDomain)} : {}),
     inboxNotificationEmail: role.inboxNotificationEmail
       ? replaceEmailDomain(role.inboxNotificationEmail, oldDomain, newDomain)
       : role.inboxNotificationEmail,
