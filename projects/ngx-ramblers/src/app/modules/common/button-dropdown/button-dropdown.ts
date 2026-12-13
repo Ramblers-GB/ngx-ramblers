@@ -1,9 +1,9 @@
-import { Component, Input, output } from "@angular/core";
+import { Component, ElementRef, inject, Input, output, viewChild } from "@angular/core";
 import { coerceBooleanProperty } from "@angular/cdk/coercion";
 import { NgClass, NgTemplateOutlet } from "@angular/common";
 import { RouterLink } from "@angular/router";
 import { IconDefinition } from "@fortawesome/fontawesome-common-types";
-import { faCheck } from "@fortawesome/free-solid-svg-icons";
+import { faCheck, faChevronDown, faChevronRight } from "@fortawesome/free-solid-svg-icons";
 import { BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective } from "ngx-bootstrap/dropdown";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
@@ -14,6 +14,8 @@ import {
   ButtonDropdownPlacement
 } from "../../../models/button-dropdown.model";
 import { TOOLTIP_SHOW_DELAY_MS } from "../tooltip-config";
+
+const MENU_SCREEN_MARGIN_PX = 16;
 
 @Component({
   selector: "app-button-dropdown",
@@ -219,6 +221,49 @@ import { TOOLTIP_SHOW_DELAY_MS } from "../tooltip-config";
 
     .dropdown-item-selected
       margin-left: auto
+
+    .dropdown-menu
+      overflow-y: auto
+      overscroll-behavior: contain
+
+    .dropdown-tree-row
+      display: flex
+      align-items: stretch
+      padding-left: calc(0.5rem + var(--dropdown-item-depth, 0) * 1.25rem)
+
+    .dropdown-tree-row > .dropdown-item
+      flex: 1 1 auto
+      width: auto
+      padding-left: 0.25rem
+
+    .dropdown-tree-row > .dropdown-item > fa-icon
+      color: rgb(155, 200, 171)
+
+    .dropdown-tree-row > .dropdown-item:first-child
+      margin-left: 2rem
+
+    .dropdown-tree-row.highlighted
+      background-color: rgba(155, 200, 171, 0.3)
+
+    .dropdown-tree-action
+      display: inline-flex
+      align-items: center
+      align-self: center
+      gap: var(--space-2)
+      flex: 0 0 auto
+      margin: 0 0.5rem
+      white-space: nowrap
+
+    .dropdown-tree-toggle
+      flex: 0 0 2rem
+      padding: 0
+      border: 0
+      background: transparent
+      color: var(--bs-secondary-color, #6c757d)
+
+    .dropdown-tree-toggle:hover
+      color: #000
+      background-color: var(--bs-dropdown-link-hover-bg, #f8f9fa)
   `],
   template: `
     <div class="btn-group" [class.w-100]="fullWidth" [ngClass]="groupClass"
@@ -227,6 +272,7 @@ import { TOOLTIP_SHOW_DELAY_MS } from "../tooltip-config";
          [container]="container"
          [placement]="placement"
          [insideClick]="insideClick"
+         (onShown)="onMenuShown()"
          [isDisabled]="disabled">
       @if (hasDefaultAction()) {
         <button type="button"
@@ -272,7 +318,7 @@ import { TOOLTIP_SHOW_DELAY_MS } from "../tooltip-config";
           }
         </button>
       }
-      <ul *dropdownMenu class="dropdown-menu" [class.dropdown-menu-end]="menuEnd"
+      <ul *dropdownMenu class="dropdown-menu" [class.dropdown-menu-end]="menuEnd" [style.max-height.px]="menuMaxHeight"
           [ngClass]="menuClass" role="menu">
         @for (item of items; track item.id) {
           @if (!item.hidden) {
@@ -291,7 +337,15 @@ import { TOOLTIP_SHOW_DELAY_MS } from "../tooltip-config";
                 </li>
               }
               @default {
-                <li role="menuitem">
+                <li role="menuitem" [class.dropdown-tree-row]="inTree(item)" [class.highlighted]="item.highlighted" [style.--dropdown-item-depth]="item.depth">
+                  @if (item.expandable) {
+                    <button type="button" class="dropdown-tree-toggle"
+                            [attr.aria-expanded]="!!item.expanded"
+                            [attr.aria-label]="(item.expanded ? 'Collapse ' : 'Expand ') + item.label"
+                            (click)="toggleItem(item, $event)">
+                      <fa-icon [icon]="item.expanded ? faChevronDown : faChevronRight"/>
+                    </button>
+                  }
                   @if (item.routerLink) {
                     <a class="dropdown-item" [class.text-danger]="item.danger"
                        [class.disabled]="item.disabled" [ngClass]="item.itemClass"
@@ -311,9 +365,15 @@ import { TOOLTIP_SHOW_DELAY_MS } from "../tooltip-config";
                             [class.text-danger]="item.danger"
                             [ngClass]="item.itemClass" [disabled]="item.disabled"
                             [tooltip]="item.tooltip" [placement]="item.tooltipPlacement || 'left'" container="body"
-                            (click)="choose(item)">
+                            (click)="inTree(item) ? openItem(item, $event) : choose(item)">
                       <ng-container *ngTemplateOutlet="itemBody; context: {$implicit: item}"/>
                     </button>
+                    @if (item.action; as action) {
+                      <button type="button" class="btn btn-sm btn-primary dropdown-tree-action"
+                              [attr.aria-label]="action.label + ': ' + item.label" (click)="choose(item)">
+                        <fa-icon [icon]="action.icon"/>{{ action.label }}
+                      </button>
+                    }
                   }
                 </li>
               }
@@ -354,6 +414,12 @@ export class ButtonDropdownComponent {
   @Input() placement: ButtonDropdownPlacement | string = null;
   @Input() defaultItemId: string = null;
   readonly itemSelect = output<string>();
+  readonly itemToggle = output<string>();
+  readonly itemOpen = output<string>();
+  readonly menuShown = output<void>();
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
+  protected menuMaxHeight: number = null;
+  private dropdown = viewChild(BsDropdownDirective);
   protected disabled = false;
   protected dropUp = false;
   protected fullWidth = false;
@@ -364,6 +430,8 @@ export class ButtonDropdownComponent {
   protected iconSpin = false;
   protected readonly ButtonDropdownItemType = ButtonDropdownItemType;
   protected readonly faCheck = faCheck;
+  protected readonly faChevronDown = faChevronDown;
+  protected readonly faChevronRight = faChevronRight;
 
   @Input("disabled") set disabledValue(value: boolean) {
     this.disabled = coerceBooleanProperty(value);
@@ -395,6 +463,30 @@ export class ButtonDropdownComponent {
 
   @Input("iconSpin") set iconSpinValue(value: boolean) {
     this.iconSpin = coerceBooleanProperty(value);
+  }
+
+  toggleMenu(): void {
+    this.dropdown()?.toggle(true);
+  }
+
+  protected inTree(item: ButtonDropdownItem): boolean {
+    return item.depth >= 0;
+  }
+
+  protected toggleItem(item: ButtonDropdownItem, event: Event): void {
+    event.stopPropagation();
+    this.itemToggle.emit(item.id);
+  }
+
+  protected openItem(item: ButtonDropdownItem, event: Event): void {
+    event.stopPropagation();
+    this.itemOpen.emit(item.id);
+  }
+
+  protected onMenuShown(): void {
+    const button = this.host.nativeElement.getBoundingClientRect();
+    this.menuMaxHeight = Math.max(window.innerHeight - button.bottom, button.top) - MENU_SCREEN_MARGIN_PX;
+    this.menuShown.emit();
   }
 
   protected choose(item: ButtonDropdownItem): void {

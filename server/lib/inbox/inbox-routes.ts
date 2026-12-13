@@ -12,6 +12,7 @@ import { readInboxUnreadCounts, listInboxThreads } from "./inbox-thread-list-con
 import { createInboxFolder, deleteInboxFolder, listInboxFolders, moveInboxFolder, moveThreadsToUserFolder, renameInboxFolder, setInboxFolderRole } from "./inbox-folders-controllers";
 import { createInboxImportRequest, detectInboxImportHostRequest, listInboxImports, readInboxImport, rehearseInboxImportRequest, removeInboxImportRequest, startInboxImportRequest, stopInboxImportRequest } from "./inbox-import-controllers";
 import { readInboxThread, readInboxThreadMessage, readInboxMessageViewInBrowserUrl, markThreadRead, markThreadUnread, deleteInboxThread, restoreInboxThread, moveThreadToInbox } from "./inbox-controllers";
+import { listFolderRoleCounts, previewThreadRoleChange, runThreadRoleChange } from "./inbox-thread-role-controllers";
 import { listOrphanedThreads, listThreadCountsByRole, remapOrphanedThreads, renameRoleType, restoreOrphanedThreads } from "./inbox-repair-controllers";
 import { markThreadsJunk, previewJunkSweepRequest, runJunkSweepRequest, undoJunkSweepRequest } from "./inbox-junk-controllers";
 
@@ -60,6 +61,9 @@ router.get("/threads", authConfig.authenticate(), listInboxThreads);
 router.get("/unassigned-roles", authConfig.authenticate(), handleUnassignedCommitteeRoles);
 router.get("/orphaned-threads", authConfig.authenticate(), listOrphanedThreads);
 router.get("/thread-counts-by-role", authConfig.authenticate(), listThreadCountsByRole);
+router.get("/folder-role-counts", authConfig.authenticate(), listFolderRoleCounts);
+router.post("/threads/role/preview", authConfig.authenticate(), previewThreadRoleChange);
+router.post("/threads/role", authConfig.authenticate(), runThreadRoleChange);
 router.post("/role-type-renamed", authConfig.authenticate(), renameRoleType);
 router.post("/orphaned-threads/remap", authConfig.authenticate(), remapOrphanedThreads);
 router.post("/orphaned-threads/restore-to-inbox", authConfig.authenticate(), restoreOrphanedThreads);

@@ -2,7 +2,7 @@ import { inject, Injectable } from "@angular/core";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Observable, ReplaySubject } from "rxjs";
 import { committeeRoleChanges, committeeRolesWithChanges, ramblersCommitteeRoles } from "../../functions/committee-ramblers-roles";
-import { VolunteerSettingsConfig } from "../../models/system.model";
+import { InboxRoleVisibility, VolunteerSettingsConfig } from "../../models/system.model";
 import { applyCommitteeRoleDefaultSender, CommitteeConfig, CommitteeMember, CommitteeRoleChange, committeeMeetingTypesFromFileTypes, DEFAULT_COST_PER_MILE, reassignCommitteeRoleMember, RoleType, roleEmailAddresses, roleMailboxExtras, roleWithoutMailboxAddress, rolesWithMailboxMoved } from "../../models/committee.model";
 import { committeeSenderDisplayName } from "../../functions/committee-senders";
 import { emailListed, normaliseEmail } from "../../functions/strings";
@@ -186,6 +186,17 @@ export class CommitteeConfigService {
           this.refreshConfig();
         }
       }
+    }
+  }
+
+  async saveInboxVisibility(visibilityByRoleType: Map<string, InboxRoleVisibility>): Promise<void> {
+    const config = await this.queryConfig();
+    if (!config?.roles) {
+      return Promise.reject("Committee settings could not be loaded.");
+    } else {
+      const next = {...config, roles: config.roles.map(role => ({...role, ...visibilityByRoleType.get(role.type)}))};
+      await this.saveConfig(next);
+      this.publishConfig(next);
     }
   }
 

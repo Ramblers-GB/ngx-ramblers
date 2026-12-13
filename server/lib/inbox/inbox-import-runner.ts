@@ -223,7 +223,7 @@ async function destinationRootSegments(tenantSlug: string, destinationFolderId: 
   if (!destinationFolderId) {
     return [];
   } else {
-    const nodes = folderTreeNodes(await inboxFolderModel.find({tenantSlug}).select("_id name sortIndex parentId roleType").lean() as InboxUserFolder[]);
+    const nodes = folderTreeNodes(await inboxFolderModel.find({tenantSlug}).select("_id name sortIndex parentId roleType sharedRoleTypes").lean() as InboxUserFolder[]);
     const root = nodes.find(node => node.id === destinationFolderId);
     return root ? inboxFolderPathNames(root, nodes) : [];
   }
@@ -407,7 +407,7 @@ export async function removeInboxImport(id: string): Promise<InboxImport> {
 }
 
 async function removeEmptyImportFolders(tenantSlug: string, id: string): Promise<void> {
-  const stored = await inboxFolderModel.find({tenantSlug}).select("_id name sortIndex parentId roleType importId").lean() as InboxUserFolder[];
+  const stored = await inboxFolderModel.find({tenantSlug}).select("_id name sortIndex parentId roleType sharedRoleTypes importId").lean() as InboxUserFolder[];
   const nodes = folderTreeNodes(stored);
   const deepestFirst = stored
     .filter(folder => folder.importId === id)

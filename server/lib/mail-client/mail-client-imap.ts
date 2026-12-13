@@ -585,7 +585,7 @@ async function mailboxForWrite(session: ImapSession, name: string): Promise<Mail
 
 async function deleteMailbox(session: ImapSession, tag: string, args: string): Promise<void> {
   const [name] = splitQuoted(args);
-  await deleteMailboxFolder(name, session.role?.type ?? null);
+  await deleteMailboxFolder(name, session.role?.type ?? null, session.member);
   session.mailboxes = await listMailboxes(session.role?.type ?? null);
   if (session.selected && normalisedMailboxName(session.selected.name).toLowerCase() === normalisedMailboxName(name).toLowerCase()) {
     session.selected = null;
@@ -597,7 +597,7 @@ async function deleteMailbox(session: ImapSession, tag: string, args: string): P
 async function renameMailbox(session: ImapSession, tag: string, args: string): Promise<void> {
   const [fromName, toName] = splitQuoted(args);
   if (renamedIntoDeleted(toName)) {
-    await deleteMailboxFolder(fromName, session.role?.type ?? null);
+    await deleteMailboxFolder(fromName, session.role?.type ?? null, session.member);
     session.mailboxes = await listMailboxes(session.role?.type ?? null);
     if (session.selected && normalisedMailboxName(session.selected.name).toLowerCase() === normalisedMailboxName(fromName).toLowerCase()) {
       session.selected = null;

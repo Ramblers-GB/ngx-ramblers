@@ -150,19 +150,6 @@ export function aliasMailboxLabel(alias: Pick<InboxAliasConfig, "roleType" | "ro
   }
 }
 
-export function aliasMailboxExtraCaption(alias: Pick<InboxAliasConfig, "roleType" | "roleEmail" | "additionalEmails">): string | null {
-  const extras = aliasMailboxExtraAddresses(alias);
-  if (extras.length === 0) {
-    return null;
-  } else if (extras.length === 1) {
-    return extras[0];
-  } else if (extras.length === 2) {
-    return `${extras[0]} and ${extras[1]}`;
-  } else {
-    return `${extras.slice(0, -1).join(", ")} and ${extras[extras.length - 1]}`;
-  }
-}
-
 export function deliveredToFromMessage(message: InboxMessage, alias: Pick<InboxAliasConfig, "roleEmail" | "additionalEmails">): InboxAddress | null {
   const identity = new Set(aliasMailboxAddresses(alias).map(address => normaliseEmail(address)).filter(Boolean));
   const match = [...(message.deliveryRecipients ?? []), ...(message.to ?? []), ...(message.cc ?? [])]

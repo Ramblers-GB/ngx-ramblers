@@ -20,7 +20,6 @@ import {
   inboxThreadId,
   inboxThreadMatchingSlug,
   inboxThreadUrlSlug,
-  aliasMailboxExtraCaption,
   aliasMailboxHeading,
   aliasMailboxLabel,
   deliveredToFromMessage,
@@ -192,14 +191,6 @@ describe("aliasMailboxLabel", () => {
       .toEqual("Other inbox mail");
     expect(aliasMailboxLabel({roleType: "_general_conn-1", roleEmail: "catchall@example.co.uk", additionalEmails: ["extra@example.co.uk"]}))
       .toEqual("Other inbox mail");
-  });
-
-  it("lists extra addresses for the viewing banner", () => {
-    expect(aliasMailboxExtraCaption({
-      roleType: "chairman",
-      roleEmail: "chairman@example.co.uk",
-      additionalEmails: ["member.one@example.co.uk", "walks@example.co.uk"]
-    })).toEqual("member.one@example.co.uk and walks@example.co.uk");
   });
 
 });

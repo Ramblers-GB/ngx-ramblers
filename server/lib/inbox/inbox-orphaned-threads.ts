@@ -1,5 +1,5 @@
 import { normaliseEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
-import { InboxAliasConfig, InboxMessage, InboxMessageDirection, InboxRemapCandidate, InboxThread, InboxThreadFolder, OrphanedInboxThread } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { InboxAliasConfig, InboxMessage, InboxMessageDirection, InboxRemapCandidate, InboxThread, InboxThreadFolder, InboxThreadRemapResponse, OrphanedInboxThread } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
 import { derivedAliases, defaultTenantSlug } from "./inbox-aliases";
@@ -86,13 +86,17 @@ export async function restoreThreadsToInbox(threadIds: string[]): Promise<{match
   return {matched: result.matchedCount ?? 0, modified: result.modifiedCount ?? 0};
 }
 
-export async function remapInboxThreads(threadIds: string[], targetRoleType: string): Promise<{matched: number; modified: number; targetRoleType: string}> {
+export async function remapInboxThreads(threadIds: string[], targetRoleType: string): Promise<InboxThreadRemapResponse> {
+  return changeThreadRole({_id: {$in: threadIds}}, targetRoleType);
+}
+
+export async function changeThreadRole(filter: Record<string, unknown>, targetRoleType: string): Promise<InboxThreadRemapResponse> {
   const configuredRoleTypes = configuredRoleTypeSet(await derivedAliases());
   if (!configuredRoleTypes.has(targetRoleType)) {
     throw new Error(`Cannot remap threads to ${targetRoleType} because it is not a configured inbox mailbox`);
   }
   const result = await inboxThreadModel.updateMany(
-    {_id: {$in: threadIds}, tenantSlug: defaultTenantSlug()},
+    {...filter, tenantSlug: defaultTenantSlug()},
     {$set: {roleType: targetRoleType}}
   );
   return {matched: result.matchedCount ?? 0, modified: result.modifiedCount ?? 0, targetRoleType};

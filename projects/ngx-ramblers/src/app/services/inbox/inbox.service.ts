@@ -35,7 +35,12 @@ import {
   InboxCalendarReplyResponse,
   InboxProviderSwitchResult,
   InboxReaderProvider,
+  InboxFolderRoleCount,
+  InboxFolderRoleCountsResponse,
   InboxThreadRemapRequest,
+  InboxThreadRoleChangeRequest,
+  InboxThreadRolePreview,
+  InboxThreadRoleSelection,
   InboxThreadRemapResponse,
   InboxThreadUpdateResult,
   InboxFolderDeleteContents,
@@ -240,8 +245,8 @@ export class InboxService {
     return (response.response as { importedCount: number }).importedCount;
   }
 
-  async listFolders(): Promise<InboxUserFoldersResponse> {
-    const response = await this.commonDataService.responseFrom(this.logger, this.http.get<ApiResponse>(`${this.BASE_URL}/folders`));
+  async listFolders(allFolders = false): Promise<InboxUserFoldersResponse> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.get<ApiResponse>(`${this.BASE_URL}/folders`, {params: allFolders ? {allFolders: true} : {}}));
     return response.response as InboxUserFoldersResponse;
   }
 
@@ -260,8 +265,8 @@ export class InboxService {
     return response.response as InboxUserFolderView;
   }
 
-  async setFolderRole(folderId: string, roleType: string | null): Promise<InboxUserFolderView> {
-    const response = await this.commonDataService.responseFrom(this.logger, this.http.put<ApiResponse>(`${this.BASE_URL}/folders/${encodeURIComponent(folderId)}/role`, {roleType}));
+  async setFolderRoles(folderId: string, roleTypes: string[]): Promise<InboxUserFolderView> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.put<ApiResponse>(`${this.BASE_URL}/folders/${encodeURIComponent(folderId)}/role`, {roleTypes}));
     return response.response as InboxUserFolderView;
   }
 
@@ -331,6 +336,21 @@ export class InboxService {
 
   async remapThreads(request: InboxThreadRemapRequest): Promise<InboxThreadRemapResponse> {
     const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/orphaned-threads/remap`, request));
+    return response.response as InboxThreadRemapResponse;
+  }
+
+  async folderRoleCounts(): Promise<InboxFolderRoleCount[]> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.get<ApiResponse>(`${this.BASE_URL}/folder-role-counts`));
+    return (response.response as InboxFolderRoleCountsResponse).counts ?? [];
+  }
+
+  async previewThreadRoleChange(selection: InboxThreadRoleSelection): Promise<InboxThreadRolePreview> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/threads/role/preview`, selection));
+    return response.response as InboxThreadRolePreview;
+  }
+
+  async changeThreadRole(request: InboxThreadRoleChangeRequest): Promise<InboxThreadRemapResponse> {
+    const response = await this.commonDataService.responseFrom(this.logger, this.http.post<ApiResponse>(`${this.BASE_URL}/threads/role`, request));
     return response.response as InboxThreadRemapResponse;
   }
 

@@ -185,25 +185,35 @@ export function foldersExcludedFromInboxList(): InboxThreadFolder[] {
 
 export const INBOX_USER_FOLDER_VIEW_PREFIX = "folder:";
 
-export interface InboxUserFolder extends Identifiable {
+export interface InboxFolderAccess {
+  roleType?: string | null;
+  sharedRoleTypes?: string[];
+}
+
+export interface InboxUserFolder extends Identifiable, InboxFolderAccess {
   tenantSlug: string;
   name: string;
   slug: string;
   sortIndex: number;
   createdByMemberId: string | null;
   parentId?: string | null;
-  roleType?: string | null;
   importId?: string | null;
 }
 
-export interface InboxUserFolderView {
+export interface InboxUserFolderView extends InboxFolderAccess {
   id: string;
   name: string;
   slug: string;
   sortIndex: number;
   unreadCount: number;
   parentId?: string | null;
-  roleType?: string | null;
+  holdsHiddenFolders?: boolean;
+  holdsUnreadableMail?: boolean;
+}
+
+export interface InboxFolderRequester {
+  folderRoleTypes: string[];
+  readableRoleTypes: string[];
 }
 
 export interface InboxFolderTreeNode {
@@ -211,6 +221,36 @@ export interface InboxFolderTreeNode {
   name: string;
   sortIndex: number;
   parentId?: string | null;
+}
+
+export interface InboxFolderAccessNode extends InboxFolderTreeNode, InboxFolderAccess {}
+
+export interface InboxVisibilityRow {
+  key: string;
+  label: string;
+  ownRoleType: string | null;
+  visibleToAll: boolean;
+  roleTypes: string[];
+  folder: InboxUserFolderView | null;
+}
+
+export const SPECIAL_INBOX_TYPES = ["junk", "other"];
+
+export interface InboxVisibilitySection {
+  heading: string | null;
+  rows: InboxVisibilityRow[];
+}
+
+export interface InboxFolderVisibilityDraft {
+  folder: InboxUserFolderView;
+  visibleToAll: boolean;
+  roleTypes: string[];
+}
+
+export interface CopiedInboxVisibility {
+  key: string;
+  all: boolean;
+  roleTypes: string[];
 }
 
 export interface InboxFolderTreeRow<T extends InboxFolderTreeNode = InboxUserFolderView> {
@@ -236,6 +276,35 @@ export interface InboxUserFoldersResponse {
 export interface InboxThreadMoveRequest {
   threadIds: string[];
   userFolderId: string | null;
+}
+
+export interface InboxThreadPlacement {
+  threadId: string;
+  userFolderId: string | null;
+}
+
+export interface InboxThreadMove {
+  title: string;
+  destination: string;
+  folder: InboxUserFolderView | null;
+  previous: InboxThreadPlacement[];
+}
+
+export interface InboxFolderFailure {
+  folderId: string;
+  title: string;
+  message: string;
+}
+
+export enum InboxFolderAction {
+  READ_ONLY_HEADER = "read-only-header",
+  RETURN_TO_PROFILE = "return-to-profile",
+  RENAME = "rename",
+  NEW_INSIDE = "new-inside",
+  MOVE = "move",
+  CHANGE_ROLE = "change-role",
+  DELETE_DIVIDER = "delete-divider",
+  DELETE = "delete"
 }
 
 export enum InboxFolderDeleteContents {
@@ -622,6 +691,7 @@ export enum InboxSelectionAction {
   MOVE_TO_FOLDER_HEADER = "move-to-folder-header",
   DELETE_DIVIDER = "delete-divider",
   FOLDER_DIVIDER = "folder-divider",
+  CHANGE_ROLE = "change-role",
   DELETE = "delete"
 }
 
@@ -787,6 +857,68 @@ export interface InboxOrphanedThreadGroup {
   threadIds: string[];
   suggestedRoleType: string | null;
   targetRoleType: string | null;
+}
+
+export interface InboxRoleCount {
+  roleType: string;
+  count: number;
+}
+
+export interface InboxFolderRoleCount extends InboxRoleCount {
+  folderId: string;
+}
+
+export interface InboxFolderRoleCountsResponse {
+  counts: InboxFolderRoleCount[];
+}
+
+export interface InboxPerson {
+  memberId: string;
+  name: string;
+}
+
+export interface InboxUnreadableMail {
+  names: string[];
+  count: number;
+  ownerRoleTypes: string[];
+}
+
+export interface InboxLabelledRoleCount extends InboxRoleCount {
+  label: string;
+}
+
+export interface InboxThreadRoleSelection {
+  threadIds?: string[];
+  folderId?: string;
+}
+
+export interface InboxThreadRoleChangeTarget {
+  selection: InboxThreadRoleSelection;
+  folderName: string | null;
+}
+
+export interface InboxThreadRoleChangeRequest extends InboxThreadRoleSelection {
+  version: string;
+  targetRoleType: string;
+}
+
+export interface InboxThreadRoleOption {
+  roleType: string;
+  label: string;
+  readers: string[];
+  readableByYou: boolean;
+}
+
+export interface InboxThreadRoleMatches {
+  matches: {id: string; roleType: string}[];
+  version: string;
+}
+
+export interface InboxThreadRolePreview {
+  version: string;
+  total: number;
+  current: InboxLabelledRoleCount[];
+  options: InboxThreadRoleOption[];
 }
 
 export interface InboxThreadRemapRequest {

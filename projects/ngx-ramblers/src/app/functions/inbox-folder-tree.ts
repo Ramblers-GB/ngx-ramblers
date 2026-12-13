@@ -1,4 +1,5 @@
-import { INBOX_FOLDER_PATH_DELIMITER, InboxFolderTreeNode, InboxFolderTreeRow } from "../models/inbox.model";
+import { uniq } from "es-toolkit/compat";
+import { INBOX_FOLDER_PATH_DELIMITER, InboxFolderAccess, InboxFolderTreeNode, InboxFolderTreeRow } from "../models/inbox.model";
 
 function foldersById<T extends InboxFolderTreeNode>(folders: T[]): Map<string, T> {
   return new Map(folders.map(folder => [folder.id, folder]));
@@ -87,6 +88,17 @@ export function inboxFolderByPath<T extends InboxFolderTreeNode>(path: string, f
   }, {found: null, parentId: null, missing: false}).found;
 }
 
-export function inboxFolderVisibleToRoles(folder: {roleType?: string | null}, roleTypes: string[]): boolean {
-  return !folder.roleType || roleTypes.includes(folder.roleType);
+export function inboxFolderRoleTypes(folder: InboxFolderAccess | null | undefined): string[] {
+  return uniq([folder?.roleType, ...(folder?.sharedRoleTypes ?? [])].filter(Boolean));
+}
+
+export function inboxFolderAccessFor(roleTypes: string[], currentRoleType: string | null = null): {roleType: string | null; sharedRoleTypes: string[]} {
+  const chosen = uniq((roleTypes ?? []).filter(Boolean));
+  const roleType = chosen.includes(currentRoleType) ? currentRoleType : chosen[0] ?? null;
+  return {roleType, sharedRoleTypes: chosen.filter(item => item !== roleType)};
+}
+
+export function inboxFolderVisibleToRoles(folder: InboxFolderAccess, roleTypes: string[]): boolean {
+  const folderRoleTypes = inboxFolderRoleTypes(folder);
+  return roleTypes.length > 0 && (folderRoleTypes.length === 0 || folderRoleTypes.some(roleType => roleTypes.includes(roleType)));
 }

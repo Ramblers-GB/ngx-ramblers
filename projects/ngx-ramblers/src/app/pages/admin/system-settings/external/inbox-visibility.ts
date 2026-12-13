@@ -1,17 +1,27 @@
-import { Component, EventEmitter, inject, Input, Output } from "@angular/core";
+import { Component, inject, Input, OnInit } from "@angular/core";
 import { CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faCopy, faPaste } from "@fortawesome/free-solid-svg-icons";
+import { faCopy, faPaste, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { NgxLoggerLevel } from "ngx-logger";
 import { CommitteeMember, RoleType } from "../../../../models/committee.model";
 import { uniqueCommitteeMembersByType } from "../../../../functions/committee-members";
 import { LoggerFactory } from "../../../../services/logger-factory.service";
+import { groupBy, sumBy, toPairs, uniq } from "es-toolkit/compat";
+import { CopiedInboxVisibility, InboxFolderRoleCount, InboxPrivacyMode, InboxRoleCount, InboxUserFolderView, InboxVisibilityRow, InboxVisibilitySection, SPECIAL_INBOX_TYPES } from "../../../../models/inbox.model";
+import { compareInboxFolderNames, inboxFolderAccessFor, inboxFolderDescendantIds, inboxFolderRoleTypes } from "../../../../functions/inbox-folder-tree";
+import { inboxNamesSummary, inboxUnreadableMail } from "../../../../functions/inbox-readership";
+import { InboxService } from "../../../../services/inbox/inbox.service";
+import { InboxVisibilityDraftsService } from "../../../../services/inbox/inbox-visibility-drafts.service";
+import { extractErrorMessage } from "../../../../functions/strings";
+import { AlertTarget } from "../../../../models/alert-target.model";
+import { AlertInstance, NotifierService } from "../../../../services/notifier.service";
+import { AlertTargetMessageComponent } from "../../../../modules/common/alert-panel/alert-target-message";
 
 @Component({
   selector: "app-inbox-visibility",
-  imports: [CommonModule, FormsModule, FontAwesomeModule, TooltipDirective],
+  imports: [CommonModule, FormsModule, FontAwesomeModule, TooltipDirective, AlertTargetMessageComponent],
   styles: [`
     .inbox-visibility-matrix
       th, td
@@ -70,6 +80,10 @@ import { LoggerFactory } from "../../../../services/logger-factory.service";
         font-style: italic
         opacity: 0.75
         white-space: nowrap
+      tbody th.section-row
+        padding: 14px 12px 8px
+        font-weight: 700
+        border-top: 1px solid rgba(0, 0, 0, 0.12)
       td.check-cell
         text-align: center
         padding: 8px 4px
@@ -82,6 +96,14 @@ import { LoggerFactory } from "../../../../services/logger-factory.service";
         width: 300px
         white-space: normal
         overflow-wrap: break-word
+        line-height: 1.3
+      td.inbox-name .unreadable-mail
+        width: 300px
+        margin: 6px 0 0
+        padding: 6px 8px
+        white-space: normal
+        font-size: 0.8rem
+        font-weight: 400
         line-height: 1.3
       td.inbox-name .row-actions
         margin-top: 5px
@@ -102,70 +124,119 @@ import { LoggerFactory } from "../../../../services/logger-factory.service";
   template: `
     @if (participatingRoles().length) {
       <p class="text-muted small mb-3">
-        Each <strong>row</strong> is a role's inbox; each <strong>column</strong> is a role that could read it, so read across a row to see who can read that inbox, or down a column to see what a role can read. Leave a row on <strong>All role-holders</strong> to share it with the whole committee, or untick it to start with every role selected and then remove the ones that shouldn't read it. Set one inbox up, then use <strong>Copy</strong> and <strong>Paste</strong> to apply the same choices to another. Whoever holds a role always sees their own inbox. This applies when inbox privacy is set to <strong>Configurable</strong>; it has no effect in <strong>Private</strong> mode.
+        @if (showInboxes) {
+          Each <strong>row</strong> is a role's inbox or a mail folder; each <strong>column</strong> is a role that could see it. Tick <strong>All role-holders</strong> to share a row with the whole committee, or click it again to untick everyone, then tick the roles you want. Use <strong>Copy</strong> and <strong>Paste</strong> to give another row the same choices. Whoever holds a role always sees their own inbox.
+        } @else {
+          Each <strong>row</strong> is a mail folder; each <strong>column</strong> is a role that could see it.
+        }
+        @if (folders.length) {
+          A mail folder's row covers the folders inside it. The emails in a folder are still seen only by people who can read the inbox they came to.
+        }
       </p>
       <div class="ngx-data-table-card">
         <table class="ngx-data-table inbox-visibility-matrix">
           <thead>
             <tr>
               <th scope="col" class="corner-cell" [style.height.px]="headerHeightPx()">
-                <span class="anno-this-role">This role's emails &darr;</span>
+                <span class="anno-this-role">{{ showInboxes ? "This role's emails" : "This folder" }} &darr;</span>
               </th>
               <th scope="col" class="reader-column first-reader" [style.height.px]="headerHeightPx()">
                 <span class="anno-can-be-seen">Can be seen by <span class="anno-arrow">&rarr;</span></span>
                 <span class="reader-heading">All role-holders</span>
               </th>
               @for (reader of readerRoles(); track reader.type) {
-                <th scope="col" class="reader-column" [style.height.px]="headerHeightPx()"><span class="reader-heading" [title]="roleLabel(reader)">{{ roleLabel(reader) }}</span></th>
+                <th scope="col" class="reader-column" [style.height.px]="headerHeightPx()"><span class="reader-heading" [tooltip]="roleLabel(reader)" container="body">{{ roleLabel(reader) }}</span></th>
               }
             </tr>
           </thead>
           <tbody>
-            @for (inbox of participatingRoles(); track inbox.type) {
-              <tr>
-                <td class="inbox-name">
-                  <span class="name-label">{{ rowLabel(inbox) }}</span>
-                  <div class="row-actions">
-                    <fa-icon [icon]="faCopy" class="row-action"
-                      [class.active]="copiedFromType === inbox.type"
-                      tooltip="Copy this inbox's read access" (click)="copyRow(inbox)"></fa-icon>
-                    <fa-icon [icon]="faPaste" class="row-action"
-                      [class.disabled]="!copiedVisibility"
-                      tooltip="Paste the copied read access onto this inbox" (click)="pasteRow(inbox)"></fa-icon>
-                  </div>
-                </td>
-                <td class="check-cell">
-                  <input type="checkbox" class="form-check-input"
-                    [id]="'inbox-visible-all-' + inbox.type"
-                    [checked]="visibleToAll(inbox)"
-                    (change)="setVisibleToAll(inbox, $event)">
-                </td>
-                @for (reader of readerRoles(); track reader.type) {
-                  <td class="check-cell">
-                    <input type="checkbox" class="form-check-input"
-                      [id]="'inbox-visible-' + inbox.type + '-' + reader.type"
-                      [checked]="canRead(inbox, reader)"
-                      [disabled]="cellDisabled(inbox, reader)"
-                      (change)="toggleReader(inbox, reader, $event)">
+            @for (section of sections(); track section.heading) {
+              @if (section.heading) {
+                <tr>
+                  <th scope="rowgroup" class="section-row" [attr.colspan]="readerRoles().length + 2">{{ section.heading }}</th>
+                </tr>
+              }
+              @for (row of section.rows; track row.key) {
+                <tr>
+                  <td class="inbox-name">
+                    <span class="name-label">{{ row.label }}
+                      @if (readersNote(row); as note) {
+                        <span class="d-block text-muted small fw-normal">{{ note }}</span>
+                      }
+                    </span>
+                    @if (unreadableMail(row); as hidden) {
+                      <div class="alert alert-warning unreadable-mail">
+                        <fa-icon [icon]="faTriangleExclamation"/>
+                        <strong class="ms-1">Some emails can't be read</strong>
+                        @for (line of hidden; track line) {
+                          <div>{{ line }}</div>
+                        }
+                      </div>
+                    }
+                    <div class="row-actions">
+                      <fa-icon [icon]="faCopy" class="row-action"
+                        [class.active]="copied?.key === row.key"
+                        tooltip="Copy who can see this" container="body" (click)="copyRow(row)"></fa-icon>
+                      <fa-icon [icon]="faPaste" class="row-action"
+                        [class.disabled]="!copied"
+                        tooltip="Paste the copied choices here" container="body" (click)="pasteRow(row)"></fa-icon>
+                    </div>
                   </td>
-                }
-              </tr>
+                  <td class="check-cell" [tooltip]="allBoxTooltip(row)" container="body">
+                    <input type="checkbox" class="form-check-input"
+                      [id]="'inbox-visible-all-' + row.key"
+                      [attr.aria-label]="row.label + ' can be seen by all role-holders'"
+                      [checked]="row.visibleToAll"
+                      [indeterminate]="someRolesChosen(row)"
+                      (change)="nextAllState(row, $event)">
+                  </td>
+                  @for (reader of readerRoles(); track reader.type) {
+                    <td class="check-cell" [tooltip]="roleLabel(reader)" container="body">
+                      <input type="checkbox" class="form-check-input"
+                        [id]="'inbox-visible-' + row.key + '-' + reader.type"
+                        [attr.aria-label]="row.label + ' can be seen by ' + roleLabel(reader)"
+                        [checked]="canRead(row, reader)"
+                        [disabled]="cellDisabled(row, reader)"
+                        (change)="toggleReader(row, reader, $event)">
+                    </td>
+                  }
+                </tr>
+              }
             }
           </tbody>
         </table>
       </div>
+      <app-alert-target-message class="d-block mt-2" [target]="notifyTarget"/>
     } @else {
       <div class="text-muted small">Add committee roles first, then set which roles can read each inbox here.</div>
     }`
 })
-export class InboxVisibilityComponent {
+export class InboxVisibilityComponent implements OnInit {
   private logger = inject(LoggerFactory).createLogger("InboxVisibilityComponent", NgxLoggerLevel.ERROR);
+  private inboxService = inject(InboxService);
+  protected drafts = inject(InboxVisibilityDraftsService);
+  private notifierService = inject(NotifierService);
   @Input() roles: CommitteeMember[] = [];
-  @Output() visibilityChanged = new EventEmitter<void>();
+  @Input() showInboxes = true;
+  @Input() showFolders = false;
   protected readonly faCopy = faCopy;
   protected readonly faPaste = faPaste;
-  copiedVisibility: { all: boolean; types: string[] } | null = null;
-  copiedFromType: string | null = null;
+  protected readonly faTriangleExclamation = faTriangleExclamation;
+  protected notifyTarget: AlertTarget = {};
+  private notify: AlertInstance = this.notifierService.createAlertInstance(this.notifyTarget);
+  folders: InboxUserFolderView[] = [];
+  private mailByFolder = new Map<string, InboxRoleCount[]>();
+  copied: CopiedInboxVisibility | null = null;
+
+  async ngOnInit(): Promise<void> {
+    if (this.showFolders) {
+      try {
+        await this.loadFolders();
+      } catch (error) {
+        this.notify.error({title: "Mail folders could not be listed", message: extractErrorMessage(error), continue: true});
+      }
+    }
+  }
 
   participatingRoles(): CommitteeMember[] {
     return uniqueCommitteeMembersByType((this.roles ?? []).filter(role => role.type && !role.vacant));
@@ -173,6 +244,38 @@ export class InboxVisibilityComponent {
 
   readerRoles(): CommitteeMember[] {
     return this.participatingRoles().filter(role => role.roleType !== RoleType.SYSTEM_ROLE);
+  }
+
+  sections(): InboxVisibilitySection[] {
+    return [
+      {heading: null, rows: this.showInboxes ? this.participatingRoles().map(role => this.inboxRow(role)) : []},
+      {heading: "Mail folders", rows: this.folders.map(folder => this.folderRow(folder))}
+    ].filter(section => section.rows.length > 0);
+  }
+
+  inboxRow(inboxRole: CommitteeMember): InboxVisibilityRow {
+    const visibility = this.drafts.inbox(inboxRole.type) ?? inboxRole;
+    return {
+      key: inboxRole.type,
+      label: this.rowLabel(inboxRole),
+      ownRoleType: inboxRole.type,
+      visibleToAll: visibility.inboxVisibleToAllRoles !== false,
+      roleTypes: visibility.inboxVisibleToRoleTypes ?? [],
+      folder: null
+    };
+  }
+
+  folderRow(folder: InboxUserFolderView): InboxVisibilityRow {
+    const draft = this.drafts.folder(folder.id);
+    const roleTypes = draft?.roleTypes ?? inboxFolderRoleTypes(folder);
+    return {
+      key: `folder-${folder.id}`,
+      label: folder.name,
+      ownRoleType: null,
+      visibleToAll: draft?.visibleToAll ?? roleTypes.length === 0,
+      roleTypes,
+      folder
+    };
   }
 
   roleLabel(role: CommitteeMember): string {
@@ -193,55 +296,104 @@ export class InboxVisibilityComponent {
     return Math.round(Math.max(riseFor("Can be seen by →", 66), ...labelRises) + 24);
   }
 
-  visibleToAll(inboxRole: CommitteeMember): boolean {
-    return inboxRole.inboxVisibleToAllRoles !== false;
+  canRead(row: InboxVisibilityRow, reader: CommitteeMember): boolean {
+    return row.ownRoleType === reader.type || row.visibleToAll || row.roleTypes.includes(reader.type);
   }
 
-  canRead(inboxRole: CommitteeMember, readerRole: CommitteeMember): boolean {
-    return inboxRole.type === readerRole.type
-      || this.visibleToAll(inboxRole)
-      || (inboxRole.inboxVisibleToRoleTypes ?? []).includes(readerRole.type);
-  }
-
-  cellDisabled(inboxRole: CommitteeMember, readerRole: CommitteeMember): boolean {
-    return inboxRole.type === readerRole.type || this.visibleToAll(inboxRole);
-  }
-
-  setVisibleToAll(inboxRole: CommitteeMember, event: Event): void {
-    const everyone = (event.target as HTMLInputElement).checked;
-    inboxRole.inboxVisibleToAllRoles = everyone;
-    inboxRole.inboxVisibleToRoleTypes = everyone
-      ? []
-      : this.readerRoles().map(role => role.type).filter(type => type !== inboxRole.type);
-    this.logger.info("visibleToAll", inboxRole.type, everyone);
-    this.visibilityChanged.emit();
-  }
-
-  toggleReader(inboxRole: CommitteeMember, readerRole: CommitteeMember, event: Event): void {
-    const checked = (event.target as HTMLInputElement).checked;
-    const current = inboxRole.inboxVisibleToRoleTypes ?? [];
-    inboxRole.inboxVisibleToRoleTypes = checked
-      ? [...new Set([...current, readerRole.type])]
-      : current.filter(type => type !== readerRole.type);
-    this.visibilityChanged.emit();
-  }
-
-  copyRow(inboxRole: CommitteeMember): void {
-    this.copiedVisibility = {
-      all: inboxRole.inboxVisibleToAllRoles !== false,
-      types: [...(inboxRole.inboxVisibleToRoleTypes ?? [])]
-    };
-    this.copiedFromType = inboxRole.type;
-    this.logger.info("copyRow", inboxRole.type, this.copiedVisibility);
-  }
-
-  pasteRow(inboxRole: CommitteeMember): void {
-    if (!this.copiedVisibility) {
-      return;
+  readersNote(row: InboxVisibilityRow): string | null {
+    const readerTypes = this.readerRoles().map(role => role.type);
+    const withoutColumn = this.roles.filter(role => row.roleTypes.includes(role.type) && !readerTypes.includes(role.type)).map(role => this.roleLabel(role));
+    const inboxHasReader = !row.folder && readerTypes.includes(row.ownRoleType);
+    if (row.visibleToAll || inboxHasReader) {
+      return null;
+    } else if (row.roleTypes.length === 0) {
+      return "Choose at least one role";
+    } else if (!row.folder) {
+      return null;
+    } else {
+      return withoutColumn.length > 0 ? `Also seen by ${withoutColumn.join(", ")}` : null;
     }
-    inboxRole.inboxVisibleToAllRoles = this.copiedVisibility.all;
-    inboxRole.inboxVisibleToRoleTypes = [...this.copiedVisibility.types];
-    this.logger.info("pasteRow", inboxRole.type, this.copiedVisibility);
-    this.visibilityChanged.emit();
+  }
+
+  unreadableMail(row: InboxVisibilityRow): string[] | null {
+    const owners = row.folder ? this.mailByFolder.get(row.folder.id) ?? [] : [];
+    const chosen = row.visibleToAll || row.roleTypes.length > 0;
+    const total = sumBy(owners, owner => owner.count);
+    const privacyMode = this.showInboxes ? InboxPrivacyMode.CONFIGURABLE : InboxPrivacyMode.PRIVATE;
+    const lines = chosen && total > 0
+      ? inboxUnreadableMail(inboxFolderAccessFor(row.visibleToAll ? [] : row.roleTypes, row.folder.roleType), owners, this.rolesWithDrafts(), privacyMode)
+        .map(hidden => `${inboxNamesSummary(hidden.names)} can't read ${hidden.count} of ${total}. They belong to ${this.roleLabels(hidden.ownerRoleTypes)}.`)
+      : [];
+    return lines.length > 0 ? lines : null;
+  }
+
+  private rolesWithDrafts(): CommitteeMember[] {
+    return this.roles.map(role => ({...role, ...this.drafts.inbox(role.type)}));
+  }
+
+  private roleLabels(roleTypes: string[]): string {
+    return this.roles.filter(role => roleTypes.includes(role.type)).map(role => this.roleLabel(role)).join(", ");
+  }
+
+  cellDisabled(row: InboxVisibilityRow, reader: CommitteeMember): boolean {
+    return row.ownRoleType === reader.type || row.visibleToAll;
+  }
+
+  someRolesChosen(row: InboxVisibilityRow): boolean {
+    return !row.visibleToAll && row.roleTypes.length > 0;
+  }
+
+  allBoxTooltip(row: InboxVisibilityRow): string {
+    if (row.visibleToAll) {
+      return "All role-holders. Click to untick every role";
+    } else {
+      return this.someRolesChosen(row) ? "Chosen roles only. Click to untick every role" : "No roles ticked. Click for all role-holders";
+    }
+  }
+
+  nextAllState(row: InboxVisibilityRow, event: Event): void {
+    const box = event.target as HTMLInputElement;
+    const everyone = !row.visibleToAll && !this.someRolesChosen(row);
+    this.applyVisibility(row, everyone, []);
+    box.checked = everyone;
+    box.indeterminate = false;
+  }
+
+  toggleReader(row: InboxVisibilityRow, reader: CommitteeMember, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    this.applyVisibility(row, false, checked ? [...row.roleTypes, reader.type] : row.roleTypes.filter(type => type !== reader.type));
+  }
+
+  copyRow(row: InboxVisibilityRow): void {
+    const committeeRoleTypes = (this.roles ?? []).map(role => role.type).filter(roleType => !SPECIAL_INBOX_TYPES.includes(roleType));
+    this.copied = {key: row.key, all: row.visibleToAll, roleTypes: uniq([row.ownRoleType, ...row.roleTypes]).filter(roleType => committeeRoleTypes.includes(roleType))};
+    this.logger.info("copyRow", this.copied);
+  }
+
+  pasteRow(row: InboxVisibilityRow): void {
+    if (this.copied) {
+      this.applyVisibility(row, this.copied.all, this.copied.all ? [] : this.copied.roleTypes);
+    }
+  }
+
+  private applyVisibility(row: InboxVisibilityRow, everyone: boolean, roleTypes: string[]): void {
+    const chosen = uniq(roleTypes).filter(type => type !== row.ownRoleType);
+    if (row.folder) {
+      this.drafts.changeFolder({folder: row.folder, visibleToAll: everyone, roleTypes: chosen});
+    } else {
+      this.drafts.changeInbox(row.ownRoleType, {inboxVisibleToAllRoles: everyone, inboxVisibleToRoleTypes: chosen});
+    }
+  }
+
+  private async loadFolders(): Promise<void> {
+    const folders = (await this.inboxService.listFolders(true)).folders;
+    this.folders = folders.filter(folder => !folder.parentId).sort(compareInboxFolderNames);
+    const counts = await this.inboxService.folderRoleCounts();
+    this.mailByFolder = new Map(this.folders.map(folder => [folder.id, this.mailWithin([folder.id, ...inboxFolderDescendantIds(folder.id, folders)], counts)]));
+  }
+
+  private mailWithin(folderIds: string[], counts: InboxFolderRoleCount[]): InboxRoleCount[] {
+    const within = counts.filter(item => folderIds.includes(item.folderId));
+    return toPairs(groupBy(within, item => item.roleType)).map(([roleType, items]) => ({roleType, count: sumBy(items, item => item.count)}));
   }
 }

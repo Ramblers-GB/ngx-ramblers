@@ -70,6 +70,10 @@ export class ViewAsService implements OnDestroy {
     return canViewAsMember(this.injector.get(AuthService).parseAuthToken()) && !this.injector.get(AuthService).tokenExpired();
   }
 
+  activeMemberSlug(): string | null {
+    return this.enabled() ? this.memberIdFromLocation() : null;
+  }
+
   optedIn(): boolean {
     return this.optedInChanges.value;
   }

@@ -1,4 +1,7 @@
-import { Injector, runInInjectionContext } from "@angular/core";
+import { ElementRef, Injector, runInInjectionContext } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+import { provideNoopAnimations } from "@angular/platform-browser/animations";
+import { provideRouter } from "@angular/router";
 import { describe, expect, it, vi } from "vitest";
 import { faFolderOpen, faPaperPlane } from "@fortawesome/free-solid-svg-icons";
 import { ButtonDropdownComponent } from "./button-dropdown";
@@ -6,7 +9,7 @@ import { ButtonDropdownItem } from "../../../models/button-dropdown.model";
 
 describe("app-button-dropdown", () => {
   it("hangs the menu from the trailing edge of the button without a per-screen override", () => {
-    const instance = runInInjectionContext(Injector.create({providers: []}), () => new ButtonDropdownComponent());
+    const instance = runInInjectionContext(Injector.create({providers: [{provide: ElementRef, useValue: new ElementRef(document.createElement("div"))}]}), () => new ButtonDropdownComponent());
     expect(instance["menuEnd"]).toBe(true);
   });
 
@@ -45,6 +48,49 @@ describe("app-button-dropdown", () => {
     instance.itemSelect = {emit: vi.fn()};
     instance.chooseDefault();
     expect(instance.itemSelect.emit).not.toHaveBeenCalled();
+  });
+
+  it("stays open while levels are opened, and only an item's own button chooses it", async () => {
+    TestBed.configureTestingModule({providers: [provideRouter([]), provideNoopAnimations()]});
+    const fixture = TestBed.createComponent(ButtonDropdownComponent);
+    const menu = () => document.querySelector<HTMLElement>("ul.dropdown-menu");
+    const labels = () => Array.from(menu().querySelectorAll(".dropdown-item")).map(item => item.textContent.trim());
+    const archive = {id: "archive", label: "Archive", depth: 0, expandable: true};
+    const chosen: string[] = [];
+    const opened: string[] = [];
+    const settle = async () => {
+      fixture.changeDetectorRef.detectChanges();
+      await fixture.whenStable();
+    };
+    document.body.appendChild(fixture.nativeElement);
+    fixture.componentInstance.itemSelect.subscribe(id => chosen.push(id));
+    fixture.componentInstance.itemOpen.subscribe(id => {
+      opened.push(id);
+      fixture.componentRef.setInput("items", [{...archive, expanded: true}, {id: "year", label: "2026", depth: 1, action: {label: "Move here", icon: faFolderOpen}}]);
+    });
+    fixture.componentInstance.itemToggle.subscribe(() => fixture.componentRef.setInput("items", [{...archive, expanded: true}, {id: "year", label: "2026", depth: 1}]));
+    fixture.componentRef.setInput("container", "body");
+    fixture.componentRef.setInput("label", "1 selected");
+    fixture.componentRef.setInput("items", [archive]);
+    await settle();
+    fixture.nativeElement.querySelector(".dropdown-toggle").click();
+    await settle();
+    expect(labels()).toEqual(["Archive"]);
+    expect(parseInt(menu().style.maxHeight, 10)).toBeGreaterThan(0);
+    menu().querySelector<HTMLElement>("[aria-label='Expand Archive']").click();
+    await settle();
+    expect(labels()).toEqual(["Archive", "2026"]);
+    expect(menu().querySelector("[aria-label='Collapse Archive']").getAttribute("aria-expanded")).toBe("true");
+    expect(chosen).toEqual([]);
+    menu().querySelectorAll<HTMLElement>(".dropdown-item")[1].click();
+    await settle();
+    expect(opened).toEqual(["year"]);
+    expect(chosen).toEqual([]);
+    menu().querySelector<HTMLElement>("[aria-label='Move here: 2026']").click();
+    await settle();
+    expect(chosen).toEqual(["year"]);
+    expect(menu()).toBeNull();
+    fixture.destroy();
   });
 
   it("keeps the button as a menu toggle when no default is set", () => {

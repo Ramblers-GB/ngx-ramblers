@@ -15,13 +15,14 @@ import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faArrowDownWideShort, faArrowLeft, faArrowUpWideShort, faBan, faBars, faBell, faBellSlash, faChevronDown, faChevronLeft, faChevronRight, faCircleCheck, faCircleExclamation, faCompress, faEnvelope, faEnvelopeOpen, faExpand, faFileImport, faFilter, faFolder, faGripLines, faIdBadge, faInbox, faLayerGroup, faListCheck, faPaperPlane, faPenToSquare, faFileLines, faPlus, faReply, faReplyAll, faRotateRight, faSearch, faShare, faSliders, faSpinner, faTableColumns, faTableList, faTrash, faTriangleExclamation, faUndo, faUpDownLeftRight, faUser, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { AdminSettingsPath, AdminPath } from "../../../models/admin-route-paths.model";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
-import { isArray, isString, isUndefined, uniqBy, values } from "es-toolkit/compat";
+import { isArray, isString, isUndefined, uniq, uniqBy, values } from "es-toolkit/compat";
 import { SectionToggle } from "../../../shared/components/section-toggle";
 import { SectionToggleTab } from "../../../models/section-toggle.model";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
 import { InboxService } from "../../../services/inbox/inbox.service";
+import { ViewAsService } from "../../../services/member/view-as.service";
 import { InboxReplyHandoffService } from "../../../services/inbox/inbox-reply-handoff.service";
-import { addressLabel, aliasMailboxAddresses, aliasMailboxExtraCaption, aliasMailboxHeading, aliasMailboxLabel, collapseInboxSends, formatInboxAddress, inboxDisplayedAddressLine, inboxFolderMovedToTrash, inboxJunkReasonLabels, inboxJunkSweepSenderSummary, inboxMessageIdsEqual, inboxMessageMatchingId, inboxMessageRecipientLine, inboxAddressSearchTerm, inboxEmailSearch, inboxFindablePeople, inboxPersonName, inboxPersonSearch, inboxMessageCcAddresses, inboxMessageToAddresses, inboxSendWasSeparateCopies, inboxThreadHeaderFrom, inboxThreadHeaderTo, inboxThreadId, inboxThreadLocationLabel, inboxThreadRoleLine, inboxThreadRowFrom, inboxThreadRowPreview, inboxThreadRowTo, inboxThreadUrlSlug, inboxUserFolderIdFromView, inboxUserFolderView, isInboxUserFolderView, newestInboxMessage, replyAllRecipients, validatedInboxColumnShare } from "../../../functions/inbox-thread";
+import { addressLabel, aliasMailboxAddresses, aliasMailboxLabel, collapseInboxSends, formatInboxAddress, inboxDisplayedAddressLine, inboxFolderMovedToTrash, inboxJunkReasonLabels, inboxJunkSweepSenderSummary, inboxMessageIdsEqual, inboxMessageMatchingId, inboxMessageRecipientLine, inboxAddressSearchTerm, inboxEmailSearch, inboxFindablePeople, inboxPersonName, inboxPersonSearch, inboxMessageCcAddresses, inboxMessageToAddresses, inboxSendWasSeparateCopies, inboxThreadHeaderFrom, inboxThreadHeaderTo, inboxThreadId, inboxThreadLocationLabel, inboxThreadRoleLine, inboxThreadRowFrom, inboxThreadRowPreview, inboxThreadRowTo, inboxThreadUrlSlug, inboxUserFolderIdFromView, inboxUserFolderView, isInboxUserFolderView, newestInboxMessage, replyAllRecipients, validatedInboxColumnShare } from "../../../functions/inbox-thread";
 import { InboxPushSubscriptionService } from "../../../services/inbox/inbox-push-subscription.service";
 import { InboxNotificationService } from "../../../services/inbox/inbox-notification.service";
 import { WebSocketClientService } from "../../../services/websockets/websocket-client.service";
@@ -38,6 +39,7 @@ import {
   InboxThread,
   InboxThreadMessagesResponse,
   InboxSelectionAction,
+  InboxThreadRoleChangeTarget,
   InboxJunkSweepPreview,
   InboxJunkSweepResult,
   InboxSenderRuleTarget,
@@ -56,7 +58,10 @@ import {
   InboxReaderProvider,
   InboxColumnResizeEdge,
   hiddenInboxFolders,
+  InboxFolderAction,
   InboxFolderDeleteContents,
+  InboxFolderFailure,
+  InboxThreadMove,
   InboxUserFolderQuery,
   InboxFolderTreeRow,
   InboxUserFolderView,
@@ -79,6 +84,7 @@ import { SystemConfigService } from "../../../services/system/system-config.serv
 import { PageComponent } from "../../../page/page.component";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { InboxOrphanedThreadsComponent } from "./inbox-orphaned-threads.component";
+import { InboxThreadRoleChangeComponent } from "./inbox-thread-role-change.component";
 import { CommitteeUnassignedRolesComponent } from "../system-settings/committee/committee-unassigned-roles";
 import { ResizerComponent, ResizerOrientation, ResizerVariant } from "../../../modules/common/resizer/resizer";
 import { MaximisablePanelComponent } from "../../../modules/common/maximisable-panel/maximisable-panel";
@@ -87,7 +93,7 @@ import { CommitteeConfigService } from "../../../services/committee/commitee-con
 import { CommitteeReferenceData } from "../../../services/committee/committee-reference-data";
 import { ThumbnailHeadingFrameComponent } from "../../../modules/common/thumbnail-heading-frame/thumbnail-heading-frame";
 import { SearchInputComponent } from "../../../modules/common/search-input/search-input";
-import { emailDomain } from "../../../functions/strings";
+import { emailDomain, extractErrorMessage } from "../../../functions/strings";
 import { DELAYED_TOOLTIP_PROVIDERS } from "../../../modules/common/tooltip-config";
 
 const MAILBOX_VIEW_FOLDER_QUERY_PREFIX = "folder-";
@@ -119,7 +125,7 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
 @Component({
   selector: "app-inbox",
   providers: [InboxLayoutService, InboxMessageRenderingService, InboxConversationsService, ...DELAYED_TOOLTIP_PROVIDERS],
-  imports: [EmailCompositionListComponent, InboxMessageComponent, CommonModule, FormsModule, FontAwesomeModule, PageComponent, DatePipe, TooltipDirective, ButtonDropdownComponent, ResizerComponent, RouterLink, MaximisablePanelComponent, InboxOrphanedThreadsComponent, CommitteeUnassignedRolesComponent, SectionToggle, ThumbnailHeadingFrameComponent, SearchInputComponent],
+  imports: [EmailCompositionListComponent, InboxMessageComponent, CommonModule, FormsModule, FontAwesomeModule, PageComponent, DatePipe, TooltipDirective, ButtonDropdownComponent, ResizerComponent, RouterLink, MaximisablePanelComponent, InboxOrphanedThreadsComponent, InboxThreadRoleChangeComponent, CommitteeUnassignedRolesComponent, SectionToggle, ThumbnailHeadingFrameComponent, SearchInputComponent],
   styleUrls: ["./inbox.component.sass"],
   template: `
     <app-page pageTitle="Mail" [showTitle]="false" [showBreadcrumb]="!layout.mobile">
@@ -150,8 +156,9 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
           @if (aliases.length > 0 && !readingOnMobile) {
             <label class="visually-hidden" for="inbox-role">Inbox view</label>
             <select id="inbox-role" class="form-select inbox-role-select"
-                    [(ngModel)]="selectedMailboxView"
-                    (ngModelChange)="roleMailboxChanged()">
+                    aria-label="Mailbox or folder"
+                    [ngModel]="selectedMailboxView"
+                    (ngModelChange)="selectMailboxView($event)">
               @if (aliases.length > 1) {
                 <option [ngValue]="InboxViewScope.ALL_ACCESSIBLE">Show all inbox messages</option>
                 <option [ngValue]="InboxViewScope.ASSIGNED_ROLES">Show my inbox messages</option>
@@ -165,6 +172,14 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                 <option [ngValue]="InboxThreadFolder.JUNK">Junk mail</option>
               }
               <option [ngValue]="InboxThreadFolder.DELETED">Deleted</option>
+              @if (userFolders.length > 0) {
+                <optgroup label="Folders">
+                  <option [ngValue]="InboxViewScope.FOLDERS">All folders</option>
+                  @for (folder of mailboxMenuFolders; track folder.id) {
+                    <option [ngValue]="inboxUserFolderView(folder)">{{ userFolderPathLabel(folder) }}</option>
+                  }
+                </optgroup>
+              }
             </select>
           }
           <div class="ms-auto inbox-toolbar-actions" [class.row]="layout.mobile" [class.g-2]="layout.mobile" [class.mx-0]="layout.mobile"
@@ -294,24 +309,37 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
         </div>
       }
       <app-inbox-orphaned-threads (remapped)="refresh()"/>
-      @if (selectedAlias(); as alias) {
-        @if (loadedOnce && mailboxAlertVisible) {
-          <div class="alert alert-success py-2 inbox-alert d-flex align-items-start">
-            <fa-icon [icon]="faEnvelope" class="me-2 mt-1"/>
-            <div class="flex-grow-1">
-              <strong>Viewing mail for {{aliasHeading(alias)}}</strong>
-              @if (aliasExtraCaption(alias); as extras) {
-                <span class="ms-1">Mail to {{extras}} also appears in this inbox.</span>
-              }
-              @if (!internalInbox && !alias.mailboxConnection?.hasRefreshToken) {
-                <span class="ms-1">This mailbox is not connected yet.</span>
-              }
-            </div>
-            <button class="inbox-nav-toggle flex-shrink-0 ms-2" type="button" aria-label="Dismiss" (click)="dismissMailboxAlert()">
-              <fa-icon [icon]="faXmark"/>
-            </button>
+      @if (roleChangeTarget) {
+        <app-inbox-thread-role-change [target]="roleChangeTarget" (changed)="onThreadRoleChanged()" (closed)="roleChangeTarget = null"/>
+      } @else if (lastMove; as move) {
+        <div class="alert alert-success py-2 inbox-alert d-flex flex-wrap align-items-center gap-2" role="status">
+          <fa-icon [icon]="faCircleCheck"/>
+          <div class="flex-grow-1">
+            <strong class="d-block">{{ move.title }}</strong>
+            Now in {{ move.destination }}
           </div>
-        }
+          @if (move.folder; as folder) {
+            <button type="button" class="btn btn-sm btn-quiet d-inline-flex align-items-center gap-2" [disabled]="busy" (click)="openUserFolder(folder)">
+              <fa-icon [icon]="faFolder"/>Open folder
+            </button>
+          }
+          @if (move.previous.length > 0) {
+            <button type="button" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2" [disabled]="busy" (click)="undoLastMove()">
+              <fa-icon [icon]="faUndo"/>Undo
+            </button>
+          }
+          <button type="button" class="btn btn-sm btn-quiet d-inline-flex align-items-center gap-2" (click)="showLastMove(null)">
+            <fa-icon [icon]="faXmark"/>Close
+          </button>
+        </div>
+      } @else if (loadedOnce && selectedMailboxNotConnected) {
+        <div class="alert alert-warning py-2 inbox-alert d-flex align-items-start">
+          <fa-icon [icon]="faTriangleExclamation" class="me-2 mt-1"/>
+          <div>
+            <strong class="d-block">This mailbox is not connected yet</strong>
+            New mail won't appear here until it is connected.
+          </div>
+        </div>
       }
       <div #inboxShell class="inbox-shell">
         @if (!layout.mobile && !layout.navCollapsed && aliases.length > 0) {
@@ -484,13 +512,7 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                                 [class.active]="selectedMailboxView === inboxUserFolderView(folder)"
                                 [attr.data-mailbox-view]="inboxUserFolderView(folder)"
                                 [attr.data-drop-folder]="folder.id"
-                                [tooltip]="'Click and hold to rename'"
-                                    [placement]="inboxNavTooltipPlacement" container="body" [adaptivePosition]="false"
-                                (click)="selectMailboxView(inboxUserFolderView(folder))"
-                                (pointerdown)="onFolderPointerDown($event, folder)"
-                                (pointermove)="onFolderPointerMove($event)"
-                                (pointerup)="onFolderPointerEnd()"
-                                (pointercancel)="onFolderPointerEnd()"
+                                (click)="onFolderClick($event, folder, folderMenu)"
                                 (dragover)="onFolderDragOver($event, inboxUserFolderView(folder))"
                                 (dragleave)="onFolderDragLeave($event, inboxUserFolderView(folder))"
                                 (drop)="onFolderDrop($event, folder.id)">
@@ -500,34 +522,30 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                             <span class="inbox-nav-count">{{ folder.unreadCount }}</span>
                           }
                         </button>
-                        <button class="inbox-nav-folder-delete" type="button"
-                                [attr.aria-label]="'New folder inside ' + folder.name"
-                                tooltip="New folder inside"
-                                    [placement]="inboxNavTooltipPlacement" container="body" [adaptivePosition]="false"
-                                (click)="startCreateFolder(folder.id); $event.stopPropagation()">
-                          <fa-icon [icon]="faPlus"/>
-                        </button>
-                        <button class="inbox-nav-folder-delete" type="button"
-                                aria-label="Move folder"
-                                tooltip="Move folder"
-                                    [placement]="inboxNavTooltipPlacement" container="body" [adaptivePosition]="false"
-                                (click)="startMoveUserFolder(folder); $event.stopPropagation()">
-                          <fa-icon [icon]="faUpDownLeftRight"/>
-                        </button>
-                        <button class="inbox-nav-folder-delete" type="button"
-                                aria-label="Delete folder"
-                                tooltip="Delete folder"
-                                    [placement]="inboxNavTooltipPlacement" container="body" [adaptivePosition]="false"
-                                (click)="startDeleteUserFolder(folder); $event.stopPropagation()">
-                          <fa-icon [icon]="faTrash"/>
-                        </button>
+                        <app-button-dropdown #folderMenu class="inbox-nav-folder-menu" plain compact
+                                             buttonClass="btn btn-sm" container="body" [placement]="ButtonDropdownPlacement.BOTTOM_RIGHT"
+                                             [ariaLabel]="'Actions for ' + folder.name"
+                                             [items]="readOnly ? readOnlyFolderItems() : folderActionItems(folder)"
+                                             (itemSelect)="runFolderAction($event, folder)"/>
                       }
                     </div>
+                    @if (folderFailure?.folderId === folder.id) {
+                      <div class="inbox-nav-folder-failure" role="alert" [style.--folder-depth]="row.depth">
+                        <fa-icon [icon]="faTriangleExclamation" class="inbox-nav-folder-failure-icon"/>
+                        <div class="inbox-nav-folder-failure-text">
+                          <strong>{{ folderFailure.title }}</strong>
+                          <div>{{ folderFailure.message }}</div>
+                        </div>
+                        <button class="inbox-nav-folder-confirm-cancel" type="button" aria-label="Dismiss" (click)="folderFailure = null">
+                          <fa-icon [icon]="faXmark"/>
+                        </button>
+                      </div>
+                    }
                     @if (newFolderAnchorId === folder.id) {
                       <ng-container [ngTemplateOutlet]="newFolderControl" [ngTemplateOutletContext]="{depth: newFolderDepth}"/>
                     }
                   }
-                  @if (!newFolderAnchorId) {
+                  @if (!newFolderAnchorId && !readOnly) {
                     <ng-container [ngTemplateOutlet]="newFolderControl" [ngTemplateOutletContext]="{depth: 0}"/>
                   }
                   <ng-template #newFolderControl let-depth="depth">
@@ -550,10 +568,12 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                       </button>
                     }
                   </ng-template>
-                  <a class="inbox-nav-node inbox-nav-child" [routerLink]="['/' + mailboxImportPath]">
-                    <fa-icon [icon]="faFileImport" class="inbox-nav-node-icon"/>
-                    <span class="inbox-nav-label">Import a mailbox</span>
-                  </a>
+                  @if (!readOnly) {
+                    <a class="inbox-nav-node inbox-nav-child" [routerLink]="['/' + mailboxImportPath]">
+                      <fa-icon [icon]="faFileImport" class="inbox-nav-node-icon"/>
+                      <span class="inbox-nav-label">Import a mailbox</span>
+                    </a>
+                  }
                 }
               </div>
               <div class="inbox-nav-roots">
@@ -611,12 +631,15 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                 [selectedTab]="layout.groupingMode"
                 [queryParamKey]="StoredValue.MAIL_GROUPING"
                 (selectedTabChange)="onGroupingModeChange($event)"/>
-              @if (!viewingDrafts && selectedConversationCount > 0) {
+              @if (!viewingDrafts && !readOnly && selectedConversationCount > 0) {
                 <app-button-dropdown class="flex-shrink-0" compact buttonClass="btn btn-sm btn-primary text-nowrap"
                                      container="body" [placement]="ButtonDropdownPlacement.BOTTOM_RIGHT"
                                      [label]="deletingSelected ? 'Deleting ' + selectedConversationCount + '…' : selectedConversationCount + ' selected'"
                                      [icon]="deletingSelected ? faSpinner : faListCheck" [iconSpin]="deletingSelected"
                                      [items]="selectionActionItems" [disabled]="busy"
+                                     (menuShown)="resetMoveMenuFolders()"
+                                     (itemToggle)="toggleMoveMenuFolder($event)"
+                                     (itemOpen)="openMoveMenuFolder($event)"
                                      (itemSelect)="runSelectionAction($event)"/>
               }
               @if (threadListTotalCount > 0 || conversationSearchTerm) {
@@ -626,7 +649,7 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                                   [disabled]="selectingAllConversations"
                                   placeholder="Search conversations..."/>
               }
-              @if (viewingJunk && canReadJunk && !junkSweepPreview && !junkSweepId) {
+              @if (viewingJunk && canReadJunk && !readOnly && !junkSweepPreview && !junkSweepId) {
                 <button type="button" class="btn btn-sm btn-quiet text-nowrap flex-shrink-0 ms-auto" [disabled]="busy || junkSweepRunning" (click)="applyJunkRules()"
                         tooltip="Apply your Junk rules to existing mail: moves conversations from senders and domains you have marked as Junk. Private mailboxes are left alone.">
                   <fa-icon [icon]="junkSweepRunning ? faSpinner : faFilter" [animation]="junkSweepRunning ? 'spin' : undefined" class="me-1"/>Apply rules
@@ -772,23 +795,9 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
               }
             </div>
           } @else if (threadListTotalCount === 0 && selectedUserFolderId) {
-            <div class="p-3">
-              @if (selectedUserFolderChildren.length > 0) {
-                <div class="text-muted mb-2">Open one of its folders:</div>
-                <div class="inbox-subfolder-list">
-                  @for (child of selectedUserFolderChildren; track child.id) {
-                    <button type="button" class="inbox-subfolder-link" (click)="openUserFolder(child)">
-                      <fa-icon [icon]="faFolder" class="me-2"/><span>{{ child.name }}</span>
-                      @if (child.unreadCount > 0) {
-                        <span class="inbox-nav-count ms-2">{{ child.unreadCount }}</span>
-                      }
-                    </button>
-                  }
-                </div>
-              } @else {
-                <div class="text-muted">This folder is empty.</div>
-              }
-            </div>
+            @if (selectedUserFolderChildren.length === 0) {
+              <div class="p-3 text-muted">This folder is empty.</div>
+            }
           } @else if (threadListTotalCount === 0) {
             <div class="p-3 text-muted">No conversations yet. Once an alias is connected and synced, threads will appear here.</div>
           } @else if (filteredThreads.length === 0) {
@@ -861,6 +870,20 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
               </button>
             </div>
           }
+          @if (showSubfolders) {
+            <div class="px-3 py-2" [class.border-top]="filteredThreads.length > 0" [class.mt-2]="filteredThreads.length > 0">
+              <div class="inbox-subfolder-list" role="group" aria-label="Folders inside this one">
+                @for (child of selectedUserFolderChildren; track child.id) {
+                  <button type="button" class="inbox-subfolder-link" (click)="openUserFolder(child)">
+                    <fa-icon [icon]="faFolder" class="inbox-nav-node-icon"/><span>{{ child.name }}</span>
+                    @if (child.unreadCount > 0) {
+                      <span class="inbox-nav-count ms-2">{{ child.unreadCount }}</span>
+                    }
+                  </button>
+                }
+              </div>
+            </div>
+          }
           </div>
           </div>
         </app-thumbnail-heading-frame>
@@ -888,11 +911,13 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                   <fa-icon [icon]="faArrowLeft"/>Inbox
                 </button>
               </div>
-              <div class="col-6">
-                <button class="btn btn-grey-danger w-100" type="button" (click)="deleteCurrentThread()" [disabled]="busy" tooltip="Delete this conversation and show the next one">
-                  <fa-icon [icon]="faTrash"/>Delete
-                </button>
-              </div>
+              @if (!readOnly) {
+                <div class="col-6">
+                  <button class="btn btn-grey-danger w-100" type="button" (click)="deleteCurrentThread()" [disabled]="busy" tooltip="Delete this conversation and show the next one">
+                    <fa-icon [icon]="faTrash"/>Delete
+                  </button>
+                </div>
+              }
               <div class="col-6">
                 <button class="btn btn-quiet w-100" type="button" (click)="openAdjacentConversation(-1)" [disabled]="!hasAdjacentConversation(-1)" tooltip="Previous conversation">
                   <fa-icon [icon]="faChevronLeft"/>Previous
@@ -952,7 +977,7 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                   <fa-icon [icon]="faBan" class="me-1"/>Junk
                 </button>
               }
-              @if (selectedThread.folder === InboxThreadFolder.JUNK) {
+              @if (!readOnly && selectedThread.folder === InboxThreadFolder.JUNK) {
                 <button class="btn btn-primary text-nowrap flex-shrink-0" type="button" [disabled]="busy" (click)="moveSelectedToInbox()">
                   <fa-icon [icon]="faInbox" class="me-1"></fa-icon>
                   Not junk
@@ -962,7 +987,7 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
                   Delete
                 </button>
               }
-              @if (selectedThread.folder === InboxThreadFolder.DELETED) {
+              @if (!readOnly && selectedThread.folder === InboxThreadFolder.DELETED) {
                 <button class="btn btn-primary text-nowrap flex-shrink-0" type="button" [disabled]="busy" (click)="moveSelectedToInbox()">
                   <fa-icon [icon]="faInbox" class="me-1"></fa-icon>
                   Restore
@@ -1088,6 +1113,8 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   private notifierService = inject(NotifierService);
   protected stringUtils = inject(StringUtilsService);
   private router = inject(Router);
+  private viewAsService = inject(ViewAsService);
+  protected readonly readOnly = !!this.viewAsService.activeMemberSlug();
   private uiActions = inject(UiActionsService);
   private route = inject(ActivatedRoute);
   private urlService = inject(UrlService);
@@ -1385,7 +1412,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   get canDragThreads(): boolean {
-    return !this.viewingSent && !this.viewingJunk && !this.viewingDeleted && !this.viewingDrafts;
+    return !this.readOnly && !this.viewingSent && !this.viewingJunk && !this.viewingDeleted && !this.viewingDrafts;
   }
 
   get canFileSelectedConversations(): boolean {
@@ -1397,7 +1424,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   get selectionActionItems(): ButtonDropdownItem[] {
-    const showFolders = this.canFileSelectedConversations && this.foldersForMoveMenu.length > 0;
+    const showFolders = this.canFileSelectedConversations && this.userFolders.some(folder => folder.id !== this.selectedUserFolderId);
     return [
       {id: InboxSelectionAction.MARK_READ, label: "Mark as read", icon: faEnvelopeOpen},
       {id: InboxSelectionAction.MARK_UNREAD, label: "Mark as unread", icon: faEnvelope},
@@ -1406,11 +1433,12 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       {id: InboxSelectionAction.JUNK_DOMAIN, label: "Junk", extraLabel: "and anything from the sender's domain", icon: faBan, hidden: !this.canMarkSelectedJunk},
       {id: InboxSelectionAction.RESTORE, label: "Restore to inbox", icon: faInbox, hidden: !this.viewingDeleted},
       {id: InboxSelectionAction.MOVE_TO_INBOX, label: "Move to inbox", icon: faInbox, hidden: !(this.viewingUserFolder || this.viewingAllFolders)},
+      {id: InboxSelectionAction.CHANGE_ROLE, label: "Change who these belong to", icon: faIdBadge, hidden: !this.memberAdmin},
+      {id: InboxSelectionAction.DELETE_DIVIDER, type: ButtonDropdownItemType.DIVIDER},
+      {id: InboxSelectionAction.DELETE, label: "Delete", icon: faTrash, danger: true},
       {id: InboxSelectionAction.FOLDER_DIVIDER, type: ButtonDropdownItemType.DIVIDER, hidden: !showFolders},
       {id: InboxSelectionAction.MOVE_TO_FOLDER_HEADER, label: "Move to folder", type: ButtonDropdownItemType.HEADER, hidden: !showFolders},
-      ...(showFolders ? this.foldersForMoveMenu.map(folder => ({id: `${INBOX_SELECTION_FOLDER_PREFIX}${folder.id}`, label: this.userFolderPathLabel(folder), icon: faFolder})) : []),
-      {id: InboxSelectionAction.DELETE_DIVIDER, type: ButtonDropdownItemType.DIVIDER},
-      {id: InboxSelectionAction.DELETE, label: "Delete", icon: faTrash, danger: true}
+      ...(showFolders ? this.moveMenuFolderItems() : [])
     ];
   }
 
@@ -1431,14 +1459,79 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       await this.restoreSelectedDeleted();
     } else if (id === InboxSelectionAction.MOVE_TO_INBOX) {
       await this.moveSelectedToUserFolder(null);
+    } else if (id === InboxSelectionAction.CHANGE_ROLE) {
+      this.roleChangeTarget = {selection: {threadIds: this.selectedActionIds()}, folderName: null};
     } else if (id === InboxSelectionAction.DELETE) {
       await this.deleteSelected();
     }
   }
 
+  readOnlyFolderItems(): ButtonDropdownItem[] {
+    const viewed = this.viewAsService.viewedCookie();
+    const name = viewed ? `${viewed.firstName} ${viewed.lastName}` : "another member";
+    return [
+      {id: InboxFolderAction.READ_ONLY_HEADER, label: `Read-only while viewing as ${name}`, type: ButtonDropdownItemType.HEADER},
+      {id: InboxFolderAction.RETURN_TO_PROFILE, label: "Return to my profile", icon: faUser}
+    ];
+  }
+
+  folderActionItems(folder: InboxUserFolderView): ButtonDropdownItem[] {
+    const moveBlocked = folder.holdsHiddenFolders ? "holds folders you can't see" : null;
+    const deleteBlocked = moveBlocked ?? (folder.holdsUnreadableMail ? "holds emails you can't read" : null);
+    return [
+      {id: InboxFolderAction.RENAME, label: "Rename", icon: faPenToSquare},
+      {id: InboxFolderAction.NEW_INSIDE, label: "New folder inside", icon: faPlus},
+      {id: InboxFolderAction.MOVE, label: "Move folder", icon: faUpDownLeftRight, disabled: !!moveBlocked, extraLabel: moveBlocked},
+      {id: InboxFolderAction.CHANGE_ROLE, label: "Change who these emails belong to", icon: faIdBadge, hidden: !this.memberAdmin || !!folder.parentId},
+      {id: InboxFolderAction.DELETE_DIVIDER, type: ButtonDropdownItemType.DIVIDER},
+      {id: InboxFolderAction.DELETE, label: "Delete folder", icon: faTrash, danger: !deleteBlocked, disabled: !!deleteBlocked, extraLabel: deleteBlocked}
+    ];
+  }
+
+  onFolderClick(event: Event, folder: InboxUserFolderView, menu: ButtonDropdownComponent): void {
+    const view = inboxUserFolderView(folder);
+    if (this.selectedMailboxView === view) {
+      event.stopPropagation();
+      menu.toggleMenu();
+    } else {
+      this.selectMailboxView(view);
+    }
+  }
+
+  runFolderAction(action: string, folder: InboxUserFolderView): void {
+    if (action === InboxFolderAction.RETURN_TO_PROFILE) {
+      this.viewAsService.clear();
+    } else if (action === InboxFolderAction.RENAME) {
+      this.startRenameFolder(folder);
+    } else if (action === InboxFolderAction.NEW_INSIDE) {
+      this.startCreateFolder(folder.id);
+    } else if (action === InboxFolderAction.MOVE) {
+      this.startMoveUserFolder(folder);
+    } else if (action === InboxFolderAction.CHANGE_ROLE) {
+      this.startFolderRoleChange(folder);
+    } else if (action === InboxFolderAction.DELETE) {
+      this.startDeleteUserFolder(folder);
+    }
+  }
+
+  get memberAdmin(): boolean {
+    return Boolean(this.memberLoginService.allowMemberAdminEdits());
+  }
+
+  startFolderRoleChange(folder: InboxUserFolderView): void {
+    this.layout.mobileNavOpen = false;
+    this.roleChangeTarget = {selection: {folderId: folder.id}, folderName: folder.name};
+  }
+
+  async onThreadRoleChanged(): Promise<void> {
+    this.clearThreadSelection();
+    await this.refresh(false);
+  }
+
   get canMarkSelectedThreadJunk(): boolean {
     const folder = this.selectedThread?.folder;
     return Boolean(this.selectedThread)
+      && !this.readOnly
       && this.canReadJunk
       && folder !== InboxThreadFolder.JUNK
       && folder !== InboxThreadFolder.DELETED
@@ -1599,15 +1692,63 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     return this.selectedThread?.folder === InboxThreadFolder.JUNK ? (this.selectedThread.junkSweep?.sweptAt ?? null) : null;
   }
 
-  get foldersForMoveMenu(): InboxUserFolderView[] {
+  private moveMenuFolderItems(): ButtonDropdownItem[] {
+    return inboxFolderTreeRows(this.userFolders, this.moveMenuExpandedIds).map(row => {
+      const current = row.folder.id === this.selectedUserFolderId;
+      return {
+        id: `${INBOX_SELECTION_FOLDER_PREFIX}${row.folder.id}`,
+        label: row.folder.name,
+        icon: faFolder,
+        depth: row.depth,
+        expandable: row.hasChildren,
+        expanded: row.expanded,
+        selected: current,
+        highlighted: row.folder.id === this.moveMenuFolderId,
+        action: row.folder.id === this.moveMenuFolderId && !current ? {label: "Move here", icon: faFileImport} : null
+      };
+    });
+  }
+
+  resetMoveMenuFolders(): void {
+    const topLevel = inboxFolderTreeRows(this.userFolders, new Set<string>()).map(row => row.folder.id);
     const current = this.selectedUserFolderId;
-    const inTreeOrder = inboxFolderTreeRows(this.userFolders, new Set(this.userFolders.map(folder => folder.id))).map(row => row.folder);
-    return current ? inTreeOrder.filter(folder => folder.id !== current) : inTreeOrder;
+    this.moveMenuFolderId = null;
+    this.moveMenuExpandedIds = new Set([...(topLevel.length === 1 ? topLevel : []), ...(current ? inboxFolderAncestorIds(current, this.userFolders) : [])]);
+  }
+
+  toggleMoveMenuFolder(itemId: string): void {
+    this.moveMenuExpandedIds = this.withToggled(this.moveMenuExpandedIds, itemId.slice(INBOX_SELECTION_FOLDER_PREFIX.length));
+  }
+
+  openMoveMenuFolder(itemId: string): void {
+    const folderId = itemId.slice(INBOX_SELECTION_FOLDER_PREFIX.length);
+    this.moveMenuExpandedIds = folderId === this.moveMenuFolderId
+      ? this.withToggled(this.moveMenuExpandedIds, folderId)
+      : new Set([...this.moveMenuExpandedIds, folderId]);
+    this.moveMenuFolderId = folderId;
+  }
+
+  private withToggled(ids: Set<string>, id: string): Set<string> {
+    return new Set(ids.has(id) ? [...ids].filter(item => item !== id) : [...ids, id]);
   }
 
   get selectedUserFolderChildren(): InboxUserFolderView[] {
     const parentId = this.selectedUserFolderId;
     return this.userFolders.filter(folder => (folder.parentId ?? null) === parentId).sort(compareInboxFolderNames);
+  }
+
+  get mailboxMenuFolders(): InboxUserFolderView[] {
+    const current = this.selectedUserFolderId;
+    const open = current ? [current, ...inboxFolderAncestorIds(current, this.userFolders)] : [];
+    return inboxFolderTreeRows(this.userFolders, new Set(open)).map(row => row.folder);
+  }
+
+  userFolderPathLabel(folder: InboxUserFolderView): string {
+    return inboxFolderPath(folder, this.userFolders, " / ");
+  }
+
+  get showSubfolders(): boolean {
+    return !!this.selectedUserFolderId && !this.searching && this.selectedUserFolderChildren.length > 0;
   }
 
   openUserFolder(folder: InboxUserFolderView): void {
@@ -1643,23 +1784,21 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     return parentRow ? parentRow.depth + 1 : 0;
   }
 
-  userFolderPathLabel(folder: InboxUserFolderView): string {
-    return inboxFolderPath(folder, this.userFolders, " / ");
-  }
-
   toggleUserFolderExpanded(folderId: string): void {
-    const expanded = new Set(this.expandedFolderIds);
-    if (expanded.has(folderId)) {
-      expanded.delete(folderId);
-    } else {
-      expanded.add(folderId);
-    }
-    this.expandedFolderIds = expanded;
+    this.expandedFolderIds = this.withToggled(this.expandedFolderIds, folderId);
   }
 
   private expandUserFolderAncestors(folderId: string | null): void {
     if (folderId) {
       this.expandedFolderIds = new Set([...this.expandedFolderIds, ...inboxFolderAncestorIds(folderId, this.userFolders)]);
+    }
+  }
+
+  private expandSelectedUserFolder(): void {
+    const folderId = this.selectedUserFolderId;
+    if (folderId) {
+      this.expandUserFolderAncestors(folderId);
+      this.expandedFolderIds = new Set([...this.expandedFolderIds, folderId]);
     }
   }
 
@@ -1677,9 +1816,14 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private async loadUserFolders(): Promise<void> {
+    const firstLoad = this.userFolders.length === 0;
     try {
       this.userFolders = (await this.inboxService.listFolders()).folders.filter(folder => !inboxFolderMovedToTrash(folder.name));
-      this.expandUserFolderAncestors(this.selectedUserFolderId);
+      if (firstLoad) {
+        this.expandSelectedUserFolder();
+      } else {
+        this.expandUserFolderAncestors(this.selectedUserFolderId);
+      }
     } catch (error) {
       this.logger.warn("loadUserFolders failed", error);
       this.userFolders = [];
@@ -1722,8 +1866,8 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
 
   startMoveUserFolder(folder: InboxUserFolderView): void {
     this.cancelRenameFolder();
-    this.clearFolderHoldTimer();
     this.folderPendingDeleteId = null;
+    this.folderFailure = null;
     this.folderPendingMoveId = folder.id;
   }
 
@@ -1749,7 +1893,8 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       await this.loadUserFolders();
       this.expandUserFolderAncestors(folder.id);
     } catch (error) {
-      this.notify.error({title: "Move folder", message: (error as Error).message});
+      this.folderPendingMoveId = null;
+      this.folderFailure = {folderId: folder.id, title: `${folder.name} was not moved`, message: extractErrorMessage(error)};
     } finally {
       this.busy = false;
     }
@@ -1758,7 +1903,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   startDeleteUserFolder(folder: InboxUserFolderView): void {
     this.cancelRenameFolder();
     this.folderPendingMoveId = null;
-    this.clearFolderHoldTimer();
+    this.folderFailure = null;
     this.folderPendingDeleteId = folder.id;
   }
 
@@ -1779,39 +1924,10 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
         await this.refresh(false);
       }
     } catch (error) {
-      this.notify.error({title: "Delete folder", message: (error as Error).message});
+      this.folderPendingDeleteId = null;
+      this.folderFailure = {folderId: folder.id, title: `${folder.name} was not deleted`, message: extractErrorMessage(error)};
     } finally {
       this.busy = false;
-    }
-  }
-
-  onFolderPointerDown(event: PointerEvent, folder: InboxUserFolderView): void {
-    if (!this.fileDragActive && event.button === 0) {
-      this.clearFolderHoldTimer();
-      this.folderHoldOrigin = {x: event.clientX, y: event.clientY};
-      this.folderHoldTimer = setTimeout(() => {
-        this.folderHoldTimer = null;
-        this.startRenameFolder(folder);
-      }, InboxComponent.FOLDER_HOLD_MS);
-    }
-  }
-
-  onFolderPointerMove(event: PointerEvent): void {
-    if (this.folderHoldTimer
-      && (Math.abs(event.clientX - this.folderHoldOrigin.x) >= InboxComponent.FOLDER_HOLD_MOVE_PX
-        || Math.abs(event.clientY - this.folderHoldOrigin.y) >= InboxComponent.FOLDER_HOLD_MOVE_PX)) {
-      this.clearFolderHoldTimer();
-    }
-  }
-
-  onFolderPointerEnd(): void {
-    this.clearFolderHoldTimer();
-  }
-
-  private clearFolderHoldTimer(): void {
-    if (this.folderHoldTimer) {
-      clearTimeout(this.folderHoldTimer);
-      this.folderHoldTimer = null;
     }
   }
 
@@ -1916,22 +2032,49 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private async fileThreadsToFolder(threadIds: string[], userFolderId: string | null): Promise<void> {
-    const ids = this.expandThreadIdsForAction(threadIds);
+    await this.moveToUserFolder(this.expandThreadIdsForAction(threadIds), userFolderId);
+  }
+
+  private async moveToUserFolder(ids: string[], userFolderId: string | null): Promise<void> {
     if (ids.length > 0) {
       this.busy = true;
+      this.showLastMove(null);
+      const known = this.threads.filter(thread => ids.includes(this.threadIdOf(thread)))
+        .map(thread => ({threadId: this.threadIdOf(thread), userFolderId: thread.userFolderId ?? null}));
       try {
         await this.inboxService.moveThreadsToFolder(ids, userFolderId);
         this.clearThreadSelection();
         await this.refresh(false);
-        const destination = userFolderId
-          ? this.userFolders.find(folder => folder.id === userFolderId)?.name ?? "folder"
-          : "Inbox";
-        this.notify.success({title: "Inbox", message: `${this.stringUtils.pluraliseWithCount(ids.length, "conversation")} moved to ${destination}`});
+        const folder = this.userFolders.find(item => item.id === userFolderId) ?? null;
+        this.showLastMove({
+          title: `${this.stringUtils.pluraliseWithCount(ids.length, "conversation")} moved`,
+          destination: folder ? this.userFolderPathLabel(folder) : "Inbox",
+          folder,
+          previous: ids.every(id => known.some(item => item.threadId === id)) ? known : []
+        });
       } catch (error) {
         this.notify.error({title: "Move to folder", message: (error as Error).message});
+        this.logger.error("Failed to move conversations to a folder:", error);
       } finally {
         this.busy = false;
       }
+    }
+  }
+
+  async undoLastMove(): Promise<void> {
+    const previous = this.lastMove?.previous ?? [];
+    this.busy = true;
+    try {
+      await Promise.all(uniq(previous.map(item => item.userFolderId)).map(userFolderId =>
+        this.inboxService.moveThreadsToFolder(previous.filter(item => item.userFolderId === userFolderId).map(item => item.threadId), userFolderId)));
+      this.showLastMove(null);
+      this.clearThreadSelection();
+      await this.refresh(false);
+      this.notify.success({title: "Inbox", message: `${this.stringUtils.pluraliseWithCount(previous.length, "conversation")} put back`});
+    } catch (error) {
+      this.notify.error({title: "Undo move", message: (error as Error).message});
+    } finally {
+      this.busy = false;
     }
   }
 
@@ -1971,12 +2114,16 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       this.junkSweepResult = null;
       this.junkSweepReport = null;
     }
-    if (view !== this.selectedMailboxView) {
+    const changed = view !== this.selectedMailboxView;
+    if (changed) {
       this.clearThreadSelection();
       this.folderPendingDeleteId = null;
       this.cancelRenameFolder();
     }
     this.selectedMailboxView = view;
+    if (changed) {
+      this.expandSelectedUserFolder();
+    }
     this.keyboardRegion = InboxKeyboardRegion.FOLDERS;
     if (this.viewingAllFolders || this.viewingUserFolder) {
       this.foldersNodeExpanded = true;
@@ -1992,29 +2139,14 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
-  showMailboxAlert(): void {
-    this.mailboxAlertVisible = true;
-    if (this.mailboxAlertTimer) {
-      clearTimeout(this.mailboxAlertTimer);
-      this.mailboxAlertTimer = null;
-    }
-    if (this.layout.mobile) {
-      this.mailboxAlertTimer = setTimeout(() => {
-        this.mailboxAlertVisible = false;
-        this.mailboxAlertTimer = null;
-        this.layout.scheduleFitShellToWindow();
-      }, 4000);
-    }
+  showLastMove(move: InboxThreadMove | null): void {
+    this.lastMove = move;
     this.layout.scheduleFitShellToWindow();
   }
 
-  dismissMailboxAlert(): void {
-    this.mailboxAlertVisible = false;
-    if (this.mailboxAlertTimer) {
-      clearTimeout(this.mailboxAlertTimer);
-      this.mailboxAlertTimer = null;
-    }
-    this.layout.scheduleFitShellToWindow();
+  get selectedMailboxNotConnected(): boolean {
+    const alias = this.selectedAlias();
+    return !!alias && !this.internalInbox && !alias.mailboxConnection?.hasRefreshToken;
   }
 
   public aliases: InboxAliasConfigView[] = [];
@@ -2056,6 +2188,8 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   private keyboardRegion: InboxKeyboardRegion = InboxKeyboardRegion.MESSAGES;
   public userFolders: InboxUserFolderView[] = [];
   public expandedFolderIds = new Set<string>();
+  private moveMenuExpandedIds = new Set<string>();
+  private moveMenuFolderId: string | null = null;
   public foldersNodeExpanded = true;
   public creatingFolder = false;
   public newFolderName = "";
@@ -2065,6 +2199,9 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly FOLDER_TOP_LEVEL = FOLDER_TOP_LEVEL;
   public renameFolderName = "";
   public folderPendingDeleteId: string | null = null;
+  public folderFailure: InboxFolderFailure | null = null;
+  public lastMove: InboxThreadMove | null = null;
+  public roleChangeTarget: InboxThreadRoleChangeTarget | null = null;
   public dropTargetView: string | null = null;
   protected readonly inboxUserFolderView = inboxUserFolderView;
   protected readonly InboxFolderDeleteContents = InboxFolderDeleteContents;
@@ -2077,8 +2214,6 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   public notifyTarget: AlertTarget = {};
   public pendingDelete: InboxPendingDelete | null = null;
   public mailboxLabelMode: InboxMailboxLabelMode = InboxMailboxLabelMode.ROLE;
-  public mailboxAlertVisible = true;
-  private mailboxAlertTimer: ReturnType<typeof setTimeout> | null = null;
   private searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   public sentFocusMessageId: string | null = null;
   public unreadTotal = 0;
@@ -2139,10 +2274,6 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   private fileDragGhost: HTMLElement | null = null;
   private static readonly RANGE_SELECT_THRESHOLD_PX = 6;
   private static readonly FILE_DRAG_THRESHOLD_PX = 8;
-  private static readonly FOLDER_HOLD_MS = 550;
-  private static readonly FOLDER_HOLD_MOVE_PX = 8;
-  private folderHoldTimer: ReturnType<typeof setTimeout> | null = null;
-  private folderHoldOrigin = {x: 0, y: 0};
 
   private subscriptions: Subscription[] = [];
   private openThreadRequestId = 0;
@@ -2180,11 +2311,6 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
-  @HostListener("window:mouseup")
-  onWindowMouseUp(): void {
-    this.onFolderPointerEnd();
-  }
-
   async ngOnInit(): Promise<void> {
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
     this.subscriptions.push(this.systemConfigService.events().subscribe(config =>
@@ -2196,7 +2322,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     this.layout.updateMobile();
     this.layout.restoreLayout();
     await this.refresh();
-    this.showMailboxAlert();
+    this.layout.scheduleFitShellToWindow();
     await this.pushSubscriptionService.refresh();
     await this.webSocketClientService.connect();
     this.subscriptions.push(this.webSocketClientService.receiveMessages<InboxNewMessageEvent>(MessageType.INBOX_NEW_MESSAGE)
@@ -2231,14 +2357,9 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.subscriptions.forEach(subscription => subscription.unsubscribe());
-
-    if (this.mailboxAlertTimer) {
-      clearTimeout(this.mailboxAlertTimer);
-    }
     if (this.searchDebounceTimer) {
       clearTimeout(this.searchDebounceTimer);
     }
-    this.clearFolderHoldTimer();
     this.dismissPendingDelete();
     this.stopRangeSelect(false);
   }
@@ -2598,7 +2719,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     const touch = event.changedTouches[0];
     const horizontalMovement = (touch?.clientX ?? this.touchStartX) - this.touchStartX;
     const verticalMovement = Math.abs((touch?.clientY ?? this.touchStartY) - this.touchStartY);
-    if (Math.abs(horizontalMovement) >= InboxComponent.SWIPE_THRESHOLD_PX && Math.abs(horizontalMovement) > verticalMovement) {
+    if (!this.readOnly && Math.abs(horizontalMovement) >= InboxComponent.SWIPE_THRESHOLD_PX && Math.abs(horizontalMovement) > verticalMovement) {
       this.suppressThreadClick = true;
       setTimeout(() => this.suppressThreadClick = false, 500);
       if (horizontalMovement < 0) {
@@ -2854,14 +2975,6 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     this.invalidateFilteredThreads();
   }
 
-  aliasHeading(alias: InboxAliasConfigView): string {
-    return aliasMailboxHeading(alias);
-  }
-
-  aliasExtraCaption(alias: InboxAliasConfigView): string | null {
-    return aliasMailboxExtraCaption(alias);
-  }
-
   selectedRoleType(): string | null {
     return values(InboxViewScope).includes(this.selectedMailboxView as InboxViewScope) || this.viewingSent || this.viewingJunk || this.viewingDeleted || this.viewingUserFolder || this.viewingAllFolders
       ? null
@@ -2869,7 +2982,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   async roleMailboxChanged(): Promise<void> {
-    this.showMailboxAlert();
+    this.layout.scheduleFitShellToWindow();
     this.selectedThread = null;
     this.selectedThreadId = null;
     this.clearSelectedMessages();
@@ -3262,24 +3375,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   async moveSelectedToUserFolder(userFolderId: string | null): Promise<void> {
-    const ids = this.selectedActionIds();
-    if (ids.length > 0) {
-      this.busy = true;
-      try {
-        await this.inboxService.moveThreadsToFolder(ids, userFolderId);
-        this.clearThreadSelection();
-        await this.refresh(false);
-        const destination = userFolderId
-          ? this.userFolders.find(folder => folder.id === userFolderId)?.name ?? "folder"
-          : "Inbox";
-        this.notify.success({title: "Inbox", message: `${this.stringUtils.pluraliseWithCount(ids.length, "conversation")} moved to ${destination}`});
-      } catch (error) {
-        this.notify.error({title: "Move to folder", message: (error as Error).message});
-        this.logger.error("Failed to move conversations to a folder:", error);
-      } finally {
-        this.busy = false;
-      }
-    }
+    await this.moveToUserFolder(this.selectedActionIds(), userFolderId);
   }
 
   async restoreSelectedDeleted(): Promise<void> {
@@ -3457,7 +3553,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
   onThreadListKeydown(event: KeyboardEvent): void {
     const listElement = this.threadListElement() ?? (event.currentTarget instanceof HTMLElement ? event.currentTarget : null);
     if (event.key === "Delete" || event.key === "Backspace") {
-      if (this.busy) {
+      if (this.busy || this.readOnly) {
         event.preventDefault();
       } else if (this.selectedThreadIds.size > 0) {
         event.preventDefault();
@@ -3726,7 +3822,7 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private markThreadsRead(threads: InboxThread[]): void {
     const unreadThreads = threads.filter(thread => thread.unread);
-    if (unreadThreads.length > 0) {
+    if (unreadThreads.length > 0 && !this.readOnly) {
       unreadThreads.forEach(thread => thread.unread = false);
       this.invalidateFilteredThreads();
       this.threadListUnreadCount = Math.max(0, this.threadListUnreadCount - 1);

@@ -42,7 +42,7 @@ export class AuthInterceptor implements HttpInterceptor {
     this.logger.debug("addAuthToken to header", authToken);
     const viewAsService = this.injector.get(ViewAsService);
     const authenticationRequest = request.url.includes("/api/database/auth/");
-    const viewAsSlug = viewAsService.enabled() && !authenticationRequest ? viewAsService.memberIdFromLocation() : null;
+    const viewAsSlug = authenticationRequest ? null : viewAsService.activeMemberSlug();
     return request.clone({
       headers: request.headers.delete(viewAsService.headerName()),
       setHeaders: viewAsSlug

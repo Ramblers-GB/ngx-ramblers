@@ -223,23 +223,8 @@
 .inbox-nav-folder-row.active .inbox-nav-node.active
   background-color: transparent
 
-.inbox-nav-folder-delete
+.inbox-nav-folder-menu
   flex: 0 0 auto
-  border: none
-  background: transparent
-  color: $ramblers-colour-granite
-  padding: 0.25rem 0.4rem
-  border-radius: 0.375rem
-  line-height: 1
-  font-size: 0.85rem
-
-.inbox-nav-folder-delete:hover
-  background-color: $ramblers-colour-grey
-  color: $ramblers-colour-black
-
-.inbox-nav-folder-delete.pending
-  background-color: rgba($ramblers-colour-sunrise, 0.45)
-  color: $ramblers-colour-black
 
 .inbox-nav-folder-row-confirming
   flex-wrap: wrap
@@ -290,6 +275,23 @@
 .inbox-nav-folder-confirm-cancel:hover
   background-color: $ramblers-colour-grey
   color: $ramblers-colour-black
+
+.inbox-nav-folder-failure
+  display: flex
+  align-items: flex-start
+  gap: 0.5rem
+  padding: 0.1rem 0.35rem 0.5rem calc(2.1rem + var(--folder-depth, 0) * 1rem)
+  font-size: 0.8rem
+  line-height: 1.35
+  color: $ramblers-colour-granite
+
+.inbox-nav-folder-failure-icon
+  flex: 0 0 auto
+  color: $ramblers-colour-sunset
+
+.inbox-nav-folder-failure-text
+  flex: 1 1 auto
+  min-width: 0
 
 .inbox-nav-rename-folder
   display: flex
@@ -791,11 +793,11 @@
   gap: 0.25rem
 
 @media (hover: hover)
-  .inbox-nav-folder-row .inbox-nav-folder-delete
+  .inbox-nav-folder-row .inbox-nav-folder-menu
     opacity: 0
-  .inbox-nav-folder-row:hover .inbox-nav-folder-delete,
-  .inbox-nav-folder-row:focus-within .inbox-nav-folder-delete,
-  .inbox-nav-folder-row.active .inbox-nav-folder-delete
+  .inbox-nav-folder-row:hover .inbox-nav-folder-menu,
+  .inbox-nav-folder-row:focus-within .inbox-nav-folder-menu,
+  .inbox-nav-folder-row.active .inbox-nav-folder-menu
     opacity: 1
 
 .inbox-nav-new-folder-trigger
@@ -815,7 +817,11 @@
   background: transparent
   padding: 0.35rem 0.5rem
   border-radius: 0.375rem
+  font-size: 0.9rem
   color: $ramblers-colour-black
+
+.inbox-subfolder-link fa-icon
+  color: $ramblers-colour-mintcake
 
 .inbox-subfolder-link:hover
   background-color: rgba($ramblers-colour-mintcake, 0.28)

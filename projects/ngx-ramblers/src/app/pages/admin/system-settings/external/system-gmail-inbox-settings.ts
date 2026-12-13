@@ -19,9 +19,9 @@ import { FormsModule } from "@angular/forms";
 import { SecretInputComponent } from "../../../../modules/common/secret-input/secret-input.component";
 import { InputSize } from "../../../../models/ui-size.model";
 import { SystemInboxMailboxConnectionsComponent } from "./system-inbox-mailbox-connections";
-import { SystemInboxFolderAccessComponent } from "./system-inbox-folder-access";
 import { SystemInboxRoleMailboxesComponent } from "./system-inbox-role-mailboxes";
 import { InboxService } from "../../../../services/inbox/inbox.service";
+import { InboxVisibilityDraftsService } from "../../../../services/inbox/inbox-visibility-drafts.service";
 import { CloudflareEmailRoutingService } from "../../../../services/cloudflare/cloudflare-email-routing.service";
 import {
   EmailRoutingActionType,
@@ -101,11 +101,16 @@ const QUERY_SPECS: QueryParamSpecs = {
                 }
               </small>
             </div>
-            @if (inboxPrivacyMode === InboxPrivacyMode.CONFIGURABLE && matrixRoles.length) {
-              <app-inbox-visibility [roles]="matrixRoles" (visibilityChanged)="onInboxVisibilityChanged()"/>
+            @if (matrixRoles.length && (inboxPrivacyMode === InboxPrivacyMode.CONFIGURABLE || memberAdmin)) {
+              <app-inbox-visibility [roles]="matrixRoles" [showInboxes]="inboxPrivacyMode === InboxPrivacyMode.CONFIGURABLE"
+                [showFolders]="memberAdmin"/>
             }
-            @if (memberAdmin) {
-              <app-system-inbox-folder-access/>
+            @if (visibilityDrafts.hasChanges()) {
+              <div class="alert alert-warning mt-3 mb-0">
+                <fa-icon [icon]="faTriangleExclamation"/>
+                <strong class="ms-2">Not saved yet</strong>
+                <span class="ms-2">Press Save to keep these changes, or Undo changes to put them back.</span>
+              </div>
             }
           </div>
         }
@@ -537,7 +542,6 @@ const QUERY_SPECS: QueryParamSpecs = {
     SectionToggle,
     SecretInputComponent,
     SystemInboxMailboxConnectionsComponent,
-    SystemInboxFolderAccessComponent,
     SystemInboxRoleMailboxesComponent,
     StepperModule,
     RouterLink,
@@ -559,12 +563,10 @@ export class SystemGmailInboxSettingsComponent implements OnInit, OnDestroy {
   private systemConfigService = inject(SystemConfigService);
   private memberLoginService = inject(MemberLoginService);
   private committeeConfigService = inject(CommitteeConfigService);
+  protected visibilityDrafts = inject(InboxVisibilityDraftsService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
   public committeeConfig: CommitteeConfig;
-  private visibilitySave$ = new Subject<void>();
-  private junkRow: CommitteeMember = null;
-  private otherRow: CommitteeMember = null;
   public matrixRoles: CommitteeMember[] = [];
   protected readonly InboxSettingsTab = InboxSettingsTab;
   protected readonly StoredValue = StoredValue;
@@ -666,11 +668,6 @@ export class SystemGmailInboxSettingsComponent implements OnInit, OnDestroy {
         this.committeeConfig = committeeConfig;
         this.rebuildMatrixRoles();
       }));
-    this.subscriptions.push(this.visibilitySave$.pipe(debounceTime(1000))
-      .subscribe(() => {
-        this.committeeConfigService.saveConfig(this.committeeConfig);
-        this.systemConfigService.saveConfig(this.systemConfigInternal);
-      }));
     this.committeeConfigService.refreshConfig();
     this.clearSetupStartedParam();
   }
@@ -689,26 +686,11 @@ export class SystemGmailInboxSettingsComponent implements OnInit, OnDestroy {
 
   private rebuildMatrixRoles(): void {
     const special = this.systemConfigInternal?.inbox?.specialVisibility;
-    if (!this.junkRow) {
-      this.junkRow = this.specialRow("junk", "Junk mail", special?.junk);
-    }
-    if (!this.otherRow) {
-      this.otherRow = this.specialRow("other", "Other inbox mail", special?.other);
-    }
-    this.matrixRoles = [...(this.committeeConfig?.roles ?? []), this.junkRow, this.otherRow];
-  }
-
-  onInboxVisibilityChanged(): void {
-    if (this.junkRow && this.otherRow && this.systemConfigInternal) {
-      this.systemConfigInternal.inbox = {
-        ...this.systemConfigInternal.inbox,
-        specialVisibility: {
-          junk: {inboxVisibleToAllRoles: this.junkRow.inboxVisibleToAllRoles, inboxVisibleToRoleTypes: this.junkRow.inboxVisibleToRoleTypes},
-          other: {inboxVisibleToAllRoles: this.otherRow.inboxVisibleToAllRoles, inboxVisibleToRoleTypes: this.otherRow.inboxVisibleToRoleTypes}
-        }
-      };
-    }
-    this.visibilitySave$.next();
+    this.matrixRoles = [
+      ...(this.committeeConfig?.roles ?? []),
+      this.specialRow("junk", "Junk mail", special?.junk),
+      this.specialRow("other", "Other inbox mail", special?.other)
+    ];
   }
 
   protected isSharedZoneSubdomain(): boolean {
@@ -988,19 +970,15 @@ export class SystemGmailInboxSettingsComponent implements OnInit, OnDestroy {
   }
 
   get inboxPrivacyMode(): InboxPrivacyMode {
-    return this.systemConfigInternal?.inbox?.privacyMode ?? InboxPrivacyMode.CONFIGURABLE;
+    return this.visibilityDrafts.privacyMode ?? this.savedPrivacyMode();
   }
 
-  async selectPrivacyMode(privacyMode: InboxPrivacyMode): Promise<void> {
-    if (!this.systemConfigInternal || this.inboxPrivacyMode === privacyMode) {
-      return;
-    }
-    this.systemConfigInternal.inbox = {...this.systemConfigInternal.inbox, provider: this.inboxProvider, privacyMode};
-    try {
-      await this.systemConfigService.saveConfig(this.systemConfigInternal);
-    } catch (error) {
-      this.errorMessage = (error as Error)?.message || "Could not save the inbox privacy setting - try again.";
-    }
+  selectPrivacyMode(privacyMode: InboxPrivacyMode): void {
+    this.visibilityDrafts.privacyMode = privacyMode === this.savedPrivacyMode() ? null : privacyMode;
+  }
+
+  private savedPrivacyMode(): InboxPrivacyMode {
+    return this.systemConfigInternal?.inbox?.privacyMode ?? InboxPrivacyMode.CONFIGURABLE;
   }
 
   async runSetup(): Promise<void> {

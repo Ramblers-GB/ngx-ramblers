@@ -54,6 +54,7 @@ async function moveRoleType(fromRoleType: string, toRoleType: string): Promise<R
   const change = {$set: {roleType: toRoleType}};
   const threads = await inboxThreadModel.updateMany(filter, change);
   const folders = await inboxFolderModel.updateMany(filter, change);
+  await inboxFolderModel.updateMany({tenantSlug: defaultTenantSlug(), sharedRoleTypes: fromRoleType}, {$set: {"sharedRoleTypes.$": toRoleType}});
   const imports = await inboxImportModel.updateMany(filter, change);
   return {conversations: threads.modifiedCount ?? 0, folders: folders.modifiedCount ?? 0, imports: imports.modifiedCount ?? 0};
 }

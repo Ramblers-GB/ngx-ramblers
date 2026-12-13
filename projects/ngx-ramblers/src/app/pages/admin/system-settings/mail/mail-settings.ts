@@ -48,14 +48,16 @@ import { MailDomainsListComponent } from "./mail-domains-list";
 import { MailUnsubscribesListComponent } from "./mail-unsubscribes-list";
 import { MailSendRefusalsComponent } from "./mail-send-refusals";
 import { faCircleExclamation, faExclamationTriangle, faSpinner } from "@fortawesome/free-solid-svg-icons";
-import { booleanOf } from "../../../../functions/strings";
+import { booleanOf, extractErrorMessage } from "../../../../functions/strings";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { SecretInputComponent } from "../../../../modules/common/secret-input/secret-input.component";
 import { InputSize } from "../../../../models/ui-size.model";
 import { brevoEmailsSentToday, brevoRemainingDailyEmailCredits } from "../../../../functions/brevo-campaigns";
 import { SystemConfig } from "../../../../models/system.model";
+import { InboxVisibilityDraftsService } from "../../../../services/inbox/inbox-visibility-drafts.service";
 import { SystemConfigService } from "../../../../services/system/system-config.service";
 import { SystemGmailInboxSettingsComponent } from "../external/system-gmail-inbox-settings";
+import { AlertTargetMessageComponent } from "../../../../modules/common/alert-panel/alert-target-message";
 import { FormSaveActionsComponent } from "../../../../modules/common/form-save-actions/form-save-actions";
 import { FormSaveActions } from "../../../../models/form-save-actions.model";
 import { ramblersRegisteredOfficeAddress } from "../../../../models/ramblers-legal.model";
@@ -553,6 +555,9 @@ const QUERY_SPECS: QueryParamSpecs = {
           </div>
           @if (!tabActive(MailSettingsTab.EVENT_TEMPLATES) && !tabActive(MailSettingsTab.DOCUMENT_APPEARANCE)) {
           <div class="col-sm-12">
+            @if (tabActive(MailSettingsTab.GMAIL_INBOX)) {
+              <app-alert-target-message class="d-block mb-3" [target]="notifyTarget"/>
+            }
             <app-form-save-actions
               [disabled]="notReady()"
               [actions]="formSaveActions"/>
@@ -561,7 +566,8 @@ const QUERY_SPECS: QueryParamSpecs = {
         </div>
       </app-page>
     `,
-    imports: [DocumentAppearanceSettingsComponent, EventTemplateSettingsComponent, PageComponent, TabsetComponent, TabDirective, MailNotificationTemplateEditor, NotificationConfigToProcessMappingComponent, ContentTextEditor, FormsModule, BrevoButtonComponent, NgStyle, MailListEditorComponent, MailListSettingsComponent, MailSendersListComponent, MailDomainsListComponent, MailUnsubscribesListComponent, MailSendRefusalsComponent, FontAwesomeModule, SecretInputComponent, SystemGmailInboxSettingsComponent, ListSubscriptionImportExportComponent, FormSaveActionsComponent]
+    providers: [InboxVisibilityDraftsService],
+    imports: [DocumentAppearanceSettingsComponent, EventTemplateSettingsComponent, PageComponent, TabsetComponent, TabDirective, MailNotificationTemplateEditor, NotificationConfigToProcessMappingComponent, ContentTextEditor, FormsModule, BrevoButtonComponent, NgStyle, MailListEditorComponent, MailListSettingsComponent, MailSendersListComponent, MailDomainsListComponent, MailUnsubscribesListComponent, MailSendRefusalsComponent, FontAwesomeModule, SecretInputComponent, SystemGmailInboxSettingsComponent, ListSubscriptionImportExportComponent, FormSaveActionsComponent, AlertTargetMessageComponent]
 })
 export class MailSettingsComponent implements OnInit, OnDestroy {
   public deletedConfigs: string[] = [];
@@ -614,12 +620,12 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
   public systemConfig: SystemConfig;
   public syncingLists = false;
   private systemConfigService = inject(SystemConfigService);
+  private visibilityDrafts = inject(InboxVisibilityDraftsService);
 
   ngOnInit() {
     this.logger.debug("constructed");
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
     this.notify.setBusy();
-    this.refreshMembers().catch(error => this.broadcastService.broadcast(NamedEvent.withData(NamedEventType.ERROR, error)));
     this.subscriptions.push(this.activatedRoute.queryParams.subscribe(params => {
       const defaultValue = MailSettingsTab.EMAIL_CONFIGURATIONS;
       const tabParameter = queryValueFrom(params, StoredValue.TAB, QUERY_SPECS[StoredValue.TAB]);
@@ -644,6 +650,7 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
           queryParamsHandling: "merge"
         });
       }
+      this.loadMembersForLists();
     }));
     this.subscriptions.push(this.systemConfigService.events().subscribe(systemConfig => {
       this.systemConfig = systemConfig;
@@ -699,6 +706,12 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
     this.subscriptions.forEach(subscription => subscription.unsubscribe());
   }
 
+  private loadMembersForLists(): void {
+    if (this.memberLoad === 0 && this.tabActive(MailSettingsTab.MAIL_LIST_SETTINGS)) {
+      this.refreshMembers().catch(error => this.broadcastService.broadcast(NamedEvent.withData(NamedEventType.ERROR, error)));
+    }
+  }
+
   private refreshMembers(): Promise<void> {
     this.memberLoad += 1;
     const load = this.memberLoad;
@@ -720,7 +733,9 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
   }
 
   private async refreshMailListData(): Promise<void> {
-    await this.refreshMembers();
+    if (this.memberLoad > 0) {
+      await this.refreshMembers();
+    }
     await this.mailMessagingService.refreshBrevoLists();
   }
 
@@ -774,7 +789,8 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
     const mailMessagingConfig = this.mailMessagingConfig;
     const deletedConfigs = this.deletedConfigs;
     this.notify.setBusy();
-    return (this.systemConfig ? this.systemConfigService.saveConfig(this.systemConfig) : Promise.resolve())
+    return this.visibilityDrafts.save(this.systemConfig)
+      .then(() => this.systemConfig ? this.systemConfigService.saveConfig(this.systemConfig) : null)
       .then(() => {
         this.acceptNextConfigEmission = true;
         return this.mailMessagingService.saveConfig(mailMessagingConfig, deletedConfigs);
@@ -785,7 +801,7 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
         return response;
       })
       .catch((error) => {
-        this.notify.error(error);
+        this.notify.error({title: "Mail settings", message: extractErrorMessage(error)});
         return Promise.reject(error);
       })
       .finally(() => this.notify.clearBusy());
@@ -806,6 +822,7 @@ export class MailSettingsComponent implements OnInit, OnDestroy {
   }
 
   undoChanges() {
+    this.visibilityDrafts.discard();
     this.acceptNextConfigEmission = true;
     this.pendingApiKeyValidation = false;
     this.mailMessagingService.refresh();

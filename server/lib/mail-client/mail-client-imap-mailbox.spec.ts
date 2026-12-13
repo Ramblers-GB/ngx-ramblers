@@ -5,6 +5,7 @@ import { inboxThread } from "../mongo/models/inbox-thread";
 import { inboxMessage } from "../mongo/models/inbox-message";
 import { inboxFolder } from "../mongo/models/inbox-folder";
 import * as uidStore from "./mail-client-imap-uid-store";
+import * as access from "../inbox/inbox-access";
 import * as mongooseClient from "../mongo/mongoose-client";
 import mongoose from "mongoose";
 import { listMailboxes, mailboxByName, messagesInMailbox, mailboxUidState, mailboxMessageUid, expungeImapMessage, mailboxMessagesById } from "./mail-client-imap-mailbox";
@@ -28,6 +29,7 @@ describe("mail application mailbox contents", () => {
     ]);
     sandbox.stub(uidStore, "synchroniseImapThreadUids").resolves();
     sandbox.stub(uidStore, "imapUidExpungedMessageIds").resolves([]);
+    sandbox.stub(access, "permittedInboxRoleTypesForMember").resolves(["chair", "secretary"]);
   });
   afterEach(() => sandbox.restore());
 
@@ -225,9 +227,28 @@ describe("mail application mailbox contents", () => {
     await messagesInMailbox(role, mailbox, member);
     await messagesInMailbox(role, mailbox, member);
     expect(find.firstCall.args[0]).toMatchObject({userFolderId: "folder-1", folder: {$nin: foldersExcludedFromInboxList()}});
-    expect(find.firstCall.args[0].roleType).toBeUndefined();
+    expect(find.firstCall.args[0].roleType).toEqual({$in: ["chair", "secretary"]});
+    expect((access.permittedInboxRoleTypesForMember as sinon.SinonStub).firstCall.args[0]).toEqual({memberId: "member-1"});
     expect(update.called).toBe(false);
     expect((uidStore.synchroniseImapThreadUids as sinon.SinonStub).called).toBe(false);
+  });
+
+  it("lists only the mail in a shared folder that the member can read, and drops it as soon as they no longer can", async () => {
+    const reader = {id: "shared-folder-reader"} as Member;
+    const threads = [{_id: "thread-1", roleType: "chair"}, {_id: "thread-2", roleType: "treasurer"}];
+    (uidStore.imapUidMailboxState as sinon.SinonStub).resolves({revision: 1, uidValidity: 8} as MailClientUidMailboxRecord);
+    sandbox.stub(inboxThread, "find").callsFake((query: any) => ({select: () => ({sort: () => ({lean: async () => threads.filter(thread => query.roleType.$in.includes(thread.roleType))})})}) as any);
+    sandbox.stub(inboxMessage, "find").callsFake((query: any) => ({select: () => ({sort: () => ({lean: async () => threads
+      .map((thread, index) => ({_id: `message-${index}`, threadId: thread._id}))
+      .filter(message => query.threadId.$in.includes(message.threadId))})})}) as any);
+    const permitted = access.permittedInboxRoleTypesForMember as sinon.SinonStub;
+    const listed = async (roleTypes: string[]) => {
+      permitted.resolves(roleTypes);
+      return (await messagesInMailbox(role, {name: "Shared", folder: null, userFolderId: "folder-shared"}, reader)).map(entry => entry.message.id);
+    };
+    expect(await listed(["chair", "treasurer"])).toEqual(["message-0", "message-1"]);
+    expect(await listed(["chair"])).toEqual(["message-0"]);
+    expect(await listed([])).toEqual(["message-0"]);
   });
 
   it("assigns missing persistent identifiers the first time a mailbox is opened", async () => {

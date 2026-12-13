@@ -12,6 +12,7 @@ const inboxFolderSchema = new mongoose.Schema({
   createdByMemberId: {type: String, default: null},
   parentId: {type: String, default: null, index: true},
   roleType: {type: String, default: null, index: true},
+  sharedRoleTypes: {type: [String], default: []},
   importId: {type: String, default: null, index: true}
 }, {collection: INBOX_FOLDERS_COLLECTION});
 

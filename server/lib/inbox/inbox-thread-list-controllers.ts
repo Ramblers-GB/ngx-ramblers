@@ -2,7 +2,7 @@ import { withResolvedDisplayRecipients } from "./inbox-display-addresses";
 import { Request, Response } from "express";
 import debug from "debug";
 import { createErrorDebugLog } from "../shared/error-debug-log";
-import { isString } from "es-toolkit/compat";
+import { isString, uniq } from "es-toolkit/compat";
 import { envConfig } from "../env-config/env-config";
 import { errorResponse } from "../shared/error-response";
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
@@ -12,7 +12,7 @@ import { MemberCookie } from "../../../projects/ngx-ramblers/src/app/models/memb
 import { assignedInboxRoleTypesForMember, inboxAccessForMember, permittedInboxRoleTypes, requestMember, requestingMemberId, visibleJunkCondition } from "./inbox-access";
 import { defaultTenantSlug } from "./inbox-aliases";
 import { sentFolderFilter, sentMessageFilter, sentMessageRows, threadObjectIds } from "./inbox-sent";
-import { inboxAddressSearch } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
+import { inboxAddressSearch, inboxThreadId } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
 import { addressSearchConditions } from "./inbox-address-search";
 import { conversationCount, conversationCountsByRole, threadUnreadForMember, unreadConditionForMember, unreadConversationFilter } from "./inbox-unread-counts";
 const messageType = "inbox";
@@ -93,7 +93,7 @@ export async function listInboxThreads(req: Request, res: Response): Promise<voi
             ? { ...sentMessageFilter(), $or: messageSearchOr({ $regex: escapeSearchRegex(sentSearchTermRaw), $options: "i" }) }
             : sentMessageFilter();
           const outboundMessages = await inboxMessageModel.find(outboundFilter)
-            .select("threadId messageId subject from to inReplyTo sentAt receivedAt direction").lean();
+            .select("-_id threadId messageId subject from to sentAt receivedAt").lean() as unknown as InboxMessage[];
           const sentThreadIds = Array.from(new Set(outboundMessages.map(message => String(message.threadId))));
           const sentFilter: Record<string, unknown> = {
             tenantSlug: defaultTenantSlug(),
@@ -101,13 +101,16 @@ export async function listInboxThreads(req: Request, res: Response): Promise<voi
             roleType: isString(roleType) ? roleType : { $in: scopeRoleTypes },
             folder: sentFolderFilter()
           };
-          const sentThreads = await inboxThreadModel.find(sentFilter).lean();
-          const { rows } = sentMessageRows(sentThreads as InboxThread[], outboundMessages as InboxMessage[], 0, Number.MAX_SAFE_INTEGER);
+          const sentThreads = await inboxThreadModel.find(sentFilter).select("unread").lean();
+          const { rows } = sentMessageRows(sentThreads as unknown as InboxThread[], outboundMessages, 0, Number.MAX_SAFE_INTEGER);
           const rowsForMember = rows.map(row => ({ ...row, unread: threadUnreadForMember(row, memberId) }));
           const unreadRows = rowsForMember.filter(row => row.unread);
           const visibleRows = (req.query.unreadOnly === "true" ? unreadRows : rowsForMember).slice(offset, offset + limit);
+          const visibleThreads = await inboxThreadModel.find({ _id: { $in: threadObjectIds(uniq(visibleRows.map(inboxThreadId))) } }).lean();
+          const visibleMessageIds = new Set(visibleRows.map(row => row.sentMessageId));
+          const visibleMessages = outboundMessages.filter(message => visibleMessageIds.has(message.messageId));
           const sentResponse: InboxThreadListResponse = {
-            threads: visibleRows,
+            threads: sentMessageRows(visibleThreads as InboxThread[], visibleMessages, 0, limit).rows.map(row => ({ ...row, unread: threadUnreadForMember(row, memberId) })),
             unreadCount: unreadRows.length,
             totalCount: rowsForMember.length
           };

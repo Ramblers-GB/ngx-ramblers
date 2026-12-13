@@ -19,6 +19,11 @@ export enum ButtonDropdownPlacement {
   TOP = "top"
 }
 
+export interface ButtonDropdownItemAction {
+  label: string;
+  icon: IconDefinition;
+}
+
 export interface ButtonDropdownItem {
   id: string;
   label?: string;
@@ -37,4 +42,9 @@ export interface ButtonDropdownItem {
   tooltip?: string;
   tooltipPlacement?: string;
   itemClass?: string;
+  depth?: number;
+  expandable?: boolean;
+  expanded?: boolean;
+  highlighted?: boolean;
+  action?: ButtonDropdownItemAction;
 }

@@ -13,6 +13,7 @@ import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
 import { inboxFolder as inboxFolderModel } from "../mongo/models/inbox-folder";
 import { defaultTenantSlug } from "../inbox/inbox-aliases";
+import { permittedInboxRoleTypesForMember } from "../inbox/inbox-access";
 import { threadUnreadForMember } from "../inbox/inbox-unread-counts";
 import { inboxThreadId, inboxFolderSlug, inboxFolderMovedToTrash, uniqueInboxFolderSlug } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
 import mongoose from "mongoose";
@@ -21,10 +22,10 @@ import { imapMailboxKey, imapUidExpungedMessageIds, imapUidMailboxState, imapUid
 import { IMAP_SHARED_FOLDER_ROLE, MailClientUidMailbox, MailClientUidState, MailClientUidMailboxRecord } from "./mail-client-imap-uid.model";
 import { roleMatchingFrom } from "./mail-client-auth";
 import { sentFolderFilter, sentMessageFilter } from "../inbox/inbox-sent";
-import { deleteFolderTree, ensureFolderPath, folderTreeNodes, storedFolderId } from "../inbox/inbox-folder-store";
+import { deleteFolderTree, ensureFolderPath, folderTreeNodes, requireVisibleFolderTree, storedFolderId } from "../inbox/inbox-folder-store";
 import { inboxFolderDescendantIds, inboxFolderPath, inboxFolderPathSegments, inboxFolderTreeRows, inboxFolderVisibleToRoles } from "../../../projects/ngx-ramblers/src/app/functions/inbox-folder-tree";
 import { MailClientImapMessage, MailClientMailbox, MailClientMailboxSnapshot } from "./mail-client-imap.model";
-import { chunk, toPairs } from "es-toolkit/compat";
+import { chunk, toPairs, uniq } from "es-toolkit/compat";
 import {MailClientMessageMetadata, RFC822_BODY_ESCAPES} from "./mail-client-mime.model";
 import debug from "debug";
 import { envConfig } from "../env-config/env-config";
@@ -137,9 +138,13 @@ export async function mailboxMessageUid(role: CommitteeMember, mailbox: MailClie
   return memberships[0]?.uid ?? null;
 }
 
-function threadQueryForMailbox(role: CommitteeMember, mailbox: MailClientMailbox, tenantSlug: string): Record<string, unknown> {
+async function readableRoleTypes(roleType: string, member: Member | null): Promise<string[]> {
+  return uniq([roleType, ...await permittedInboxRoleTypesForMember({memberId: member?.id})]).sort();
+}
+
+function threadQueryForMailbox(role: CommitteeMember, mailbox: MailClientMailbox, tenantSlug: string, roleTypes: string[]): Record<string, unknown> {
   if (mailbox.userFolderId) {
-    return {tenantSlug, userFolderId: mailbox.userFolderId, folder: {$nin: foldersExcludedFromInboxList()}};
+    return {tenantSlug, roleType: {$in: roleTypes}, userFolderId: mailbox.userFolderId, folder: {$nin: foldersExcludedFromInboxList()}};
   } else if (mailbox.folder === InboxThreadFolder.SENT) {
     return {tenantSlug, roleType: role.type, folder: sentFolderFilter()};
   } else if (mailbox.folder === InboxThreadFolder.INBOX) {
@@ -153,13 +158,16 @@ function threadQueryForMailbox(role: CommitteeMember, mailbox: MailClientMailbox
 
 export async function messagesInMailbox(role: CommitteeMember, mailbox: MailClientMailbox, member: Member): Promise<MailClientImapMessage[]> {
   const listedMailbox = uidMailboxFor(role, mailbox);
-  const state = await execute(async () => imapUidMailboxState(mongoose.connection.db, listedMailbox));
-  const key = JSON.stringify([imapMailboxKey(listedMailbox), member.id ?? null]);
+  const [state, roleTypes] = await Promise.all([
+    execute(async () => imapUidMailboxState(mongoose.connection.db, listedMailbox)),
+    mailbox.userFolderId ? readableRoleTypes(role.type, member) : []
+  ]);
+  const key = JSON.stringify([imapMailboxKey(listedMailbox), member.id ?? null, roleTypes]);
   const snapshot = mailboxSnapshots.get(key);
   if (state && snapshot?.revision === state.revision && snapshot.uidValidity === state.uidValidity) {
     return (await snapshot.messages).map(message => ({...message}));
   } else {
-    const messages = loadMailboxMessages(role, mailbox, member);
+    const messages = loadMailboxMessages(role, mailbox, member, roleTypes);
     if (state) {
       if (!mailboxSnapshots.has(key) && mailboxSnapshots.size >= MAX_MAILBOX_SNAPSHOTS) {
         mailboxSnapshots.delete(mailboxSnapshots.keys().next().value);
@@ -177,9 +185,9 @@ export async function messagesInMailbox(role: CommitteeMember, mailbox: MailClie
   }
 }
 
-async function loadMailboxMessages(role: CommitteeMember, mailbox: MailClientMailbox, member: Member): Promise<MailClientImapMessage[]> {
+async function loadMailboxMessages(role: CommitteeMember, mailbox: MailClientMailbox, member: Member, roleTypes: string[]): Promise<MailClientImapMessage[]> {
   const tenantSlug = defaultTenantSlug();
-  const threadQuery = threadQueryForMailbox(role, mailbox, tenantSlug);
+  const threadQuery = threadQueryForMailbox(role, mailbox, tenantSlug, roleTypes);
   const listedMailbox = uidMailboxFor(role, mailbox);
   const threads = await inboxThreadModel.find(threadQuery).select(IMAP_THREAD_FIELDS).sort({lastSeenAt: -1}).lean() as InboxThread[];
   const threadIds = threads.map(thread => inboxThreadId(thread)).filter(Boolean);
@@ -291,7 +299,7 @@ export async function renameMailboxFolder(fromName: string, toName: string, role
   const parentPath = segments.slice(0, -1).join(INBOX_FOLDER_PATH_DELIMITER);
   const parent = parentPath ? mailboxByName(existing, parentPath) : null;
   const tenantSlug = defaultTenantSlug();
-  const stored = await inboxFolderModel.find({tenantSlug}).select("_id name slug sortIndex parentId roleType").lean() as InboxUserFolder[];
+  const stored = await inboxFolderModel.find({tenantSlug}).select("_id name slug sortIndex parentId roleType sharedRoleTypes").lean() as InboxUserFolder[];
   const insideItself = !!parent?.userFolderId && !!source?.userFolderId
     && (parent.userFolderId === source.userFolderId || inboxFolderDescendantIds(source.userFolderId, folderTreeNodes(stored)).includes(parent.userFolderId));
   if (!from || !to) {
@@ -305,6 +313,9 @@ export async function renameMailboxFolder(fromName: string, toName: string, role
   } else if (insideItself) {
     throw new Error("Mailbox cannot be moved inside itself");
   } else {
+    if (roleType) {
+      requireVisibleFolderTree(source.userFolderId, folderTreeNodes(stored), [roleType], "moved");
+    }
     const name = segments[segments.length - 1];
     const slug = uniqueInboxFolderSlug(inboxFolderSlug(name), stored
       .filter(folder => storedFolderId(folder) !== source.userFolderId)
@@ -315,13 +326,15 @@ export async function renameMailboxFolder(fromName: string, toName: string, role
 }
 
 
-export async function deleteMailboxFolder(name: string, roleType: string | null = null): Promise<void> {
+export async function deleteMailboxFolder(name: string, roleType: string | null = null, member: Member | null = null): Promise<void> {
   const wanted = normalisedMailboxName(name);
   const source = mailboxByName(await listMailboxes(roleType), wanted);
   if (!wanted || !source?.userFolderId) {
     throw new Error(source ? "Mailbox cannot be deleted" : "Mailbox does not exist");
   } else {
-    await deleteFolderTree(defaultTenantSlug(), source.userFolderId, InboxFolderDeleteContents.DELETED, roleType ? [roleType] : null);
+    await deleteFolderTree(defaultTenantSlug(), source.userFolderId, InboxFolderDeleteContents.DELETED, roleType
+      ? {folderRoleTypes: [roleType], readableRoleTypes: await readableRoleTypes(roleType, member)}
+      : null);
   }
 }
 

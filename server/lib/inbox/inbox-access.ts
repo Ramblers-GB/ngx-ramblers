@@ -1,12 +1,13 @@
 import { Request, Response } from "express";
 import { MemberCookie } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { CommitteeConfig, CommitteeMember, roleRecipientMemberIds } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
+import { assignedRoleTypesFor, inboxFolderStartingAccess, readableRoleTypesFor } from "../../../projects/ngx-ramblers/src/app/functions/inbox-readership";
 import { junkHasReaders, specialVisibilityGrants } from "./inbox-visibility-rules";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
 import * as config from "../mongo/controllers/config";
 import { collaborativeRoleTypes, defaultTenantSlug } from "./inbox-aliases";
 import { inboxMailboxConnection as inboxMailboxConnectionModel } from "../mongo/models/inbox-mailbox-connection";
-import { inboxGeneralRoleTypeFor, InboxMailboxConnection, InboxMemberAccess, InboxPrivacyMode, InboxReaderProvider } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { InboxFolderAccess, InboxFolderRequester, inboxGeneralRoleTypeFor, InboxMailboxConnection, InboxMemberAccess, InboxPrivacyMode, InboxReaderProvider } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { systemConfig } from "../config/system-config";
 
 type AuthedRequest = Request & { user?: Partial<MemberCookie> };
@@ -51,10 +52,14 @@ export async function permittedInboxRoleTypes(req: Request): Promise<string[]> {
   return permittedInboxRoleTypesForMember(requestMember(req));
 }
 
-function assignedRoleTypesFromCommittee(authenticatedMember: Partial<MemberCookie>, committeeConfig: CommitteeConfig | undefined): string[] {
-  return (committeeConfig?.roles ?? [])
-    .filter(role => Boolean(authenticatedMember.memberId) && roleRecipientMemberIds(role).includes(authenticatedMember.memberId))
-    .map(role => role.type);
+export async function inboxFolderRequester(req: Request): Promise<InboxFolderRequester> {
+  const access = await inboxAccessForMember(requestMember(req));
+  return {folderRoleTypes: access.assignedRoleTypes, readableRoleTypes: access.roleTypes};
+}
+
+export async function startingFolderAccess(roleType: string | null): Promise<InboxFolderAccess> {
+  const [committeeConfigDocument, privacyMode] = await Promise.all([config.queryKey(ConfigKey.COMMITTEE), inboxPrivacyMode()]);
+  return inboxFolderStartingAccess(roleType, (committeeConfigDocument?.value as CommitteeConfig)?.roles ?? [], privacyMode);
 }
 
 export async function committeeRoleTypes(): Promise<string[]> {
@@ -66,7 +71,7 @@ export async function committeeRoleTypes(): Promise<string[]> {
 export async function assignedInboxRoleTypesForMember(authenticatedMember: Partial<MemberCookie>): Promise<string[]> {
   const committeeConfigDocument = await config.queryKey(ConfigKey.COMMITTEE);
   const committeeConfig: CommitteeConfig = committeeConfigDocument?.value;
-  return assignedRoleTypesFromCommittee(authenticatedMember, committeeConfig);
+  return assignedRoleTypesFor(authenticatedMember.memberId, committeeConfig?.roles ?? []);
 }
 
 export async function inboxPrivacyMode(): Promise<InboxPrivacyMode> {
@@ -124,7 +129,7 @@ export async function inboxAccessForMember(authenticatedMember: Partial<MemberCo
   ]);
   const committeeConfig: CommitteeConfig = committeeConfigDocument?.value;
   const roles = committeeConfig?.roles ?? [];
-  const assignedRoleTypes = assignedRoleTypesFromCommittee(authenticatedMember, committeeConfig);
+  const assignedRoleTypes = assignedRoleTypesFor(authenticatedMember.memberId, roles);
   const privacyMode = configValue?.inbox?.privacyMode ?? InboxPrivacyMode.CONFIGURABLE;
   const junkHiddenRoleTypes = (roleTypes: string[]): string[] => privateRoleTypes(roles).filter(roleType => !roleTypes.includes(roleType));
   if (privacyMode === InboxPrivacyMode.PRIVATE) {
@@ -134,15 +139,9 @@ export async function inboxAccessForMember(authenticatedMember: Partial<MemberCo
   } else {
     const junkAllowed = specialVisibilityGrants(configValue?.inbox?.specialVisibility?.junk, assignedRoleTypes);
     const otherGranted = specialVisibilityGrants(configValue?.inbox?.specialVisibility?.other, assignedRoleTypes);
-    const visibleToEveryoneRoleTypes = roles
-      .filter(role => role.inboxVisibleToAllRoles !== false)
-      .map(role => role.type);
-    const sharedWithAssignedRoleTypes = roles
-      .filter(role => (role.inboxVisibleToRoleTypes ?? []).some(roleType => assignedRoleTypes.includes(roleType)))
-      .map(role => role.type);
     const restrictedRoleTypes = new Set(privateRoleTypes(roles));
     const collaborativeVisible = collaborative.filter(roleType => !restrictedRoleTypes.has(roleType));
-    const accessibleRoleTypes = [...new Set([...assignedRoleTypes, ...visibleToEveryoneRoleTypes, ...sharedWithAssignedRoleTypes, ...collaborativeVisible])];
+    const accessibleRoleTypes = [...new Set([...readableRoleTypesFor(authenticatedMember.memberId, roles, privacyMode), ...collaborativeVisible])];
     const roleTypes = otherGranted ? [...new Set([...accessibleRoleTypes, ...generalRoleTypes])] : accessibleRoleTypes;
     return {assignedRoleTypes, roleTypes, junkAllowed, junkHiddenRoleTypes: junkHiddenRoleTypes(roleTypes)};
   }

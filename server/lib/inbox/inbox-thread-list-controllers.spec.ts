@@ -34,6 +34,24 @@ describe("inbox read controllers", () => {
     expect(messageUpdate.called).toBe(false);
   });
 
+  it("lists sent mail newest first, reading whole conversations only for the page shown", async () => {
+    const stored = ["one", "two", "three"].map((subject, index) => ({_id: `${index + 1}`.repeat(24), roleType: "general", subject, slug: subject, unread: false}));
+    const messages = stored.map((thread, index) => ({threadId: thread._id, messageId: `<${thread.subject}>`, subject: thread.subject, from: {email: "chair@group.example.org.uk"}, to: [{email: "alex@example.com"}], sentAt: index + 1}));
+    sandbox.stub(access, "permittedInboxRoleTypes").resolves(["general"]);
+    sandbox.stub(access, "assignedInboxRoleTypesForMember").resolves(["general"]);
+    sandbox.stub(inboxMessage, "find").returns({select: () => ({lean: async () => messages})} as any);
+    const find = sandbox.stub(inboxThread, "find").callsFake(((filter: any) => {
+      const matching = stored.filter(thread => filter._id.$in.map(String).includes(thread._id));
+      return {select: () => ({lean: async () => matching.map(thread => ({_id: thread._id, unread: thread.unread}))}), lean: async () => matching};
+    }) as any);
+    const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};
+    await listInboxThreads({query: {folder: InboxThreadFolder.SENT, limit: "2"}, user: {memberId: "member-1"}} as any, response as any);
+    const listed = response.json.firstCall.args[0].response;
+    expect(listed.totalCount).toBe(3);
+    expect(listed.threads.map((thread: any) => [thread.slug, thread.sentMessageId])).toEqual([["three", "<three>"], ["two", "<two>"]]);
+    expect((find.secondCall.args[0] as any)._id.$in.map(String)).toEqual([stored[2]._id, stored[1]._id]);
+  });
+
   it("counts unread mail without starting a repair", async () => {
     sandbox.stub(access, "permittedInboxRoleTypes").resolves(["general"]);
     sandbox.stub(access, "assignedInboxRoleTypesForMember").resolves(["general"]);
