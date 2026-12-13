@@ -7,9 +7,8 @@ import { invalidateRedirectCache } from "../../legacy-redirect/redirect-middlewa
 import debug from "debug";
 import { envConfig } from "../../env-config/env-config";
 import { pageContent } from "../models/page-content";
-import { extendedGroupEvent } from "../models/extended-group-event";
 import { systemConfig } from "../../config/system-config";
-import { eventPathFor } from "../../shared/event-url";
+import { eventTargetPaths } from "../../shared/event-target-paths";
 
 const debugLog = debug(envConfig.logNamespace("legacy-url-mapping-routes"));
 const controller = crudController.create<any>(legacyUrlMapping as any);
@@ -51,13 +50,11 @@ router.get("/summary", authConfig.authenticate(), async (req, res) => {
 
 router.get("/target-urls", async (_req, res) => {
   try {
-    const pageContentPaths = await pageContent.distinct("path");
     const group = (await systemConfig())?.group;
-    const events = await extendedGroupEvent.find({"groupEvent.url": {$nin: [null, ""]}}, {"groupEvent.url": 1, "groupEvent.item_type": 1}).lean();
-    const eventPaths = new Set(events.map(event => eventPathFor(event as any, group)).filter(Boolean));
+    const [pageContentPaths, eventPaths] = await Promise.all([pageContent.distinct("path"), eventTargetPaths(group)]);
     const targetUrls = [
       ...pageContentPaths.filter(Boolean).map((path: string) => ({ path: path.replace(/^\/+/, ""), source: "page" })),
-      ...Array.from(eventPaths).map(path => ({ path: path.replace(/^\/+/, ""), source: "walk" }))
+      ...eventPaths.map(path => ({ path: path.replace(/^\/+/, ""), source: "walk" }))
     ];
     res.json(targetUrls);
   } catch (error) {

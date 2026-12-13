@@ -115,7 +115,7 @@ function walkViewQueryValue(paramMap: ParamMap, key: StoredValue): string | null
       <div class="event-thumbnail card shadow tabset-container">
         @if (showPanelExpander) {
           <app-walk-panel-expander [walk]="displayedWalk.walk" [expandable]="allowWalkAdminEdits"
-                                   (collapsed)="navigateToArea()"
+                                   (collapsed)="walkCollapsed()"
                                    collapsable [collapseAction]="'collapse'"/>
         }
         <div class="walk-view-layout" [class.map-expanded]="mapExpanded" [class.has-album]="!!walkAlbumPath">
@@ -478,7 +478,6 @@ export class WalkViewComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   protected notify: AlertInstance = this.notifierService.createAlertInstance(this.notifyTarget);
-  public area = this.urlService.area();
   public showGoogleMapsView = false;
   public suppressMapToggle = false;
   protected walkDetailsMapHeight = 380;
@@ -1084,8 +1083,10 @@ export class WalkViewComponent implements OnInit, OnDestroy {
     }
   }
 
-  navigateToArea() {
-    this.urlService.navigateUnconditionallyTo([this.area]);
+  walkCollapsed() {
+    if (this.ownsPageUrl) {
+      void this.router.navigate(this.display.programmeLink(), {queryParamsHandling: "merge"});
+    }
   }
 
   followRoute() {
