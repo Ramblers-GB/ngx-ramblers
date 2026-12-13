@@ -1,6 +1,7 @@
 import { booleanAttribute, Component, ElementRef, inject, Input, OnDestroy, ViewChild } from "@angular/core";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
 import { isUndefined } from "es-toolkit/compat";
+import { EMAIL_FRAME_FIT_STYLES, fitWideEmailContent } from "../../../functions/email-frame-fit";
 import { neutraliseUnresolvedMergeFieldUrls, pointViewInBrowserLinksAt } from "../../../functions/email-merge-field-urls";
 
 @Component({
@@ -126,7 +127,7 @@ export class HtmlFrameComponent implements OnDestroy {
   private wrap(html: string): string {
     const body = neutraliseUnresolvedMergeFieldUrls(html);
     const base = `<base href="${window.location.origin}/" target="_blank">`;
-    const shrink = this.fitContentToWidth ? "" : "img{max-width:100%;height:auto;}table{max-width:100%;}";
+    const shrink = this.fitContentToWidth ? EMAIL_FRAME_FIT_STYLES : "img{max-width:100%;height:auto;}table{max-width:100%;}";
     const reset = `<style>html,body{margin:0;padding:0;background:#fff;overflow:visible;}blockquote{border-left:4px solid #9bc8ab;margin:16px 0;padding:12px 20px;background-color:#f7fbf8;color:#343a40;font-style:italic;}blockquote p:first-child{margin-top:0;}blockquote p:last-child{margin-bottom:0;}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;}body{overflow-wrap:anywhere;transform-origin:0 0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;line-height:1.5;}${shrink}</style>`;
     return `<!doctype html><html><head><meta charset="utf-8">${base}${reset}</head><body>${body}</body></html>`;
   }
@@ -140,6 +141,9 @@ export class HtmlFrameComponent implements OnDestroy {
         doc.body.style.transform = "";
         doc.body.style.overflow = "visible";
         doc.documentElement.style.overflow = "visible";
+        if (this.fitContentToWidth && frame.clientWidth) {
+          fitWideEmailContent(doc.body, frame.clientWidth);
+        }
         const childWidths = Array.from(doc.body.children).map(element => Math.max(
           (element as HTMLElement).scrollWidth || 0,
           (element as HTMLElement).offsetWidth || 0
