@@ -1,4 +1,4 @@
-import { Member, MemberAuthAudit, MemberBulkLoadUploadedRow, MemberUpdateAuditRow } from "./member.model";
+import { Member, MemberBulkLoadUploadedRow, MemberUpdateAuditRow } from "./member.model";
 
 export const DESCENDING = "▼";
 export const ASCENDING = "▲";
@@ -40,14 +40,3 @@ export interface MemberUpdateAuditTableFilter {
 }
 
 export type MemberBulkLoadUploadedTableFilter = MemberTableFilter<MemberBulkLoadUploadedRow>;
-
-export interface MemberAuthAuditTableFilter {
-  sortField?: string;
-  query?: any;
-  sortFunction?: any;
-  reverseSort?: boolean;
-  sortDirection?: string;
-  availableFilters?: TableFilterItem[];
-  selectedFilter?: TableFilterItem;
-  results: MemberAuthAudit[];
-}

@@ -1,7 +1,7 @@
 import { config } from "dotenv";
 import { resolveServerPath } from "../shared/path-utils";
 
-config({ path: resolveServerPath(".env") });
+config({ path: resolveServerPath(".env"), quiet: true });
 
 import debug from "debug";
 import { booleanOf } from "../shared/string-utils";

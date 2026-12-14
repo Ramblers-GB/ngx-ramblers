@@ -1,7 +1,6 @@
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { faCheck, faSearch, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { isArray } from "es-toolkit/compat";
-import { sortBy } from "es-toolkit/compat";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subject, Subscription } from "rxjs";
 import { debounceTime, distinctUntilChanged } from "rxjs/operators";
@@ -9,7 +8,7 @@ import { AlertTarget } from "../../../models/alert-target.model";
 import { ApiAction, ApiResponse } from "../../../models/api-response.model";
 import { DateValue } from "../../../models/date.model";
 import { Member, MemberAuthAudit } from "../../../models/member.model";
-import { ASCENDING, DESCENDING, MEMBER_SORT, MemberAuthAuditTableFilter } from "../../../models/table-filtering.model";
+import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
 import { SearchFilterPipe } from "../../../pipes/search-filter.pipe";
 import { DateUtilsService } from "../../../services/date-utils.service";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
@@ -31,10 +30,14 @@ import { FullNameWithAliasPipe } from "../../../pipes/full-name-with-alias.pipe"
 import { QUERY_KEBAB, queryEnum, QueryParamSpecs } from "../../../functions/query-params";
 import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
 import { SortDirection } from "../../../models/sort.model";
+import { SortableTableComponent } from "../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective } from "../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableColumn, SortableTableSortState } from "../../../modules/common/sortable-table/sortable-table.model";
 
-const SORT_FIELDS = ["loginTime", "userName", "member", "loginResponse.memberLoggedIn", "loginResponse.alertMessage"];
+const SORT_FIELDS = ["loginTime", "userName", "member.firstName", "loginResponse.memberLoggedIn", "loginResponse.alertMessage"];
 
 const LEGACY_SORT_FIELD_FOR_ALIAS: Record<string, string> = {
+  "member": "member.firstName",
   "login-successful": "loginResponse.memberLoggedIn",
   "login-response": "loginResponse.alertMessage"
 };
@@ -49,7 +52,7 @@ const QUERY_SPECS: QueryParamSpecs = {
 @Component({
     selector: "app-member-admin",
     templateUrl: "./member-login-audit.component.html",
-    imports: [PageComponent, NgClass, FontAwesomeModule, FormsModule, DatePicker, DisplayDateAndTimePipe, FullNameWithAliasPipe]
+    imports: [PageComponent, NgClass, FontAwesomeModule, FormsModule, DatePicker, DisplayDateAndTimePipe, FullNameWithAliasPipe, SortableTableComponent, SortableTableCellDirective]
 })
 export class MemberLoginAuditComponent implements OnInit, OnDestroy {
 
@@ -68,8 +71,16 @@ export class MemberLoginAuditComponent implements OnInit, OnDestroy {
   public notifyTarget: AlertTarget = {};
   public quickSearch = "";
   private members: Member[] = [];
-  public auditFilter: MemberAuthAuditTableFilter;
-  private memberFilterUploaded: any;
+  public filteredAudits: MemberAuthAudit[] = [];
+  public sortKey = "loginTime";
+  public sortDirection = DESCENDING;
+  public readonly columns: SortableTableColumn<MemberAuthAudit>[] = [
+    {key: "loginTime", label: "Time", sortKey: "loginTime", cellClass: "nowrap"},
+    {key: "userName", label: "User Name", sortKey: "userName", width: "14rem", cellGetter: audit => audit.userName},
+    {key: "member", label: "Full Name", sortKey: "member.firstName"},
+    {key: "memberLoggedIn", label: "Login Successful", sortKey: "loginResponse.memberLoggedIn"},
+    {key: "alertMessage", label: "Login Response", sortKey: "loginResponse.alertMessage", cellGetter: audit => audit.loginResponse?.alertMessage}
+  ];
   private subscriptions: Subscription[] = [];
   private memberAudits: MemberAuthAudit[] = [];
   filterDateValue: DateValue;
@@ -86,17 +97,9 @@ export class MemberLoginAuditComponent implements OnInit, OnDestroy {
       .pipe(distinctUntilChanged())
       .subscribe(searchTerm => this.applyFilterToAudits(searchTerm)));
     const requestedSort = this.uiActions.queryValue(StoredValue.SORT, QUERY_SPECS[StoredValue.SORT]);
-    const requestedSortField = LEGACY_SORT_FIELD_FOR_ALIAS[requestedSort] || (SORT_FIELDS.includes(requestedSort) ? requestedSort : "loginTime");
+    this.sortKey = LEGACY_SORT_FIELD_FOR_ALIAS[requestedSort] || (SORT_FIELDS.includes(requestedSort) ? requestedSort : "loginTime");
     const requestedSortDirection = this.uiActions.queryValue(StoredValue.SORT_ORDER, QUERY_SPECS[StoredValue.SORT_ORDER]);
-    const reverseSort = sortDirectionFromParam(requestedSortDirection === LEGACY_ASCENDING ? SortDirection.ASC : requestedSortDirection, DESCENDING) === DESCENDING;
-    this.auditFilter = {
-      sortField: requestedSortField,
-      sortFunction: requestedSortField === "memberName" ? MEMBER_SORT : requestedSortField,
-      reverseSort,
-      sortDirection: reverseSort ? DESCENDING : ASCENDING,
-      results: []
-    };
-    this.logger.debug("this.memberFilter:", this.auditFilter);
+    this.sortDirection = sortDirectionFromParam(requestedSortDirection === LEGACY_ASCENDING ? SortDirection.ASC : requestedSortDirection, DESCENDING);
     this.subscriptions.push(this.profileService.subscribeToLogout(this.logger));
     this.subscriptions.push(this.memberAuthAuditService.notifications().subscribe(apiResponse => {
       if (apiResponse.error) {
@@ -149,12 +152,9 @@ export class MemberLoginAuditComponent implements OnInit, OnDestroy {
 
   applyFilterToAudits(searchTerm?: string) {
     this.notify.setBusy();
-    const sort = this.auditFilter.sortField;
-    this.logger.debug("applyFilterToAudits:sort:", sort, "reverseSort:", this.auditFilter.reverseSort);
-    const filteredAudits = sortBy(this.searchFilterPipe.transform(this.memberAudits, this.quickSearch), sort);
-    this.auditFilter.results = this.auditFilter.reverseSort ? filteredAudits.reverse() : filteredAudits;
-    this.logger.debug("applyFilterToMembers:searchTerm:", searchTerm, "filterParameters.quickSearch:", this.quickSearch, "filtered", this.memberAudits.length, "members ->", this.auditFilter.results.length, "sort", sort, "this.memberFilter.reverseSort", this.auditFilter.reverseSort);
-    this.notifyProgress(`showing ${this.auditFilter.results.length} records`);
+    this.filteredAudits = [...this.searchFilterPipe.transform(this.memberAudits, this.quickSearch)];
+    this.logger.debug("applyFilterToAudits:searchTerm:", searchTerm, "quickSearch:", this.quickSearch, "filtered", this.memberAudits.length, "audits ->", this.filteredAudits.length);
+    this.notifyProgress(`showing ${this.filteredAudits.length} records`);
     this.notify.clearBusy();
   }
 
@@ -162,30 +162,17 @@ export class MemberLoginAuditComponent implements OnInit, OnDestroy {
     this.notify.progress({title: "Member login audit", message});
   }
 
-  applySortTo(field, filterSource) {
-    this.logger.debug("sorting by field", field, "current value of filterSource", filterSource);
-    filterSource.sortField = field;
-    filterSource.sortFunction = field === "memberName" ? MEMBER_SORT : field;
-    filterSource.reverseSort = !filterSource.reverseSort;
-    filterSource.sortDirection = filterSource.reverseSort ? DESCENDING : ASCENDING;
-    this.logger.debug("sorting by field", field, "new value of filterSource", filterSource);
+  onSortChange(state: SortableTableSortState) {
+    this.sortKey = state.key || "loginTime";
+    this.sortDirection = state.direction === ASCENDING ? ASCENDING : DESCENDING;
     this.uiActions.updateQueryValues({
-      [StoredValue.SORT]: filterSource.sortField,
-      [StoredValue.SORT_ORDER]: sortDirectionParam(filterSource.sortDirection)
+      [StoredValue.SORT]: this.sortKey,
+      [StoredValue.SORT_ORDER]: sortDirectionParam(this.sortDirection)
     }, QUERY_SPECS);
-    this.applyFilterToAudits();
   }
 
-  sortMembersUploadedBy(field) {
-    this.applySortTo(field, this.memberFilterUploaded);
-  }
-
-  sortAuditBy(field) {
-    this.applySortTo(field, this.auditFilter);
-  }
-
-  showAuditColumn(field) {
-    return this.auditFilter.sortField === field;
+  trackAudit(index: number, audit: MemberAuthAudit): string {
+    return audit.id;
   }
 
   refreshMembers(): any {

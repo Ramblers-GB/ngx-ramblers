@@ -1,6 +1,6 @@
 <app-page autoTitle>
   <div class="row">
-    @if (auditFilter) {
+    @if (filterDateValue) {
       <div [ngClass]="{'busy': notifyTarget.busy}" class="admin-frame rounded">
         <div class="admin-header-background rounded">
           <div class="admin-header-container">
@@ -40,63 +40,24 @@
               }
             </div>
           </div>
-          <div class="table-responsive">
-            <div class="ngx-data-table-card">
-              <table class="ngx-data-table">
-                <thead>
-                <tr>
-                  <th class="sortable" (click)="sortAuditBy('loginTime')">Time
-                    @if (showAuditColumn('loginTime')) {
-                      <span class="sorting-header"
-                            [textContent]="auditFilter.sortDirection"></span>
-                    }
-                  </th>
-                  <th class="sortable" (click)="sortAuditBy('userName')">User Name
-                    @if (showAuditColumn('userName')) {
-                      <span class="sorting-header"
-                            [textContent]="auditFilter.sortDirection"></span>
-                    }
-                  </th>
-                  <th class="sortable" (click)="sortAuditBy('member')">Full Name
-                    @if (showAuditColumn('member')) {
-                      <span class="sorting-header"
-                            [textContent]="auditFilter.sortDirection"></span>
-                    }
-                  </th>
-                  <th class="sortable" (click)="sortAuditBy('loginResponse.memberLoggedIn')">Login Successful
-                    @if (showAuditColumn('loginResponse.memberLoggedIn')) {
-                      <span class="sorting-header"
-                            [textContent]="auditFilter.sortDirection"></span>
-                    }
-                  </th>
-                  <th class="sortable" (click)="sortAuditBy('loginResponse.alertMessage')">Login Response
-                    @if (showAuditColumn('loginResponse.alertMessage')) {
-                      <span class="sorting-header"
-                            [textContent]="auditFilter.sortDirection"></span>
-                    }
-                  </th>
-                </tr>
-                </thead>
-                <tbody>
-                  @for (memberAudit of auditFilter.results; track memberAudit.id) {
-                    <tr>
-                      <td class="nowrap">{{ memberAudit?.loginTime | displayDateAndTime }}</td>
-                      <td class="nowrap">{{ memberAudit?.userName }}</td>
-                      <td class="nowrap">{{ memberAudit?.member | fullNameWithAlias :'' }}</td>
-                      <td class="nowrap">
-                        @if (memberAudit?.loginResponse?.memberLoggedIn) {
-                          <fa-icon [icon]="faCheck" class="text-success"/>
-                        } @else {
-                          <fa-icon [icon]="faXmark" class="text-danger"/>
-                        }
-                      </td>
-                      <td>{{ memberAudit?.loginResponse?.alertMessage }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <app-sortable-table
+            [columns]="columns"
+            [rows]="filteredAudits"
+            [defaultSortKey]="sortKey"
+            [defaultSortDirection]="sortDirection"
+            [trackBy]="trackAudit"
+            (sortChange)="onSortChange($event)"
+            emptyMessage="No logins found">
+            <ng-template appSortableTableCell="loginTime" let-row>{{ row.loginTime | displayDateAndTime }}</ng-template>
+            <ng-template appSortableTableCell="member" let-row>{{ row.member | fullNameWithAlias :'' }}</ng-template>
+            <ng-template appSortableTableCell="memberLoggedIn" let-row>
+              @if (row.loginResponse?.memberLoggedIn) {
+                <fa-icon [icon]="faCheck" class="text-success"/>
+              } @else {
+                <fa-icon [icon]="faXmark" class="text-danger"/>
+              }
+            </ng-template>
+          </app-sortable-table>
         </div>
       </div>
     }
