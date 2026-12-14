@@ -7,7 +7,7 @@ import { isEqual } from "es-toolkit/compat";
 import { CommitteeMember, CommitteeRoleChange, RejectedRamblersRole } from "../../../../models/committee.model";
 import { Member } from "../../../../models/member.model";
 import { SystemConfig } from "../../../../models/system.model";
-import { committeeRoleChanges, committeeRolesWithChanges, ramblersCommitteeRoles } from "../../../../functions/committee-ramblers-roles";
+import { committeeRoleChanges, committeeRolesWithChanges, ramblersCommitteeRoles, vacantRoleTypesNotListed } from "../../../../functions/committee-ramblers-roles";
 import { areaSite } from "../../../../functions/site-membership";
 import { LoggerFactory } from "../../../../services/logger-factory.service";
 import { MemberService } from "../../../../services/member/member.service";
@@ -20,30 +20,32 @@ import { DateUtilsService } from "../../../../services/date-utils.service";
   selector: "app-committee-ramblers-roles",
   imports: [FontAwesomeModule],
   template: `
-    @if (changes.length > 0 || (rejections?.length ?? 0) > 0) {
+    @if (hidable() || (rejections?.length ?? 0) > 0) {
       <div class="alert alert-warning d-flex align-items-start gap-2 mb-3">
         <fa-icon [icon]="faIdBadge" class="flex-shrink-0 mt-1"/>
         <div class="flex-grow-1 min-w-0">
           @if (changes.length > 0) {
             <strong class="d-block">{{ stringUtils.pluraliseWithCount(changes.length, "suggestion") }} from the Ramblers roles</strong>
-            @if (suggestionsHidden) {
-              <span>Hidden, so the list below shows only your committee settings.</span>
-            } @else {
-              <span>{{ loadedDescription() }}. Accept or reject each one under its role, then Save.{{ afterLoadDescription() }}</span>
-            }
           } @else {
             <strong class="d-block">No suggestions left from the Ramblers roles</strong>
+          }
+          @if (hidable()) {
+            @if (suggestionsHidden) {
+              <span>Hidden, so the list below shows only your committee settings.</span>
+            } @else if (changes.length > 0) {
+              <span>{{ loadedDescription() }}. Accept or reject each one under its role, then Save.{{ afterLoadDescription() }}</span>
+            }
           }
           @if ((rejections?.length ?? 0) > 0) {
             <span class="ms-1">{{ stringUtils.pluraliseWithCount(rejections.length, "suggestion") }} rejected.</span>
           }
         </div>
-        @if (changes.length > 0) {
+        @if (hidable()) {
           <button type="button" class="btn btn-sm btn-quiet text-nowrap" (click)="suggestionsHiddenChange.emit(!suggestionsHidden)">
             <fa-icon [icon]="suggestionsHidden ? faEye : faEyeSlash" class="me-1"/>{{ suggestionsHidden ? "Show suggestions" : "Hide suggestions" }}
           </button>
         }
-        @if ((rejections?.length ?? 0) > 0 && !(suggestionsHidden && changes.length > 0)) {
+        @if ((rejections?.length ?? 0) > 0 && !(suggestionsHidden && hidable())) {
           <button type="button" class="btn btn-sm btn-quiet text-nowrap" (click)="restoreRejected()">
             <fa-icon [icon]="faRotateLeft" class="me-1"/>Restore rejected
           </button>
@@ -66,6 +68,7 @@ export class CommitteeRamblersRolesComponent implements OnInit, OnChanges, OnDes
   @Output() membersChange = new EventEmitter<Member[]>();
   @Output() rolesChange = new EventEmitter<CommitteeMember[]>();
   @Output() changesChange = new EventEmitter<CommitteeRoleChange[]>();
+  @Output() vacantRoleTypesNotListedChange = new EventEmitter<string[]>();
   @Output() rejectionsChange = new EventEmitter<RejectedRamblersRole[]>();
 
   protected readonly faEye = faEye;
@@ -81,6 +84,7 @@ export class CommitteeRamblersRolesComponent implements OnInit, OnChanges, OnDes
   private salesforceConfigService = inject(SalesforceConfigService);
   private logger = inject(LoggerFactory).createLogger("CommitteeRamblersRolesComponent", NgxLoggerLevel.ERROR);
   private members: Member[] = [];
+  private notListed: string[] = [];
   private systemConfig: SystemConfig | null = null;
   private lastLoadedAt: number | null = null;
   private subscriptions: Subscription[] = [];
@@ -112,12 +116,22 @@ export class CommitteeRamblersRolesComponent implements OnInit, OnChanges, OnDes
   }
 
   private refreshChanges(): void {
-    const ramblersRoles = ramblersCommitteeRoles(this.members, this.systemConfig?.volunteers, this.systemConfig ? !areaSite(this.systemConfig) : true);
+    const groupSite = this.systemConfig ? !areaSite(this.systemConfig) : true;
+    const ramblersRoles = ramblersCommitteeRoles(this.members, this.systemConfig?.volunteers, groupSite);
     const changes = committeeRoleChanges(this.roles ?? [], this.members, ramblersRoles, this.rejections ?? []);
     if (!isEqual(changes, this.changes)) {
       this.changes = changes;
       Promise.resolve().then(() => this.changesChange.emit(changes));
     }
+    const notListed = vacantRoleTypesNotListed(this.roles ?? [], this.members, groupSite);
+    if (!isEqual(notListed, this.notListed)) {
+      this.notListed = notListed;
+      Promise.resolve().then(() => this.vacantRoleTypesNotListedChange.emit(notListed));
+    }
+  }
+
+  protected hidable(): boolean {
+    return this.changes.length > 0 || this.notListed.length > 0;
   }
 
   loadedDescription(): string {

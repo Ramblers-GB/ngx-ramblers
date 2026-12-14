@@ -20,12 +20,15 @@ import { volunteerRoleCounts, volunteerRoleList } from "./volunteer-roles";
 
 const AREA_ROLE = /^area\s/i;
 const GROUP_PREFIX = /^group\s+/i;
+const WEBMASTER = "webmaster";
+const WEBPAGE_EDITOR = "webpage editor";
 
 export function normalisedCommitteeRoleName(name: string): string {
   return (name || "")
     .toLowerCase()
     .replace(/^(group|area)\s+/, "")
     .replace(/co-ordinator/g, "coordinator")
+    .replace(/\bwalks? programme coordinator\b/g, "walks coordinator")
     .replace(/\bchair(?:man|person|woman)\b/g, "chair")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
@@ -99,6 +102,21 @@ function roleChange(kind: CommitteeRoleChangeKind, ramblersRoleNames: string[], 
   };
 }
 
+function describedAsRamblersRole(role: CommitteeMember, ramblersRole: string): boolean {
+  const description = normalisedCommitteeRoleName(role.description);
+  const ramblersName = normalisedCommitteeRoleName(ramblersRole);
+  return description === ramblersName || (role.vacant && description === WEBMASTER && ramblersName === WEBPAGE_EDITOR);
+}
+
+export function vacantRoleTypesNotListed(roles: CommitteeMember[], members: Member[], groupSite: boolean): string[] {
+  const loadedRoles = volunteerRoleCounts(members).map(count => count.role);
+  const relevantRoles = loadedRoles.filter(ramblersRole => !groupSite || !AREA_ROLE.test(ramblersRole));
+  const listed = (role: CommitteeMember) => relevantRoles.some(ramblersRole => (role.ramblersRoleNames ?? []).includes(ramblersRole) || describedAsRamblersRole(role, ramblersRole));
+  return loadedRoles.length === 0 ? [] : editableRoles(roles)
+    .filter(role => role.vacant && !!role.type && !!role.description && !listed(role))
+    .map(role => role.type);
+}
+
 function takeoverRole(roles: CommitteeMember[], members: Member[], ramblersRoles: string[], held: string[], claimedRoleTypes: string[]): CommitteeMember | null {
   const unclaimed = editableRoles(roles).filter(role => !claimedRoleTypes.includes(role.type));
   const linkedToHeld = (role: CommitteeMember) => (role.ramblersRoleNames ?? []).some(ramblersRole => held.includes(ramblersRole));
@@ -107,7 +125,7 @@ function takeoverRole(roles: CommitteeMember[], members: Member[], ramblersRoles
   const handedOverLinked = unclaimed.find(role => !role.vacant && linkedToHeld(role) && holderGaveUpLinkedRoles(role));
   const formerHolderLeft = (role: CommitteeMember) => role.vacant || heldRamblersRoles(members.find(member => member.id === role.memberId), ramblersRoles).length === 0;
   const describedAs = unclaimed.find(role => !role.ramblersRoleNames?.length && formerHolderLeft(role)
-    && held.some(ramblersRole => normalisedCommitteeRoleName(role.description) === normalisedCommitteeRoleName(ramblersRole)));
+    && held.some(ramblersRole => describedAsRamblersRole(role, ramblersRole)));
   return vacantLinked ?? handedOverLinked ?? describedAs ?? null;
 }
 
@@ -118,7 +136,7 @@ function personChanges(roles: CommitteeMember[], members: Member[], ramblersRole
   if (held.length === 0) {
     return result;
   } else if (ownRole) {
-    const toLink = held.filter(ramblersRole => !(ownRole.ramblersRoleNames ?? []).includes(ramblersRole));
+    const toLink = held.filter(ramblersRole => !(ownRole.ramblersRoleNames ?? []).includes(ramblersRole) && !describedAsRamblersRole(ownRole, ramblersRole));
     return {...result, changes: [...result.changes, ...toLink.map(ramblersRole => roleChange(CommitteeRoleChangeKind.LINK, [ramblersRole], ownRole, person.id, name))]};
   } else {
     const takeover = takeoverRole(roles, members, ramblersRoles, held, result.claimedRoleTypes);

@@ -370,6 +370,7 @@ const QUERY_SPECS: QueryParamSpecs = {
                   <app-committee-ramblers-roles [roles]="committeeConfig.roles" [baseDomain]="baseDomain" [rejections]="committeeConfig.rejectedRamblersRoles ?? []"
                                                 (membersChange)="members = $event" (rolesChange)="ramblersRolesApplied($event)" (changesChange)="ramblersChanges = $event"
                                                 (rejectionsChange)="committeeConfig.rejectedRamblersRoles = $event"
+                                                (vacantRoleTypesNotListedChange)="ramblersNotListedRoleTypes = $event"
                                                 [(suggestionsHidden)]="ramblersSuggestionsHidden"/>
                   @if (mailMessagingService.brevoAccountConfigured() && missingCommitteeSenderPlans.length > 0 && !committeeSendersAlertDismissed && !editingRoleDraft) {
                     <div class="alert alert-warning d-flex align-items-start mt-2 mb-3">
@@ -599,11 +600,16 @@ const QUERY_SPECS: QueryParamSpecs = {
                                   <span>Mark as Committee Member</span>
                                   <button type="button" class="role-chip-action" (click)="markHolderAsCommittee(role)"
                                           [disabled]="markingCommitteeMemberId === role.memberId"
-                                          tooltip="Mark as Committee Member. This is saved straight away." placement="bottom" container="body"
+                                          tooltip="Saved straight away" placement="top" [adaptivePosition]="false" container="body"
                                           [attr.aria-label]="'Mark ' + role.fullName + ' as a Committee Member'">
                                     <fa-icon [icon]="markingCommitteeMemberId === role.memberId ? faSpinner : faCheck" [animation]="markingCommitteeMemberId === role.memberId ? 'spin' : undefined"/>
                                   </button>
                                 </span>
+                              </div>
+                            }
+                            @if (notListedByRamblers(role)) {
+                              <div class="role-chips">
+                                <span class="role-chips-label"><fa-icon [icon]="faIdBadge"/>Ramblers lists nobody as {{ role.description }}</span>
                               </div>
                             }
                             @if (ramblersChangesFor(role).length > 0) {
@@ -1116,7 +1122,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   protected readonly trackRoleRow = (_index: number, row: CommitteeRoleRow) => row.role || row.memberWithoutRole || row.roleToAdd;
   protected readonly roleRowSelectable = (row: CommitteeRoleRow) => !!row.role;
   protected readonly roleRowSelected = (row: CommitteeRoleRow) => !!row.role && [this.pendingDeleteRole, this.pendingCombineRole].includes(row.role);
-  protected readonly roleRowExpanded = (row: CommitteeRoleRow) => !row.role || this.roleRowSelected(row) || this.holderNotMarkedCommittee(row.role) || this.ramblersChangesFor(row.role).length > 0;
+  protected readonly roleRowExpanded = (row: CommitteeRoleRow) => !row.role || this.roleRowSelected(row) || this.holderNotMarkedCommittee(row.role) || this.notListedByRamblers(row.role) || this.ramblersChangesFor(row.role).length > 0;
   private logger: Logger = inject(LoggerFactory).createLogger("CommitteeSettingsComponent", NgxLoggerLevel.ERROR);
   stringUtils = inject(StringUtilsService);
   private dateUtils = inject(DateUtilsService);
@@ -1166,6 +1172,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   protected readonly combiningSharesMail = combiningSharesMail;
   protected readonly RoleType = RoleType;
   ramblersChanges: CommitteeRoleChange[] = [];
+  ramblersNotListedRoleTypes: string[] = [];
   ramblersSuggestionsHidden = false;
   members: Member[] = [];
   markingCommitteeMemberId: string | null = null;
@@ -1479,6 +1486,10 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
 
   ramblersChangesFor(role: CommitteeMember): CommitteeRoleChange[] {
     return this.visibleRamblersChanges().filter(change => change.kind !== CommitteeRoleChangeKind.CREATE && change.roleType === role.type);
+  }
+
+  notListedByRamblers(role: CommitteeMember): boolean {
+    return !this.ramblersSuggestionsHidden && role.vacant && this.ramblersNotListedRoleTypes.includes(role.type);
   }
 
   ramblersRolesToAdd(): CommitteeRoleChange[] {

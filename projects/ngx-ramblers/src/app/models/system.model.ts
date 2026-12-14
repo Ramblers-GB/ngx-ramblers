@@ -573,7 +573,7 @@ export const KNOWN_RAMBLERS_VOLUNTEER_ROLES: string[] = [
   "Web Editor"
 ];
 
-export const DEFAULT_COMMITTEE_VOLUNTEER_ROLE_NAMES: string[] = ["chair", "secretary", "treasurer", "walks coordinator", "membership secretary", "membership secretary support", "social secretary", "technical support"];
+export const DEFAULT_COMMITTEE_VOLUNTEER_ROLE_NAMES: string[] = ["chair", "secretary", "treasurer", "walks coordinator", "membership secretary", "membership secretary support", "social secretary", "technical support", "webpage editor"];
 
 export const DEFAULT_VOLUNTEER_ROLE_CATEGORY_RULES: VolunteerRoleCategoryRule[] = [
   {name: "Footpaths and rights of way", keywords: ["footpath", "rights of way", "path"]},

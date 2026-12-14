@@ -126,6 +126,16 @@ describe("committee roles table", () => {
     expect(rows()[1].nextElementSibling.classList).not.toContain("sortable-table-expanded-row");
   });
 
+  it("says when Ramblers lists nobody for a vacant role, unless suggestions are hidden", () => {
+    const {component, table, refresh} = page();
+    component.ramblersNotListedRoleTypes = ["secretary"];
+    refresh();
+    expect(table().textContent).toContain("Ramblers lists nobody as secretary description");
+    component.ramblersSuggestionsHidden = true;
+    refresh();
+    expect(table().textContent).not.toContain("Ramblers lists nobody");
+  });
+
   it("gives the email column room and lets a long address wrap", () => {
     const {heading, rows} = page();
     expect(heading("Email").style.minWidth).toBe("260px");

@@ -12,7 +12,8 @@ import {
   normalisedCommitteeRoleName,
   orderedRamblersRoles,
   ramblersCommitteeRoles,
-  rejectedRamblersRoles
+  rejectedRamblersRoles,
+  vacantRoleTypesNotListed
 } from "./committee-ramblers-roles";
 
 function member(id: string, firstName: string, lastName: string, volunteerRoles: string): Member {
@@ -38,6 +39,11 @@ describe("normalisedCommitteeRoleName", () => {
 
   it("treats co-ordinator and coordinator as the same", () => {
     expect(normalisedCommitteeRoleName("Group Walks Co-ordinator")).toEqual(normalisedCommitteeRoleName("Walks Coordinator"));
+  });
+
+  it("treats Walks Programme Coordinator as Walks Coordinator", () => {
+    expect(normalisedCommitteeRoleName("Group Walks Programme Coordinator")).toEqual("walks coordinator");
+    expect(normalisedCommitteeRoleName("Walks Programme Co-ordinator")).toEqual("walks coordinator");
   });
 });
 
@@ -66,10 +72,10 @@ describe("ramblersCommitteeRoles", () => {
     expect(ramblersCommitteeRoles([chair, treasurer, areaChair, secretary], null, true)).toEqual(["Group Chair", "Group Secretary", "Group Treasurer", "Group Walks Co-ordinator"]);
   });
 
-  it("also starts with the membership, social and technical support roles, but not editors, committee members or walk leaders", () => {
+  it("also starts with the membership, social and technical support roles and the webpage editor, but not walks editors, webmasters, committee members or walk leaders", () => {
     const officers = member("abababababababababababab", "Pat", "Moss", "Group Membership Secretary, Membership Secretary Support, Group Social Secretary, Technical Support");
-    const others = member("cdcdcdcdcdcdcdcdcdcdcdcd", "Lee", "Dale", "Group Committee Member, Group Online Walks Editor, Group Webpage Editor, Walk Leader");
-    expect(ramblersCommitteeRoles([officers, others], null, true)).toEqual(["Group Membership Secretary", "Group Social Secretary", "Membership Secretary Support", "Technical Support"]);
+    const others = member("cdcdcdcdcdcdcdcdcdcdcdcd", "Lee", "Dale", "Group Committee Member, Group Online Walks Editor, Group Webmaster, Group Webpage Editor, Walk Leader");
+    expect(ramblersCommitteeRoles([officers, others], null, true)).toEqual(["Group Membership Secretary", "Group Social Secretary", "Group Webpage Editor", "Membership Secretary Support", "Technical Support"]);
   });
 
   it("keeps area roles on an area site", () => {
@@ -92,6 +98,14 @@ describe("committeeRoleChanges", () => {
     const combined = role("chairman", "Chairman, Walks Coordinator & Website Design", {vacant: false, memberId: officer.id, fullName: "Robin Fell"});
     expect(kinds(committeeRoleChanges([combined], [officer], officerRoles))).toEqual([
       [CommitteeRoleChangeKind.LINK, "Group Chair"],
+      [CommitteeRoleChangeKind.LINK, "Membership Secretary Support"],
+      [CommitteeRoleChangeKind.LINK, "Technical Support"]
+    ]);
+  });
+
+  it("treats Group Chair as already matching a role called Chair", () => {
+    const chairRole = role("chair", "Chair", {vacant: false, memberId: officer.id, fullName: "Robin Fell"});
+    expect(kinds(committeeRoleChanges([chairRole], [officer], officerRoles))).toEqual([
       [CommitteeRoleChangeKind.LINK, "Membership Secretary Support"],
       [CommitteeRoleChangeKind.LINK, "Technical Support"]
     ]);
@@ -137,6 +151,23 @@ describe("committeeRoleChanges", () => {
     const described = role("treasurer", "Treasurer", {vacant: false, memberId: old.id, fullName: "Old Holder"});
     const changes = committeeRoleChanges([described], [old, treasurer], ["Group Treasurer"]);
     expect(changes.map(change => [change.kind, change.previousHolder])).toEqual([[CommitteeRoleChangeKind.ASSIGN, "Old Holder"]]);
+  });
+
+  it("fills a vacant Walks Coordinator entry with the Walks Programme Coordinator, keeping its wording", () => {
+    const walks = member("121212121212121212121212", "Max", "Ridge", "Group Walks Programme Coordinator");
+    const vacant = role("walks", "Walks Coordinator");
+    const changes = committeeRoleChanges([vacant], [walks], ["Group Walks Programme Coordinator"]);
+    expect(changes.map(change => [change.kind, change.roleType])).toEqual([[CommitteeRoleChangeKind.ASSIGN, "walks"]]);
+    expect(committeeRolesWithChanges([vacant], changes, null)).toEqual([expect.objectContaining({type: "walks", description: "Walks Coordinator", vacant: false, memberId: walks.id})]);
+  });
+
+  it("fills a vacant Webmaster entry with the Webpage Editor, but never replaces its holder", () => {
+    const editor = member("131313131313131313131313", "Val", "Glen", "Group Webpage Editor");
+    const holder = member("141414141414141414141414", "Jan", "Marsh", "Group Webmaster");
+    const vacant = role("webmaster", "Webmaster");
+    const held = {...vacant, vacant: false, memberId: holder.id, fullName: "Jan Marsh"};
+    expect(committeeRoleChanges([vacant], [editor, holder], ["Group Webpage Editor"]).map(change => [change.kind, change.roleType])).toEqual([[CommitteeRoleChangeKind.ASSIGN, "webmaster"]]);
+    expect(committeeRoleChanges([held], [editor, holder], ["Group Webpage Editor"]).map(change => change.kind)).toEqual([CommitteeRoleChangeKind.CREATE]);
   });
 
   it("hands a linked entry, and its mailbox, to the new holder when the old one has given the role up", () => {
@@ -213,6 +244,26 @@ describe("committeeRoleChanges", () => {
     const linked = role("chairman", "Chair & Technical Support", {vacant: false, memberId: chair.id, fullName: "Alex Walker", ramblersRoleNames: ["Group Chair", "Technical Support"]});
     const [unlink] = committeeRoleChanges([linked], [chair], ["Group Chair", "Technical Support"]);
     expect(committeeRoleChanges([linked], [chair], ["Group Chair", "Technical Support"], rejectedRamblersRoles(unlink, 1))).toEqual([]);
+  });
+});
+
+describe("vacantRoleTypesNotListed", () => {
+  it("names only the vacant roles that nobody loaded from Ramblers holds", () => {
+    const roles = [role("chair", "Chairman"), role("treasurer", "Treasurer"), role("publicity", "Publicity Officer", {vacant: false}), role("enquiries", "Enquiries", {roleType: RoleType.SYSTEM_ROLE}), role("blank", null)];
+    expect(vacantRoleTypesNotListed(roles, [treasurer], true)).toEqual(["chair"]);
+  });
+
+  it("counts an area officer only on an area site", () => {
+    expect(vacantRoleTypesNotListed([role("chair", "Chair")], [areaChair], true)).toEqual(["chair"]);
+    expect(vacantRoleTypesNotListed([role("chair", "Chair")], [areaChair], false)).toEqual([]);
+  });
+
+  it("recognises a vacant role by the Ramblers role linked to it", () => {
+    expect(vacantRoleTypesNotListed([role("money", "Looks after the money", {ramblersRoleNames: ["Group Treasurer"]})], [treasurer], true)).toEqual([]);
+  });
+
+  it("says nothing until roles have been loaded", () => {
+    expect(vacantRoleTypesNotListed([role("chair", "Chair")], [member("fefefefefefefefefefefefe", "No", "Roles", null)], true)).toEqual([]);
   });
 });
 
