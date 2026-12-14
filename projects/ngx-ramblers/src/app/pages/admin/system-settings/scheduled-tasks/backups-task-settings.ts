@@ -31,7 +31,7 @@ import { AlertTargetMessageComponent } from "../../../../modules/common/alert-pa
                  [(ngModel)]="settings.s3ObjectBackupConcurrency" [disabled]="busy">
         </div>
         <div class="col-md-3">
-          <label class="form-label" for="backup-timeout">Timeout per environment</label>
+          <label class="form-label" for="backup-timeout">Timeout (minutes)</label>
           <input id="backup-timeout" class="form-control" type="number" min="1" max="180"
                  [(ngModel)]="settings.perEnvironmentTimeoutMinutes" [disabled]="busy">
         </div>
@@ -43,7 +43,7 @@ import { AlertTargetMessageComponent } from "../../../../modules/common/alert-pa
       </div>
       <div class="row g-3 align-items-end mt-1">
         <div class="col-md-3">
-          <label class="form-label" for="backup-retry-delay">Retry delay</label>
+          <label class="form-label" for="backup-retry-delay">Retry delay (seconds)</label>
           <input id="backup-retry-delay" class="form-control" type="number" min="1" max="3600"
                  [(ngModel)]="settings.retryDelaySeconds" [disabled]="busy">
         </div>
@@ -60,6 +60,7 @@ import { AlertTargetMessageComponent } from "../../../../modules/common/alert-pa
           </div>
         </div>
       </div>
+      <small class="form-text text-muted d-block mt-2">A backup still running at its timeout is given the same time again for each retry, and is not started twice.</small>
       <div class="d-flex align-items-center gap-3 mt-3">
         <button type="button" class="btn btn-primary" [disabled]="busy || !task" (click)="save()">
           <fa-icon [icon]="busy ? faSpinner : faSave" [animation]="busy ? 'spin' : null"/> Save backup settings

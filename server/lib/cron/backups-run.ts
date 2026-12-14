@@ -4,7 +4,7 @@ import {
   BackupsTaskSettings,
   DEFAULT_BACKUPS_TASK_SETTINGS
 } from "../../../projects/ngx-ramblers/src/app/models/scheduled-task.model";
-import { BackupSessionStatus, BackupSessionTrigger, FINISHED_BACKUP_SESSION_STATUSES } from "../../../projects/ngx-ramblers/src/app/models/backup-session.model";
+import { BackupSession, BackupSessionStatus, BackupSessionTrigger, FINISHED_BACKUP_SESSION_STATUSES } from "../../../projects/ngx-ramblers/src/app/models/backup-session.model";
 import { envConfig } from "../env-config/env-config";
 import { BackupAndRestoreService } from "../backup/backup-and-restore-service";
 import { createBackupAndRestoreService } from "../backup/backup-service-factory";
@@ -53,19 +53,32 @@ export async function scheduledBackupSettings(): Promise<BackupsTaskSettings> {
   };
 }
 
-async function waitForBackupCompletion(service: BackupAndRestoreService, sessionId: string, deadline: number, timeoutMinutes: number): Promise<BackupSessionStatus> {
-  const session = await service.sessionStatus(sessionId);
-  if (session && FINISHED_BACKUP_SESSION_STATUSES.includes(session.status)) {
-    return session.status;
-  } else if (dateTimeNowAsValue() >= deadline) {
-    throw new Error(`Timed out after ${timeoutMinutes} minutes waiting for backup to finish`);
+async function waitForBackupCompletion(service: BackupAndRestoreService, sessionId: string, environmentName: string, taskSettings: BackupsTaskSettings, periodsWaited: number = 0): Promise<string | null> {
+  const deadline = dateTimeNowAsValue() + taskSettings.perEnvironmentTimeoutMinutes * 60 * 1000;
+  const poll = async (): Promise<Pick<BackupSession, "status" | "error"> | null> => {
+    const session = await service.sessionStatus(sessionId);
+    if (session && FINISHED_BACKUP_SESSION_STATUSES.includes(session.status)) {
+      return session;
+    } else if (dateTimeNowAsValue() >= deadline) {
+      return null;
+    } else {
+      await delay(pollIntervalMs);
+      return poll();
+    }
+  };
+  const finished = await poll();
+  const minutesWaited = (periodsWaited + 1) * taskSettings.perEnvironmentTimeoutMinutes;
+  if (finished) {
+    return finished.status === BackupSessionStatus.COMPLETED ? null : finished.error || "unknown error";
+  } else if (periodsWaited < taskSettings.maxRetries) {
+    debugLog(`Backup for ${environmentName} is still running after ${minutesWaited} minutes, so waiting longer for it`);
+    return waitForBackupCompletion(service, sessionId, environmentName, taskSettings, periodsWaited + 1);
   } else {
-    await delay(pollIntervalMs);
-    return waitForBackupCompletion(service, sessionId, deadline, timeoutMinutes);
+    return `still running after ${minutesWaited} minutes`;
   }
 }
 
-async function backupEnvironment(service: BackupAndRestoreService, environmentName: string, taskSettings: BackupsTaskSettings, attempt: number = 0): Promise<string | null> {
+export async function backupEnvironment(service: BackupAndRestoreService, environmentName: string, taskSettings: BackupsTaskSettings, attempt: number = 0): Promise<string | null> {
   try {
     const memoryReady = await waitUntilMachineMemoryAllows(70, `backup ${environmentName}`);
     const machine = machineMemoryUsage();
@@ -80,14 +93,7 @@ async function backupEnvironment(service: BackupAndRestoreService, environmentNa
         user: scheduledBackupUser,
         triggeredBy: BackupSessionTrigger.SCHEDULED
       });
-      const deadline = dateTimeNowAsValue() + taskSettings.perEnvironmentTimeoutMinutes * 60 * 1000;
-      const status = await waitForBackupCompletion(service, session._id!.toString(), deadline, taskSettings.perEnvironmentTimeoutMinutes);
-      if (status !== BackupSessionStatus.COMPLETED) {
-        const failed = await service.sessionStatus(session._id!.toString());
-        return failed?.error || "unknown error";
-      } else {
-        return null;
-      }
+      return await waitForBackupCompletion(service, session._id!.toString(), environmentName, taskSettings);
     }
   } catch (error: any) {
     const reason = error?.message || `${error}`;
