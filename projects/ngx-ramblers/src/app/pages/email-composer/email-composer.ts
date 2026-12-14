@@ -3,10 +3,9 @@ import { EmailComposerMemberDirectoryService } from "../../services/email-compos
 import { memberSendBlockReason } from "../../functions/member-send-eligibility";
 import { ComposerMessagePreferencesService } from "../../services/email-composer/composer-message-preferences.service";
 import {
-  emailHeadersNearTop,
+  emailHeadersToApply,
   extractLeadingTitle,
   formattedPasteMarkdown,
-  parseEmailHeadersFromMarkdown,
   planTitledIntroPaste,
   subjectNeedsPersonalising,
   subjectStillDefault,
@@ -182,6 +181,7 @@ import { Member } from "../../models/member.model";
 import { siteMemberLabel } from "../../functions/site-membership";
 import {
   appendUniqueRecipients,
+  composerRecipientsChosen,
   composerRecipientKeepingTypedRoleAddress,
   batchSendJobWasLost,
   COMPOSER_SUBJECT_REQUIRED_MESSAGE,
@@ -2197,10 +2197,10 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
 
   protected onIntroRawPaste(event: TiptapPasteEvent): void {
     if (event.confirmed && !this.session.inboxReplyContext) {
-      const parsed = parseEmailHeadersFromMarkdown(event.text);
-      const headers = parsed && emailHeadersNearTop(event.text) ? parsed : null;
-      const titled = extractLeadingTitle(headers?.body ?? event.text, headers ? null : event.html);
       const existingIntro = this.session.state.introMarkdown ?? "";
+      const recipientsChosen = composerRecipientsChosen(this.session.state);
+      const headers = emailHeadersToApply(event.text, !!existingIntro.trim(), recipientsChosen, event.html ?? null);
+      const titled = extractLeadingTitle(headers?.body ?? event.text, headers ? null : event.html);
       if (this.session.state.brandingMode === BrandingMode.UNBRANDED && headers) {
         this.recipients.clearRecipientSelection();
         this.recipients.forcedMemberId = null;
@@ -2213,13 +2213,15 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
         this.session.state.ccRecipients = appendUniqueRecipients([], headers.cc.filter(recipient => !toEmails.has(recipient.email.toLowerCase())).map(asRecipient));
         this.session.state.subject = headers.subject || titled?.title || this.session.state.subject;
         const body = !headers.subject && titled ? titled.body : headers.body;
-        this.session.state.introMarkdown = [existingIntro, formattedPasteMarkdown(body)].filter(part => part.trim()).join("\n\n");
+        this.session.state.introMarkdown = formattedPasteMarkdown(body);
         this.introEditor?.syncValue(this.session.state.introMarkdown);
         this.pendingForwardedHeaderLines = [];
         const unresolved = headers.forwardedHeaderLines.filter(line => /^(To|Cc):/i.test(line))
           .some(line => parseEmailAddressList(line.replace(/^(To|Cc):\s*/i, "")).length === 0);
         if (unresolved) {
           this.session.notify.warning({title: "Add the named recipients", message: "Some To or Cc lines contain names without email addresses. Select those people on Recipients before sending. The previous audience has been cleared."});
+        } else if (recipientsChosen) {
+          this.session.notify.warning({title: "Recipients changed", message: "The pasted draft has replaced the recipients you had chosen. Check Recipients before sending."});
         }
         queueMicrotask(() => this.introEditor?.focusAtEnd());
       } else if (titled) {

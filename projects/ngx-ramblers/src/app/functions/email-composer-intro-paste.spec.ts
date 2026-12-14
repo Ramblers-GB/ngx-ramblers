@@ -1,4 +1,6 @@
 import {
+  emailHeadersNearTop,
+  emailHeadersToApply,
   extractLeadingTitle,
   formattedPasteMarkdown,
   placeForwardedIntroMarkdown,
@@ -17,6 +19,55 @@ describe("email-composer-intro-paste", () => {
 
   it("keeps HTML source literal when formatted paste is chosen", () => {
     expect(formattedPasteMarkdown("<div>Example</div>")).toContain("&lt;div&gt;");
+  });
+
+  describe("emailHeadersToApply", () => {
+    const received = "From: Alex Reed <alex.reed@example.com>\nSent: 14 December 2026 15:06\nTo: Casey Green <casey.green@example.com>\nSubject: Re: Weekend plans\n\nAny update?";
+    const draft = "To: Alex Reed <alex.reed@example.com>\nSubject: Weekend plans\n\nHi Alex";
+
+    it("uses the headers of a draft or a received email in a blank email", () => {
+      expect(emailHeadersToApply(draft, false, false).subject).toBe("Weekend plans");
+      expect(emailHeadersToApply(received, false, false).to).toEqual([{name: "Casey Green", email: "casey.green@example.com"}]);
+    });
+
+    it("leaves headers alone once something has been written", () => {
+      expect(emailHeadersToApply(draft, true, false)).toBeNull();
+      expect(emailHeadersToApply(received, true, false)).toBeNull();
+    });
+
+    it("never lets a received email replace chosen recipients, but a draft still can", () => {
+      expect(emailHeadersToApply(received, false, true)).toBeNull();
+      expect(emailHeadersToApply(draft, false, true).to).toEqual([{name: "Alex Reed", email: "alex.reed@example.com"}]);
+    });
+
+    it("treats a reply written above a quoted email as content, dated or not", () => {
+      expect(emailHeadersNearTop(`Yes, this is working now.\n\n---\n\n${received}`)).toBe(false);
+      expect(emailHeadersNearTop(`Hello Alex,\n\nYes, this is working now.\n\n${draft}`)).toBe(false);
+    });
+
+    it("keeps a quoted reply as content even when it has no date and no greeting", () => {
+      const reply = "Thanks, that works for me.\n\n> From: Casey <casey@example.com>\n> To: Alex Reed <alex.reed@example.com>\n> Subject: A walk\n\n> Are you joining us?";
+      expect(emailHeadersNearTop(reply)).toBe(false);
+      expect(emailHeadersToApply(reply, false, true)).toBeNull();
+      expect(emailHeadersToApply(reply, false, false)).toBeNull();
+    });
+
+    it("keeps headers quoted in the copied HTML as content", () => {
+      const text = "Thanks, that works for me.\n\nFrom: Casey <casey@example.com>\nTo: Alex Reed <alex.reed@example.com>\nSubject: A walk\n\nAre you joining us?";
+      const html = "<p>Thanks, that works for me.</p><blockquote><p>From: Casey &lt;casey@example.com&gt;<br>To: Alex Reed &lt;alex.reed@example.com&gt;<br>Subject: A walk</p><p>Are you joining us?</p></blockquote>";
+      expect(emailHeadersToApply(text, false, false, html)).toBeNull();
+      expect(emailHeadersToApply(draft, false, false, "<p>To: Alex Reed</p><blockquote><p>An old note</p></blockquote>").subject).toBe("Weekend plans");
+    });
+
+    it("keeps headers quoted in the copied HTML as content when their labels are bold", () => {
+      const text = "Thanks, that works for me.\n\nFrom: Casey <casey@example.com>\nTo: Alex Reed <alex.reed@example.com>\nSubject: A walk\n\nAre you joining us?";
+      const html = "<p>Thanks, that works for me.</p><blockquote><p><strong>From:</strong> Casey &lt;casey@example.com&gt;<br><b>To:</b>&nbsp;Alex Reed &lt;alex.reed@example.com&gt;<br><span><strong>Subject:</strong> A walk</span></p><p>Are you joining us?</p></blockquote>";
+      expect(emailHeadersToApply(text, false, false, html)).toBeNull();
+    });
+
+    it("still skips planning notes above a draft's headers", () => {
+      expect(emailHeadersNearTop(`Notes about this draft.\n\n${draft}`)).toBe(true);
+    });
   });
 
   describe("extractLeadingTitle", () => {

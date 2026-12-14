@@ -963,6 +963,10 @@ export function composerRecipientKeepingTypedRoleAddress(recipient: ComposerExte
   return role ? {...role, name: recipient.name || role.name} : {...recipient, exactAddress: true};
 }
 
+export function composerRecipientsChosen(state: EmailComposerState): boolean {
+  return !!state.selectedListId || [state.selectedMemberIds, state.externalRecipients, state.ccRecipients, state.bccRecipients].some(chosen => (chosen ?? []).length > 0);
+}
+
 export function appendUniqueRecipients(list: ComposerExternalRecipient[], additions: ComposerExternalRecipient[]): ComposerExternalRecipient[] {
   return (additions ?? []).reduce((acc, item) => {
     const email = (item.email || "").trim().toLowerCase();

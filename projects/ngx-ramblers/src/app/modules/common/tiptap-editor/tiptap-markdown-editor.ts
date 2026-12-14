@@ -381,7 +381,7 @@ import { programmeImageMergeToken } from "../../../functions/email-composer-prog
       <div>
         <strong class="d-block">Paste formatted?</strong>
         <p class="mb-2">Formatted as ordinary mail, or without formatting.@if (pendingLiteralHasHeaders) {
-          Formatted will use the detected subject and recipients.
+          Formatted will use the detected subject and recipients if this email is still blank.
         } @else if (pendingLiteralHasTitle) {
           Formatted will use the leading title as the subject when the current subject is blank or automatic.
         }</p>

@@ -8,6 +8,7 @@ export type IntroTitledPastePlan =
   | { apply: true; subject: string | null; body: string };
 
 const DOCUMENT_TITLE_HEADING_LEVELS = [1, 2];
+const GREETING = /^(hi|hello|hey|dear|good (morning|afternoon|evening))\b/i;
 
 type DocumentHeading = {
   level: number;
@@ -161,16 +162,38 @@ export function placeForwardedIntroMarkdown(
   return result;
 }
 
+function receivedEmailHeaders(parsed: ParsedEmailPaste | null): boolean {
+  return (parsed?.forwardedHeaderLines ?? []).some(line => /^(Sent|Date):\s*\S/i.test(line));
+}
+
+const ADDRESSING_HEADER = /^(To|From|Cc|Bcc|Subject):\s*\S/i;
+
+function quotedHeadersInHtml(html: string | null | undefined): boolean {
+  const blocks: string[] = html?.match(/<blockquote\b[\s\S]*?<\/blockquote>/gi) ?? [];
+  return blocks.some(block => block
+    .replace(/<\/?(p|div|br|li|tr|td|th|h[1-6]|blockquote|table|ul|ol)\b[^>]*>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;|\u00a0/gi, " ")
+    .split(/\n/)
+    .some(line => ADDRESSING_HEADER.test(line.trim())));
+}
+
+export function emailHeadersToApply(text: string, hasExistingBody: boolean, hasRecipients: boolean, html: string | null = null): ParsedEmailPaste | null {
+  const parsed = !hasExistingBody && !quotedHeadersInHtml(html) && emailHeadersNearTop(text) ? parseEmailHeadersFromMarkdown(text) : null;
+  return hasRecipients && receivedEmailHeaders(parsed) ? null : parsed;
+}
+
 export function emailHeadersNearTop(text: string): boolean {
   const lines = (text ?? "").split(/\r?\n/);
-  const addressingHeader = /^(To|From|Cc|Bcc|Subject):\s*\S/i;
-  const firstHeaderIdx = lines.findIndex(line => addressingHeader.test(stripMarkdownDecorations(line)));
-  const parsed = firstHeaderIdx >= 0 && firstHeaderIdx < 40 ? parseEmailHeadersFromMarkdown(text) : null;
-  const explicitEnvelope = !!parsed?.subject && parsed.forwardedHeaderLines.some(line => /^(To|Cc):\s*\S/i.test(line));
-  return explicitEnvelope || firstHeaderIdx >= 0 && lines.slice(0, firstHeaderIdx).every(line => {
+  const firstHeaderIdx = lines.findIndex(line => ADDRESSING_HEADER.test(stripMarkdownDecorations(line)));
+  const quoted = firstHeaderIdx >= 0 && /^\s*>/.test(lines[firstHeaderIdx]);
+  const parsed = !quoted && firstHeaderIdx >= 0 && firstHeaderIdx < 40 ? parseEmailHeadersFromMarkdown(text) : null;
+  const messageAboveHeaders = receivedEmailHeaders(parsed) || lines.slice(0, Math.max(firstHeaderIdx, 0)).some(line => GREETING.test(stripMarkdownDecorations(line)));
+  const explicitEnvelope = !!parsed?.subject && !messageAboveHeaders && parsed.forwardedHeaderLines.some(line => /^(To|Cc):\s*\S/i.test(line));
+  return !quoted && (explicitEnvelope || firstHeaderIdx >= 0 && lines.slice(0, firstHeaderIdx).every(line => {
     const stripped = stripMarkdownDecorations(line);
     return stripped === "" || /^\s*#{1,6}\s/.test(line) || /^[A-Za-z][A-Za-z -]*:\s/.test(stripped);
-  });
+  }));
 }
 
 export function buildForwardedIntroMarkdown(headerLines: string[], body: string): string {

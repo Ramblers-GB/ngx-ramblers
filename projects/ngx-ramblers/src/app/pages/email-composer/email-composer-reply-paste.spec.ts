@@ -188,9 +188,35 @@ describe("composer reply paste", () => {
     expect(state.introMarkdown).toContain("- **Please review** [the guide](https://group.example.org.uk/guide)");
     expect(state.introMarkdown).not.toContain("Private planning note");
     expect(syncValue).toHaveBeenCalledWith(state.introMarkdown);
-    if (paste.includes("To: Alex Reed\n")) {
-      expect(warning).toHaveBeenCalledOnce();
-    }
+    expect(warning).toHaveBeenCalledOnce();
+    expect(warning.mock.lastCall[0].title).toBe(paste.includes("To: Alex Reed\n") ? "Add the named recipients" : "Recipients changed");
+  });
+
+  const quotedReply = "Thanks, that works for me.\n\n> From: Casey <casey@example.com>\n> To: Alex Reed <alex.reed@example.com>\n> Subject: A walk\n\n> Are you joining us?";
+  const quotedReplyHtml = "<p>Thanks, that works for me.</p><blockquote><p>From: Casey &lt;casey@example.com&gt;<br>To: Alex Reed &lt;alex.reed@example.com&gt;<br>Subject: A walk</p><p>Are you joining us?</p></blockquote>";
+  const receivedEmail = "From: Alex Reed <alex.reed@example.com>\nSent: 14 December 2026 15:06\nTo: Casey Green <casey.green@example.com>\nSubject: Re: Weekend plans\n\nAny update?";
+
+  it.each([
+    {name: "a received email pasted beneath a message", existing: "Hello Alex, this is working now.", paste: receivedEmail},
+    {name: "a whole reply with the received email quoted beneath it", existing: "", paste: `Hello Alex, this is working now.\n\n---\n\n${receivedEmail}`},
+    {name: "a received email pasted after choosing recipients", existing: "", paste: receivedEmail},
+    {name: "a reply above an undated quoted email", existing: "", paste: quotedReply},
+    {name: "a reply whose quoted email is only marked in the copied HTML", existing: "", paste: quotedReply.replace(/^> /gm, ""), html: quotedReplyHtml}
+  ])("keeps the recipients, subject and text for $name", ({existing, paste, html}: {existing: string; paste: string; html?: string}) => {
+    const state = defaultEmailComposerState();
+    state.brandingMode = BrandingMode.UNBRANDED;
+    state.subject = "Good news";
+    state.introMarkdown = existing;
+    state.externalRecipients = [{name: "Alex Reed", email: "alex.reed@example.com"}];
+    const original = structuredClone(state);
+    const instance = Object.create(EmailComposer.prototype);
+    const recipients = recipientReset(state);
+    const consume = vi.fn();
+    Object.assign(instance, {session: {state, inboxReplyContext: null}, recipients, changeDetector: {detectChanges: vi.fn()}});
+    instance.onIntroRawPaste({text: paste, html, confirmed: true, consume});
+    expect(state).toEqual(original);
+    expect(consume).not.toHaveBeenCalled();
+    expect(recipients.clearRecipientSelection).not.toHaveBeenCalled();
   });
 
   it("keeps the chosen audience when a formatted document has no email headers", () => {
