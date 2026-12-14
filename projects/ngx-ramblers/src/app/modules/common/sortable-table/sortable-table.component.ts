@@ -54,7 +54,7 @@ import {
             @for (column of columns; track column.key) {
               <th [class]="headerClassFor(column)"
                   [style.width]="columnWidth(column)"
-                  [style.min-width]="columnWidth(column)"
+                  [style.min-width]="columnMinWidth(column)"
                   [attr.title]="column.label || null"
                   [class.sortable]="!!column.sortKey"
                   [class.resizable]="resizableColumns"
@@ -99,11 +99,12 @@ import {
             @if (!groupCollapsed(group.key)) {
             @for (row of group.rows; track trackRow($index, row)) {
               <tr cdkDrag [cdkDragDisabled]="!reorderable || !!groupBy"
-                  [class.selectable]="rowSelect.observed" [class.sortable-table-has-expanded-row]="expandedRowTemplate && expandedWhen(row)"
-                  [attr.role]="rowSelect.observed ? 'button' : null"
-                  [attr.tabindex]="rowSelect.observed ? 0 : null"
+                  [class.selectable]="selectable(row)" [class.sortable-table-inert-row]="rowSelect.observed && !selectable(row)"
+                  [class.sortable-table-selected-row]="selectedWhen(row)" [class.sortable-table-has-expanded-row]="expandedRowTemplate && expandedWhen(row)"
+                  [attr.role]="selectable(row) ? 'button' : null"
+                  [attr.tabindex]="selectable(row) ? 0 : null"
                   (click)="selectRow(row)"
-                  (keydown.enter)="selectRow(row)">
+                  (keydown.enter)="selectRowFromKeyboard($event, row)">
                 @if (showDragHandle) {
                   <td class="sortable-table-drag-cell" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">
                     <button type="button" class="sortable-table-drag-handle" cdkDragHandle aria-label="Drag to reorder" (click)="$event.preventDefault()">
@@ -112,7 +113,7 @@ import {
                   </td>
                 }
                 @for (column of columns; track column.key) {
-                  <td [class]="cellClassFor(column)" [style.width]="columnWidth(column)" [style.min-width]="columnWidth(column)" [attr.data-label]="column.label || null">
+                  <td [class]="cellClassFor(column)" [style.width]="columnWidth(column)" [style.min-width]="columnMinWidth(column)" [attr.data-label]="column.label || null">
                     @if (templateFor(column.key); as cellTemplate) {
                       <ng-container *ngTemplateOutlet="cellTemplate; context: { $implicit: row, row: row }"></ng-container>
                     } @else {
@@ -374,6 +375,19 @@ import {
     .sortable-table tbody tr.selectable
       cursor: pointer
 
+    .sortable-table tbody tr.sortable-table-inert-row,
+    .sortable-table tbody tr.sortable-table-inert-row:hover
+      background-color: #ffffff
+
+    .sortable-table tbody tr.sortable-table-selected-row
+      background-color: rgba(155, 200, 171, 0.15)
+
+    .sortable-table tbody tr.sortable-table-selected-row:hover
+      background-color: rgba(155, 200, 171, 0.25)
+
+    .sortable-table tbody tr.sortable-table-selected-row td:first-child
+      box-shadow: inset 3px 0 0 var(--ramblers-colour-mintcake, rgb(155, 200, 171))
+
     .sortable-table-drag-heading
       width: 2.25rem
       padding: 12px 8px !important
@@ -432,8 +446,9 @@ import {
         display: block
         width: 100%
 
-      .sortable-table-fixed-layout tbody tr td
+      .sortable-table tbody tr td
         width: 100% !important
+        min-width: 0 !important
 
       .sortable-table tbody tr
         border-bottom: 1px solid #e9ecef
@@ -642,7 +657,15 @@ export class SortableTableComponent implements OnInit, OnChanges, AfterContentIn
   @Input() groupBy: ((row: any) => string) | null = null;
   @Input() collapsibleGroups = false;
   @Input() expandedWhen: (row: any) => boolean = () => false;
+  @Input() selectedWhen: (row: any) => boolean = () => false;
+  @Input() selectableWhen: (row: any) => boolean = () => true;
   @Input() reorderable = false;
+  presorted = false;
+
+  @Input("presorted")
+  set presortedValue(value: boolean) {
+    this.presorted = coerceBooleanProperty(value);
+  }
   @Output() sortChange = new EventEmitter<SortableTableSortState>();
   @Output() rowSelect = new EventEmitter<any>();
   @Output() reorder = new EventEmitter<any[]>();
@@ -728,6 +751,10 @@ export class SortableTableComponent implements OnInit, OnChanges, AfterContentIn
     return this.columnWidths[column.key] || column.width || null;
   }
 
+  protected columnMinWidth(column: SortableTableColumn): string | null {
+    return this.columnWidths[column.key] || column.minWidth || column.width || null;
+  }
+
   protected startColumnResize(event: PointerEvent, column: SortableTableColumn): void {
     event.preventDefault();
     event.stopPropagation();
@@ -783,9 +810,19 @@ export class SortableTableComponent implements OnInit, OnChanges, AfterContentIn
     return this.trackBy ? this.trackBy(index, row) : index;
   }
 
+  protected selectable(row: any): boolean {
+    return this.rowSelect.observed && this.selectableWhen(row);
+  }
+
   protected selectRow(row: any): void {
-    if (this.rowSelect.observed) {
+    if (this.selectable(row)) {
       this.rowSelect.emit(row);
+    }
+  }
+
+  protected selectRowFromKeyboard(event: Event, row: any): void {
+    if (event.target === event.currentTarget) {
+      this.selectRow(row);
     }
   }
 
@@ -849,7 +886,7 @@ export class SortableTableComponent implements OnInit, OnChanges, AfterContentIn
 
   private applySort(): void {
     const source = this.filterable ? filterRowsByText(this.rows || [], this.filterQuery, row => this.filterFields(row)) : this.rows || [];
-    if (!this.sortKey) {
+    if (!this.sortKey || this.presorted) {
       this.sortedRows = [...source];
     } else {
       const prefix = this.sortDirection === DESCENDING ? "-" : "";

@@ -16,6 +16,7 @@ export interface SortableTableColumn<T = any> {
   headerClass?: string;
   cellClass?: string;
   width?: string;
+  minWidth?: string;
   pinnedEnd?: boolean;
 }
 

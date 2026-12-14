@@ -6,6 +6,7 @@ import { ApiResponse, Identifiable } from "./api-response.model";
 import { FileNameData } from "./aws-object.model";
 import { DateValue } from "./date.model";
 import { NotificationConfig } from "./mail.model";
+import { Member } from "./member.model";
 import { Link } from "./page.model";
 import { Media } from "./ramblers-walks-manager.model";
 import { VideoMeetingInviteRecipient, VideoMeetingRsvp } from "./video-meeting.model";
@@ -351,6 +352,12 @@ export interface CommitteeRoleChange {
   memberId: string | null;
   memberName: string | null;
   previousHolder: string | null;
+}
+
+export interface CommitteeRoleRow {
+  role: CommitteeMember | null;
+  memberWithoutRole: Member | null;
+  roleToAdd: CommitteeRoleChange | null;
 }
 
 export interface PersonChanges {
@@ -894,6 +901,16 @@ export enum CommitteeFileAction {
   SEND_INVITE = "send-invite",
   REVOKE_EMAILED_ACCESS = "revoke-emailed-access",
   DELETE = "delete"
+}
+
+export enum CommitteeRoleField {
+  FULL_NAME = "fullName",
+  EMAIL = "email",
+  ROLE_TYPE = "roleType",
+  DESCRIPTION = "description",
+  VACANT = "vacant",
+  EMAIL_FORWARD = "emailForward",
+  ACTIONS = "actions"
 }
 
 export enum CommitteeFileTypeField {

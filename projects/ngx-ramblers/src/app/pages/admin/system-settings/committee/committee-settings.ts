@@ -1,4 +1,4 @@
-import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableCellDirective, SortableTableExpandedRowDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
 import { MemberService } from "../../../../services/member/member.service";
 import { MemberResourcesReferenceDataService } from "../../../../services/member/member-resources-reference-data.service";
 import { AccessLevel } from "../../../../models/member-resource.model";
@@ -16,9 +16,6 @@ import {
   faObjectGroup,
   faSave,
   faSearch,
-  faSort,
-  faSortDown,
-  faSortUp,
   faSpinner,
   faTimes,
   faTrash
@@ -33,6 +30,8 @@ import {
   CommitteeSettingsTab,
   LEGACY_COMMITTEE_CONFIGURATION_TAB,
   CommitteeFileTypeField,
+  CommitteeRoleField,
+  CommitteeRoleRow,
   CommitteeMember,
   CommitteeRoleChange,
   CommitteeRoleChangeKind,
@@ -79,7 +78,6 @@ import { sortBy } from "../../../../functions/arrays";
 import { assignedMemberId, roleHolderNotMarkedCommittee } from "../../../../functions/committee-members";
 import { extractErrorMessage, toDotCase, toKebabCase } from "../../../../functions/strings";
 import { CommitteeSenderPlan, sendingDomainAuthenticated, unregisteredCommitteeSenders } from "../../../../functions/committee-senders";
-import { SortDirection } from "../../../../models/sort.model";
 import { Logger, LoggerFactory } from "../../../../services/logger-factory.service";
 import { AlertInstance, NotifierService } from "../../../../services/notifier.service";
 import { StringUtilsService } from "../../../../services/string-utils.service";
@@ -102,7 +100,7 @@ import { filter, Subscription } from "rxjs";
 import { ConfigKey } from "../../../../models/config.model";
 import { MessageType } from "../../../../models/websocket.model";
 import { WebSocketClientService } from "../../../../services/websockets/websocket-client.service";
-import { cloneDeep, isBoolean, isEqual, isString, values } from "es-toolkit/compat";
+import { cloneDeep, isEqual, isNil, isString, values } from "es-toolkit/compat";
 import { PageComponent } from "../../../../page/page.component";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { ContentTextEditor } from "../../../../modules/common/tiptap-editor/content-text-editor";
@@ -123,14 +121,14 @@ import { AlertComponent } from "ngx-bootstrap/alert";
 import { EnvironmentSetupService } from "../../../../services/environment-setup/environment-setup.service";
 import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
 import { CloudflareWorkersList } from "../../../../modules/common/cloudflare-workers/cloudflare-workers-list";
-import { SortableTableColumn, SortableTableSortState } from "../../../../modules/common/sortable-table/sortable-table.model";
+import { SortableTableAlignment, SortableTableColumn, SortableTableSortState } from "../../../../modules/common/sortable-table/sortable-table.model";
 import { DurationPickerComponent } from "../../../../modules/common/duration-picker/duration-picker";
 import { ASCENDING } from "../../../../models/table-filtering.model";
 import { encodedQueryParams, QUERY_KEBAB, QUERY_TEXT, queryEnum, QueryParamSpecs, queryValueFrom } from "../../../../functions/query-params";
 import { valueForKebab } from "../../../../functions/query-value-codec";
 import { sortDirectionFromParam, sortDirectionParam } from "../../../../functions/sort-direction";
 
-const COMMITTEE_MEMBER_SORT_FIELDS = ["fullName", "email", "roleType", "description", "vacant", "emailForward"];
+const COMMITTEE_MEMBER_SORT_FIELDS = values(CommitteeRoleField).filter(field => field !== CommitteeRoleField.ACTIONS);
 
 const QUERY_SPECS: QueryParamSpecs = {
   [StoredValue.COMMITTEE_FILE_TYPE_SORT]: queryEnum(CommitteeFileTypeField),
@@ -145,46 +143,11 @@ const QUERY_SPECS: QueryParamSpecs = {
 @Component({
     selector: "app-committee-settings",
     styles: [`
-      .table-container
-        max-height: calc(100vh - 520px)
-        overflow: auto
-        border: 1px solid rgba(155, 200, 171, 0.4)
-        border-radius: 8px
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08)
-      .ngx-data-table th
-        white-space: nowrap
-      .ngx-data-table th.role-email-column
-        min-width: 260px
-      .ngx-data-table tbody td.role-email
+      .role-email
         overflow-wrap: anywhere
-      .ngx-data-table tbody td.role-type
+      .role-type
         word-break: normal
-      th .sort-icon
-        margin-left: 0.25rem
-        opacity: 0.5
-      th.sorted .sort-icon
-        opacity: 1
-      thead.sticky-top
-        background-color: white
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08)
-      tr.row-selected
-        background-color: rgba(155, 200, 171, 0.15) !important
-        border-left: 3px solid var(--ramblers-colour-mintcake, rgb(155, 200, 171))
-      tr.row-selected:hover
-        background-color: rgba(155, 200, 171, 0.25) !important
-      tr.no-hover,
-      tr.no-hover:hover,
-      tr.no-hover > td,
-      tr.no-hover:hover > td
-        --bs-table-bg-type: transparent !important
-        --bs-table-bg-state: transparent !important
-        --bs-table-accent-bg: transparent !important
-        --bs-table-striped-bg: transparent !important
-        background-color: white !important
-        cursor: default
-      tr.no-hover .thumbnail-heading-frame
-        background-color: white
-        border-color: #dee2e6
+        overflow-wrap: normal
       .btn-outline-cloudflare
         border: 1px solid #F6821F
         color: #F6821F
@@ -193,10 +156,11 @@ const QUERY_SPECS: QueryParamSpecs = {
           background-color: #F6821F
           border-color: #F6821F
           color: white
-      tr.has-role-chips > td
-        border-bottom: none !important
-      tr.role-chips-row > td
-        padding-top: 0 !important
+      .role-details
+        display: flex
+        flex-direction: column
+        gap: 0.75rem
+        margin-top: -0.75rem
       .role-chips
         display: flex
         flex-wrap: wrap
@@ -260,7 +224,7 @@ const QUERY_SPECS: QueryParamSpecs = {
         &:disabled
           opacity: 0.4
           cursor: not-allowed
-      :host ::ng-deep .email-forward-tooltip .tooltip-inner
+      ::ng-deep .email-forward-tooltip .tooltip-inner
         max-width: none
         white-space: nowrap
       :host ::ng-deep alert.zone-catch-all-note .alert
@@ -489,263 +453,168 @@ const QUERY_SPECS: QueryParamSpecs = {
                     </div>
                   </ng-template>
                   @if (!editingRoleDraft) {
-                    <div class="table-responsive table-container">
-                      <table class="ngx-data-table">
-                        <thead class="sticky-top">
-                          <tr>
-                            <th style="width: 150px" class="sortable" [class.sorted]="sortField === 'fullName'"
-                                (click)="toggleSort('fullName')">
-                              Name
-                              <fa-icon [icon]="sortIcon('fullName')" class="sort-icon"></fa-icon>
-                            </th>
-                            <th class="sortable role-email-column" [class.sorted]="sortField === 'email'"
-                                (click)="toggleSort('email')">
-                              Email
-                              <fa-icon [icon]="sortIcon('email')" class="sort-icon"></fa-icon>
-                            </th>
-                            <th style="width: 140px" class="sortable" [class.sorted]="sortField === 'roleType'"
-                                (click)="toggleSort('roleType')">
-                              Role
-                              <fa-icon [icon]="sortIcon('roleType')" class="sort-icon"></fa-icon>
-                            </th>
-                            <th class="sortable" [class.sorted]="sortField === 'description'"
-                                (click)="toggleSort('description')">
-                              Description
-                              <fa-icon [icon]="sortIcon('description')" class="sort-icon"></fa-icon>
-                            </th>
-                            <th style="width: 80px" class="sortable" [class.sorted]="sortField === 'vacant'"
-                                (click)="toggleSort('vacant')">
-                              Vacant
-                              <fa-icon [icon]="sortIcon('vacant')" class="sort-icon"></fa-icon>
-                            </th>
-                            @if (cloudflareEmailRoutingService.emailForwardingAvailable()) {
-                              <th style="width: 120px" class="sortable" [class.sorted]="sortField === 'emailForward'"
-                                  (click)="toggleSort('emailForward')">
-                                Email Forward
-                                <fa-icon [icon]="sortIcon('emailForward')" class="sort-icon"></fa-icon>
-                              </th>
-                            }
-                            <th style="width: 70px">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          @for (role of filteredRoles; track $index) {
-                            <tr [class.row-selected]="editingRoleOriginal === role || pendingDeleteRole === role || pendingCombineRole === role"
-                                [class.has-role-chips]="ramblersChangesFor(role).length > 0 || holderNotMarkedCommittee(role)"
-                                class="pointer" (click)="toggleEditRole(role)">
-                              <td>
-                                {{ role.fullName || '\u2014' }}
-                                @if (memberLooksWrong(role)) {
-                                  <span class="badge bg-warning ms-2"
-                                        [tooltip]="wrongMemberTooltip(role)"><fa-icon [icon]="ALERT_ERROR.icon" class="me-1"/>Wrong member?</span>
-                                } @else if (combinableRoles(role).length > 0) {
-                                  <button type="button" class="badge bg-warning border-0 ms-2"
-                                          (click)="startCombine(role); $event.stopPropagation()"
-                                          [disabled]="!!editingRoleDraft || !!pendingDeleteRole"
-                                          [tooltip]="duplicateMemberIdTooltip(role)">
-                                    <fa-icon [icon]="faObjectGroup" class="me-1"/>Same member: combine
-                                  </button>
-                                } @else if (isDuplicateMemberIdRole(role)) {
-                                  <span class="badge bg-warning ms-2"
-                                        [tooltip]="duplicateMemberIdTooltip(role)">Same member</span>
-                                }
-                                @if (isDuplicateRoleType(role)) {
-                                  <span class="badge bg-warning ms-2"
-                                        [tooltip]="duplicateRoleTypeTooltip(role)">Shared role type</span>
-                                }
-                              </td>
-                              <td class="small role-email">
-                                <div>{{ role.email || '\u2014' }}</div>
-                                @if (roleMailboxAddresses(role); as addresses) {
-                                  @if (addresses.length > 1) {
-                                    <div class="text-muted" [tooltip]="addresses.join(', ')" container="body">{{ stringUtils.pluraliseWithCount(addresses.length, "address", "addresses") }}</div>
-                                  }
-                                }
-                              </td>
-                              <td class="role-type">{{ roleTypeLabel(role.roleType) }}</td>
-                              <td>{{ role.description }}</td>
-                              <td class="text-center">
-                                @if (role.vacant) {
-                                  <span class="badge bg-warning">Yes</span>
-                                }
-                              </td>
-                              @if (cloudflareEmailRoutingService.emailForwardingAvailable()) {
-                                <td class="text-center">
-                                  @switch (emailForwardStatus(role)) {
-                                    @case (EmailForwardStatus.ACTIVE) {
-                                      <span class="badge text-style-sunset"
-                                            containerClass="email-forward-tooltip"
-                                            tooltip="{{ roleEmailFor(role) }} &rarr; {{ resolvedForwardEmailFor(role) }}">Active</span>
-                                    }
-                                    @case (EmailForwardStatus.OUTDATED) {
-                                      <span class="badge bg-warning"
-                                            tooltip="Destination mismatch - click to update">Outdated</span>
-                                    }
-                                    @case (EmailForwardStatus.CATCH_ALL) {
-                                      <span class="badge text-style-sunset"
-                                            containerClass="email-forward-tooltip"
-                                            tooltip="Routed via catch-all &rarr; {{ catchAllTooltipDestination() }}">Catch-all</span>
-                                    }
-                                    @case (EmailForwardStatus.WORKER) {
-                                      <span class="badge text-style-sunset"
-                                            containerClass="email-forward-tooltip"
-                                            tooltip="{{ roleEmailFor(role) }} &rarr; {{ role.forwardEmailRecipients?.length || 0 }} recipients">Multiple</span>
-                                    }
-                                    @case (EmailForwardStatus.MISSING) {
-                                      <span class="badge bg-warning"
-                                            tooltip="No forwarding rule - click to create">Not Set</span>
-                                    }
-                                  }
-                                </td>
+                    <app-sortable-table [columns]="roleColumns()" [rows]="roleRows()" [trackBy]="trackRoleRow" presorted
+                                        [defaultSortKey]="sortField" [defaultSortDirection]="sortDirection"
+                                        [maxHeight]="rolesTableMaxHeight" emptyMessage="No committee roles to show"
+                                        [selectableWhen]="roleRowSelectable" [selectedWhen]="roleRowSelected" [expandedWhen]="roleRowExpanded"
+                                        (sortChange)="roleSortChanged($event)" (rowSelect)="toggleEditRole($event.role)">
+                      <ng-template [appSortableTableCell]="CommitteeRoleField.FULL_NAME" let-row>
+                        @if (row.role; as role) {
+                          {{ role.fullName || '\u2014' }}
+                          @if (memberLooksWrong(role)) {
+                            <span class="badge bg-warning ms-2"
+                                  [tooltip]="wrongMemberTooltip(role)" container="body"><fa-icon [icon]="ALERT_ERROR.icon" class="me-1"/>Wrong member?</span>
+                          } @else if (combinableRoles(role).length > 0) {
+                            <button type="button" class="badge bg-warning border-0 ms-2"
+                                    (click)="startCombine(role); $event.stopPropagation()"
+                                    [disabled]="!!editingRoleDraft || !!pendingDeleteRole"
+                                    [tooltip]="duplicateMemberIdTooltip(role)" container="body">
+                              <fa-icon [icon]="faObjectGroup" class="me-1"/>Same member: combine
+                            </button>
+                          } @else if (isDuplicateMemberIdRole(role)) {
+                            <span class="badge bg-warning ms-2"
+                                  [tooltip]="duplicateMemberIdTooltip(role)" container="body">Same member</span>
+                          }
+                          @if (isDuplicateRoleType(role)) {
+                            <span class="badge bg-warning ms-2"
+                                  [tooltip]="duplicateRoleTypeTooltip(role)" container="body">Shared role type</span>
+                          }
+                        } @else {
+                          <span class="proposed-role-text">{{ row.roleToAdd ? row.roleToAdd.memberName : memberFullName(row.memberWithoutRole) }}</span>
+                        }
+                      </ng-template>
+                      <ng-template [appSortableTableCell]="CommitteeRoleField.EMAIL" let-row>
+                        @if (row.role; as role) {
+                          <div class="small role-email">
+                            <div>{{ role.email || '\u2014' }}</div>
+                            @if (roleMailboxAddresses(role); as addresses) {
+                              @if (addresses.length > 1) {
+                                <div class="text-muted" [tooltip]="addresses.join(', ')" container="body">{{ stringUtils.pluraliseWithCount(addresses.length, "address", "addresses") }}</div>
                               }
-                              <td>
-                                @if (isContactUsSystemRole(role)) {
-                                  <span class="d-inline-block" (click)="$event.stopPropagation()"
-                                        tooltip="The Contact Us system role is the sender of contact-us emails and is linked across the site, so it can't be deleted.">
-                                    <button type="button" class="role-delete-button" disabled>
-                                      <fa-icon [icon]="faTrash"></fa-icon>
-                                    </button>
-                                  </span>
-                                } @else {
-                                  <button type="button" class="role-delete-button"
-                                          (click)="confirmDeleteRole(role); $event.stopPropagation()"
-                                          [disabled]="!!editingRoleDraft || !!pendingDeleteRole || !!pendingCombineRole" tooltip="Delete role">
-                                    <fa-icon [icon]="faTrash"></fa-icon>
-                                  </button>
-                                }
-                              </td>
-                            </tr>
+                            }
+                          </div>
+                        } @else {
+                          <span class="small proposed-role-text">{{ '—' }}</span>
+                        }
+                      </ng-template>
+                      <ng-template [appSortableTableCell]="CommitteeRoleField.ROLE_TYPE" let-row>
+                        <div class="role-type" [class.proposed-role-text]="!row.role">{{ roleTypeLabel(row.role ? row.role.roleType : RoleType.COMMITTEE_MEMBER) }}</div>
+                      </ng-template>
+                      <ng-template [appSortableTableCell]="CommitteeRoleField.DESCRIPTION" let-row>
+                        @if (row.role) {
+                          {{ row.role.description }}
+                        } @else {
+                          <span class="proposed-role-text">{{ row.roleToAdd ? row.roleToAdd.description : "No role yet" }}</span>
+                        }
+                      </ng-template>
+                      <ng-template [appSortableTableCell]="CommitteeRoleField.VACANT" let-row>
+                        @if (row.role?.vacant) {
+                          <span class="badge bg-warning">Yes</span>
+                        }
+                      </ng-template>
+                      <ng-template [appSortableTableCell]="CommitteeRoleField.EMAIL_FORWARD" let-row>
+                        @if (row.role; as role) {
+                          @switch (emailForwardStatus(role)) {
+                            @case (EmailForwardStatus.ACTIVE) {
+                              <span class="badge text-style-sunset"
+                                    containerClass="email-forward-tooltip" container="body"
+                                    tooltip="{{ roleEmailFor(role) }} &rarr; {{ resolvedForwardEmailFor(role) }}">Active</span>
+                            }
+                            @case (EmailForwardStatus.OUTDATED) {
+                              <span class="badge bg-warning"
+                                    container="body" tooltip="Destination mismatch - click to update">Outdated</span>
+                            }
+                            @case (EmailForwardStatus.CATCH_ALL) {
+                              <span class="badge text-style-sunset"
+                                    containerClass="email-forward-tooltip" container="body"
+                                    tooltip="Routed via catch-all &rarr; {{ catchAllTooltipDestination() }}">Catch-all</span>
+                            }
+                            @case (EmailForwardStatus.WORKER) {
+                              <span class="badge text-style-sunset"
+                                    containerClass="email-forward-tooltip" container="body"
+                                    tooltip="{{ roleEmailFor(role) }} &rarr; {{ role.forwardEmailRecipients?.length || 0 }} recipients">Multiple</span>
+                            }
+                            @case (EmailForwardStatus.MISSING) {
+                              <span class="badge bg-warning"
+                                    container="body" tooltip="No forwarding rule - click to create">Not Set</span>
+                            }
+                          }
+                        }
+                      </ng-template>
+                      <ng-template [appSortableTableCell]="CommitteeRoleField.ACTIONS" let-row>
+                        @if (row.role; as role) {
+                          @if (isContactUsSystemRole(role)) {
+                            <span class="d-inline-block" (click)="$event.stopPropagation()" container="body"
+                                  tooltip="The Contact Us system role is the sender of contact-us emails and is linked across the site, so it can't be deleted.">
+                              <button type="button" class="role-delete-button" disabled>
+                                <fa-icon [icon]="faTrash"></fa-icon>
+                              </button>
+                            </span>
+                          } @else {
+                            <button type="button" class="role-delete-button"
+                                    (click)="confirmDeleteRole(role); $event.stopPropagation()"
+                                    [disabled]="!!editingRoleDraft || !!pendingDeleteRole || !!pendingCombineRole" tooltip="Delete role" container="body">
+                              <fa-icon [icon]="faTrash"></fa-icon>
+                            </button>
+                          }
+                        }
+                      </ng-template>
+                      <ng-template appSortableTableExpandedRow let-row>
+                        <div class="role-details">
+                          @if (row.memberWithoutRole; as member) {
+                            <div class="role-chips">
+                              <span class="role-chips-label"><fa-icon [icon]="ALERT_ERROR.icon"/>Marked as a Committee Member in Member Admin, but has no role here:</span>
+                              <span class="role-chip">
+                                <span>Add a role</span>
+                                <button type="button" class="role-chip-action" (click)="addCommitteeRoleFor(member)"
+                                        tooltip="Add role" placement="bottom" container="body" aria-label="Add role">
+                                  <fa-icon [icon]="faCheck"/>
+                                </button>
+                              </span>
+                            </div>
+                          }
+                          @if (row.roleToAdd; as change) {
+                            <div class="role-chips">
+                              <span class="role-chips-label"><fa-icon [icon]="faIdBadge"/>From Ramblers:</span>
+                              <span class="role-chip">
+                                <span [tooltip]="ramblersChangeSummary(change)" placement="bottom" [adaptivePosition]="false" container="body">{{ ramblersChipText(change) }}</span>
+                                <button type="button" class="role-chip-action" (click)="applyRamblersChange(change)"
+                                        tooltip="Add role" placement="bottom" container="body"
+                                        [attr.aria-label]="'Add role: ' + ramblersChipText(change)">
+                                  <fa-icon [icon]="faCheck"/>
+                                </button>
+                                <button type="button" class="role-chip-action" (click)="rejectRamblersChange(change)"
+                                        tooltip="Reject: Ramblers has this wrong" placement="bottom" container="body"
+                                        [attr.aria-label]="'Reject: ' + ramblersChipText(change)">
+                                  <fa-icon [icon]="faTimes"/>
+                                </button>
+                              </span>
+                            </div>
+                          }
+                          @if (row.role; as role) {
                             @if (holderNotMarkedCommittee(role)) {
-                              <tr class="no-hover role-chips-row" [class.has-role-chips]="ramblersChangesFor(role).length > 0">
-                                <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6">
-                                  <div class="role-chips">
-                                    <span class="role-chips-label"><fa-icon [icon]="ALERT_ERROR.icon"/>Has a role here, but isn't marked as a Committee Member in Member Admin, so can't see committee documents:</span>
-                                    <span class="role-chip">
-                                      <span>Mark as Committee Member</span>
-                                      <button type="button" class="role-chip-action" (click)="markHolderAsCommittee(role)"
-                                              [disabled]="markingCommitteeMemberId === role.memberId"
-                                              tooltip="Mark as Committee Member. This is saved straight away." placement="bottom" container="body"
-                                              [attr.aria-label]="'Mark ' + role.fullName + ' as a Committee Member'">
-                                        <fa-icon [icon]="markingCommitteeMemberId === role.memberId ? faSpinner : faCheck" [animation]="markingCommitteeMemberId === role.memberId ? 'spin' : undefined"/>
-                                      </button>
-                                    </span>
-                                  </div>
-                                </td>
-                              </tr>
+                              <div class="role-chips">
+                                <span class="role-chips-label"><fa-icon [icon]="ALERT_ERROR.icon"/>Has a role here, but isn't marked as a Committee Member in Member Admin, so can't see committee documents:</span>
+                                <span class="role-chip">
+                                  <span>Mark as Committee Member</span>
+                                  <button type="button" class="role-chip-action" (click)="markHolderAsCommittee(role)"
+                                          [disabled]="markingCommitteeMemberId === role.memberId"
+                                          tooltip="Mark as Committee Member. This is saved straight away." placement="bottom" container="body"
+                                          [attr.aria-label]="'Mark ' + role.fullName + ' as a Committee Member'">
+                                    <fa-icon [icon]="markingCommitteeMemberId === role.memberId ? faSpinner : faCheck" [animation]="markingCommitteeMemberId === role.memberId ? 'spin' : undefined"/>
+                                  </button>
+                                </span>
+                              </div>
                             }
                             @if (ramblersChangesFor(role).length > 0) {
-                              <tr class="no-hover role-chips-row">
-                                <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6">
-                                  <div class="role-chips">
-                                    <span class="role-chips-label"><fa-icon [icon]="faIdBadge"/>From Ramblers:</span>
-                                    @for (change of ramblersChangesFor(role); track change.ramblersRole) {
-                                      <span class="role-chip">
-                                        <span [tooltip]="ramblersChangeSummary(change)" placement="bottom" [adaptivePosition]="false" container="body">{{ ramblersChipText(change) }}</span>
-                                        <button type="button" class="role-chip-action" (click)="applyRamblersChange(change)"
-                                                [tooltip]="ramblersChangeActionLabel(change)" placement="bottom" container="body"
-                                                [attr.aria-label]="ramblersChangeActionLabel(change) + ': ' + ramblersChipText(change)">
-                                          <fa-icon [icon]="faCheck"/>
-                                        </button>
-                                        <button type="button" class="role-chip-action" (click)="rejectRamblersChange(change)"
-                                                tooltip="Reject: Ramblers has this wrong" placement="bottom" container="body"
-                                                [attr.aria-label]="'Reject: ' + ramblersChipText(change)">
-                                          <fa-icon [icon]="faTimes"/>
-                                        </button>
-                                      </span>
-                                    }
-                                  </div>
-                                </td>
-                              </tr>
-                            }
-                            @if (pendingCombineRole === role) {
-                              <tr class="no-hover">
-                                <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6" class="p-2">
-                                  <div class="alert alert-warning d-flex align-items-start mb-0">
-                                    <fa-icon [icon]="ALERT_ERROR.icon" class="me-2 mt-1"></fa-icon>
-                                    <div class="flex-grow-1">
-                                      <strong>Combine {{ role.fullName }}'s roles</strong>
-                                      <div class="mt-1">{{ role.description }} is kept, and mail is sent from {{ role.email || "the first address below" }}. Choose which roles to add to it:</div>
-                                      @for (other of combinableRoles(role); track other.type) {
-                                        <div class="form-check mt-1">
-                                          <input type="checkbox" class="form-check-input" [id]="'combine-' + other.type"
-                                                 [checked]="rolesToCombine.includes(other)" (change)="toggleRoleToCombine(other)">
-                                          <label class="form-check-label" [for]="'combine-' + other.type">{{ other.description }} ({{ roleMailboxAddresses(other).join(", ") }})</label>
-                                        </div>
-                                      }
-                                      <div class="mt-2">All their addresses and inbox conversations move to the one role. Nothing changes until you Save, but conversations can't be separated again afterwards.</div>
-                                      @if (combiningSharesMail([role].concat(rolesToCombine))) {
-                                        <div class="mt-2">Other people receive mail for some of these roles. They will receive it for the combined role.</div>
-                                      }
-                                      <div class="d-flex gap-2 mt-2">
-                                        <button type="button" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2"
-                                                [disabled]="rolesToCombine.length === 0" (click)="combineRoles()">
-                                          <fa-icon [icon]="faObjectGroup"/>Combine
-                                        </button>
-                                        <button type="button" class="btn btn-sm btn-quiet d-inline-flex align-items-center gap-2" (click)="cancelCombine()">
-                                          <fa-icon [icon]="faTimes"/>Cancel
-                                        </button>
-                                      </div>
-                                    </div>
-                                  </div>
-                                </td>
-                              </tr>
-                            }
-                            @if (pendingDeleteRole === role) {
-                              <tr class="no-hover">
-                                <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6" class="p-2">
-                                  <ng-container [ngTemplateOutlet]="deleteRoleConfirm"/>
-                                </td>
-                              </tr>
-                            }
-                          }
-                          @for (member of unlinkedCommitteeMembers(); track member.id) {
-                            <tr class="no-hover proposed-role-row has-role-chips">
-                              <td class="proposed-role-text">{{ memberFullName(member) }}</td>
-                              <td class="small proposed-role-text">{{ '—' }}</td>
-                              <td class="proposed-role-text">{{ roleTypeLabel(RoleType.COMMITTEE_MEMBER) }}</td>
-                              <td class="proposed-role-text">No role yet</td>
-                              <td></td>
-                              @if (cloudflareEmailRoutingService.emailForwardingAvailable()) {
-                                <td></td>
-                              }
-                              <td></td>
-                            </tr>
-                            <tr class="no-hover role-chips-row">
-                              <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6">
-                                <div class="role-chips">
-                                  <span class="role-chips-label"><fa-icon [icon]="ALERT_ERROR.icon"/>Marked as a Committee Member in Member Admin, but has no role here:</span>
-                                  <span class="role-chip">
-                                    <span>Add a role</span>
-                                    <button type="button" class="role-chip-action" (click)="addCommitteeRoleFor(member)"
-                                            tooltip="Add role" placement="bottom" container="body" aria-label="Add role">
-                                      <fa-icon [icon]="faCheck"/>
-                                    </button>
-                                  </span>
-                                </div>
-                              </td>
-                            </tr>
-                          }
-                          @for (change of ramblersRolesToAdd(); track change.memberId) {
-                            <tr class="no-hover proposed-role-row has-role-chips">
-                              <td class="proposed-role-text">{{ change.memberName }}</td>
-                              <td class="small proposed-role-text">{{ '—' }}</td>
-                              <td class="proposed-role-text">{{ roleTypeLabel(RoleType.COMMITTEE_MEMBER) }}</td>
-                              <td class="proposed-role-text">{{ change.description }}</td>
-                              <td></td>
-                              @if (cloudflareEmailRoutingService.emailForwardingAvailable()) {
-                                <td></td>
-                              }
-                              <td></td>
-                            </tr>
-                            <tr class="no-hover role-chips-row">
-                              <td [attr.colspan]="cloudflareEmailRoutingService.emailForwardingAvailable() ? 7 : 6">
-                                <div class="role-chips">
-                                  <span class="role-chips-label"><fa-icon [icon]="faIdBadge"/>From Ramblers:</span>
+                              <div class="role-chips">
+                                <span class="role-chips-label"><fa-icon [icon]="faIdBadge"/>From Ramblers:</span>
+                                @for (change of ramblersChangesFor(role); track change.ramblersRole) {
                                   <span class="role-chip">
                                     <span [tooltip]="ramblersChangeSummary(change)" placement="bottom" [adaptivePosition]="false" container="body">{{ ramblersChipText(change) }}</span>
                                     <button type="button" class="role-chip-action" (click)="applyRamblersChange(change)"
-                                            tooltip="Add role" placement="bottom" container="body"
-                                            [attr.aria-label]="'Add role: ' + ramblersChipText(change)">
+                                            [tooltip]="ramblersChangeActionLabel(change)" placement="bottom" container="body"
+                                            [attr.aria-label]="ramblersChangeActionLabel(change) + ': ' + ramblersChipText(change)">
                                       <fa-icon [icon]="faCheck"/>
                                     </button>
                                     <button type="button" class="role-chip-action" (click)="rejectRamblersChange(change)"
@@ -754,13 +623,45 @@ const QUERY_SPECS: QueryParamSpecs = {
                                       <fa-icon [icon]="faTimes"/>
                                     </button>
                                   </span>
+                                }
+                              </div>
+                            }
+                            @if (pendingCombineRole === role) {
+                              <div class="alert alert-warning d-flex align-items-start mb-0">
+                                <fa-icon [icon]="ALERT_ERROR.icon" class="me-2 mt-1"></fa-icon>
+                                <div class="flex-grow-1">
+                                  <strong>Combine {{ role.fullName }}'s roles</strong>
+                                  <div class="mt-1">{{ role.description }} is kept, and mail is sent from {{ role.email || "the first address below" }}. Choose which roles to add to it:</div>
+                                  @for (other of combinableRoles(role); track other.type) {
+                                    <div class="form-check mt-1">
+                                      <input type="checkbox" class="form-check-input" [id]="'combine-' + other.type"
+                                             [checked]="rolesToCombine.includes(other)" (change)="toggleRoleToCombine(other)">
+                                      <label class="form-check-label" [for]="'combine-' + other.type">{{ other.description }} ({{ roleMailboxAddresses(other).join(", ") }})</label>
+                                    </div>
+                                  }
+                                  <div class="mt-2">All their addresses and inbox conversations move to the one role. Nothing changes until you Save, but conversations can't be separated again afterwards.</div>
+                                  @if (combiningSharesMail([role].concat(rolesToCombine))) {
+                                    <div class="mt-2">Other people receive mail for some of these roles. They will receive it for the combined role.</div>
+                                  }
+                                  <div class="d-flex gap-2 mt-2">
+                                    <button type="button" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2"
+                                            [disabled]="rolesToCombine.length === 0" (click)="combineRoles()">
+                                      <fa-icon [icon]="faObjectGroup"/>Combine
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-quiet d-inline-flex align-items-center gap-2" (click)="cancelCombine()">
+                                      <fa-icon [icon]="faTimes"/>Cancel
+                                    </button>
+                                  </div>
                                 </div>
-                              </td>
-                            </tr>
+                              </div>
+                            }
+                            @if (pendingDeleteRole === role) {
+                              <ng-container [ngTemplateOutlet]="deleteRoleConfirm"/>
+                            }
                           }
-                        </tbody>
-                      </table>
-                    </div>
+                        </div>
+                      </ng-template>
+                    </app-sortable-table>
                   } @else {
                     <div class="thumbnail-heading-frame">
                       <div class="thumbnail-heading">
@@ -1175,7 +1076,7 @@ const QUERY_SPECS: QueryParamSpecs = {
         </div>
       </div>
     </app-page>`,
-    imports: [PageComponent, NgTemplateOutlet, TabsetComponent, TabDirective, ContentTextEditor, CommitteeMemberEditor, EmailRoutingLogComponent, TooltipDirective, FontAwesomeModule, FormsModule, AlertComponent, AsyncPipe, RouterLink, RecipientMultiSelect, CloudflareButton, FormSaveActionsComponent, DurationPickerComponent, CommitteeUnassignedRolesComponent, CommitteeRamblersRolesComponent, SortableTableComponent, SortableTableCellDirective, CloudflareWorkersList]
+    imports: [PageComponent, NgTemplateOutlet, TabsetComponent, TabDirective, ContentTextEditor, CommitteeMemberEditor, EmailRoutingLogComponent, TooltipDirective, FontAwesomeModule, FormsModule, AlertComponent, AsyncPipe, RouterLink, RecipientMultiSelect, CloudflareButton, FormSaveActionsComponent, DurationPickerComponent, CommitteeUnassignedRolesComponent, CommitteeRamblersRolesComponent, SortableTableComponent, SortableTableCellDirective, SortableTableExpandedRowDirective, CloudflareWorkersList]
 })
 export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   @ViewChild(CommitteeMemberEditor) private roleEditor: CommitteeMemberEditor | null = null;
@@ -1200,6 +1101,22 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
     {key: CommitteeFileTypeField.ACCESS_LEVEL, label: "Who can view", sortKey: CommitteeFileTypeField.ACCESS_LEVEL, cellGetter: fileType => this.memberResourcesReferenceData.accessLevelFor(committeeFileAccessLevel(fileType))?.description},
     {key: CommitteeFileTypeField.ACTIONS, label: "Actions"}
   ];
+  protected readonly CommitteeRoleField = CommitteeRoleField;
+  protected readonly rolesTableMaxHeight = "max(20rem, calc(100vh - 520px))";
+  private readonly roleColumnsWithForwarding: SortableTableColumn<CommitteeRoleRow>[] = [
+    {key: CommitteeRoleField.FULL_NAME, label: "Name", sortKey: CommitteeRoleField.FULL_NAME, width: "150px"},
+    {key: CommitteeRoleField.EMAIL, label: "Email", sortKey: CommitteeRoleField.EMAIL, minWidth: "260px"},
+    {key: CommitteeRoleField.ROLE_TYPE, label: "Role", sortKey: CommitteeRoleField.ROLE_TYPE, width: "140px"},
+    {key: CommitteeRoleField.DESCRIPTION, label: "Description", sortKey: CommitteeRoleField.DESCRIPTION},
+    {key: CommitteeRoleField.VACANT, label: "Vacant", sortKey: CommitteeRoleField.VACANT, width: "80px", align: SortableTableAlignment.CENTER},
+    {key: CommitteeRoleField.EMAIL_FORWARD, label: "Email Forward", sortKey: CommitteeRoleField.EMAIL_FORWARD, width: "120px", align: SortableTableAlignment.CENTER},
+    {key: CommitteeRoleField.ACTIONS, label: "Actions", width: "70px"}
+  ];
+  private readonly roleColumnsWithoutForwarding = this.roleColumnsWithForwarding.filter(column => column.key !== CommitteeRoleField.EMAIL_FORWARD);
+  protected readonly trackRoleRow = (_index: number, row: CommitteeRoleRow) => row.role || row.memberWithoutRole || row.roleToAdd;
+  protected readonly roleRowSelectable = (row: CommitteeRoleRow) => !!row.role;
+  protected readonly roleRowSelected = (row: CommitteeRoleRow) => !!row.role && [this.pendingDeleteRole, this.pendingCombineRole].includes(row.role);
+  protected readonly roleRowExpanded = (row: CommitteeRoleRow) => !row.role || this.roleRowSelected(row) || this.holderNotMarkedCommittee(row.role) || this.ramblersChangesFor(row.role).length > 0;
   private logger: Logger = inject(LoggerFactory).createLogger("CommitteeSettingsComponent", NgxLoggerLevel.ERROR);
   stringUtils = inject(StringUtilsService);
   private dateUtils = inject(DateUtilsService);
@@ -1259,9 +1176,6 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   protected readonly faTrash = faTrash;
   protected readonly faExternalLinkAlt = faExternalLinkAlt;
   protected readonly faSearch = faSearch;
-  protected readonly faSort = faSort;
-  protected readonly faSortUp = faSortUp;
-  protected readonly faSortDown = faSortDown;
 
   editingRoleOriginal: CommitteeMember | null = null;
   editingRoleDraft: CommitteeMember | null = null;
@@ -1269,8 +1183,8 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
   pendingCombineRole: CommitteeMember | null = null;
   rolesToCombine: CommitteeMember[] = [];
   searchTerm = "";
-  sortField: keyof CommitteeMember | "emailForward" | null = "fullName";
-  sortDirection: SortDirection = SortDirection.ASC;
+  sortField: string = CommitteeRoleField.FULL_NAME;
+  sortDirection = ASCENDING;
   emailRoutingRules: EmailRoutingRule[] = [];
   catchAllRule: EmailRoutingRule = null;
   editingCatchAll = false;
@@ -1380,10 +1294,10 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
           this.searchTerm = search;
         }
         if (sort) {
-          this.sortField = sort as keyof CommitteeMember | "emailForward";
+          this.sortField = sort;
         }
         if (sortOrder) {
-          this.sortDirection = sortDirectionParam(sortDirectionFromParam(sortOrder, ASCENDING));
+          this.sortDirection = sortDirectionFromParam(sortOrder, ASCENDING);
         }
         const fileTypeSortKey = queryValueFrom(params, StoredValue.COMMITTEE_FILE_TYPE_SORT, QUERY_SPECS[StoredValue.COMMITTEE_FILE_TYPE_SORT]);
         this.fileTypeSortKey = this.fileTypeColumns.some(column => column.sortKey === fileTypeSortKey) ? fileTypeSortKey : CommitteeFileTypeField.DESCRIPTION;
@@ -1705,43 +1619,45 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
     }));
   }
 
+  protected roleColumns(): SortableTableColumn<CommitteeRoleRow>[] {
+    return this.cloudflareEmailRoutingService.emailForwardingAvailable() ? this.roleColumnsWithForwarding : this.roleColumnsWithoutForwarding;
+  }
+
+  roleRows(): CommitteeRoleRow[] {
+    return [
+      ...this.filteredRoles.map(role => ({role, memberWithoutRole: null, roleToAdd: null})),
+      ...this.unlinkedCommitteeMembers().map(memberWithoutRole => ({role: null, memberWithoutRole, roleToAdd: null})),
+      ...this.ramblersRolesToAdd().map(roleToAdd => ({role: null, memberWithoutRole: null, roleToAdd}))
+    ];
+  }
+
   private sortValue(role: CommitteeMember): string | boolean {
-    if (this.sortField === "emailForward") {
-      return this.emailForwardStatus(role);
+    return this.sortField === CommitteeRoleField.EMAIL_FORWARD
+      ? this.emailForwardStatus(role)
+      : role[this.sortField as keyof CommitteeMember] as string | boolean;
+  }
+
+  private compareRoles(a: CommitteeMember, b: CommitteeMember): number {
+    const aValue = this.sortValue(a);
+    const bValue = this.sortValue(b);
+    const direction = this.sortDirection === ASCENDING ? 1 : -1;
+    if (isNil(aValue) || isNil(bValue)) {
+      return Number(isNil(aValue)) - Number(isNil(bValue));
+    } else if (isString(aValue) && isString(bValue)) {
+      return direction * aValue.localeCompare(bValue);
+    } else {
+      return direction * (Number(aValue) - Number(bValue));
     }
-    return role[this.sortField as keyof CommitteeMember] as string | boolean;
   }
 
   private sortRoles(roles: CommitteeMember[]): CommitteeMember[] {
-    if (!this.sortField) return roles;
-    const direction = this.sortDirection;
-    return [...roles].sort((a, b) => {
-      const aVal = this.sortValue(a);
-      const bVal = this.sortValue(b);
-      if (aVal === null || aVal === undefined) return 1;
-      if (bVal === null || bVal === undefined) return -1;
-      let comparison = 0;
-      if (isString(aVal) && isString(bVal)) {
-        comparison = aVal.localeCompare(bVal);
-      } else if (isBoolean(aVal) && isBoolean(bVal)) {
-        comparison = (aVal === bVal) ? 0 : aVal ? 1 : -1;
-      }
-      return direction === SortDirection.ASC ? comparison : -comparison;
-    });
+    return [...roles].sort((a, b) => this.compareRoles(a, b));
   }
 
-  toggleSort(field: keyof CommitteeMember | "emailForward") {
-    if (this.sortField === field) {
-      this.sortDirection = this.sortDirection === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC;
-    } else {
-      this.sortField = field;
-      this.sortDirection = SortDirection.ASC;
-    }
-  }
-
-  sortIcon(field: keyof CommitteeMember | "emailForward") {
-    if (this.sortField !== field) return this.faSort;
-    return this.sortDirection === SortDirection.ASC ? this.faSortUp : this.faSortDown;
+  roleSortChanged(state: SortableTableSortState): void {
+    this.sortField = state.key as CommitteeRoleField;
+    this.sortDirection = state.direction;
+    this.updateQueryParams();
   }
 
   memberPersonalEmailFor(role: CommitteeMember): string {
@@ -2529,7 +2445,7 @@ export class CommitteeSettingsComponent implements OnInit, OnDestroy {
       [StoredValue.EDIT]: this.editingRoleDraft?.type || null,
       [StoredValue.SEARCH]: this.searchTerm || null,
       [StoredValue.SORT]: this.sortField,
-      [StoredValue.SORT_ORDER]: this.sortDirection
+      [StoredValue.SORT_ORDER]: sortDirectionParam(this.sortDirection)
     }, QUERY_SPECS);
     this.router.navigate([], {
       relativeTo: this.activatedRoute,
