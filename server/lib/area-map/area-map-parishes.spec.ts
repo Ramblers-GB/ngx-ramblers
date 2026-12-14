@@ -5,6 +5,8 @@ import {
   parishMatchesCoverageFilter,
   parishMatchesOverlayFilter,
   parishOverlayFilterActive,
+  parishTooltipText,
+  permanentlyCovered,
   rightsOfWayGroupFilterOptions,
   sectorFilterOptions
 } from "../../../projects/ngx-ramblers/src/app/functions/area-map-parishes";
@@ -78,6 +80,32 @@ describe("area map parish filtering", () => {
       expect(parishMatchesCoverageFilter(ParishCoverageFilter.TEMPORARY_COVER, [temporaryObserver])).toBe(true);
       expect(parishMatchesCoverageFilter(ParishCoverageFilter.TEMPORARY_COVER, [localFootpathOfficer, parishFootpathObserver])).toBe(false);
       expect(parishMatchesCoverageFilter(ParishCoverageFilter.TEMPORARY_COVER, [{...localFootpathOfficer, coverage: VolunteerAssignmentCoverage.TEMPORARY}])).toBe(true);
+    });
+  });
+
+  describe("temporary cover", () => {
+    const temporaryOfficer: VolunteerMapAssignment = {...localFootpathOfficer, coverage: VolunteerAssignmentCoverage.TEMPORARY};
+
+    it("counts a parish with only temporary cover as vacant", () => {
+      expect(permanentlyCovered([temporaryObserver], VolunteerRoleType.PARISH_FOOTPATH_OBSERVER)).toBe(false);
+      expect(parishMatchesCoverageFilter(ParishCoverageFilter.PFO_VACANT, [temporaryObserver])).toBe(true);
+      expect(parishMatchesCoverageFilter(ParishCoverageFilter.PFO_COVERED, [temporaryObserver])).toBe(false);
+      expect(parishMatchesCoverageFilter(ParishCoverageFilter.LFO_VACANT, [temporaryOfficer])).toBe(true);
+      expect(parishMatchesCoverageFilter(ParishCoverageFilter.LFO_COVERED, [temporaryOfficer])).toBe(false);
+    });
+
+    it("counts a parish as covered when a permanent observer sits alongside a temporary one", () => {
+      expect(permanentlyCovered([temporaryObserver, parishFootpathObserver], VolunteerRoleType.PARISH_FOOTPATH_OBSERVER)).toBe(true);
+    });
+
+    it("treats a parish with no assignments as vacant", () => {
+      expect(permanentlyCovered(undefined, VolunteerRoleType.PARISH_FOOTPATH_OBSERVER)).toBe(false);
+    });
+
+    it("describes each state in the tooltip", () => {
+      expect(parishTooltipText("Allhallows", [parishFootpathObserver], null)).toEqual("Allhallows (PFO covered)");
+      expect(parishTooltipText("Allhallows", [temporaryObserver], "Jo Bloggs")).toEqual("Allhallows (PFO vacant, temporary cover) - Jo Bloggs");
+      expect(parishTooltipText("Allhallows", [], null)).toEqual("Allhallows (PFO vacant)");
     });
   });
 

@@ -24,7 +24,7 @@ const VOLUNTEER_WORKSPACE_QUERY_SPECS: QueryParamSpecs = {
         <div class="parish-popup-name">{{ props?.PARNCP24NM }}</div>
         <div class="parish-popup-status">
           <span class="parish-popup-dot" [style.background]="statusColor"></span>
-          <span [style.color]="statusColor">{{ covered ? "Parish Footpath Observer covered" : "Parish Footpath Observer vacant" }}</span>
+          <span [style.color]="statusColor">{{ statusText }}</span>
         </div>
         <div class="parish-popup-code">{{ props?.PARNCP24CD }}</div>
       </div>
@@ -49,7 +49,7 @@ const VOLUNTEER_WORKSPACE_QUERY_SPECS: QueryParamSpecs = {
           class="parish-popup-select">
         </ng-select>
         <div class="parish-popup-actions">
-          @if (covered) {
+          @if (assigned) {
             <button type="button" class="parish-popup-btn parish-popup-btn-secondary" (click)="onToggleStatus()">
               Mark as vacant
             </button>
@@ -140,6 +140,7 @@ export class ParishPopup implements OnInit {
   private router = inject(Router);
   @Input() props: ParishFeatureProperties | null = null;
   @Input() assignment: VolunteerMapAssignment | null = null;
+  @Input() covered = false;
   @Input() isAdmin = false;
   @Input() allocatedColor = "#4a8c3f";
   @Input() vacantColor = "#cc0000";
@@ -151,8 +152,13 @@ export class ParishPopup implements OnInit {
   selectedMember: MemberWithLabel | null = null;
   assignedMember: Member | null = null;
 
-  get covered(): boolean {
+  get assigned(): boolean {
     return this.assignment?.status === VolunteerAssignmentStatus.ACTIVE;
+  }
+
+  get statusText(): string {
+    return this.covered ? "Parish Footpath Observer covered"
+      : this.assigned ? "Parish Footpath Observer vacant (temporary cover)" : "Parish Footpath Observer vacant";
   }
 
   get statusColor(): string {

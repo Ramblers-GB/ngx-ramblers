@@ -15,6 +15,15 @@ export function footpathObserverAssignment(assignments: VolunteerMapAssignment[]
   return assignments?.find(assignment => assignment.roleType === VolunteerRoleType.PARISH_FOOTPATH_OBSERVER) ?? null;
 }
 
+export function permanentlyCovered(assignments: VolunteerMapAssignment[] | undefined, roleType: VolunteerRoleType): boolean {
+  return !!assignments?.some(assignment => assignment.roleType === roleType && assignment.coverage !== VolunteerAssignmentCoverage.TEMPORARY);
+}
+
+export function footpathObserverStatusText(assignments: VolunteerMapAssignment[] | undefined): string {
+  return permanentlyCovered(assignments, VolunteerRoleType.PARISH_FOOTPATH_OBSERVER) ? "PFO covered"
+    : footpathObserverAssignment(assignments) ? "PFO vacant, temporary cover" : "PFO vacant";
+}
+
 export function assignmentsByParishCode(assignments: VolunteerMapAssignment[]): Map<string, VolunteerMapAssignment[]> {
   return assignments.reduce((byParish, assignment) =>
     byParish.set(assignment.parishCode, [...(byParish.get(assignment.parishCode) ?? []), assignment]),
@@ -64,17 +73,17 @@ export function volunteerParishFor(existingParish: VolunteerParish | undefined, 
   };
 }
 
-export function parishTooltipText(parishName: string, assignment: VolunteerMapAssignment | null, resolvedAssigneeName: string | null): string {
-  const statusText = assignment ? " (PFO covered)" : " (PFO vacant)";
+export function parishTooltipText(parishName: string, assignments: VolunteerMapAssignment[] | undefined, resolvedAssigneeName: string | null): string {
+  const assignment = footpathObserverAssignment(assignments);
   const assigneeText = isString(resolvedAssigneeName)
     ? ` - ${resolvedAssigneeName}`
     : assignment?.unresolvedName ? ` - ${assignment.unresolvedName}` : "";
-  return `${parishName}${statusText}${assigneeText}`;
+  return `${parishName} (${footpathObserverStatusText(assignments)})${assigneeText}`;
 }
 
 export function parishMatchesCoverageFilter(filter: ParishCoverageFilter, assignments: VolunteerMapAssignment[]): boolean {
-  const localFootpathOfficerCovered = assignments.some(assignment => assignment.roleType === VolunteerRoleType.LOCAL_FOOTPATH_OFFICER);
-  const parishFootpathObserverCovered = assignments.some(assignment => assignment.roleType === VolunteerRoleType.PARISH_FOOTPATH_OBSERVER);
+  const localFootpathOfficerCovered = permanentlyCovered(assignments, VolunteerRoleType.LOCAL_FOOTPATH_OFFICER);
+  const parishFootpathObserverCovered = permanentlyCovered(assignments, VolunteerRoleType.PARISH_FOOTPATH_OBSERVER);
   const temporaryCover = assignments.some(assignment => assignment.coverage === VolunteerAssignmentCoverage.TEMPORARY);
   return filter === ParishCoverageFilter.LFO_COVERED ? localFootpathOfficerCovered
     : filter === ParishCoverageFilter.LFO_VACANT ? !localFootpathOfficerCovered

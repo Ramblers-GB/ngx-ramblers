@@ -174,7 +174,7 @@ describe("volunteer reports", () => {
     const report = volunteerReport(VolunteerReportType.PARISH_CODES_FOR_MAPPING, input);
     expect(report.columns.map(column => column.label)).toEqual(["PARISH_CODE", "PARISH_NAME", "AUTHORITY_CODE", "AUTHORITY_NAME", "SECTOR", "TYPE", "ROW_GROUP", "LFO", "PFO", "COVERAGE", "ELIGIBLE"]);
     expect(report.rows.map(row => `${row.parishCode}/${row.coverage}/${row.eligible}`)).toEqual([
-      "A/Covered/Y",
+      "A/PFO vacant/Y",
       "B/Covered/Y",
       "C/LFO & PFO vacant/N"
     ]);

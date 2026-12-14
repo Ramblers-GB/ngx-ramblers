@@ -6,6 +6,10 @@ import {
   volunteerAssignmentConflicts,
   volunteerAssignmentFieldChanges,
   volunteerCoverageSummary,
+  volunteerMapCoverage,
+  volunteerParishCoverageLabel,
+  volunteerParishHasVacancy,
+  volunteerParishSummaryFilterMatches,
   volunteerMergeFieldsFor,
   volunteerRoleCapacityWarning,
   volunteerSupporterRows,
@@ -22,9 +26,46 @@ import {
   VolunteerParish,
   VolunteerParishEligibility,
   VolunteerRoleType,
+  VolunteerSummaryFilter,
   VolunteerSupporterIdentity,
   VolunteerAssignmentScope
 } from "../../../projects/ngx-ramblers/src/app/models/volunteer-management.model";
+
+describe("volunteer map coverage", () => {
+  const parishes: VolunteerParish[] = [
+    {groupCode: "AR", parishCode: "A", parishName: "Parish A", rightsOfWayGroupCode: "North", eligibility: VolunteerParishEligibility.ACTIVE, notes: "Ask Jo Bloggs", updatedAt: 1, updatedBy: "editor"},
+    {groupCode: "AR", parishCode: "B", parishName: "Parish B", rightsOfWayGroupCode: "South", eligibility: VolunteerParishEligibility.ACTIVE, notes: "Ask Pat Smith", updatedAt: 1, updatedBy: "editor"}
+  ];
+  const mapAssignment = (id: string, parishCode: string, roleType: VolunteerRoleType): VolunteerAssignment => ({
+    id, groupCode: "AR", parishCode, roleType, supporterId: `supporter-${id}`, unresolvedName: `Name ${id}`,
+    identityStatus: VolunteerAssignmentIdentityStatus.UNRESOLVED, coverage: VolunteerAssignmentCoverage.TEMPORARY, status: VolunteerAssignmentStatus.ACTIVE
+  } as VolunteerAssignment);
+  const assignments = [
+    mapAssignment("one", "A", VolunteerRoleType.PARISH_FOOTPATH_OBSERVER),
+    mapAssignment("two", "B", VolunteerRoleType.PARISH_FOOTPATH_OBSERVER),
+    mapAssignment("three", "A", VolunteerRoleType.LOCAL_FOOTPATH_OFFICER)
+  ];
+
+  it("gives the public cover only, with no names, member ids, notes or editors", () => {
+    const coverage = volunteerMapCoverage(parishes, assignments, {allGroups: false, rightsOfWayGroupCodes: []});
+    const json = JSON.stringify(coverage);
+    expect(["Name one", "Name two", "Name three", "supporter-", "Bloggs", "Smith", "editor"].filter(text => json.includes(text))).toEqual([]);
+    expect(coverage.parishes.map(parish => parish.parishName)).toEqual(["Parish A", "Parish B"]);
+    expect(coverage.assignments.map(item => item.coverage)).toEqual(assignments.map(item => item.coverage));
+  });
+
+  it("gives a volunteer admin the observers' names and the parish notes", () => {
+    const coverage = volunteerMapCoverage(parishes, assignments, {allGroups: true, rightsOfWayGroupCodes: []});
+    expect(coverage.assignments.map(item => item.unresolvedName)).toEqual(["Name one", "Name two", undefined]);
+    expect(coverage.parishes).toEqual(parishes);
+  });
+
+  it("gives a group coordinator names for their own parishes only", () => {
+    const coverage = volunteerMapCoverage(parishes, assignments, {allGroups: false, rightsOfWayGroupCodes: ["North"]});
+    expect(coverage.assignments.map(item => item.unresolvedName)).toEqual(["Name one", undefined, undefined]);
+    expect(coverage.parishes.map(parish => parish.notes)).toEqual(["Ask Jo Bloggs", undefined]);
+  });
+});
 
 describe("volunteer management", () => {
   it("accepts older member-admin sessions until a volunteer permission is present", () => {
@@ -67,9 +108,14 @@ describe("volunteer management", () => {
       activeAssignmentCount: 3,
       supporterCount: 2,
       localFootpathOfficerVacancies: 1,
-      parishFootpathObserverVacancies: 1,
+      parishFootpathObserverVacancies: 2,
       temporaryAssignmentCount: 1
     });
+    const active = assignments.filter(item => item.status === VolunteerAssignmentStatus.ACTIVE);
+    expect(volunteerParishCoverageLabel(active, "A")).toEqual("PFO vacant");
+    expect(volunteerParishHasVacancy(active, "A")).toBe(true);
+    expect(volunteerParishSummaryFilterMatches(parishes[0], active.filter(item => item.parishCode === "A"), VolunteerSummaryFilter.PARISH_FOOTPATH_OBSERVER_VACANT)).toBe(true);
+    expect(volunteerParishSummaryFilterMatches(parishes[0], active.filter(item => item.parishCode === "A"), VolunteerSummaryFilter.TEMPORARY_ASSIGNMENTS)).toBe(true);
   });
 
   describe("volunteer-centred rows", () => {

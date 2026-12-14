@@ -14,7 +14,7 @@ const authenticatedVolunteerAdmin = [authConfig.authenticate(), requireVolunteer
 const authenticatedVolunteerAccess = [authConfig.authenticate(), requireVolunteerAccess];
 const importUpload = multer({dest: envConfig.server.uploadDir}).single("workbook");
 
-router.get("/coverage", coverage);
+router.get("/coverage", authConfig.optionalAuthenticate(), coverage);
 router.get("/my-information", authConfig.authenticate(), myInformation);
 router.get("/access", authConfig.authenticate(), access);
 router.get("/snapshot", ...authenticatedVolunteerAccess, snapshot);

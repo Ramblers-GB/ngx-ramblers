@@ -20,8 +20,8 @@ import {
   VolunteerRoleType
 } from "../../../projects/ngx-ramblers/src/app/models/volunteer-management.model";
 import { envConfig } from "../env-config/env-config";
-import { scopedSnapshot, volunteerCoverageSummary } from "../../../projects/ngx-ramblers/src/app/functions/volunteer-management";
-import { assignmentInScope, parishInScope, volunteerScopeOf } from "./volunteer-management-access";
+import { scopedSnapshot, volunteerCoverageSummary, volunteerMapCoverage } from "../../../projects/ngx-ramblers/src/app/functions/volunteer-management";
+import { assignmentInScope, parishInScope, volunteerAccessScopeFor, volunteerScopeOf } from "./volunteer-management-access";
 import { createErrorDebugLog } from "../shared/error-debug-log";
 import { dateTimeNowAsValue } from "../shared/dates";
 import { volunteerAssignment } from "../mongo/models/volunteer-assignment";
@@ -72,22 +72,9 @@ export async function coverage(req: Request, res: Response): Promise<void> {
         }).exec()
       ]);
       const parishes = parishDocuments.map(document => transforms.toObjectWithId(document)) as VolunteerParish[];
-      const assignments = assignmentDocuments.map(document => {
-        const assignment = transforms.toObjectWithId(document) as VolunteerAssignment;
-        const nonPersonalFields = {
-          id: assignment.id,
-          parishCode: assignment.parishCode,
-          roleType: assignment.roleType,
-          coverage: assignment.coverage,
-          status: assignment.status
-        };
-        return assignment.roleType === VolunteerRoleType.PARISH_FOOTPATH_OBSERVER ? {
-          ...nonPersonalFields,
-          supporterId: assignment.supporterId,
-          unresolvedName: assignment.unresolvedName
-        } : nonPersonalFields;
-      });
-      const response: VolunteerMapCoverage = {parishes, assignments};
+      const assignments = assignmentDocuments.map(document => transforms.toObjectWithId(document)) as VolunteerAssignment[];
+      const scope = await volunteerAccessScopeFor((req.user ?? {}) as Partial<MemberCookie>);
+      const response: VolunteerMapCoverage = volunteerMapCoverage(parishes, assignments, scope);
       res.status(200).json({action: ApiAction.QUERY, response});
     } else {
       res.status(400).json({error: "groupCode is required"});

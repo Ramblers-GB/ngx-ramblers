@@ -67,7 +67,7 @@ import { Member, MemberWithLabel } from "../../models/member.model";
 import { MemberService } from "../../services/member/member.service";
 import { sortBy } from "../../functions/arrays";
 import { memberDisambiguatedLabel } from "../../functions/member-names";
-import { VolunteerMapAssignment, VolunteerMapCoverage, VolunteerParish } from "../../models/volunteer-management.model";
+import { VolunteerMapAssignment, VolunteerMapCoverage, VolunteerParish, VolunteerRoleType } from "../../models/volunteer-management.model";
 import { VolunteerManagementService } from "../../services/volunteer-management.service";
 import {
   AreaMapLegendItem,
@@ -102,6 +102,7 @@ import {
   parishMatchesOverlayFilter,
   parishOverlayFilterActive,
   parishTooltipText,
+  permanentlyCovered,
   parishesByCode,
   rightsOfWayGroupFilterOptions,
   sectorFilterOptions,
@@ -2056,8 +2057,7 @@ export class AreaMap implements OnInit, OnDestroy, OnChanges {
 
   private parishFillColor(props: ParishFeatureProperties | undefined, style: ParishOverlayStyle): string {
     if (this.parishColourMode === ParishColourMode.COVERAGE) {
-      const assignment = props?.PARNCP24CD ? this.parishFootpathObserverAssignment(props.PARNCP24CD) : null;
-      return assignment ? style.allocatedColor : style.vacantColor;
+      return this.parishFootpathObserverCovered(props?.PARNCP24CD) ? style.allocatedColor : style.vacantColor;
     } else {
       const {colours, codeFor} = this.parishColourDimension();
       const code = codeFor(props?.PARNCP24CD ? this.volunteerParishes.get(props.PARNCP24CD) : undefined);
@@ -2071,7 +2071,7 @@ export class AreaMap implements OnInit, OnDestroy, OnChanges {
       const assignee = assignment?.supporterId
         ? this.membersWithLabel.find(m => m.id === assignment.supporterId)
         : null;
-      layer.bindTooltip(parishTooltipText(props.PARNCP24NM, assignment, assignee ? this.fullNamePipe.transform(assignee) : null), {
+      layer.bindTooltip(parishTooltipText(props.PARNCP24NM, this.volunteerAssignments.get(props.PARNCP24CD), assignee ? this.fullNamePipe.transform(assignee) : null), {
         sticky: true,
         direction: "top",
         className: "bootstrap-tooltip",
@@ -2130,6 +2130,7 @@ export class AreaMap implements OnInit, OnDestroy, OnChanges {
 
     componentRef.instance.props = props;
     componentRef.instance.assignment = assignment;
+    componentRef.instance.covered = this.parishFootpathObserverCovered(props.PARNCP24CD);
     componentRef.instance.isAdmin = isAdmin;
     componentRef.instance.allocatedColor = style.allocatedColor;
     componentRef.instance.vacantColor = style.vacantColor;
@@ -2173,13 +2174,17 @@ export class AreaMap implements OnInit, OnDestroy, OnChanges {
     return footpathObserverAssignment(this.volunteerAssignments.get(parishCode));
   }
 
+  private parishFootpathObserverCovered(parishCode: string | undefined): boolean {
+    return permanentlyCovered(this.volunteerAssignments.get(parishCode), VolunteerRoleType.PARISH_FOOTPATH_OBSERVER);
+  }
+
   private markParishVacant(props: ParishFeatureProperties, layer: L.Layer, style: ParishOverlayStyle) {
     const assignment = this.parishFootpathObserverAssignment(props.PARNCP24CD);
     if (assignment?.id) {
       this.volunteerManagementService.endAssignment(assignment.id).subscribe({
         next: () => {
           this.volunteerAssignments.set(props.PARNCP24CD, withoutAssignment(this.volunteerAssignments.get(props.PARNCP24CD) ?? [], assignment.id));
-          this.updateParishLayerPresentation(props, layer, style.vacantColor, style, "PFO vacant");
+          this.updateParishLayerPresentation(props, layer, style, null);
         },
         error: error => this.logger.error("Failed to end parish volunteer assignment", error)
       });
@@ -2204,7 +2209,7 @@ export class AreaMap implements OnInit, OnDestroy, OnChanges {
           saveAssignment.subscribe({
             next: savedAssignment => {
               this.volunteerAssignments.set(props.PARNCP24CD, withFootpathObserverAssignment(this.volunteerAssignments.get(props.PARNCP24CD) ?? [], savedAssignment));
-              this.updateParishLayerPresentation(props, layer, style.allocatedColor, style, `PFO covered - ${this.fullNamePipe.transform(member)}`);
+              this.updateParishLayerPresentation(props, layer, style, this.fullNamePipe.transform(member));
             },
             error: error => this.logger.error("Failed to save parish volunteer assignment", error)
           });
@@ -2216,10 +2221,10 @@ export class AreaMap implements OnInit, OnDestroy, OnChanges {
     }
   }
 
-  private updateParishLayerPresentation(props: ParishFeatureProperties, layer: L.Layer, fillColor: string, style: ParishOverlayStyle, status: string): void {
-    (layer as any).setStyle({fillColor, fillOpacity: style.fillOpacity, color: style.borderColor, weight: 1});
+  private updateParishLayerPresentation(props: ParishFeatureProperties, layer: L.Layer, style: ParishOverlayStyle, assigneeName: string | null): void {
+    (layer as any).setStyle({fillColor: this.parishFillColor(props, style), fillOpacity: style.fillOpacity, color: style.borderColor, weight: 1});
     (layer as any).unbindTooltip();
-    (layer as any).bindTooltip(`${props.PARNCP24NM} (${status})`, {
+    (layer as any).bindTooltip(parishTooltipText(props.PARNCP24NM, this.volunteerAssignments.get(props.PARNCP24CD), assigneeName), {
       sticky: true,
       direction: "top",
       className: "bootstrap-tooltip",

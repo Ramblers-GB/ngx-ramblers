@@ -9,6 +9,8 @@ import {
   VolunteerAssignmentStatus,
   VolunteerAssignmentStatusFilter,
   VolunteerCoverageSummary,
+  VolunteerMapAssignment,
+  VolunteerMapCoverage,
   VolunteerParish,
   VolunteerParishEligibility,
   VolunteerParishFilterCriteria,
@@ -29,7 +31,7 @@ import {
 import { MemberCookie } from "../models/member.model";
 import { VolunteerMergeFields } from "../models/mail.model";
 import { SystemConfig } from "../models/system.model";
-import { isNumber, isUndefined, uniq } from "es-toolkit/compat";
+import { isNumber, isUndefined, omit, uniq } from "es-toolkit/compat";
 import { memberFullName } from "./member-names";
 import { escapeHtml } from "./strings";
 
@@ -62,6 +64,31 @@ export function scopedSnapshot(snapshot: VolunteerManagementSnapshot, scope: Vol
     const assignments = snapshot.assignments.filter(assignment => (assignment.parishCode && parishCodes.has(assignment.parishCode)) || (!assignment.parishCode && scopeAllowsRightsOfWayGroup(scope, assignment.rightsOfWayGroupCode)));
     return {parishes, assignments, summary: volunteerCoverageSummary(parishes, assignments), scope};
   }
+}
+
+export function volunteerMapCoverage(parishes: VolunteerParish[], assignments: VolunteerAssignment[], scope: VolunteerAccessScope): VolunteerMapCoverage {
+  const detailedParishCodes = new Set(parishes
+    .filter(parish => scopeAllowsRightsOfWayGroup(scope, parish.rightsOfWayGroupCode))
+    .map(parish => parish.parishCode));
+  return {
+    parishes: parishes.map(parish => detailedParishCodes.has(parish.parishCode) ? parish : omit(parish, ["notes", "updatedAt", "updatedBy"])),
+    assignments: assignments.map(assignment => volunteerMapAssignment(assignment, scope.allGroups || detailedParishCodes.has(assignment.parishCode)))
+  };
+}
+
+function volunteerMapAssignment(assignment: VolunteerAssignment, detailed: boolean): VolunteerMapAssignment {
+  const nonPersonalFields: VolunteerMapAssignment = {
+    id: assignment.id,
+    parishCode: assignment.parishCode,
+    roleType: assignment.roleType,
+    coverage: assignment.coverage,
+    status: assignment.status
+  };
+  return detailed && assignment.roleType === VolunteerRoleType.PARISH_FOOTPATH_OBSERVER ? {
+    ...nonPersonalFields,
+    supporterId: assignment.supporterId,
+    unresolvedName: assignment.unresolvedName
+  } : nonPersonalFields;
 }
 
 export function volunteerAdminAllowed(member: Partial<MemberCookie>): boolean {
@@ -305,14 +332,22 @@ export function volunteerAssignmentNames(activeAssignments: VolunteerAssignment[
   return names.length > 0 ? names.join(", ") : "Vacant";
 }
 
+export function permanentVolunteerCover(assignments: VolunteerAssignment[], roleType: VolunteerRoleType): boolean {
+  return assignments.some(assignment => assignment.roleType === roleType && assignment.coverage !== VolunteerAssignmentCoverage.TEMPORARY);
+}
+
+function parishRoleVacant(activeAssignments: VolunteerAssignment[], parishCode: string, roleType: VolunteerRoleType): boolean {
+  return !permanentVolunteerCover(volunteerAssignmentsForParish(activeAssignments, parishCode, roleType), roleType);
+}
+
 export function volunteerParishHasVacancy(activeAssignments: VolunteerAssignment[], parishCode: string): boolean {
-  return volunteerAssignmentsForParish(activeAssignments, parishCode, VolunteerRoleType.LOCAL_FOOTPATH_OFFICER).length === 0
-    || volunteerAssignmentsForParish(activeAssignments, parishCode, VolunteerRoleType.PARISH_FOOTPATH_OBSERVER).length === 0;
+  return parishRoleVacant(activeAssignments, parishCode, VolunteerRoleType.LOCAL_FOOTPATH_OFFICER)
+    || parishRoleVacant(activeAssignments, parishCode, VolunteerRoleType.PARISH_FOOTPATH_OBSERVER);
 }
 
 export function volunteerParishCoverageLabel(activeAssignments: VolunteerAssignment[], parishCode: string): string {
-  const localFootpathOfficerVacant = volunteerAssignmentsForParish(activeAssignments, parishCode, VolunteerRoleType.LOCAL_FOOTPATH_OFFICER).length === 0;
-  const parishFootpathObserverVacant = volunteerAssignmentsForParish(activeAssignments, parishCode, VolunteerRoleType.PARISH_FOOTPATH_OBSERVER).length === 0;
+  const localFootpathOfficerVacant = parishRoleVacant(activeAssignments, parishCode, VolunteerRoleType.LOCAL_FOOTPATH_OFFICER);
+  const parishFootpathObserverVacant = parishRoleVacant(activeAssignments, parishCode, VolunteerRoleType.PARISH_FOOTPATH_OBSERVER);
   if (localFootpathOfficerVacant && parishFootpathObserverVacant) {
     return "LFO & PFO vacant";
   } else if (localFootpathOfficerVacant) {
@@ -326,8 +361,8 @@ export function volunteerParishCoverageLabel(activeAssignments: VolunteerAssignm
 
 export function volunteerParishSummaryFilterMatches(parish: VolunteerParish, assignments: VolunteerAssignment[], summaryFilter: VolunteerSummaryFilter | null): boolean {
   const eligible = parish.eligibility === VolunteerParishEligibility.ACTIVE;
-  const hasLocalFootpathOfficer = assignments.some(assignment => assignment.roleType === VolunteerRoleType.LOCAL_FOOTPATH_OFFICER);
-  const hasParishFootpathObserver = assignments.some(assignment => assignment.roleType === VolunteerRoleType.PARISH_FOOTPATH_OBSERVER);
+  const hasLocalFootpathOfficer = permanentVolunteerCover(assignments, VolunteerRoleType.LOCAL_FOOTPATH_OFFICER);
+  const hasParishFootpathObserver = permanentVolunteerCover(assignments, VolunteerRoleType.PARISH_FOOTPATH_OBSERVER);
   if (summaryFilter === VolunteerSummaryFilter.ELIGIBLE_PARISHES) {
     return eligible;
   } else if (summaryFilter === VolunteerSummaryFilter.LOCAL_FOOTPATH_OFFICER_COVERED) {
@@ -416,7 +451,7 @@ export function volunteerCoverageSummary(parishes: VolunteerParish[], assignment
   const eligibleParishes = parishes.filter(parish => parish.eligibility === VolunteerParishEligibility.ACTIVE);
   const activeAssignments = assignments.filter(assignment => assignment.status === VolunteerAssignmentStatus.ACTIVE);
   const assignedParishCodes = (roleType: VolunteerRoleType): Set<string> => new Set(activeAssignments
-    .filter(assignment => assignment.roleType === roleType)
+    .filter(assignment => assignment.roleType === roleType && assignment.coverage !== VolunteerAssignmentCoverage.TEMPORARY)
     .map(assignment => assignment.parishCode));
   const localFootpathOfficerParishes = assignedParishCodes(VolunteerRoleType.LOCAL_FOOTPATH_OFFICER);
   const parishFootpathObserverParishes = assignedParishCodes(VolunteerRoleType.PARISH_FOOTPATH_OBSERVER);
