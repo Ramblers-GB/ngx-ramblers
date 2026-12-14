@@ -2,6 +2,7 @@ import {describe, expect, it, vi} from "vitest";
 import {Member} from "../../models/member.model";
 import {EmailComposer} from "./email-composer";
 import {defaultEmailComposerState} from "../../functions/email-composer";
+import {BrandingMode} from "../../models/mail.model";
 import {EmailComposerStepKey, EventInclusionMode, ProgrammeEventFormat, RecipientMode} from "../../models/email-composer.model";
 
 describe("composer step validation", () => {
@@ -90,6 +91,66 @@ describe("composer step validation", () => {
       "Alice Roberts, Alice Taylor, Alice Thomas have not given Head Office marketing consent and cannot be emailed — remove these members from the recipients to continue",
       "Bob is blocked from email and cannot be emailed — remove this member from the recipients to continue"
     ]);
+  });
+
+  describe("committee member without marketing consent", () => {
+    const alex = {id: "alex", firstName: "Alex", email: "alex@example.com", emailMarketingConsent: false} as Member;
+
+    function composerFor(brandingMode: BrandingMode, to: object[], cc: object[] = [], bcc: object[] = []) {
+      const state = {...defaultEmailComposerState(), brandingMode, recipientMode: RecipientMode.SELECTED_MEMBERS, externalRecipients: to, ccRecipients: cc, bccRecipients: bcc};
+      const instance = Object.create(EmailComposer.prototype);
+      const entriesFor = (list: {email: string}[]) => list.map(external => ({name: "Alex", member: alex, external}));
+      Object.assign(instance, {
+        session: {state},
+        recipientSources: {
+          workflowRemovesRecipients: () => false, respectsBlocks: () => false, requiresConsent: () => true, unsubscribeReferenceListId: () => null,
+          sendRules: () => ({respectEmailBlocks: false, respectHeadOfficeConsent: true, referenceListId: null})
+        },
+        recipientResolution: {uniqueSendEntries: () => entriesFor(state.externalRecipients as {email: string}[]), uniqueEntriesFrom: entriesFor, unbrandedListsAllowed: () => true},
+        recipients: {committeeCcEmails: () => ["alex@example.com", "footpaths@example.com"]},
+        templateStepValid: () => true, eventsStepOmitted: () => false, composeStepOmitted: () => false
+      });
+      return instance;
+    }
+
+    const chosen = {email: "alex@example.com", name: "Alex", memberId: "alex"};
+
+    it.each([BrandingMode.BRANDED, BrandingMode.UNBRANDED])("blocks the next step until they are removed in %s mode", brandingMode => {
+      const instance = composerFor(brandingMode, [chosen]);
+      expect(instance.recipientsStepErrors()).toEqual(["Alex has not given Head office marketing consent and cannot be emailed — remove this member from the recipients to continue"]);
+      expect(instance.canAccessStep(EmailComposerStepKey.COMPOSE)).toBe(false);
+      instance.session.state.externalRecipients = [{email: "sam@elsewhere.example", name: "Sam"}];
+      instance.recipientResolution.uniqueSendEntries = () => [];
+      expect(instance.canAccessStep(EmailComposerStepKey.COMPOSE)).toBe(true);
+    });
+
+    it("marks the chip when it uses their role address", () => {
+      const instance = composerFor(BrandingMode.BRANDED, [{...chosen, email: "footpaths@example.com"}]);
+      expect(Object.keys(instance.unavailableRecipientReasons())).toEqual(["alex@example.com", "footpaths@example.com"]);
+    });
+
+    it("blocks them on Cc", () => {
+      const instance = composerFor(BrandingMode.BRANDED, [], [chosen]);
+      expect(instance.canAccessStep(EmailComposerStepKey.COMPOSE)).toBe(false);
+      expect(Object.keys(instance.unavailableRecipientReasons())).toEqual(["alex@example.com"]);
+    });
+
+    it("blocks their address pasted into Bcc, as it would on To", () => {
+      const instance = composerFor(BrandingMode.BRANDED, [], [], [{email: "alex.personal@example.com", exactAddress: true}]);
+      expect(instance.canAccessStep(EmailComposerStepKey.COMPOSE)).toBe(false);
+      expect(Object.keys(instance.unavailableRecipientReasons()).sort()).toEqual(["alex.personal@example.com", "alex@example.com"]);
+    });
+
+    it("marks both chips when the same person is on To by role address and on Bcc by their own", () => {
+      const instance = composerFor(BrandingMode.BRANDED, [{...chosen, email: "footpaths@example.com"}], [], [{email: "alex.personal@example.com", exactAddress: true}]);
+      expect(instance.recipientsStepErrors()).toHaveLength(1);
+      expect(Object.keys(instance.unavailableRecipientReasons()).sort()).toEqual(["alex.personal@example.com", "alex@example.com", "footpaths@example.com"]);
+    });
+
+    it("leaves role inboxes and unbranded typed addresses alone", () => {
+      expect(composerFor(BrandingMode.BRANDED, [{email: "footpaths@example.com", committeeRoleType: "footpaths"}]).recipientsStepErrors()).toEqual([]);
+      expect(composerFor(BrandingMode.UNBRANDED, [{email: "alex@example.com", exactAddress: true}]).recipientsStepErrors()).toEqual([]);
+    });
   });
 
   it("does not treat Bcc-only as a valid recipient step", () => {

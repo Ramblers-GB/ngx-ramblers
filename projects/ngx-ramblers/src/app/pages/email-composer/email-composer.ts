@@ -136,7 +136,7 @@ import { volunteerLetterSeed } from "../../functions/volunteer-letters";
 import { volunteerMergeFieldsFor } from "../../functions/volunteer-management";
 import { HttpClient } from "@angular/common/http";
 import { MemberResourcesReferenceDataService } from "../../services/member/member-resources-reference-data.service";
-import { cloneDeep, isBoolean, isNumber, isString, last, pickBy, values } from "es-toolkit/compat";
+import { cloneDeep, isBoolean, isNumber, isString, last, pickBy, uniqBy, values } from "es-toolkit/compat";
 import { PageService } from "../../services/page.service";
 import { NgxLoggerLevel } from "ngx-logger";
 import {
@@ -469,7 +469,7 @@ function emailComposerQueryValue(queryParams: ParamMap, key: StoredValue): strin
           }
         </div>
       </div>
-      @let recipientsValidationVisible = stepperActiveTab === EmailComposerStepKey.RECIPIENTS && !emptyWorkflowNextConfig() && (recipientsStepErrors().length > 0 || priorSendExclusions.length > 0);
+      @let recipientsValidationVisible = stepperActiveTab === EmailComposerStepKey.RECIPIENTS && !emptyWorkflowNextConfig() && (!!session.recipientProblem || recipientsStepErrors().length > 0 || priorSendExclusions.length > 0);
       @let templateValidationVisible = stepperActiveTab === EmailComposerStepKey.TEMPLATE && templateStepErrors().length > 0;
       @let composeUnbrandedNoRecipients = state.brandingMode === BrandingMode.UNBRANDED && !recipientsStepValid();
       @let composeValidationVisible = stepperActiveTab === EmailComposerStepKey.COMPOSE && composeUnbrandedNoRecipients;
@@ -591,6 +591,11 @@ function emailComposerQueryValue(queryParams: ParamMap, key: StoredValue): strin
                 </app-alert-message>
             }
             @if (recipientsValidationVisible) {
+              @if (session.recipientProblem) {
+                <app-alert-message title="Recipient not added" [messageKey]="session.recipientProblem">
+                  <div>{{ session.recipientProblem }}</div>
+                </app-alert-message>
+              }
               @if (recipientsStepErrors().length > 0) {
                 <app-alert-message title="Before you can continue" [messageKey]="recipientsStepErrors().join()">
                   <div>
@@ -868,7 +873,7 @@ function emailComposerQueryValue(queryParams: ParamMap, key: StoredValue): strin
               }
               @case (EmailComposerStepKey.RECIPIENTS) {
                 <button type="button" class="btn btn-primary" (click)="goPrev()"><fa-icon [icon]="faArrowLeft"/> Back</button>
-                <button type="button" class="btn btn-primary" (click)="goNext()" [disabled]="!recipientsStepValid() && !emptyWorkflowNextConfig() && state.brandingMode !== BrandingMode.UNBRANDED" [title]="emptyWorkflowNextConfig() ? 'Continue to the next workflow email' : recipientsStepValid() ? '' : recipientsStepValidationMessage()">
+                <button type="button" class="btn btn-primary" (click)="goNext()" [disabled]="!recipientsAllowCompose() && !emptyWorkflowNextConfig()" [title]="emptyWorkflowNextConfig() ? 'Continue to the next workflow email' : recipientsStepValid() ? '' : recipientsStepValidationMessage()">
                   Next <fa-icon [icon]="faArrowRight"/>
                 </button>
               }
@@ -2956,18 +2961,21 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
   }
 
   private unavailableSendRecipients(): UnavailableRecipientsSnapshot {
-    const entries = this.recipientResolution.uniqueSendEntries();
+    const entries = [...this.recipientResolution.uniqueSendEntries(), ...this.copiedMemberEntries()];
     const committeeEmails = this.recipients.committeeCcEmails();
     const key = [this.recipientSources.respectsBlocks(), this.recipientSources.requiresConsent(),
       this.recipientSources.unsubscribeReferenceListId(), committeeEmails.join(",")].join("|");
     const snapshot = this.unavailableRecipientsSnapshot;
     if (!snapshot || snapshot.entries !== entries || snapshot.key !== key) {
-      const unavailable = this.blockedSelectedMembers(entries, committeeEmails);
+      const blocked = this.blockedSelectedMembers(entries, committeeEmails);
+      const unavailable = uniqBy(blocked, entry => entry.member.id || entry.member.email);
       this.unavailableRecipientsSnapshot = {
         entries,
         key,
         unavailable,
-        reasons: Object.fromEntries(unavailable.map(entry => [(entry.member.email ?? "").toLowerCase(), entry.reason]))
+        reasons: Object.fromEntries(blocked.flatMap(entry => [entry.member.email, entry.email]
+          .filter((email): email is string => !!email)
+          .map(email => [email.toLowerCase(), entry.reason])))
       };
     }
     return this.unavailableRecipientsSnapshot;
@@ -2981,17 +2989,26 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     return this.unavailableRecipients().reasons;
   }
 
+  private copiedMemberEntries(): EmailComposerRecipientEntry[] {
+    const copied = [...(this.session.state.ccRecipients ?? []), ...(this.session.state.bccRecipients ?? [])]
+      .filter(recipient => !!recipient.email?.trim() && !recipient.committeeRoleType);
+    return copied.length > 0 ? this.recipientResolution.uniqueEntriesFrom(copied) : [];
+  }
+
   private blockedSelectedMembers(entries: EmailComposerRecipientEntry[], committeeCcEmails: string[]): UnavailableRecipient[] {
     const committeeEmails = new Set(committeeCcEmails);
-    return entries
-      .filter(entry => {
-        const email = (entry.external?.email || entry.member?.email || "").toLowerCase();
-        return !committeeEmails.has(email);
-      })
-      .map(entry => entry.member)
-      .filter((member): member is Member => !!member)
-      .map(member => ({member, reason: this.memberSendBlockReason(member)}))
-      .filter((entry): entry is UnavailableRecipient => !!entry.reason);
+    const blocked: UnavailableRecipient[] = entries
+      .filter(entry => !!entry.member && !this.committeeAddressSentAsTyped(entry, committeeEmails))
+      .map(entry => ({member: entry.member as Member, email: entry.external?.email, reason: this.memberSendBlockReason(entry.member as Member) ?? ""}))
+      .filter(entry => !!entry.reason);
+    return blocked;
+  }
+
+  private committeeAddressSentAsTyped(entry: EmailComposerRecipientEntry, committeeEmails: Set<string>): boolean {
+    const recipient = entry.external;
+    const typed = !!recipient && !recipient.memberId
+      && (!!recipient.exactAddress || this.session.state.brandingMode === BrandingMode.UNBRANDED);
+    return !!recipient && committeeEmails.has((recipient.email || "").toLowerCase()) && (!!recipient.committeeRoleType || typed);
   }
 
   protected clearForcedMember(): void {
@@ -3280,6 +3297,11 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     return this.recipientsStepErrors().length === 0;
   }
 
+  protected recipientsAllowCompose(): boolean {
+    return this.recipientsStepValid()
+      || (this.session.state.brandingMode === BrandingMode.UNBRANDED && this.unavailableSelectedMembers().length === 0);
+  }
+
   recipientsStepValidationMessage(): string {
     return this.recipientsStepErrors().join("; ");
   }
@@ -3560,9 +3582,8 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
           if (stepKey === EmailComposerStepKey.RECIPIENTS) {
             return this.templateStepValid();
           } else {
-            const isUnbranded = this.session.state.brandingMode === BrandingMode.UNBRANDED;
             if (stepKey === EmailComposerStepKey.COMPOSE) {
-              return this.templateStepValid() && (isUnbranded || this.recipientsStepValid());
+              return this.templateStepValid() && this.recipientsAllowCompose();
             } else {
               if (stepKey === EmailComposerStepKey.EVENTS) {
                 return this.templateStepValid() && this.recipientsStepValid() && this.composeStepValid();

@@ -786,6 +786,18 @@ export function composerRecipientLacksMarketingConsent(options: {
   }
 }
 
+function committeeRoleLabelFor(name: string | undefined, roles: ComposerExternalRecipient[]): string | undefined {
+  const identityName = (name || "").trim().toLowerCase();
+  const roleNames = uniq(roles.map(role => (role.name || "").trim()).filter(roleName => !!roleName && roleName.toLowerCase() !== identityName));
+  return roleNames.length ? roleNames.join(", ") : undefined;
+}
+
+export function composerRecipientWithCommitteeRole(recipient: ComposerExternalRecipient, committeeAddresses: ComposerExternalRecipient[]): ComposerExternalRecipient {
+  const roles = recipient.memberId ? (committeeAddresses ?? []).filter(address => address.memberId === recipient.memberId) : [];
+  const committeeRoleLabel = recipient.committeeRoleLabel || committeeRoleLabelFor(recipient.name, roles);
+  return committeeRoleLabel ? {...recipient, committeeRoleLabel} : recipient;
+}
+
 export function composerMemberIdentityRecipients(options: {
   members: Member[];
   committeeAddresses: ComposerExternalRecipient[];
@@ -829,7 +841,6 @@ export function composerMemberIdentityRecipients(options: {
       return list;
     } else {
       const identityName = (identity.name || "").trim().toLowerCase();
-      const roleNames = uniq(roles.map(role => (role.name || "").trim()).filter(name => !!name && name.toLowerCase() !== identityName));
       const searchText = [identity.name, identity.email, ...roles.flatMap(role => [role.name, role.email])]
         .filter(Boolean)
         .join(" ")
@@ -839,7 +850,7 @@ export function composerMemberIdentityRecipients(options: {
       return already ? list : [...list, {
         ...identity,
         searchText,
-        committeeRoleLabel: roleNames.length ? roleNames.join(", ") : undefined
+        committeeRoleLabel: committeeRoleLabelFor(identity.name, roles)
       }];
     }
   }, [] as ComposerExternalRecipient[]);

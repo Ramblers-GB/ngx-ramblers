@@ -1,9 +1,11 @@
 import { chunk, uniq, uniqBy } from "es-toolkit/compat";
-import { BatchTransactionalSendRequest, ComposerAudienceDefinition, ComposerExternalRecipient, MemberSendRules } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
+import { BatchTransactionalSendRequest, BrandingMode, ComposerAudienceDefinition, ComposerExternalRecipient, MemberSendRules } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
 import { memberIdsForAudience } from "../../mongo/controllers/email-composer-audience";
 import { member } from "../../mongo/models/member";
 import { toObjectWithId } from "../../mongo/controllers/transforms";
-import { composerRecipientFromMember } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer";
+import { composerRecipientFromMember, composerRecipientKeepsOwnAddress } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer";
+import { CommitteeMember, roleEmailAddresses } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
+import { normaliseEmail } from "../../../../projects/ngx-ramblers/src/app/functions/strings";
 import { memberSendBlockReason } from "../../../../projects/ngx-ramblers/src/app/functions/member-send-eligibility";
 import { Member } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
 import { ConfigKey } from "../../../../projects/ngx-ramblers/src/app/models/config.model";
@@ -64,5 +66,46 @@ export async function resolveBatchRecipientAudiences(request: BatchTransactional
     };
   } else {
     return request;
+  }
+}
+
+export async function explicitRecipientBlockError(request: BatchTransactionalSendRequest): Promise<string | null> {
+  const typed = [
+    ...(request.externalRecipients ?? []).filter(recipient => composerRecipientKeepsOwnAddress(recipient)),
+    ...(request.ccRecipients ?? []),
+    ...(request.bccRecipients ?? [])
+  ].filter(recipient => !!recipient?.email?.trim() && !recipient.committeeRoleType);
+  if (request.brandingMode === BrandingMode.UNBRANDED || typed.length === 0) {
+    return null;
+  } else {
+    const committeeDoc = await config.queryKey(ConfigKey.COMMITTEE);
+    const committeeRoles: CommitteeMember[] = committeeDoc?.value?.roles ?? [];
+    const committeeEmails = new Set(committeeRoles.flatMap(role => roleEmailAddresses(role)).map(normaliseEmail));
+    const personal = typed.filter(recipient => !committeeEmails.has(normaliseEmail(recipient.email)));
+    const emails = uniq(personal.flatMap(recipient => [recipient.email.trim(), normaliseEmail(recipient.email)]));
+    const ids = uniq(personal.map(recipient => recipient.memberId).filter((id): id is string => !!id));
+    if (personal.length === 0) {
+      return null;
+    } else {
+      const [rules, documents] = await Promise.all([
+        sendRulesForRequest(request),
+        member.find({$or: [{email: {$in: emails}}, ...(ids.length ? [{_id: {$in: ids}}] : [])]}).lean()
+      ]);
+      const people = documents.map(toObjectWithId) as Member[];
+      const committeeMemberIds = new Set(committeeRoles.map(role => role.memberId).filter(Boolean));
+      const blocked = personal
+        .map(recipient => {
+          const person = people.find(candidate => recipient.memberId
+            ? candidate.id === recipient.memberId
+            : normaliseEmail(candidate.email || "") === normaliseEmail(recipient.email));
+          const typedCommitteeAddress = !!person && !recipient.memberId && !!recipient.exactAddress
+            && (!!person.committee || committeeMemberIds.has(person.id));
+          return person && !typedCommitteeAddress && memberSendBlockReason(person, rules) ? person : null;
+        })
+        .find(person => !!person);
+      return blocked
+        ? `${[blocked.firstName, blocked.lastName].filter(Boolean).join(" ") || blocked.email} cannot be emailed. Remove them from the recipients before sending.`
+        : null;
+    }
   }
 }

@@ -26,6 +26,7 @@ export class EmailComposerSessionService {
   readonly contentChanged = new Subject<void>();
   activeStep: EmailComposerStepKey = EmailComposerStepKey.TEMPLATE;
   attachmentWarning: string | null = null;
+  recipientProblem: string | null = null;
   state: EmailComposerState = defaultEmailComposerState();
   public inboxReplyContext: InboxReplyOutboundContext | null = null;
 

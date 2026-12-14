@@ -174,6 +174,7 @@ import {EmailComposerAudienceService} from "../../services/email-composer/email-
                 (openSavedAddress)="openSavedAddress.emit($event)"
                 (addAll)="recipients.addAllFromSelectedList($event)"
                 (warning)="session.notify.warning({title: 'Recipient list too large', message: $event})"
+                (problem)="session.recipientProblem = $event"
                 (expandList)="recipients.expandListToken($event.field, $event.recipient)"
                 (activeFieldChange)="recipients.onUnbrandedActiveFieldChange($event)"/>
               @if (recipientResolution.committeeRoleSendOffered()) {

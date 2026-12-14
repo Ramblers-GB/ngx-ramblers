@@ -1061,6 +1061,7 @@ export interface EmailComposerRecipientEntry {
 
 export interface UnavailableRecipient {
   member: Member;
+  email?: string;
   reason: string;
 }
 
@@ -1103,14 +1104,14 @@ export const MEMBER_SEND_BLOCK_REASON_DESCRIPTIONS: Record<MemberSendBlockReason
   [MemberSendBlockReason.BLOCKED]: "Blocked from email",
   [MemberSendBlockReason.UNSUBSCRIBED_FROM_LIST]: "Already unsubscribed from this mailing list",
   [MemberSendBlockReason.UNSUBSCRIBED_FROM_ALL]: "Already unsubscribed from all mailing lists",
-  [MemberSendBlockReason.NO_MARKETING_CONSENT]: "No Head Office marketing consent"
+  [MemberSendBlockReason.NO_MARKETING_CONSENT]: "No Head office marketing consent"
 };
 
 export const MEMBER_SEND_BLOCK_REASON_LABELS: Record<MemberSendBlockReason, string> = {
   [MemberSendBlockReason.BLOCKED]: "is blocked from email",
   [MemberSendBlockReason.UNSUBSCRIBED_FROM_LIST]: "has unsubscribed from email",
   [MemberSendBlockReason.UNSUBSCRIBED_FROM_ALL]: "has unsubscribed from email",
-  [MemberSendBlockReason.NO_MARKETING_CONSENT]: "has not given Head Office marketing consent"
+  [MemberSendBlockReason.NO_MARKETING_CONSENT]: "has not given Head office marketing consent"
 };
 
 export interface MemberSelectionWindow {

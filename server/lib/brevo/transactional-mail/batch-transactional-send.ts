@@ -1,4 +1,4 @@
-import { memberRecordsForBatch, resolveBatchRecipientAudiences } from "./batch-recipient-audiences";
+import { explicitRecipientBlockError, memberRecordsForBatch, resolveBatchRecipientAudiences } from "./batch-recipient-audiences";
 import { batchSendJobs, publishBatchProgress } from "./batch-send-progress";
 import { Request, Response } from "express";
 import debug from "debug";
@@ -911,7 +911,12 @@ export async function startBatchTransactionalSend(req: Request, res: Response): 
   } else {
     try {
       req.body = await resolveBatchRecipientAudiences(request);
-      await startValidatedBatchTransactionalSend(req, res);
+      const blockError = await explicitRecipientBlockError(req.body);
+      if (blockError) {
+        res.status(400).json({request: {messageType}, error: {message: blockError}});
+      } else {
+        await startValidatedBatchTransactionalSend(req, res);
+      }
     } catch (error) {
       handleError(req, res, messageType, debugLog, error);
     }

@@ -102,3 +102,85 @@ describe("pasting into a recipient field", () => {
     expect(instance.add).toHaveBeenCalledWith("to");
   });
 });
+
+describe("choosing someone without marketing consent", () => {
+  it("adds them as a chip so the composer can block the step", () => {
+    const instance = Object.create(RecipientFieldComponent.prototype);
+    const chosen: ComposerExternalRecipient = {email: "alex.reed@example.com", name: "Alex Reed", memberId: "alex"};
+    const problem = {emit: vi.fn(), observed: true};
+    Object.assign(instance, {
+      to: [], cc: [], bcc: [], savedRecipients: [], cachedMemberEntries: [], searchedMemberEntries: [],
+      draft: {to: "alex"}, error: {to: null, cc: null, bcc: null}, problem, requireConsent: true,
+      memberFor: () => ({emailMarketingConsent: false}), toChange: {emit: vi.fn()},
+      changeDetector: {markForCheck: vi.fn()}, fitSuggestionsToViewport: vi.fn()
+    });
+    instance.chooseSuggestion("to", chosen);
+    expect(instance.to.map((recipient: ComposerExternalRecipient) => recipient.memberId)).toEqual(["alex"]);
+    expect(problem.emit).not.toHaveBeenCalled();
+  });
+
+  it("passes a problem up to the composer and clears it on the next keystroke", () => {
+    const instance = Object.create(RecipientFieldComponent.prototype);
+    const problem = {emit: vi.fn(), observed: true};
+    Object.assign(instance, {error: {to: null, cc: null, bcc: null}, problem, draft: {to: ""}, refreshVisibleSuggestions: vi.fn(), fitSuggestionsToViewport: vi.fn(), nameDirectory: () => []});
+    instance.add("to");
+    expect(problem.emit).toHaveBeenLastCalledWith("Enter an email address");
+    instance.onDraftChange("to", "a");
+    expect(problem.emit).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe("suggestions from the member search", () => {
+  const roleHolder: ComposerExternalRecipient = {email: "alex.reed@example.com", name: "Alex Reed", memberId: "alex", committeeRoleLabel: "Footpaths"};
+  const searchedHolder: ComposerExternalRecipient = {email: "alex.reed@example.com", name: "Alex Reed", memberId: "alex"};
+  const searchedMember: ComposerExternalRecipient = {email: "alex.blake@example.com", name: "Alex Blake", memberId: "blake"};
+
+  function suggestionsFor(cachedMemberEntries: ComposerExternalRecipient[], searchedMemberEntries: ComposerExternalRecipient[], requireConsent = false, overrides = {}) {
+    const instance = Object.create(RecipientFieldComponent.prototype);
+    Object.assign(instance, {
+      activeField: "to",
+      draft: {to: "alex"},
+      to: [],
+      cc: [],
+      bcc: [],
+      savedRecipients: [],
+      committeeAddresses: [],
+      memberSearch: vi.fn(),
+      requireConsent,
+      memberFor: () => ({emailMarketingConsent: false}),
+      cachedMemberEntries,
+      searchedMemberEntries,
+      ...overrides
+    });
+    instance.refreshVisibleSuggestions();
+    return instance;
+  }
+
+  it("lists a committee member once, with their role", () => {
+    expect(suggestionsFor([roleHolder], [searchedHolder, searchedMember]).visibleMemberSuggestions).toEqual([roleHolder, searchedMember]);
+  });
+
+  it("lists a committee member without marketing consent once", () => {
+    expect(suggestionsFor([roleHolder], [searchedHolder], true).visibleWithoutConsentSuggestions).toEqual([roleHolder]);
+  });
+
+  it("shows the role of a committee member whose record has not been loaded", () => {
+    const roleAddress: ComposerExternalRecipient = {email: "footpaths@example.com", name: "Footpaths", memberId: "alex", committeeRoleType: "footpaths"};
+    expect(suggestionsFor([], [searchedHolder, searchedMember], false, {committeeAddresses: [roleAddress]}).visibleMemberSuggestions)
+      .toEqual([{...searchedHolder, committeeRoleLabel: "Footpaths"}, searchedMember]);
+  });
+
+  it("finds a committee role by typing the role", () => {
+    const roleAddress: ComposerExternalRecipient = {email: "footpaths@example.com", name: "Footpaths", committeeRoleType: "footpaths"};
+    expect(suggestionsFor([roleAddress], [], false, {draft: {to: "footp"}}).visibleMemberSuggestions).toEqual([roleAddress]);
+  });
+
+  it("finds a committee member by typing their role", () => {
+    expect(suggestionsFor([roleHolder], [], false, {draft: {to: "footp"}}).visibleMemberSuggestions).toEqual([roleHolder]);
+  });
+
+  it("keeps two members who share a name", () => {
+    const namesake = {...searchedHolder, email: "other.alex@example.com", memberId: "other"};
+    expect(suggestionsFor([roleHolder], [searchedHolder, namesake]).visibleMemberSuggestions).toEqual([roleHolder, namesake]);
+  });
+});

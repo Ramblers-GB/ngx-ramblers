@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, EventEmitter, inject, Input, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild } from "@angular/core";
 import { coerceBooleanProperty } from "@angular/cdk/coercion";
 import { CdkConnectedOverlay, CdkOverlayOrigin, ConnectedPosition } from "@angular/cdk/overlay";
-import { isNumber } from "es-toolkit/compat";
+import { isNumber, values } from "es-toolkit/compat";
 import { from, of, Subject, Subscription } from "rxjs";
 import { debounceTime, distinctUntilChanged, switchMap } from "rxjs/operators";
 import { FormsModule } from "@angular/forms";
@@ -23,7 +23,7 @@ import { ListSubscriberCountComponent } from "../mail/list-subscriber-count";
 import { interpretRecipientDraft, isValidEmailAddress } from "../../../functions/email-addresses";
 import { committeeAudienceChipQualifier, combinedMemberChipQualifier } from "../../../functions/member-chip-qualifier";
 import { MemberBulkLoadDateMap } from "../../../models/member.model";
-import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,composerRecipientFromMember, composerRecipientFromSuggestion, composerRecipientIsExpandableSet, composerRecipientIsSamePerson, composerRecipientSetCanExpand, composerRecipientLacksMarketingConsent, composerRecipientMatchesQuery, composerShouldKeepRecipientQuery, composerSuggestionShowsEmail } from "../../../functions/email-composer";
+import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,composerRecipientFromMember, composerRecipientFromSuggestion, composerRecipientIsExpandableSet, composerRecipientIsSamePerson, composerRecipientSetCanExpand, composerRecipientWithCommitteeRole, composerRecipientLacksMarketingConsent, composerRecipientMatchesQuery, composerShouldKeepRecipientQuery, composerSuggestionShowsEmail } from "../../../functions/email-composer";
 
 @Component({
   selector: "app-recipient-field",
@@ -33,7 +33,7 @@ import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,co
   template: `
     <div class="recipient-field" [class.is-plain]="plain" [class.is-unframed]="unframed">
       @for (field of fields; track field.key) {
-        @if (isVisible(field.key) && error[field.key]) {
+        @if (!problem.observed && isVisible(field.key) && error[field.key]) {
           <p class="recipient-error">{{ error[field.key] }}</p>
         }
       }
@@ -61,8 +61,8 @@ import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,co
                       placement="bottom">
                   <button type="button" class="recipient-chip-label" (click)="onChipClick(field.key, recipient, idx)">
                     <span class="recipient-chip-name">{{ displayName(recipient) }}</span>
-                    @if (unavailableReasons[recipient.email.toLowerCase()]; as reason) {
-                      <span class="recipient-chip-qualifier">{{ reason }}</span>
+                    @if (unavailableReasons[recipient.email.toLowerCase()]) {
+                      <span class="recipient-chip-qualifier">cannot be emailed</span>
                     } @else if (recipient.listId) {
                       <span class="recipient-chip-qualifier">everyone on this list</span>
                     } @else if (expandableSet(recipient)) {
@@ -356,6 +356,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
   @Input() bulkSourceName: string | null = null;
   @Output() addAll = new EventEmitter<RecipientField>();
   @Output() warning = new EventEmitter<string>();
+  @Output() problem = new EventEmitter<string | null>();
   @Output() expandList = new EventEmitter<{field: RecipientField; recipient: ComposerExternalRecipient}>();
 
   protected readonly RecipientField = RecipientField;
@@ -466,9 +467,16 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
     }
   }
 
+  private setError(field: RecipientField, message: string | null): void {
+    if (this.error[field] !== message) {
+      this.error[field] = message;
+      this.problem.emit(values(this.error).find(value => !!value) ?? null);
+    }
+  }
+
   private rejectNonCommitteeCc(field: RecipientField, recipient: ComposerExternalRecipient): boolean {
     if (field === RecipientField.CC && !this.canPlaceOnCc(recipient)) {
-      this.error[RecipientField.CC] = "Only committee members can be copied. Other recipients would see their address.";
+      this.setError(RecipientField.CC, "Only committee members can be copied. Other recipients would see their address.");
       this.showCc = true;
       this.changeDetector.markForCheck();
       return true;
@@ -488,12 +496,12 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
   protected add(field: RecipientField): void {
     const outcome = interpretRecipientDraft(this.draft[field], this.nameDirectory());
     if (outcome.kind === RecipientDraftOutcomeKind.EMPTY) {
-      this.error[field] = "Enter an email address";
+      this.setError(field, "Enter an email address");
     } else if (outcome.kind === RecipientDraftOutcomeKind.INVALID) {
-      this.error[field] = "Enter a valid email address";
+      this.setError(field, "Enter a valid email address");
     } else if (outcome.kind === RecipientDraftOutcomeKind.PENDING_NAME) {
       if (this.knownOnly) {
-        this.error[field] = "Choose a group member or a committee address";
+        this.setError(field, "Choose a group member or a committee address");
       } else {
         this.openPendingEditor(field, outcome.name, outcome.email);
       }
@@ -508,22 +516,19 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
           return [...acc, this.entryFor(item)];
         }
       }, []);
-      const withheld = additions.filter(item => this.lacksMarketingConsent(item));
-      const allowedAdditions = (field === RecipientField.CC
+      const allowedAdditions = field === RecipientField.CC
         ? additions.filter(item => this.canPlaceOnCc(item))
-        : additions).filter(item => !this.lacksMarketingConsent(item));
+        : additions;
       if (allowedAdditions.length === 0) {
-        this.error[field] = withheld.length > 0
-          ? `${withheld[0].name || withheld[0].email} has not given Head office marketing consent`
-          : field === RecipientField.CC && additions.length > 0
-            ? "Only committee members can be copied. Other recipients would see their address."
-            : this.knownOnly
-              ? "Choose a group member or a committee address"
-              : "This address is already in the list";
+        this.setError(field, field === RecipientField.CC && additions.length > 0
+          ? "Only committee members can be copied. Other recipients would see their address."
+          : this.knownOnly
+            ? "Choose a group member or a committee address"
+            : "This address is already in the list");
       } else {
         this.emit(field, [...this.valueFor(field), ...allowedAdditions]);
         this.draft[field] = "";
-        this.error[field] = null;
+        this.setError(field, null);
       }
     }
   }
@@ -626,7 +631,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
     this.editing = null;
     this.editorError = null;
     this.draft[field] = "";
-    this.error[field] = null;
+    this.setError(field, null);
     setTimeout(() => this.editorEmailInput?.nativeElement.focus());
   }
 
@@ -640,7 +645,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
       }
       this.pending = null;
       this.editorError = null;
-      this.error[pending.field] = null;
+      this.setError(pending.field, null);
     } else if (pending && this.knownOnly) {
       this.editorError = "Choose a group member or a committee address";
     } else if (pending) {
@@ -719,7 +724,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
       return this.largeSetMessage(recipient);
     } else {
       const reason = this.unavailableReasons[recipient.email.toLowerCase()];
-      return reason ? `${recipient.email}: ${reason}` : recipient.email;
+      return reason ? `${recipient.email}: ${reason}. Remove to continue` : recipient.email;
     }
   }
 
@@ -825,9 +830,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
     }
     this.activeSuggestionIndex = -1;
     this.suggestionsSuppressed = false;
-    if (this.error[field]) {
-      this.error[field] = null;
-    }
+    this.setError(field, null);
     this.refreshVisibleSuggestions();
     setTimeout(() => this.fitSuggestionsToViewport());
   }
@@ -889,7 +892,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
   protected clearField(field: RecipientField): void {
     this.emit(field, []);
     this.draft[field] = "";
-    this.error[field] = null;
+    this.setError(field, null);
   }
 
   protected onEnter(field: RecipientField, event: Event): void {
@@ -928,14 +931,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
   protected chooseSuggestion(field: RecipientField, recipient: ComposerExternalRecipient): void {
     const saved = this.savedRecipients.find(item => item.email.toLowerCase() === recipient.email.toLowerCase());
     const entry: ComposerExternalRecipient = composerRecipientFromSuggestion(recipient, saved?.id);
-    if (this.lacksMarketingConsent(entry)) {
-      this.error[field] = `${entry.name || entry.email} has not given Head office marketing consent`;
-      this.draft[field] = "";
-      this.activeField = field;
-      this.suggestionsSuppressed = false;
-      this.refreshVisibleSuggestions();
-      this.changeDetector.markForCheck();
-    } else if (this.rejectNonCommitteeCc(field, entry)) {
+    if (this.rejectNonCommitteeCc(field, entry)) {
       this.draft[field] = "";
       this.activeField = field;
       this.suggestionsSuppressed = false;
@@ -948,7 +944,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
       if (!this.shouldKeepQueryAfterChoice(field, entry)) {
         this.draft[field] = "";
       }
-      this.error[field] = null;
+      this.setError(field, null);
       this.activeField = field;
       this.suggestionsSuppressed = false;
       this.refreshVisibleSuggestions();
@@ -993,7 +989,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
       this.visibleWithoutConsentSuggestions = [];
       this.visibleSavedSuggestions = [];
     } else {
-      const matches = this.matchingSuggestions(field, this.suggestionEntries());
+      const matches = this.matchingSuggestions(field, this.suggestionEntries(field));
       this.visibleMemberSuggestions = matches.filter(item => !this.lacksMarketingConsent(item)).slice(0, 50);
       this.visibleWithoutConsentSuggestions = matches.filter(item => this.lacksMarketingConsent(item)).slice(0, 50);
       const knownEmails = new Set([
@@ -1070,10 +1066,14 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
     return [...this.cachedMemberEntries, ...this.knownSearchEntries.values()];
   }
 
-  private suggestionEntries(): ComposerExternalRecipient[] {
-    return this.memberSearch
-      ? [...this.cachedMemberEntries.filter(entry => isNumber(entry.listId) || !!entry.committeeRoleLabel), ...this.searchedMemberEntries]
-      : this.cachedMemberEntries;
+  private suggestionEntries(field: RecipientField): ComposerExternalRecipient[] {
+    if (this.memberSearch) {
+      const labelledEntries = this.matchingSuggestions(field, this.cachedMemberEntries.filter(entry => isNumber(entry.listId) || !!entry.committeeRoleLabel || !!entry.committeeRoleType));
+      const searchedEntries = this.searchedMemberEntries.map(entry => composerRecipientWithCommitteeRole(entry, this.committeeAddresses));
+      return [...labelledEntries, ...searchedEntries.filter(entry => !labelledEntries.some(labelled => composerRecipientIsSamePerson(labelled, entry)))];
+    } else {
+      return this.cachedMemberEntries;
+    }
   }
 
   private nameDirectory(): {name?: string; email: string}[] {
@@ -1094,7 +1094,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
     if (this.dragItem) {
       const field = (event.currentTarget as HTMLElement).getAttribute("data-recipient-field") as RecipientField;
       if (field === RecipientField.CC && !this.canPlaceOnCc(this.dragItem)) {
-        this.error[RecipientField.CC] = "Only committee members can be copied. Other recipients would see their address.";
+        this.setError(RecipientField.CC, "Only committee members can be copied. Other recipients would see their address.");
         this.showCc = true;
       } else {
         event.preventDefault();
