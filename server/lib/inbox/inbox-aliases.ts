@@ -6,7 +6,7 @@ import { InboxAccessMode, InboxAliasConfig, inboxGeneralRoleTypeFor, InboxMailbo
 import * as config from "../mongo/controllers/config";
 import { inboxMailboxConnection as inboxMailboxConnectionModel } from "../mongo/models/inbox-mailbox-connection";
 import { member as memberModel } from "../mongo/models/member";
-import { roleReceivesMailFor } from "../../../projects/ngx-ramblers/src/app/functions/rewrite-mail-domain";
+import { mailDomainForSiteHost, roleReceivesMailFor } from "../../../projects/ngx-ramblers/src/app/functions/rewrite-mail-domain";
 import { emailDomain, normaliseEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 import { systemConfig } from "../config/system-config";
 
@@ -353,6 +353,16 @@ export async function siteInternalEmails(): Promise<Set<string>> {
 export async function siteInternalDomains(): Promise<Set<string>> {
   const aliases = await derivedAliases();
   return new Set(aliases.map(alias => emailDomain(alias.roleEmail)).filter(Boolean));
+}
+
+export function ownMailDomains(roleEmails: string[], siteHref: string): Set<string> {
+  const siteDomain = mailDomainForSiteHost(siteHref || "");
+  return new Set(roleEmails.map(emailDomain).filter(domain => Boolean(siteDomain) && domain === siteDomain));
+}
+
+export async function siteOwnMailDomains(): Promise<Set<string>> {
+  const [aliases, system] = await Promise.all([derivedAliases(), systemConfig()]);
+  return ownMailDomains(aliases.flatMap(alias => [alias.roleEmail, ...(alias.additionalEmails ?? [])]), system?.group?.href || "");
 }
 
 export async function internalEmailsForConnection(connection: InboxMailboxConnection): Promise<Set<string>> {

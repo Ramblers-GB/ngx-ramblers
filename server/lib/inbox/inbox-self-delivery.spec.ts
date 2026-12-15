@@ -1,6 +1,6 @@
 import expect from "expect";
 import sinon from "sinon";
-import {afterEach, describe, it} from "mocha";
+import {afterEach, beforeEach, describe, it} from "mocha";
 import {InboxAliasConfig, InboxMailboxConnection, InboxMessage, InboxMessageDirection, InboxReaderProvider, InboxThreadFolder} from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import {inboxMessage} from "../mongo/models/inbox-message";
 import {inboxThread} from "../mongo/models/inbox-thread";
@@ -26,6 +26,7 @@ const received = {
 
 describe("self-addressed inbox delivery", () => {
   const sandbox = sinon.createSandbox();
+  beforeEach(() => sandbox.stub(aliases, "siteOwnMailDomains").resolves(new Set(["group.example.org.uk"])));
   afterEach(() => sandbox.restore());
 
   it("marks same-time delivery unread after the sent copy without refreshing a repeated inbound", () => {

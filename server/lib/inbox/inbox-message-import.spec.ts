@@ -5,7 +5,9 @@ import { inboxMessage } from "../mongo/models/inbox-message";
 import * as unreadCounts from "./inbox-unread-counts";
 import { inboxThread } from "../mongo/models/inbox-thread";
 import {
+  INBOX_GENERAL_ROLE_TYPE_PREFIX,
   InboxAddress,
+  InboxAliasConfig,
   InboxMessage,
   InboxMessageDirection,
   InboxReaderProvider,
@@ -383,6 +385,46 @@ describe("isOwnSentCopy", () => {
       from: address("membership@other.example.org.uk"),
       to: [address("external.member@provider.example")]
     }))).toBe(false);
+  });
+
+  describe("mail sent to an address on the site's own domain that is not a role", () => {
+    const siteDomains = new Set(["other.example.org.uk"]);
+    const generalAlias = {tenantSlug: "group", roleType: `${INBOX_GENERAL_ROLE_TYPE_PREFIX}conn-1`, roleEmail: "inbox@mail.example.com", additionalEmails: [], mailboxConnectionId: "conn-1"} as InboxAliasConfig;
+    const senderAlias = {tenantSlug: "group", roleType: "membership", roleEmail: "membership@other.example.org.uk", additionalEmails: [], mailboxConnectionId: "conn-1"} as InboxAliasConfig;
+    const unassigned = address("alex@other.example.org.uk");
+
+    it("stores mail sent only to the unassigned address as received, so it reaches Other", () => {
+      expect(isOwnSentCopy(message({
+        from: address("membership@other.example.org.uk"),
+        to: [unassigned],
+        deliveryRecipients: [unassigned],
+        externalSource: InboxReaderProvider.CLOUDFLARE_INGRESS
+      }), internalEmails, generalAlias, siteDomains)).toBe(false);
+    });
+
+    it("still delivers the catch-all copy to Other when an outside address is on the same email", () => {
+      expect(isOwnSentCopy(message({
+        from: address("membership@other.example.org.uk"),
+        to: [address("new.member@provider.example"), unassigned],
+        deliveryRecipients: [unassigned],
+        externalSource: InboxReaderProvider.CLOUDFLARE_INGRESS
+      }), internalEmails, generalAlias, siteDomains)).toBe(false);
+    });
+
+    it("keeps a copy that reaches the sender's own role as the sent copy when an outside address is on it", () => {
+      expect(isOwnSentCopy(message({
+        from: address("membership@other.example.org.uk"),
+        to: [address("new.member@provider.example"), unassigned]
+      }), internalEmails, senderAlias, siteDomains)).toBe(true);
+    });
+
+    it("does not count a personal address on a shared provider as the site's own", () => {
+      expect(isOwnSentCopy(message({
+        from: address("membership@other.example.org.uk"),
+        to: [address("new.member@provider.example")],
+        deliveryRecipients: [address("inbox@provider.example")]
+      }), internalEmails, generalAlias, siteDomains)).toBe(true);
+    });
   });
 });
 

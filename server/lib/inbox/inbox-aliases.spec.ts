@@ -3,6 +3,7 @@ import { describe, it } from "mocha";
 import { additionalEmailsFromMailboxList, CommitteeMember, ForwardEmailTarget, committeeRoleTypeFromDescription, committeeRolesByType, notifiedRecipientsForRole, reusableNotificationRecipients, roleEmailAddresses, roleMailboxExtras, roleNotificationRecipients, roleRecipientMemberIds, uniqueCommitteeRoleType, uniqueCommitteeRoleTypes } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import { InboxAliasConfig, InboxMailboxConnection, InboxMessage, InboxReaderProvider, inboxGeneralRoleTypeFor } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import {
+  ownMailDomains,
   aliasForRoleType,
   cloudflareIngressAliasesFromMessage,
   connectionIdentifier,
@@ -39,6 +40,21 @@ function role(overrides: Partial<CommitteeMember>): CommitteeMember {
 function connectionsByEmail(connections: InboxMailboxConnection[]): Map<string, InboxMailboxConnection> {
   return connections.reduce((map, item) => map.set(item.gmailAccountEmail.toLowerCase(), item), new Map<string, InboxMailboxConnection>());
 }
+
+describe("ownMailDomains", () => {
+  it("counts only the group's own website domain as its own", () => {
+    expect(Array.from(ownMailDomains(["chair@group.example.org.uk", "secretary@group.example.org.uk"], "https://www.group.example.org.uk"))).toEqual(["group.example.org.uk"]);
+  });
+
+  it("never counts a role's personal address at a mail provider as the group's own domain", () => {
+    expect(Array.from(ownMailDomains(["groupmailbox@mail.example.com", "treasurer@isp.example.net", "chair@group.example.org.uk"], "https://group.example.org.uk"))).toEqual(["group.example.org.uk"]);
+    expect(ownMailDomains(["groupmailbox@mail.example.com"], "https://group.example.org.uk").size).toBe(0);
+  });
+
+  it("has no own domain when the website address is not set", () => {
+    expect(ownMailDomains(["chair@group.example.org.uk"], "").size).toBe(0);
+  });
+});
 
 describe("inbox-aliases", () => {
 

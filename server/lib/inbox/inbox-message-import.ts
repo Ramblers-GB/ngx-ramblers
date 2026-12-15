@@ -14,7 +14,7 @@ import {
   InboxThreadFolder,
   isInboxGeneralRoleType
 } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
-import { escapeHtml, normaliseEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
+import { emailDomain, escapeHtml, normaliseEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 import { MessageType } from "../../../projects/ngx-ramblers/src/app/models/websocket.model";
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
@@ -27,7 +27,7 @@ import { withCurrentMailDomain } from "./inbox-current-domain";
 import { currentMailAddress } from "../../../projects/ngx-ramblers/src/app/functions/rewrite-mail-domain";
 import { aliasMailboxAddresses, deliveredToFromMessage, inboxThreadSlug } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
 import { applyInboundMeetingCalendarReply } from "../video-meetings/apply-meeting-calendar-reply";
-import { derivedAliasForEmail, derivedAliases, messageRecipientEmails } from "./inbox-aliases";
+import { derivedAliasForEmail, derivedAliases, messageRecipientEmails, siteOwnMailDomains } from "./inbox-aliases";
 import { configuredRoleTypeSet } from "./inbox-orphaned-threads";
 import { isRecentSentCopy, SENT_COPY_REPLACE_WINDOW_MS } from "./inbox-sent";
 import { isRecordedDeletedInbound } from "./inbox-deleted";
@@ -162,15 +162,26 @@ export function isDeliveredToRole(message: InboxMessage, aliasConfig: InboxAlias
   return [...messageRecipientEmails(message), ...deliveredAddresses].some(email => roleAddresses.includes(email));
 }
 
-export function isOwnSentCopy(message: InboxMessage, internalEmails?: Set<string>, aliasConfig?: InboxAliasConfig): boolean {
+function addressOnSiteDomain(address: InboxAddress | null | undefined, siteDomains: Set<string>): boolean {
+  const email = address?.email ? normaliseEmail(address.email) : "";
+  return Boolean(email) && siteDomains.has(emailDomain(email));
+}
+
+export function isCatchAllDelivery(message: InboxMessage, aliasConfig: InboxAliasConfig | undefined, siteDomains: Set<string>): boolean {
+  return Boolean(aliasConfig && isInboxGeneralRoleType(aliasConfig.roleType))
+    && (message.deliveryRecipients ?? []).some(address => addressOnSiteDomain(address, siteDomains));
+}
+
+export function isOwnSentCopy(message: InboxMessage, internalEmails?: Set<string>, aliasConfig?: InboxAliasConfig, siteDomains: Set<string> = new Set<string>()): boolean {
   const emails = internalEmails ?? new Set<string>();
   const recipients = [...(message.to ?? []), ...(message.cc ?? [])];
   const deliveredToRole = aliasConfig ? isDeliveredToRole(message, aliasConfig) : false;
   return emails.size > 0
     && !deliveredToRole
+    && !isCatchAllDelivery(message, aliasConfig, siteDomains)
     && !isAutoReplyMessage(message)
     && addressIsInternal(message.from, emails)
-    && recipients.some(address => address?.email && !addressIsInternal(address, emails));
+    && recipients.some(address => address?.email && !addressIsInternal(address, emails) && !addressOnSiteDomain(address, siteDomains));
 }
 
 export function outboundCopyFromInbound(message: InboxMessage, internalEmails?: Set<string>): InboxMessage {
@@ -194,8 +205,9 @@ export async function reclassifyOwnSentInboundMessages(internalEmails: Set<strin
     : await inboxMessageModel.find({
       direction: InboxMessageDirection.INBOUND,
       "from.email": {$in: Array.from(internalEmails)}
-    }).select("_id threadId direction from to cc sentAt receivedAt subject autoReply").lean() as unknown as (InboxMessage & {_id: unknown})[];
-  const ownSends = candidates.filter(candidate => isOwnSentCopy(candidate, internalEmails));
+    }).select("_id threadId direction from to cc deliveryRecipients sentAt receivedAt subject autoReply").lean() as unknown as (InboxMessage & {_id: unknown})[];
+  const siteDomains = candidates.length > 0 ? await siteOwnMailDomains() : new Set<string>();
+  const ownSends = candidates.filter(candidate => isOwnSentCopy(candidate, internalEmails, undefined, siteDomains));
   await ownSends.reduce<Promise<void>>(async (previous, storedMessage) => {
     await previous;
     const outbound = outboundCopyFromInbound(storedMessage, internalEmails);
@@ -370,7 +382,8 @@ export async function storeInboundMessage(aliasConfig: InboxAliasConfig, receive
     ? await inboxThreadModel.findById(alreadyOutbound.threadId).lean() as InboxThread | null
     : null;
   const sameRoleAsSent = !!outboundThread && outboundThread.roleType === aliasConfig.roleType && !isDeliveredToRole(message, aliasConfig);
-  const outbound = !alreadyOutbound && !skipped && folder !== InboxThreadFolder.JUNK && folder !== InboxThreadFolder.DELETED && isOwnSentCopy(message, internalEmails, aliasConfig)
+  const siteDomains = internalEmails?.size ? await siteOwnMailDomains() : new Set<string>();
+  const outbound = !alreadyOutbound && !skipped && folder !== InboxThreadFolder.JUNK && folder !== InboxThreadFolder.DELETED && isOwnSentCopy(message, internalEmails, aliasConfig, siteDomains)
     ? outboundCopyFromInbound(message, internalEmails)
     : null;
   const storedOutbound = outbound
