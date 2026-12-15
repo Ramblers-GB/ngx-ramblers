@@ -3,8 +3,8 @@ import { FormsModule } from "@angular/forms";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subscription } from "rxjs";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faEdit, faTrash, faMapMarkerAlt, faPlus, faSearch, faSync, faMagic, faSortUp, faSortDown, faSort } from "@fortawesome/free-solid-svg-icons";
-import { inferVenueTypeFromName, StoredVenue, VenueType } from "../../../../models/event-venue.model";
+import { faEdit, faTrash, faMapMarkerAlt, faPlus, faSearch, faSync, faMagic } from "@fortawesome/free-solid-svg-icons";
+import { inferVenueTypeFromName, StoredVenue, StoredVenueRow, VenueType } from "../../../../models/event-venue.model";
 import { Logger, LoggerFactory } from "../../../../services/logger-factory.service";
 import { StoredVenueService } from "../../../../services/venue/stored-venue.service";
 import { AlertInstance, NotifierService } from "../../../../services/notifier.service";
@@ -17,46 +17,15 @@ import { ContentTextEditor } from "../../../../modules/common/tiptap-editor/cont
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { VenueTypeSelect } from "../../../walks/walk-venue/venue-type-select";
-import { isNumber, isString } from "es-toolkit/compat";
-import { SortDirection } from "../../../../models/sort.model";
 import { DateUtilsService } from "../../../../services/date-utils.service";
 import { VenueEditorComponent } from "../../../walks/walk-venue/venue-editor";
+import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableColumn } from "../../../../modules/common/sortable-table/sortable-table.model";
 
 @Component({
   selector: "app-venue-settings",
-  imports: [FormsModule, FontAwesomeModule, VenueIconPipe, PageComponent, VenueTypeSelect, TooltipDirective, ContentTextEditor, TabsetComponent, TabDirective, VenueEditorComponent],
-  styles: [`
-    .table-container
-      max-height: calc(100vh - 520px)
-      overflow-y: auto
-      overflow-x: hidden
-      border: 1px solid #dee2e6
-      border-radius: 4px
-    th.sortable
-      cursor: pointer
-      user-select: none
-    th.sortable:hover
-      background-color: rgba(0, 0, 0, 0.05)
-    th .sort-icon
-      margin-left: 0.25rem
-      opacity: 0.5
-    th.sorted .sort-icon
-      opacity: 1
-    thead.sticky-top
-      background-color: #f8f9fa
-      border-top: 2px solid #dee2e6
-      border-bottom: 2px solid #dee2e6
-      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1)
-    thead th
-      font-weight: 600
-      padding-top: 0.75rem
-      padding-bottom: 0.75rem
-    tr.row-selected
-      background-color: rgba(155, 200, 171, 0.15) !important
-      border-left: 3px solid var(--ramblers-colour-mintcake, rgb(155, 200, 171))
-    tr.row-selected:hover
-      background-color: rgba(155, 200, 171, 0.25) !important
-  `],
+  imports: [FormsModule, FontAwesomeModule, VenueIconPipe, PageComponent, VenueTypeSelect, TooltipDirective, ContentTextEditor, TabsetComponent, TabDirective, VenueEditorComponent, SortableTableComponent, SortableTableCellDirective],
   template: `
     <app-page autoTitle>
       <div class="row">
@@ -109,14 +78,14 @@ import { VenueEditorComponent } from "../../../walks/walk-venue/venue-editor";
                     <label class="form-label">Search</label>
                     <div class="input-group">
                       <span class="input-group-text"><fa-icon [icon]="faSearch"></fa-icon></span>
-                      <input type="text" class="form-control" [(ngModel)]="searchTerm" placeholder="Search venues...">
+                      <input type="text" class="form-control" [ngModel]="searchTerm" (ngModelChange)="onSearchChange($event)" placeholder="Search venues...">
                     </div>
                   </div>
                   <div class="col-sm-4">
                     <label class="form-label">Filter by Type</label>
                     <app-venue-type-select
                       [value]="filterType"
-                      (valueChange)="filterType = $event"
+                      (valueChange)="onFilterTypeChange($event)"
                       [clearable]="true"
                       placeholder="All types">
                     </app-venue-type-select>
@@ -128,98 +97,59 @@ import { VenueEditorComponent } from "../../../walks/walk-venue/venue-editor";
                     </div>
                   </div>
                 </div>
-                <div class="table-responsive table-container">
-                  <table class="table table-striped table-hover">
-                    <thead class="sticky-top">
-                    <tr>
-                      <th style="width: 40px" class="sortable" [class.sorted]="sortField === 'type'"
-                          (click)="toggleSort('type')">
-                        Type
-                        <fa-icon [icon]="getSortIcon('type')" class="sort-icon"></fa-icon>
-                      </th>
-                      <th class="sortable" [class.sorted]="sortField === 'name'" (click)="toggleSort('name')">
-                        Name
-                        <fa-icon [icon]="getSortIcon('name')" class="sort-icon"></fa-icon>
-                      </th>
-                      <th class="sortable" [class.sorted]="sortField === 'address1'" (click)="toggleSort('address1')">
-                        Address
-                        <fa-icon [icon]="getSortIcon('address1')" class="sort-icon"></fa-icon>
-                      </th>
-                      <th class="sortable" [class.sorted]="sortField === 'postcode'" (click)="toggleSort('postcode')">
-                        Postcode
-                        <fa-icon [icon]="getSortIcon('postcode')" class="sort-icon"></fa-icon>
-                      </th>
-                      <th style="width: 80px" class="sortable" [class.sorted]="sortField === 'usageCount'"
-                          (click)="toggleSort('usageCount')">
-                        Uses
-                        <fa-icon [icon]="getSortIcon('usageCount')" class="sort-icon"></fa-icon>
-                      </th>
-                      <th style="width: 100px" class="sortable" [class.sorted]="sortField === 'createdAt'"
-                          (click)="toggleSort('createdAt')">
-                        Created
-                        <fa-icon [icon]="getSortIcon('createdAt')" class="sort-icon"></fa-icon>
-                      </th>
-                      <th style="width: 100px" class="sortable" [class.sorted]="sortField === 'updatedAt'"
-                          (click)="toggleSort('updatedAt')">
-                        Updated
-                        <fa-icon [icon]="getSortIcon('updatedAt')" class="sort-icon"></fa-icon>
-                      </th>
-                      <th style="width: 80px">Coords</th>
-                      <th style="width: 120px">Actions</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                      @for (venue of filteredVenues; track venue.id) {
-                        <tr [class.row-selected]="editingVenue?.id === venue.id || pendingDeleteVenue?.id === venue.id">
-                          <td>
-                            <fa-icon [icon]="venue.type | toVenueIcon" class="colour-mintcake"></fa-icon>
-                          </td>
-                          <td>{{ venue.name }}</td>
-                          <td>{{ venue.address1 }}</td>
-                          <td>{{ venue.postcode }}</td>
-                          <td class="text-center">
-                            <span class="badge bg-primary">{{ venue.usageCount }}</span>
-                          </td>
-                          <td class="text-center small">
-                            @if (venue.createdAt) {
-                              {{ dateUtils.displayDate(venue.createdAt) }}
-                            }
-                          </td>
-                          <td class="text-center small">
-                            @if (venue.updatedAt) {
-                              {{ dateUtils.displayDate(venue.updatedAt) }}
-                            }
-                          </td>
-                          <td class="text-center">
-                            @if (venue.lat && venue.lon) {
-                              <span class="badge text-style-sunset" tooltip="{{venue.lat}}, {{venue.lon}}">Yes</span>
-                            } @else {
-                              <span class="badge bg-warning">No</span>
-                            }
-                          </td>
-                          <td>
-                            <div class="btn-group btn-group-sm">
-                              <button class="btn btn-outline-ramblers" (click)="editVenue(venue)" tooltip="Edit venue"
-                                      [disabled]="editingVenue">
-                                <fa-icon [icon]="faEdit"></fa-icon>
-                              </button>
-                              <button class="btn btn-outline-ramblers" (click)="geocodeVenue(venue)"
-                                      [disabled]="!venue.postcode || geocoding === venue.id || editingVenue"
-                                      tooltip="Get coordinates from postcode">
-                                <fa-icon [icon]="faMapMarkerAlt"></fa-icon>
-                              </button>
-                              <button class="btn btn-outline-ramblers" (click)="confirmDeleteVenue(venue)"
-                                      [disabled]="editingVenue || pendingDeleteVenue"
-                                      tooltip="Delete venue">
-                                <fa-icon [icon]="faTrash"></fa-icon>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
+                <app-sortable-table [columns]="columns" [rows]="venueRows" [maxHeight]="TABLE_MAX_HEIGHT"
+                                    defaultSortKey="venue.name" [trackBy]="trackVenueRow"
+                                    [selectedWhen]="rowSelected" emptyMessage="No venues">
+                  <ng-template appSortableTableCell="type" let-row>
+                    <fa-icon [icon]="row.venue.type | toVenueIcon" class="colour-mintcake"></fa-icon>
+                  </ng-template>
+                  <ng-template appSortableTableCell="usageCount" let-row>
+                    <div class="text-center">
+                      <span class="badge bg-primary">{{ row.venue.usageCount }}</span>
+                    </div>
+                  </ng-template>
+                  <ng-template appSortableTableCell="createdAt" let-row>
+                    <div class="text-center small">
+                      @if (row.venue.createdAt) {
+                        {{ dateUtils.displayDate(row.venue.createdAt) }}
                       }
-                    </tbody>
-                  </table>
-                </div>
+                    </div>
+                  </ng-template>
+                  <ng-template appSortableTableCell="updatedAt" let-row>
+                    <div class="text-center small">
+                      @if (row.venue.updatedAt) {
+                        {{ dateUtils.displayDate(row.venue.updatedAt) }}
+                      }
+                    </div>
+                  </ng-template>
+                  <ng-template appSortableTableCell="coords" let-row>
+                    <div class="text-center">
+                      @if (row.hasCoordinates) {
+                        <span class="badge text-style-sunset" tooltip="{{row.venue.lat}}, {{row.venue.lon}}">Yes</span>
+                      } @else {
+                        <span class="badge bg-warning">No</span>
+                      }
+                    </div>
+                  </ng-template>
+                  <ng-template appSortableTableCell="actions" let-row>
+                    <div class="btn-group btn-group-sm">
+                      <button class="btn btn-outline-ramblers" (click)="editVenue(row.venue)" tooltip="Edit venue"
+                              [disabled]="editingVenue">
+                        <fa-icon [icon]="faEdit"></fa-icon>
+                      </button>
+                      <button class="btn btn-outline-ramblers" (click)="geocodeVenue(row.venue)"
+                              [disabled]="!row.venue.postcode || geocoding === row.venue.id || editingVenue"
+                              tooltip="Get coordinates from postcode">
+                        <fa-icon [icon]="faMapMarkerAlt"></fa-icon>
+                      </button>
+                      <button class="btn btn-outline-ramblers" (click)="confirmDeleteVenue(row.venue)"
+                              [disabled]="editingVenue || pendingDeleteVenue"
+                              tooltip="Delete venue">
+                        <fa-icon [icon]="faTrash"></fa-icon>
+                      </button>
+                    </div>
+                  </ng-template>
+                </app-sortable-table>
               </div>
             </tab>
           </tabset>
@@ -256,12 +186,22 @@ export class VenueSettingsComponent implements OnInit, OnDestroy {
   faSearch = faSearch;
   faSync = faSync;
   faMagic = faMagic;
-  faSortUp = faSortUp;
-  faSortDown = faSortDown;
-  faSort = faSort;
-
-  sortField: keyof StoredVenue | null = "name";
-  sortDirection: SortDirection = SortDirection.ASC;
+  filteredVenues: StoredVenue[] = [];
+  venueRows: StoredVenueRow[] = [];
+  protected readonly TABLE_MAX_HEIGHT = "calc(100vh - 520px)";
+  protected readonly trackVenueRow = (_index: number, row: StoredVenueRow) => row.venue.id;
+  protected readonly rowSelected = (row: StoredVenueRow) => this.editingVenue?.id === row.venue.id || this.pendingDeleteVenue?.id === row.venue.id;
+  protected readonly columns: SortableTableColumn<StoredVenueRow>[] = [
+    {key: "type", label: "Type", sortKey: "venue.type", width: "40px"},
+    {key: "name", label: "Name", sortKey: "venue.name", cellGetter: row => row.venue.name},
+    {key: "address1", label: "Address", sortKey: "venue.address1", cellGetter: row => row.venue.address1},
+    {key: "postcode", label: "Postcode", sortKey: "venue.postcode", cellGetter: row => row.venue.postcode},
+    {key: "usageCount", label: "Uses", sortKey: "venue.usageCount", width: "80px"},
+    {key: "createdAt", label: "Created", sortKey: "venue.createdAt", width: "100px"},
+    {key: "updatedAt", label: "Updated", sortKey: "venue.updatedAt", width: "100px"},
+    {key: "coords", label: "Coords", sortKey: "hasCoordinates", width: "80px"},
+    {key: "actions", label: "Actions", width: "120px"}
+  ];
 
   ngOnInit() {
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
@@ -277,14 +217,25 @@ export class VenueSettingsComponent implements OnInit, OnDestroy {
     this.logger.info("refreshVenues");
     try {
       this.venues = await this.storedVenueService.all();
+      this.refreshRows();
       this.logger.info("Loaded", this.venues.length, "venues");
     } catch (error) {
       this.logger.error("Error loading venues:", error);
     }
   }
 
-  get filteredVenues(): StoredVenue[] {
-    const filtered = this.venues.filter(venue => {
+  onSearchChange(searchTerm: string) {
+    this.searchTerm = searchTerm;
+    this.refreshRows();
+  }
+
+  onFilterTypeChange(filterType: VenueType | null) {
+    this.filterType = filterType;
+    this.refreshRows();
+  }
+
+  private refreshRows() {
+    this.filteredVenues = this.venues.filter(venue => {
       const matchesSearch = !this.searchTerm ||
         venue.name?.toLowerCase().includes(this.searchTerm.toLowerCase()) ||
         venue.address1?.toLowerCase().includes(this.searchTerm.toLowerCase()) ||
@@ -292,38 +243,7 @@ export class VenueSettingsComponent implements OnInit, OnDestroy {
       const matchesType = !this.filterType || venue.type === this.filterType.type;
       return matchesSearch && matchesType;
     });
-    return this.sortVenues(filtered);
-  }
-
-  private sortVenues(venues: StoredVenue[]): StoredVenue[] {
-    if (!this.sortField) return venues;
-    return [...venues].sort((a, b) => {
-      const aVal = a[this.sortField as keyof StoredVenue];
-      const bVal = b[this.sortField as keyof StoredVenue];
-      if (aVal === null || aVal === undefined) return 1;
-      if (bVal === null || bVal === undefined) return -1;
-      let comparison = 0;
-      if (isString(aVal) && isString(bVal)) {
-        comparison = aVal.localeCompare(bVal);
-      } else if (isNumber(aVal) && isNumber(bVal)) {
-        comparison = aVal - bVal;
-      }
-      return this.sortDirection === SortDirection.ASC ? comparison : -comparison;
-    });
-  }
-
-  toggleSort(field: keyof StoredVenue) {
-    if (this.sortField === field) {
-      this.sortDirection = this.sortDirection === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC;
-    } else {
-      this.sortField = field;
-      this.sortDirection = SortDirection.ASC;
-    }
-  }
-
-  getSortIcon(field: keyof StoredVenue) {
-    if (this.sortField !== field) return this.faSort;
-    return this.sortDirection === SortDirection.ASC ? this.faSortUp : this.faSortDown;
+    this.venueRows = this.filteredVenues.map(venue => ({venue, hasCoordinates: !!(venue.lat && venue.lon)}));
   }
 
   get venuesWithCoordinates(): number {

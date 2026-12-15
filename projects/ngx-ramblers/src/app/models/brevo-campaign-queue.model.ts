@@ -66,3 +66,24 @@ export interface CampaignOverflowNotice {
   title: string;
   message: string;
 }
+
+export interface BrevoCompletedCampaignRow extends BrevoCampaignProgress {
+  completedAt: string;
+}
+
+export interface MailReportCampaignRow extends BrevoCampaignProgress {
+  subjectSort: string;
+  completedSort: string;
+  completedLabel: string;
+}
+
+export interface CampaignAudienceListRow extends BrevoCampaignAudienceList {
+  label: string;
+  labelSort: string;
+}
+
+export interface CampaignDeliveryBreakdownRow {
+  label: string;
+  value: number;
+  eventType: string | null;
+}

@@ -11,10 +11,22 @@ import {
   IntegrationWorkerQueueClearResult,
   IntegrationWorkerQueueStatus
 } from "../../../../models/integration-worker.model";
+import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableColumn } from "../../../../modules/common/sortable-table/sortable-table.model";
+
+interface WorkerQueueRow {
+  rowId: string;
+  position: number;
+  stateLabel: string;
+  running: boolean;
+  type: string;
+  label: string;
+}
 
 @Component({
   selector: "app-integration-worker-queue",
-  imports: [FontAwesomeModule],
+  imports: [FontAwesomeModule, SortableTableComponent, SortableTableCellDirective],
   template: `
     <div class="thumbnail-heading-frame mt-3">
       <div class="thumbnail-heading">Integration worker queue</div>
@@ -94,35 +106,16 @@ import {
       }
 
       @if (status && status.workerConfigured !== false) {
-        <table class="table table-sm">
-          <thead>
-          <tr>
-            <th>State</th>
-            <th>Type</th>
-            <th>Label</th>
-          </tr>
-          </thead>
-          <tbody>
-            @if (status.activeJob) {
-              <tr>
-                <td><strong>Running</strong></td>
-                <td>{{ status.activeJob.type }}</td>
-                <td>{{ status.activeJob.label }}</td>
-              </tr>
+        <app-sortable-table [columns]="columns" [rows]="rows" defaultSortKey="position"
+                            [trackBy]="trackRow" emptyMessage="No active job.">
+          <ng-template appSortableTableCell="state" let-row>
+            @if (row.running) {
+              <strong>{{ row.stateLabel }}</strong>
             } @else {
-              <tr>
-                <td colspan="3">No active job.</td>
-              </tr>
+              {{ row.stateLabel }}
             }
-            @for (job of status.queuedJobs; track job.jobId; let i = $index) {
-              <tr>
-                <td>Queued {{ i + 1 }}</td>
-                <td>{{ job.type }}</td>
-                <td>{{ job.label }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
+          </ng-template>
+        </app-sortable-table>
       }
     </div>
   `
@@ -137,6 +130,13 @@ export class IntegrationWorkerQueueComponent implements OnInit {
   faBan = faBan;
   faCircleExclamation = faCircleExclamation;
   status: IntegrationWorkerQueueStatus | null = null;
+  rows: WorkerQueueRow[] = [];
+  protected readonly trackRow = (_index: number, row: WorkerQueueRow) => row.rowId;
+  protected readonly columns: SortableTableColumn<WorkerQueueRow>[] = [
+    {key: "state", label: "State", sortKey: "position"},
+    {key: "type", label: "Type", sortKey: "type", cellGetter: row => row.type},
+    {key: "label", label: "Label", sortKey: "label", cellGetter: row => row.label}
+  ];
   loading = false;
   stopping = false;
   clearing = false;
@@ -162,6 +162,7 @@ export class IntegrationWorkerQueueComponent implements OnInit {
     this.errorMessage = "";
     try {
       this.status = await firstValueFrom(this.http.get<IntegrationWorkerQueueStatus>("/api/health/worker-queue/status"));
+      this.rows = this.rowsFrom(this.status);
     } catch (error) {
       this.errorMessage = this.messageFrom(error);
       this.logger.error("refresh failed:", error);
@@ -199,6 +200,21 @@ export class IntegrationWorkerQueueComponent implements OnInit {
       this.logger.error("clearQueue failed:", error);
     }
     this.clearing = false;
+  }
+
+  private rowsFrom(status: IntegrationWorkerQueueStatus | null): WorkerQueueRow[] {
+    const activeRow: WorkerQueueRow = status?.activeJob
+      ? {rowId: status.activeJob.jobId, position: 0, stateLabel: "Running", running: true, type: status.activeJob.type, label: status.activeJob.label}
+      : {rowId: "no-active-job", position: 0, stateLabel: "No active job.", running: false, type: "", label: ""};
+    const queuedRows: WorkerQueueRow[] = (status?.queuedJobs || []).map((job, index) => ({
+      rowId: job.jobId,
+      position: index + 1,
+      stateLabel: `Queued ${index + 1}`,
+      running: false,
+      type: job.type,
+      label: job.label
+    }));
+    return [activeRow, ...queuedRows];
   }
 
   private messageFrom(error: unknown): string {

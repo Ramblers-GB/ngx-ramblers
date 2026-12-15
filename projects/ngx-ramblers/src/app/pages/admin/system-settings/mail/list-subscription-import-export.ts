@@ -20,6 +20,9 @@ import { Logger, LoggerFactory } from "../../../../services/logger-factory.servi
 import { AlertInstance } from "../../../../services/notifier.service";
 import { StringUtilsService } from "../../../../services/string-utils.service";
 import { BrevoButtonComponent } from "../../../../modules/common/third-parties/brevo-button";
+import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableColumn } from "../../../../modules/common/sortable-table/sortable-table.model";
 
 const EXPORT_FILE_NAME = "list-subscriptions.xlsx";
 
@@ -58,29 +61,11 @@ const EXPORT_FILE_NAME = "list-subscriptions.xlsx";
             <strong>Review {{ fileName }} before applying</strong>
             <p class="mt-2 mb-2">{{ summaryMessage() }}</p>
             @if (changeCounts.length > 0) {
-              <div class="ngx-data-table-card mb-3">
-                <table class="ngx-data-table">
-                  <thead>
-                  <tr>
-                    <th scope="col">List</th>
-                    <th scope="col">Subscribers Before</th>
-                    <th scope="col">Subscribed</th>
-                    <th scope="col">Unsubscribed</th>
-                    <th scope="col">Subscribers After</th>
-                  </tr>
-                  </thead>
-                  <tbody>
-                    @for (count of changeCounts; track count.listName) {
-                      <tr>
-                        <td>{{ count.listName || "No list named" }}</td>
-                        <td>{{ count.subscribersBefore }}</td>
-                        <td>{{ count.subscribing }}</td>
-                        <td>{{ count.unsubscribing }}</td>
-                        <td>{{ count.subscribersAfter }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
+              <div class="mb-3">
+                <app-sortable-table [columns]="changeCountColumns" [rows]="changeCounts" defaultSortKey="listName"
+                                    [trackBy]="trackChangeCount">
+                  <ng-template appSortableTableCell="listName" let-count>{{ count.listName || "No list named" }}</ng-template>
+                </app-sortable-table>
               </div>
             }
             @if (problemResults().length > 0) {
@@ -104,7 +89,7 @@ const EXPORT_FILE_NAME = "list-subscriptions.xlsx";
         </div>
       </div>
     }`,
-  imports: [BrevoButtonComponent, FontAwesomeModule]
+  imports: [BrevoButtonComponent, FontAwesomeModule, SortableTableComponent, SortableTableCellDirective]
 })
 export class ListSubscriptionImportExportComponent {
 
@@ -121,6 +106,14 @@ export class ListSubscriptionImportExportComponent {
   public importSummary: ListSubscriptionImportSummary;
   public importedRows: ListSubscriptionRow[];
   public changeCounts: ListSubscriptionChangeCount[] = [];
+  protected readonly trackChangeCount = (_index: number, count: ListSubscriptionChangeCount) => count.listName;
+  protected readonly changeCountColumns: SortableTableColumn<ListSubscriptionChangeCount>[] = [
+    {key: "listName", label: "List", sortKey: "listName"},
+    {key: "subscribersBefore", label: "Subscribers Before", sortKey: "subscribersBefore", cellGetter: count => count.subscribersBefore},
+    {key: "subscribing", label: "Subscribed", sortKey: "subscribing", cellGetter: count => count.subscribing},
+    {key: "unsubscribing", label: "Unsubscribed", sortKey: "unsubscribing", cellGetter: count => count.unsubscribing},
+    {key: "subscribersAfter", label: "Subscribers After", sortKey: "subscribersAfter", cellGetter: count => count.subscribersAfter}
+  ];
   public fileName: string;
   public action: ListSubscriptionAction;
 

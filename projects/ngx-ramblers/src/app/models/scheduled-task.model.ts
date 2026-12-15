@@ -116,6 +116,17 @@ export interface ScheduledTaskRunRecord extends ScheduledTaskRun {
   taskId: string;
 }
 
+export interface ScheduledTaskHistoryRow extends ScheduledTaskRun {
+  rowKey: string;
+  startedAtValue: number;
+  completedAtValue: number;
+  durationMillis: number;
+  startedLabel: string;
+  completedLabel: string;
+  durationLabel: string;
+  messageText: string;
+}
+
 export interface ScheduledTaskSummary {
   id: string;
   name: string;

@@ -11,9 +11,6 @@ import {
   faPlay,
   faRefresh,
   faSearch,
-  faSort,
-  faSortDown,
-  faSortUp,
   faSpinner
 } from "@fortawesome/free-solid-svg-icons";
 import { isNumber } from "es-toolkit/compat";
@@ -21,7 +18,7 @@ import { DateTime } from "luxon";
 import { Subject, Subscription } from "rxjs";
 import { debounceTime, takeUntil } from "rxjs/operators";
 import { DateRange, DateRangeSlider } from "../../../../components/date-range-slider/date-range-slider";
-import { BrevoCampaignProgress, BrevoCampaignQueueSummary } from "../../../../models/brevo-campaign-queue.model";
+import { BrevoCampaignProgress, BrevoCampaignQueueSummary, MailReportCampaignRow } from "../../../../models/brevo-campaign-queue.model";
 import { UIDateFormat } from "../../../../models/date-format.model";
 import { AdminPath } from "../../../../models/admin-route-paths.model";
 import {
@@ -56,8 +53,8 @@ import { brevoEventForMailReport, isBounceMailReportEvent, mailReportEventFromQu
 import { mailReportEventForDeliveryStatus } from "../../../../functions/transactional-delivery-status";
 import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
 import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
-import { SortableTableAlignment, SortableTableColumn } from "../../../../modules/common/sortable-table/sortable-table.model";
-import { DESCENDING } from "../../../../models/table-filtering.model";
+import { SortableTableAlignment, SortableTableColumn, SortableTableSortState } from "../../../../modules/common/sortable-table/sortable-table.model";
+import { ASCENDING, DESCENDING } from "../../../../models/table-filtering.model";
 import { encodedQueryParams, QUERY_TEXT, QueryParamSpecs, queryEnum, queryValueFrom } from "../../../../functions/query-params";
 import { CAMPAIGN_QUERY_SPECS } from "./campaign-detail";
 enum CampaignSortField {
@@ -149,31 +146,28 @@ const QUERY_SPECS: QueryParamSpecs = {
 
           @if (summary.pendingCampaigns.length > 0) {
             <h5 class="mt-4">Pending Remainders</h5>
-            <div class="ngx-data-table-card">
-              <table class="ngx-data-table">
-                <thead>
-                  <tr><th>Campaign</th><th>Sent so far</th><th>Remaining</th><th>Status</th><th>Actions</th></tr>
-                </thead>
-                <tbody>
-                  @for (campaign of summary.pendingCampaigns; track campaign.id) {
-                    <tr>
-                      <td><strong>{{ campaign.subject }}</strong><div class="small text-muted">{{ campaign.name }}</div></td>
-                      <td>{{ campaign.sent }}</td>
-                      <td>{{ campaign.remaining }}</td>
-                      <td>{{ campaign.status }}</td>
-                      <td class="d-flex gap-2">
-                        <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="release(campaign)">
-                          <fa-icon [icon]="faPlay"/> Release now
-                        </button>
-                        <button type="button" class="btn btn-danger btn-sm" [disabled]="busy" (click)="cancel(campaign)">
-                          <fa-icon [icon]="faBan"/> Cancel remainder
-                        </button>
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
+            <app-sortable-table
+              [columns]="pendingCampaignColumns"
+              [rows]="pendingCampaignRows"
+              [trackBy]="trackCampaign"
+              emptyMessage="No pending remainders">
+              <ng-template appSortableTableCell="subject" let-campaign>
+                <strong>{{ campaign.subject }}</strong><div class="small text-muted">{{ campaign.name }}</div>
+              </ng-template>
+              <ng-template appSortableTableCell="sent" let-campaign>{{ campaign.sent }}</ng-template>
+              <ng-template appSortableTableCell="remaining" let-campaign>{{ campaign.remaining }}</ng-template>
+              <ng-template appSortableTableCell="status" let-campaign>{{ campaign.status }}</ng-template>
+              <ng-template appSortableTableCell="actions" let-campaign>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="release(campaign)">
+                    <fa-icon [icon]="faPlay"/> Release now
+                  </button>
+                  <button type="button" class="btn btn-danger btn-sm" [disabled]="busy" (click)="cancel(campaign)">
+                    <fa-icon [icon]="faBan"/> Cancel remainder
+                  </button>
+                </div>
+              </ng-template>
+            </app-sortable-table>
           }
 
           <h5 class="mt-4">Completed Campaigns</h5>
@@ -191,42 +185,29 @@ const QUERY_SPECS: QueryParamSpecs = {
           @if (summary.completedCampaigns.length === 0) {
             <p class="text-muted">No completed {{ groupLongName }} campaigns were found in this period.</p>
           } @else {
-            <div class="ngx-data-table-card">
-              <table class="ngx-data-table">
-                <thead>
-                  <tr>
-                    <th class="sortable" [class.sorted]="sortField === CampaignSortField.SUBJECT" (click)="toggleSort(CampaignSortField.SUBJECT)">Campaign <fa-icon [icon]="sortIcon(CampaignSortField.SUBJECT)" size="xs"/></th>
-                    <th class="sortable" [class.sorted]="sortField === CampaignSortField.SENT" (click)="toggleSort(CampaignSortField.SENT)">Sent <fa-icon [icon]="sortIcon(CampaignSortField.SENT)" size="xs"/></th>
-                    <th class="sortable" [class.sorted]="sortField === CampaignSortField.DELIVERED" (click)="toggleSort(CampaignSortField.DELIVERED)">Delivered <fa-icon [icon]="sortIcon(CampaignSortField.DELIVERED)" size="xs"/></th>
-                    <th class="sortable" [class.sorted]="sortField === CampaignSortField.VIEWED" (click)="toggleSort(CampaignSortField.VIEWED)">Opens <fa-icon [icon]="sortIcon(CampaignSortField.VIEWED)" size="xs"/></th>
-                    <th class="sortable" [class.sorted]="sortField === CampaignSortField.UNIQUE_VIEWS" (click)="toggleSort(CampaignSortField.UNIQUE_VIEWS)">Unique Opens <fa-icon [icon]="sortIcon(CampaignSortField.UNIQUE_VIEWS)" size="xs"/></th>
-                    <th class="sortable" [class.sorted]="sortField === CampaignSortField.CLICKS" (click)="toggleSort(CampaignSortField.CLICKS)">Clicks <fa-icon [icon]="sortIcon(CampaignSortField.CLICKS)" size="xs"/></th>
-                    <th class="sortable" [class.sorted]="sortField === CampaignSortField.HARD_BOUNCES" (click)="toggleSort(CampaignSortField.HARD_BOUNCES)">Hard Bounces <fa-icon [icon]="sortIcon(CampaignSortField.HARD_BOUNCES)" size="xs"/></th>
-                    <th class="sortable" [class.sorted]="sortField === CampaignSortField.SOFT_BOUNCES" (click)="toggleSort(CampaignSortField.SOFT_BOUNCES)">Soft Bounces <fa-icon [icon]="sortIcon(CampaignSortField.SOFT_BOUNCES)" size="xs"/></th>
-                    <th class="sortable" [class.sorted]="sortField === CampaignSortField.UNSUBSCRIPTIONS" (click)="toggleSort(CampaignSortField.UNSUBSCRIPTIONS)">Unsubs <fa-icon [icon]="sortIcon(CampaignSortField.UNSUBSCRIPTIONS)" size="xs"/></th>
-                    <th class="sortable" [class.sorted]="sortField === CampaignSortField.COMPLAINTS" (click)="toggleSort(CampaignSortField.COMPLAINTS)">Complaints <fa-icon [icon]="sortIcon(CampaignSortField.COMPLAINTS)" size="xs"/></th>
-                    <th class="sortable" [class.sorted]="sortField === CampaignSortField.SENT_DATE" (click)="toggleSort(CampaignSortField.SENT_DATE)">Completed <fa-icon [icon]="sortIcon(CampaignSortField.SENT_DATE)" size="xs"/></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (campaign of sortedCampaigns; track campaign.id) {
-                    <tr class="clickable-row" (click)="openCampaignDrillDown(campaign)">
-                      <td><strong>{{ campaign.subject }}</strong><div class="small text-muted">{{ campaign.name }}</div></td>
-                      <td>{{ campaign.sent }}</td>
-                      <td>{{ campaign.delivered }}</td>
-                      <td>{{ campaign.viewed }}</td>
-                      <td>{{ campaign.uniqueViews }}</td>
-                      <td>{{ campaign.uniqueClicks }}</td>
-                      <td>{{ campaign.hardBounces }}</td>
-                      <td>{{ campaign.softBounces }}</td>
-                      <td>{{ campaign.unsubscriptions }}</td>
-                      <td>{{ campaign.complaints }}</td>
-                      <td>{{ formatDateTime(campaign.sentDate || campaign.modifiedAt) }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
+            <app-sortable-table
+              [columns]="completedCampaignColumns"
+              [rows]="completedCampaignRows"
+              [defaultSortKey]="completedCampaignSortKey"
+              [defaultSortDirection]="completedCampaignSortDirection"
+              [trackBy]="trackCampaign"
+              (sortChange)="onCompletedCampaignSort($event)"
+              (rowSelect)="openCampaignDrillDown($event)"
+              emptyMessage="No campaigns match the filter.">
+              <ng-template [appSortableTableCell]="CampaignSortField.SUBJECT" let-campaign>
+                <strong>{{ campaign.subject }}</strong><div class="small text-muted">{{ campaign.name }}</div>
+              </ng-template>
+              <ng-template [appSortableTableCell]="CampaignSortField.SENT" let-campaign>{{ campaign.sent }}</ng-template>
+              <ng-template [appSortableTableCell]="CampaignSortField.DELIVERED" let-campaign>{{ campaign.delivered }}</ng-template>
+              <ng-template [appSortableTableCell]="CampaignSortField.VIEWED" let-campaign>{{ campaign.viewed }}</ng-template>
+              <ng-template [appSortableTableCell]="CampaignSortField.UNIQUE_VIEWS" let-campaign>{{ campaign.uniqueViews }}</ng-template>
+              <ng-template [appSortableTableCell]="CampaignSortField.CLICKS" let-campaign>{{ campaign.uniqueClicks }}</ng-template>
+              <ng-template [appSortableTableCell]="CampaignSortField.HARD_BOUNCES" let-campaign>{{ campaign.hardBounces }}</ng-template>
+              <ng-template [appSortableTableCell]="CampaignSortField.SOFT_BOUNCES" let-campaign>{{ campaign.softBounces }}</ng-template>
+              <ng-template [appSortableTableCell]="CampaignSortField.UNSUBSCRIPTIONS" let-campaign>{{ campaign.unsubscriptions }}</ng-template>
+              <ng-template [appSortableTableCell]="CampaignSortField.COMPLAINTS" let-campaign>{{ campaign.complaints }}</ng-template>
+              <ng-template [appSortableTableCell]="CampaignSortField.SENT_DATE" let-campaign>{{ campaign.completedLabel }}</ng-template>
+            </app-sortable-table>
           }
         }
       }
@@ -489,22 +470,6 @@ const QUERY_SPECS: QueryParamSpecs = {
       color: #2d3e33
       line-height: 1.1
 
-    th.sortable
-      cursor: pointer
-      user-select: none
-
-    th.sortable:hover
-      background: rgba(155, 200, 171, 0.4)
-
-    th.sorted
-      background: rgba(155, 200, 171, 0.45)
-
-    tr.clickable-row
-      cursor: pointer
-
-    tr.clickable-row:hover
-      background: rgba(155, 200, 171, 0.2)
-
     .send-action-card
       border: 1px solid rgba(155, 200, 171, 0.45)
       border-radius: 8px
@@ -640,7 +605,10 @@ export class MailReportsComponent implements OnInit, OnDestroy {
   private destroy$ = new Subject<void>();
   private rangeChangeSubject = new Subject<{startDate: string; endDate: string}>();
   private transactionalEmailLoad = {id: 0};
-  protected summary: BrevoCampaignQueueSummary | null = null;
+  private campaignQueueSummary: BrevoCampaignQueueSummary | null = null;
+  private campaignSearchTerm = "";
+  protected pendingCampaignRows: MailReportCampaignRow[] = [];
+  protected completedCampaignRows: MailReportCampaignRow[] = [];
   protected transactionalStats: BrevoTransactionalAggregatedReport | null = null;
   protected transactionalEmails: BrevoTransactionalEmailSummary[] = [];
   protected transactionalSendGroups: TransactionalSendActionGroup[] = [];
@@ -666,9 +634,10 @@ export class MailReportsComponent implements OnInit, OnDestroy {
   protected readonly AdminPath = AdminPath;
   protected readonly StoredValue = StoredValue;
   protected dateRangeLabel = "";
-  protected searchTerm = "";
   protected sortField: CampaignSortField | undefined;
   protected sortDirection: SortDirection = SortDirection.DESC;
+  protected completedCampaignSortKey = "completedSort";
+  protected completedCampaignSortDirection = DESCENDING;
   protected groupLongName = "";
 
   protected sliderMinDate: DateTime;
@@ -702,14 +671,32 @@ export class MailReportsComponent implements OnInit, OnDestroy {
   protected readonly faPlay = faPlay;
   protected readonly faBan = faBan;
   protected readonly faSearch = faSearch;
-  protected readonly faSort = faSort;
-  protected readonly faSortUp = faSortUp;
-  protected readonly faSortDown = faSortDown;
   protected readonly faEnvelopeOpenText = faEnvelopeOpenText;
   protected readonly faInbox = faInbox;
   protected readonly faCircleExclamation = faCircleExclamation;
   protected readonly faCircleCheck = faCircleCheck;
   protected readonly DESCENDING = DESCENDING;
+  protected readonly trackCampaign = (_index: number, campaign: MailReportCampaignRow) => campaign.id;
+  protected readonly pendingCampaignColumns: SortableTableColumn<MailReportCampaignRow>[] = [
+    {key: "subject", label: "Campaign", sortKey: "subjectSort"},
+    {key: "sent", label: "Sent so far", sortKey: "sent"},
+    {key: "remaining", label: "Remaining", sortKey: "remaining"},
+    {key: "status", label: "Status", sortKey: "status"},
+    {key: "actions", label: "Actions"}
+  ];
+  protected readonly completedCampaignColumns: SortableTableColumn<MailReportCampaignRow>[] = [
+    {key: CampaignSortField.SUBJECT, label: "Campaign", sortKey: "subjectSort"},
+    {key: CampaignSortField.SENT, label: "Sent", sortKey: "sent"},
+    {key: CampaignSortField.DELIVERED, label: "Delivered", sortKey: "delivered"},
+    {key: CampaignSortField.VIEWED, label: "Opens", sortKey: "viewed"},
+    {key: CampaignSortField.UNIQUE_VIEWS, label: "Unique Opens", sortKey: "uniqueViews"},
+    {key: CampaignSortField.CLICKS, label: "Clicks", sortKey: "uniqueClicks"},
+    {key: CampaignSortField.HARD_BOUNCES, label: "Hard Bounces", sortKey: "hardBounces"},
+    {key: CampaignSortField.SOFT_BOUNCES, label: "Soft Bounces", sortKey: "softBounces"},
+    {key: CampaignSortField.UNSUBSCRIPTIONS, label: "Unsubs", sortKey: "unsubscriptions"},
+    {key: CampaignSortField.COMPLAINTS, label: "Complaints", sortKey: "complaints"},
+    {key: CampaignSortField.SENT_DATE, label: "Completed", sortKey: "completedSort"}
+  ];
   protected readonly sendRecipientColumns: SortableTableColumn<BrevoTransactionalEmailSummary>[] = [
     {key: "recipient", label: "Recipient", sortKey: "recipient", cellGetter: row => row.email, width: "26%"},
     {key: "subject", label: "Personalised subject", sortKey: "subject", cellGetter: row => row.subject || "", width: "40%"},
@@ -735,23 +722,45 @@ export class MailReportsComponent implements OnInit, OnDestroy {
     this.applyPreset(this.presets[1]);
   }
 
-  get sortedCampaigns(): BrevoCampaignProgress[] {
-    let campaigns = this.summary?.completedCampaigns ?? [];
-    if (this.searchTerm) {
-      const term = this.searchTerm.toLowerCase();
-      campaigns = campaigns.filter(c =>
-        c.subject.toLowerCase().includes(term) || c.name.toLowerCase().includes(term)
-      );
-    }
-    if (!this.sortField) return campaigns;
-    const direction = this.sortDirection === SortDirection.ASC ? 1 : -1;
-    return [...campaigns].sort((a, b) => {
-      const aVal = this.sortValue(a, this.sortField!);
-      const bVal = this.sortValue(b, this.sortField!);
-      if (aVal < bVal) return -1 * direction;
-      if (aVal > bVal) return 1 * direction;
-      return 0;
-    });
+  protected get summary(): BrevoCampaignQueueSummary | null {
+    return this.campaignQueueSummary;
+  }
+
+  protected set summary(summary: BrevoCampaignQueueSummary | null) {
+    this.campaignQueueSummary = summary;
+    this.pendingCampaignRows = (summary?.pendingCampaigns ?? []).map(campaign => this.campaignRow(campaign));
+    this.refreshCompletedCampaignRows();
+  }
+
+  protected get searchTerm(): string {
+    return this.campaignSearchTerm;
+  }
+
+  protected set searchTerm(searchTerm: string) {
+    this.campaignSearchTerm = searchTerm;
+    this.refreshCompletedCampaignRows();
+  }
+
+  private refreshCompletedCampaignRows(): void {
+    const term = this.campaignSearchTerm.toLowerCase();
+    this.completedCampaignRows = (this.campaignQueueSummary?.completedCampaigns ?? [])
+      .filter(campaign => !term || campaign.subject.toLowerCase().includes(term) || campaign.name.toLowerCase().includes(term))
+      .map(campaign => this.campaignRow(campaign));
+  }
+
+  private campaignRow(campaign: BrevoCampaignProgress): MailReportCampaignRow {
+    const completed = campaign.sentDate || campaign.modifiedAt || "";
+    return {
+      ...campaign,
+      subjectSort: (campaign.subject || "").toLowerCase(),
+      completedSort: completed,
+      completedLabel: this.formatDateTime(completed)
+    };
+  }
+
+  private applyCompletedCampaignSort(): void {
+    this.completedCampaignSortKey = this.completedCampaignColumns.find(column => column.key === this.sortField)?.sortKey || "completedSort";
+    this.completedCampaignSortDirection = this.sortDirection === SortDirection.ASC ? ASCENDING : DESCENDING;
   }
 
   ngOnInit(): void {
@@ -778,6 +787,7 @@ export class MailReportsComponent implements OnInit, OnDestroy {
         this.sortDirection = SortDirection.DESC;
         this.applyDefaultSortToUrl();
       }
+      this.applyCompletedCampaignSort();
       const eventFilter = mailReportEventFromQuery(queryValueFrom(params, StoredValue.EVENT_TYPE, QUERY_SPECS[StoredValue.EVENT_TYPE]));
       if (eventFilter) {
         this.selectedTransactionalEvent = eventFilter;
@@ -842,19 +852,14 @@ export class MailReportsComponent implements OnInit, OnDestroy {
     await this.loadActiveReport(this.formattedRangeStart(), this.formattedRangeEnd());
   }
 
-  protected toggleSort(field: CampaignSortField): void {
-    if (this.sortField === field) {
-      this.sortDirection = this.sortDirection === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC;
-    } else {
+  protected onCompletedCampaignSort(state: SortableTableSortState): void {
+    const field = this.completedCampaignColumns.find(column => column.sortKey === state.key)?.key as CampaignSortField | undefined;
+    if (field) {
       this.sortField = field;
-      this.sortDirection = SortDirection.DESC;
+      this.sortDirection = state.direction === ASCENDING ? SortDirection.ASC : SortDirection.DESC;
+      this.applyCompletedCampaignSort();
+      this.updateQueryParams();
     }
-    this.updateQueryParams();
-  }
-
-  protected sortIcon(field: CampaignSortField) {
-    if (this.sortField !== field) return faSort;
-    return this.sortDirection === SortDirection.ASC ? faSortUp : faSortDown;
   }
 
   protected updateQueryParams(): void {
@@ -1151,22 +1156,6 @@ export class MailReportsComponent implements OnInit, OnDestroy {
       const numeric = isNumber(tile.value) ? tile.value : Number(tile.value);
       return Number.isFinite(numeric) && numeric > 0;
     });
-  }
-
-  private sortValue(campaign: BrevoCampaignProgress, field: CampaignSortField): string | number {
-    switch (field) {
-      case CampaignSortField.SUBJECT: return campaign.subject.toLowerCase();
-      case CampaignSortField.SENT: return campaign.sent;
-      case CampaignSortField.DELIVERED: return campaign.delivered;
-      case CampaignSortField.VIEWED: return campaign.viewed;
-      case CampaignSortField.UNIQUE_VIEWS: return campaign.uniqueViews;
-      case CampaignSortField.CLICKS: return campaign.uniqueClicks;
-      case CampaignSortField.HARD_BOUNCES: return campaign.hardBounces;
-      case CampaignSortField.SOFT_BOUNCES: return campaign.softBounces;
-      case CampaignSortField.UNSUBSCRIPTIONS: return campaign.unsubscriptions;
-      case CampaignSortField.COMPLAINTS: return campaign.complaints;
-      case CampaignSortField.SENT_DATE: return campaign.sentDate || campaign.modifiedAt || "";
-    }
   }
 
   private setDateRangeLabel(from: DateTime, to: DateTime): void {

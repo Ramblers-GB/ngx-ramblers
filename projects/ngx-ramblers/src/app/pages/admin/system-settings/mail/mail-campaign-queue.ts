@@ -1,12 +1,20 @@
 import { Component, inject, Input, OnInit } from "@angular/core";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faBan, faPlay, faRefresh, faSpinner } from "@fortawesome/free-solid-svg-icons";
-import { BrevoCampaignProgress, BrevoCampaignQueueSummary } from "../../../../models/brevo-campaign-queue.model";
+import {
+  BrevoCampaignProgress,
+  BrevoCampaignQueueSummary,
+  BrevoCompletedCampaignRow
+} from "../../../../models/brevo-campaign-queue.model";
 import { MailService } from "../../../../services/mail/mail.service";
+import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableColumn } from "../../../../modules/common/sortable-table/sortable-table.model";
+import { DESCENDING } from "../../../../models/table-filtering.model";
 
 @Component({
   selector: "app-mail-campaign-queue",
-  imports: [FontAwesomeModule],
+  imports: [FontAwesomeModule, SortableTableComponent, SortableTableCellDirective],
   template: `
     <div [class.thumbnail-heading-frame]="!embedded" [class.border-top]="embedded" [class.pt-3]="embedded">
       @if (!embedded) {
@@ -31,51 +39,31 @@ import { MailService } from "../../../../services/mail/mail.service";
           <div class="alert alert-success">No campaigns currently have recipients held by Brevo.</div>
         } @else {
           <h5>Pending Remainders</h5>
-          <table class="table table-striped align-middle">
-            <thead>
-              <tr><th>Campaign</th><th>Sent so far</th><th>Remaining</th><th>Status</th><th>Actions</th></tr>
-            </thead>
-            <tbody>
-              @for (campaign of summary.pendingCampaigns; track campaign.id) {
-                <tr>
-                  <td><strong>{{ campaign.subject }}</strong><div class="small text-muted">{{ campaign.name }}</div></td>
-                  <td>{{ campaign.sent }}</td>
-                  <td>{{ campaign.remaining }}</td>
-                  <td>{{ campaign.status }}</td>
-                  <td class="d-flex gap-2">
-                    <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="release(campaign)">
-                      <fa-icon [icon]="faPlay"/> Release now
-                    </button>
-                    <button type="button" class="btn btn-danger btn-sm" [disabled]="busy" (click)="cancel(campaign)">
-                      <fa-icon [icon]="faBan"/> Cancel remainder
-                    </button>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
+          <app-sortable-table [columns]="pendingColumns" [rows]="summary.pendingCampaigns" defaultSortKey="subject"
+                              [trackBy]="trackCampaign">
+            <ng-template appSortableTableCell="subject" let-campaign>
+              <strong>{{ campaign.subject }}</strong><div class="small text-muted">{{ campaign.name }}</div>
+            </ng-template>
+            <ng-template appSortableTableCell="actions" let-campaign>
+              <div class="d-flex gap-2">
+                <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="release(campaign)">
+                  <fa-icon [icon]="faPlay"/> Release now
+                </button>
+                <button type="button" class="btn btn-danger btn-sm" [disabled]="busy" (click)="cancel(campaign)">
+                  <fa-icon [icon]="faBan"/> Cancel remainder
+                </button>
+              </div>
+            </ng-template>
+          </app-sortable-table>
         }
         <h5 class="mt-4">Completed In The Last 7 Days</h5>
-        @if (summary.completedCampaigns.length === 0) {
-          <p class="text-muted">No completed NGX campaigns were found in the last 7 days.</p>
-        } @else {
-          <table class="table table-striped align-middle">
-            <thead>
-              <tr><th>Campaign</th><th>Sent</th><th>Delivered</th><th>Status</th><th>Completed</th></tr>
-            </thead>
-            <tbody>
-              @for (campaign of summary.completedCampaigns; track campaign.id) {
-                <tr>
-                  <td><strong>{{ campaign.subject }}</strong><div class="small text-muted">{{ campaign.name }}</div></td>
-                  <td>{{ campaign.sent }}</td>
-                  <td>{{ campaign.delivered }}</td>
-                  <td>{{ campaign.status }}</td>
-                  <td>{{ campaign.sentDate || campaign.modifiedAt }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        }
+        <app-sortable-table [columns]="completedColumns" [rows]="completedRows" defaultSortKey="completedAt"
+                            [defaultSortDirection]="DESCENDING" [trackBy]="trackCampaign"
+                            emptyMessage="No completed NGX campaigns were found in the last 7 days.">
+          <ng-template appSortableTableCell="subject" let-campaign>
+            <strong>{{ campaign.subject }}</strong><div class="small text-muted">{{ campaign.name }}</div>
+          </ng-template>
+        </app-sortable-table>
       }
     </div>
   `
@@ -84,6 +72,23 @@ export class MailCampaignQueueComponent implements OnInit {
   private mailService = inject(MailService);
   @Input() embedded = false;
   protected summary: BrevoCampaignQueueSummary | null = null;
+  protected completedRows: BrevoCompletedCampaignRow[] = [];
+  protected readonly DESCENDING = DESCENDING;
+  protected readonly trackCampaign = (_index: number, campaign: BrevoCampaignProgress) => campaign.id;
+  protected readonly pendingColumns: SortableTableColumn<BrevoCampaignProgress>[] = [
+    {key: "subject", label: "Campaign", sortKey: "subject"},
+    {key: "sent", label: "Sent so far", sortKey: "sent", cellGetter: campaign => campaign.sent},
+    {key: "remaining", label: "Remaining", sortKey: "remaining", cellGetter: campaign => campaign.remaining},
+    {key: "status", label: "Status", sortKey: "status", cellGetter: campaign => campaign.status},
+    {key: "actions", label: "Actions"}
+  ];
+  protected readonly completedColumns: SortableTableColumn<BrevoCompletedCampaignRow>[] = [
+    {key: "subject", label: "Campaign", sortKey: "subject"},
+    {key: "sent", label: "Sent", sortKey: "sent", cellGetter: campaign => campaign.sent},
+    {key: "delivered", label: "Delivered", sortKey: "delivered", cellGetter: campaign => campaign.delivered},
+    {key: "status", label: "Status", sortKey: "status", cellGetter: campaign => campaign.status},
+    {key: "completedAt", label: "Completed", sortKey: "completedAt", cellGetter: campaign => campaign.completedAt}
+  ];
   protected busy = false;
   protected error: string | null = null;
   protected readonly faRefresh = faRefresh;
@@ -99,7 +104,7 @@ export class MailCampaignQueueComponent implements OnInit {
     this.busy = true;
     this.error = null;
     try {
-      this.summary = await this.mailService.campaignQueueSummary();
+      this.applySummary(await this.mailService.campaignQueueSummary());
     } catch (error: any) {
       this.error = this.errorMessage(error, "Unable to load campaign queue");
     }
@@ -109,7 +114,7 @@ export class MailCampaignQueueComponent implements OnInit {
   protected async release(campaign: BrevoCampaignProgress): Promise<void> {
     this.busy = true;
     try {
-      this.summary = await this.mailService.releaseCampaign(campaign.id);
+      this.applySummary(await this.mailService.releaseCampaign(campaign.id));
       this.error = null;
     } catch (error: any) {
       this.error = this.errorMessage(error, "Unable to release campaign");
@@ -120,12 +125,17 @@ export class MailCampaignQueueComponent implements OnInit {
   protected async cancel(campaign: BrevoCampaignProgress): Promise<void> {
     this.busy = true;
     try {
-      this.summary = await this.mailService.cancelCampaign(campaign.id);
+      this.applySummary(await this.mailService.cancelCampaign(campaign.id));
       this.error = null;
     } catch (error: any) {
       this.error = this.errorMessage(error, "Unable to cancel campaign remainder");
     }
     this.busy = false;
+  }
+
+  private applySummary(summary: BrevoCampaignQueueSummary): void {
+    this.summary = summary;
+    this.completedRows = (summary?.completedCampaigns || []).map(campaign => ({...campaign, completedAt: campaign.sentDate || campaign.modifiedAt}));
   }
 
   protected usageValue(value: number | null): string {

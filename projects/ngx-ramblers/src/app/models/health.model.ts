@@ -197,6 +197,12 @@ export interface FlyMachineStats {
   jitsiAvailable?: boolean;
 }
 
+export interface FlyMachineStatsRow {
+  label: string;
+  value: string;
+  emphasised: boolean;
+}
+
 export interface FlyMetricSample {
   time: number;
   value: number;

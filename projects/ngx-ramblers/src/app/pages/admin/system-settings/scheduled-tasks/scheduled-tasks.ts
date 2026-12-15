@@ -10,6 +10,7 @@ import {
   SCHEDULED_TASK_SUB_TAB_GROUPS,
   ScheduledTaskScheduleEdit,
   ScheduledTaskScheduleFrequency,
+  ScheduledTaskHistoryRow,
   ScheduledTaskId,
   ScheduledTaskRun,
   ScheduledTaskRunStatus,
@@ -29,11 +30,15 @@ import { SCHEDULED_TASK_CONTENT } from "./scheduled-task-content";
 import { ScheduledTaskContent } from "../../../../models/scheduled-task-content.model";
 import { AdminAlertEmailsComponent } from "./admin-alert-emails";
 import { StoredValue } from "../../../../models/ui-actions.model";
+import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableColumn } from "../../../../modules/common/sortable-table/sortable-table.model";
+import { DESCENDING } from "../../../../models/table-filtering.model";
 
 
 @Component({
   selector: "app-scheduled-tasks",
-  imports: [FontAwesomeModule, FormsModule, TimePicker, SectionToggle, NgComponentOutlet, AdminAlertEmailsComponent],
+  imports: [FontAwesomeModule, FormsModule, TimePicker, SectionToggle, NgComponentOutlet, AdminAlertEmailsComponent, SortableTableComponent, SortableTableCellDirective],
   template: `
     <app-section-toggle
       [tabs]="scheduledTaskSubTabs"
@@ -169,20 +174,17 @@ import { StoredValue } from "../../../../models/ui-actions.model";
               @if (task.history.length > 0) {
                 <details class="mt-3" [open]="historyOpen[task.id]" (toggle)="historyToggled(task, $event)">
                   <summary>Execution history ({{ task.history.length }})</summary>
-                  <table class="table table-sm mt-2 mb-0">
-                    <thead><tr><th>Started</th><th>Completed</th><th>Duration</th><th>Status</th><th>Message</th></tr></thead>
-                    <tbody>
-                      @for (run of task.history; track run.startedAt + "-" + $index) {
-                        <tr>
-                          <td>{{ formattedRunTime(run.startedAt, "-") }}</td>
-                          <td>{{ formattedRunTime(run.completedAt, "-") }}</td>
-                          <td>{{ formattedRunDuration(run) }}</td>
-                          <td>{{ run.status }}</td>
-                          <td>{{ run.message || "" }}</td>
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
+                  <div class="mt-2">
+                    <app-sortable-table [columns]="historyColumns" [rows]="historyRows[task.id] || []"
+                                        defaultSortKey="startedAtValue" [defaultSortDirection]="DESCENDING"
+                                        [trackBy]="trackHistoryRow" emptyMessage="No executions recorded">
+                      <ng-template appSortableTableCell="started" let-row>{{ row.startedLabel }}</ng-template>
+                      <ng-template appSortableTableCell="completed" let-row>{{ row.completedLabel }}</ng-template>
+                      <ng-template appSortableTableCell="duration" let-row>{{ row.durationLabel }}</ng-template>
+                      <ng-template appSortableTableCell="status" let-row>{{ row.status }}</ng-template>
+                      <ng-template appSortableTableCell="message" let-row>{{ row.messageText }}</ng-template>
+                    </app-sortable-table>
+                  </div>
                 </details>
               }
               @if (taskContent(task); as content) {
@@ -215,6 +217,16 @@ export class ScheduledTasksComponent implements OnInit, OnDestroy {
   protected busy = false;
   protected error: string | null = null;
   protected historyOpen: Record<string, boolean> = {};
+  protected historyRows: Record<string, ScheduledTaskHistoryRow[]> = {};
+  protected readonly DESCENDING = DESCENDING;
+  protected readonly trackHistoryRow = (_index: number, row: ScheduledTaskHistoryRow) => row.rowKey;
+  protected readonly historyColumns: SortableTableColumn<ScheduledTaskHistoryRow>[] = [
+    {key: "started", label: "Started", sortKey: "startedAtValue"},
+    {key: "completed", label: "Completed", sortKey: "completedAtValue"},
+    {key: "duration", label: "Duration", sortKey: "durationMillis"},
+    {key: "status", label: "Status", sortKey: "status"},
+    {key: "message", label: "Message", sortKey: "messageText"}
+  ];
   protected editingTaskId: string | null = null;
   protected readonly StoredValue = StoredValue;
   protected readonly faPlay = faPlay;
@@ -270,19 +282,40 @@ export class ScheduledTasksComponent implements OnInit, OnDestroy {
   }
 
   private applyTaskUpdate(task: ScheduledTaskSummary): void {
-    this.tasks = this.tasks.map(existing => existing.id === task.id ? task : existing);
+    this.setTasks(this.tasks.map(existing => existing.id === task.id ? task : existing));
   }
 
   protected async refresh(): Promise<void> {
     this.busy = true;
     this.error = null;
     try {
-      this.tasks = await this.service.tasks();
+      this.setTasks(await this.service.tasks());
       this.captureScheduleEdits();
     } catch (error: any) {
       this.error = error?.message || "Unable to load scheduled tasks";
     }
     this.busy = false;
+  }
+
+  private setTasks(tasks: ScheduledTaskSummary[]): void {
+    this.tasks = tasks;
+    this.historyRows = Object.fromEntries(tasks.map(task => [task.id, (task.history || []).map((run, index) => this.historyRow(run, index))]));
+  }
+
+  private historyRow(run: ScheduledTaskRun, index: number): ScheduledTaskHistoryRow {
+    const startedAtValue = run.startedAt ? this.dateUtils.asValue(run.startedAt) : 0;
+    const completedAtValue = run.completedAt ? this.dateUtils.asValue(run.completedAt) : 0;
+    return {
+      ...run,
+      rowKey: `${run.startedAt}-${index}`,
+      startedAtValue,
+      completedAtValue,
+      durationMillis: run.completedAt ? completedAtValue - startedAtValue : Number.MAX_SAFE_INTEGER,
+      startedLabel: this.formattedRunTime(run.startedAt, "-"),
+      completedLabel: this.formattedRunTime(run.completedAt, "-"),
+      durationLabel: this.formattedRunDuration(run),
+      messageText: run.message || ""
+    };
   }
 
   protected taskRunning(task: ScheduledTaskSummary): boolean {
@@ -298,7 +331,7 @@ export class ScheduledTasksComponent implements OnInit, OnDestroy {
     this.busy = true;
     try {
       await this.service.trigger(task.id);
-      this.tasks = await this.service.tasks();
+      this.setTasks(await this.service.tasks());
       this.captureScheduleEdits();
       this.error = null;
     } catch (error: any) {
@@ -312,7 +345,7 @@ export class ScheduledTasksComponent implements OnInit, OnDestroy {
     this.busy = true;
     try {
       await this.service.setEnabled(task.id, enabled);
-      this.tasks = await this.service.tasks();
+      this.setTasks(await this.service.tasks());
       this.captureScheduleEdits();
       this.error = null;
     } catch (error: any) {
@@ -354,7 +387,7 @@ export class ScheduledTasksComponent implements OnInit, OnDestroy {
       const expression = this.cronExpression(this.scheduleEdits[task.id]);
       if (expression) {
         await this.service.setSchedule(task.id, expression);
-        this.tasks = await this.service.tasks();
+        this.setTasks(await this.service.tasks());
         this.captureScheduleEdits();
         this.editingTaskId = null;
         this.error = null;

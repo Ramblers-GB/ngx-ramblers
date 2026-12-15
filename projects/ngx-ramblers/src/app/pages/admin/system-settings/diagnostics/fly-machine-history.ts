@@ -13,6 +13,7 @@ import {
   FlyHistoryPreset,
   FlyMachineState,
   FlyMachineStats,
+  FlyMachineStatsRow,
   FlyMetricHistory,
   FlyMetricTab,
   FlyRestartResponse,
@@ -24,10 +25,13 @@ import { UIDateFormat } from "../../../../models/date-format.model";
 import { ALERT_ERROR } from "../../../../models/alert-target.model";
 import { SectionToggle } from "../../../../shared/components/section-toggle";
 import { StoredValue } from "../../../../models/ui-actions.model";
+import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableColumn } from "../../../../modules/common/sortable-table/sortable-table.model";
 
 @Component({
   selector: "app-fly-machine-history",
-  imports: [FontAwesomeModule, BaseChartDirective, SectionToggle],
+  imports: [FontAwesomeModule, BaseChartDirective, SectionToggle, SortableTableComponent, SortableTableCellDirective],
   styles: [`
   `],
   template: `
@@ -134,15 +138,22 @@ import { StoredValue } from "../../../../models/ui-actions.model";
               </div>
             }
             @if (showLiveStats && flyStats?.available) {
-              <table class="table table-sm mt-3">
-                <caption>Latest host-level figures from Fly for {{ flyStats.appName }}</caption>
-                <tbody>
-                  <tr><th>App</th><td>{{ flyStats.appName }}</td></tr>
-                  <tr><th>Machine</th><td>{{ flyStats.machineId }}</td></tr>
-                  <tr><th>Memory used</th><td><strong>{{ flyStats.memoryUsedMb }} MB</strong></td></tr>
-                  <tr><th>Memory total</th><td>{{ flyStats.memoryTotalMb }} MB</td></tr>
-                </tbody>
-              </table>
+              <div class="mt-3">
+                <app-sortable-table [columns]="flyStatsColumns" [rows]="flyStatsRows"
+                                    [trackBy]="trackFlyStatsRow" emptyMessage="No figures from Fly yet">
+                  <ng-template appSortableTableCell="label" let-row>
+                    <strong>{{ row.label }}</strong>
+                  </ng-template>
+                  <ng-template appSortableTableCell="value" let-row>
+                    @if (row.emphasised) {
+                      <strong>{{ row.value }}</strong>
+                    } @else {
+                      {{ row.value }}
+                    }
+                  </ng-template>
+                </app-sortable-table>
+                <div class="small text-muted mt-1">Latest host-level figures from Fly for {{ flyStats.appName }}</div>
+              </div>
             } @else if (showLiveStats && flyStats) {
               <div class="small text-muted mt-3">Fly stats unavailable: {{ flyStats.error }}</div>
             }
@@ -162,6 +173,12 @@ export class FlyMachineHistoryComponent implements OnInit, OnChanges, OnDestroy 
   @Output() targetQueryChange = new EventEmitter<string>();
 
   protected flyStats: FlyMachineStats | null = null;
+  protected flyStatsRows: FlyMachineStatsRow[] = [];
+  protected readonly trackFlyStatsRow = (_index: number, row: FlyMachineStatsRow) => row.label;
+  protected readonly flyStatsColumns: SortableTableColumn<FlyMachineStatsRow>[] = [
+    {key: "label", label: "Figure", sortKey: "label"},
+    {key: "value", label: "Value", sortKey: "value"}
+  ];
   protected historyError: string | null = null;
   protected historyLoading = false;
   protected readonly StoredValue = StoredValue;
@@ -479,6 +496,7 @@ export class FlyMachineHistoryComponent implements OnInit, OnChanges, OnDestroy 
       const query = this.targetQuery().replace(/&$/, "");
       const url = query ? `/api/health/memory/fly-stats?${query}` : "/api/health/memory/fly-stats";
       this.flyStats = await firstValueFrom(this.http.get<FlyMachineStats>(url));
+      this.flyStatsRows = this.flyStatsRowsFor(this.flyStats);
       if (isBoolean(this.flyStats?.integrationWorkerAvailable)) {
         this.integrationWorkerAvailable = this.flyStats.integrationWorkerAvailable;
       }
@@ -491,6 +509,16 @@ export class FlyMachineHistoryComponent implements OnInit, OnChanges, OnDestroy 
         available: false,
         error: error?.error?.error || error?.error?.message || error?.message || "Failed to read Fly stats"
       };
+      this.flyStatsRows = [];
     }
+  }
+
+  private flyStatsRowsFor(stats: FlyMachineStats): FlyMachineStatsRow[] {
+    return stats?.available ? [
+      {label: "App", value: stats.appName, emphasised: false},
+      {label: "Machine", value: stats.machineId, emphasised: false},
+      {label: "Memory used", value: `${stats.memoryUsedMb} MB`, emphasised: true},
+      {label: "Memory total", value: `${stats.memoryTotalMb} MB`, emphasised: false}
+    ] : [];
   }
 }

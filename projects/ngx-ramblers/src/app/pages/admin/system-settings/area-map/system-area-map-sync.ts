@@ -8,8 +8,6 @@ import { BadgeButtonComponent } from "../../../../modules/common/badge-button/ba
 
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import {
-  faArrowDown,
-  faArrowUp,
   faCheckCircle,
   faEdit,
   faInfoCircle,
@@ -56,9 +54,13 @@ import { TooltipModule } from "ngx-bootstrap/tooltip";
 import { SectionToggle } from "../../../../shared/components/section-toggle";
 import { SectionToggleTab } from "../../../../models/section-toggle.model";
 import { ParishMapService } from "../../../../services/parish-map.service";
-import { VolunteerAssignmentStatus, VolunteerCoverageStatus, VolunteerParishCoverageRow, VolunteerParishSortField, VolunteerRoleType } from "../../../../models/volunteer-management.model";
+import { VolunteerAssignmentStatus, VolunteerCoverageStatus, VolunteerParishCoverageRow, VolunteerParishCoverageTableRow, VolunteerParishSortField, VolunteerRoleType } from "../../../../models/volunteer-management.model";
 import { VolunteerManagementService } from "../../../../services/volunteer-management.service";
-import { AreaGroupSortField } from "../../../../models/group-area.model";
+import { AreaGroupRow, AreaGroupSortField } from "../../../../models/group-area.model";
+import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableAlignment, SortableTableColumn, SortableTableSortState } from "../../../../modules/common/sortable-table/sortable-table.model";
+import { sortBy } from "../../../../functions/arrays";
 import { MemberLoginService } from "../../../../services/member/member-login.service";
 import { NgClass } from "@angular/common";
 import { AvailableAreasService } from "../../../../services/available-areas.service";
@@ -79,20 +81,6 @@ const QUERY_SPECS: QueryParamSpecs = {
 @Component({
   selector: "app-area-map-sync-settings",
   styles: [`
-    .table-sticky-header thead th
-      position: sticky
-      top: 0
-      background: white
-      z-index: 1
-      box-shadow: 0 1px 0 #dee2e6
-
-    .sortable-header
-      cursor: pointer
-      user-select: none
-
-    .sortable-header:hover
-      background-color: #f0f0f0
-
     .map-preview-container
       border-radius: 0.5rem
   `],
@@ -248,114 +236,93 @@ const QUERY_SPECS: QueryParamSpecs = {
                                   (reapply)="regenerateColours()"
                                   [disabled]="busy"/>
                           </div>
-                          <div class="table-responsive" [style.max-height.px]="groupsTableHeight" style="overflow-y: auto;">
-                              <table class="table table-sm table-striped table-sticky-header">
-                                  <thead>
-                                  <tr>
-                                      <th class="sortable-header" (click)="onSortChange(AreaGroupSortField.GroupCode)">
-                                          Group Code
-                                          @if (sortField === AreaGroupSortField.GroupCode) {
-                                              <fa-icon [icon]="sortAsc ? faArrowUp : faArrowDown" class="ms-1"></fa-icon>
+                          <app-sortable-table
+                              [columns]="groupColumns"
+                              [rows]="groupRows"
+                              [defaultSortKey]="groupSortKey"
+                              [defaultSortDirection]="sortAsc ? ASCENDING : DESCENDING"
+                              [trackBy]="trackGroupRow"
+                              [maxHeight]="groupsTableHeight + 'px'"
+                              (sortChange)="onGroupSortChange($event)"
+                              emptyMessage="No groups match the filter">
+                              <ng-template [appSortableTableCell]="AreaGroupSortField.GroupCode" let-row>{{ row.group.groupCode }}</ng-template>
+                              <ng-template [appSortableTableCell]="AreaGroupSortField.Name" let-row>{{ row.group.name }}</ng-template>
+                              <ng-template [appSortableTableCell]="AreaGroupSortField.Districts" let-row>
+                                  @let group = row.group;
+                                  <div class="d-flex flex-column" style="gap: 0.25rem;">
+                                      @if (group.customGeometry) {
+                                          <div class="d-flex align-items-center" style="gap: 0.25rem;">
+                                              <small class="text-muted"><fa-icon [icon]="faMapMarkerAlt" class="text-success me-1"></fa-icon>Custom shapefile</small>
+                                              <button class="btn btn-link btn-sm p-0 ms-1"
+                                                      tooltip="Clear custom geometry"
+                                                      (click)="clearGroupGeometry(group)">
+                                                  <fa-icon [icon]="faTimes" class="text-danger"></fa-icon>
+                                              </button>
+                                          </div>
+                                      } @else {
+                                          <select class="form-select form-select-sm"
+                                                  style="width: auto; min-width: 140px;"
+                                                  [(ngModel)]="group.geometrySource"
+                                                  [disabled]="group.nonGeographic"
+                                                  (ngModelChange)="onGeometrySourceChange(group)">
+                                              <option value="ons-districts">Local Authority Districts</option>
+                                              <option value="member-groups">Member Groups</option>
+                                          </select>
+                                          @if (group.geometrySource === "member-groups") {
+                                              <ng-select [items]="memberGroupOptions(group)"
+                                                         bindLabel="label"
+                                                         bindValue="groupCode"
+                                                         [multiple]="true"
+                                                         [searchable]="true"
+                                                         [closeOnSelect]="false"
+                                                         [clearSearchOnAdd]="true"
+                                                         [disabled]="group.nonGeographic"
+                                                         appendTo="body"
+                                                         placeholder="Select member groups..."
+                                                         [(ngModel)]="group.memberGroupCodes"
+                                                         (ngModelChange)="onMemberGroupsChange(group)">
+                                        <ng-template ng-header-tmp>
+                                                      <app-select-all-header [allSelected]="allMemberGroupsSelected(group)" (toggle)="toggleSelectAllMemberGroups(group)"></app-select-all-header>
+                                        </ng-template>
+                                              </ng-select>
+                                          } @else {
+                                              <ng-select [items]="availableDistricts"
+                                                         [multiple]="true"
+                                                         [searchable]="true"
+                                                         [clearable]="true"
+                                                         [closeOnSelect]="false"
+                                                         [hideSelected]="true"
+                                                         [clearSearchOnAdd]="true"
+                                                         [disabled]="group.nonGeographic"
+                                                         placeholder="Select districts..."
+                                                         [(ngModel)]="group.onsDistricts"
+                                                         (change)="onDistrictsChange(group)">
+                                              </ng-select>
                                           }
-                                      </th>
-                                      <th class="sortable-header" (click)="onSortChange(AreaGroupSortField.Name)">
-                                          Group Name
-                                          @if (sortField === AreaGroupSortField.Name) {
-                                              <fa-icon [icon]="sortAsc ? faArrowUp : faArrowDown" class="ms-1"></fa-icon>
-                                          }
-                                      </th>
-                                      <th class="sortable-header" (click)="onSortChange(AreaGroupSortField.Districts)">
-                                          Boundary Source
-                                          @if (sortField === AreaGroupSortField.Districts) {
-                                              <fa-icon [icon]="sortAsc ? faArrowUp : faArrowDown" class="ms-1"></fa-icon>
-                                          }
-                                      </th>
-                                      <th>Colour</th>
-                                      <th class="text-center">Non-Geographic</th>
-                                  </tr>
-                                  </thead>
-                                  <tbody>
-                                      @for (group of filteredAndSortedGroups; track group.groupCode) {
-                                          <tr>
-                                              <td class="align-middle">{{ group.groupCode }}</td>
-                                              <td class="align-middle">{{ group.name }}</td>
-                                              <td>
-                                                  <div class="d-flex flex-column" style="gap: 0.25rem;">
-                                                      @if (group.customGeometry) {
-                                                          <div class="d-flex align-items-center" style="gap: 0.25rem;">
-                                                              <small class="text-muted"><fa-icon [icon]="faMapMarkerAlt" class="text-success me-1"></fa-icon>Custom shapefile</small>
-                                                              <button class="btn btn-link btn-sm p-0 ms-1"
-                                                                      tooltip="Clear custom geometry"
-                                                                      (click)="clearGroupGeometry(group)">
-                                                                  <fa-icon [icon]="faTimes" class="text-danger"></fa-icon>
-                                                              </button>
-                                                          </div>
-                                                      } @else {
-                                                          <select class="form-select form-select-sm"
-                                                                  style="width: auto; min-width: 140px;"
-                                                                  [(ngModel)]="group.geometrySource"
-                                                                  [disabled]="group.nonGeographic"
-                                                                  (ngModelChange)="onGeometrySourceChange(group)">
-                                                              <option value="ons-districts">Local Authority Districts</option>
-                                                              <option value="member-groups">Member Groups</option>
-                                                          </select>
-                                                          @if (group.geometrySource === "member-groups") {
-                                                              <ng-select [items]="memberGroupOptions(group)"
-                                                                         bindLabel="label"
-                                                                         bindValue="groupCode"
-                                                                         [multiple]="true"
-                                                                         [searchable]="true"
-                                                                         [closeOnSelect]="false"
-                                                                         [clearSearchOnAdd]="true"
-                                                                         [disabled]="group.nonGeographic"
-                                                                         appendTo="body"
-                                                                         placeholder="Select member groups..."
-                                                                         [(ngModel)]="group.memberGroupCodes"
-                                                                         (ngModelChange)="onMemberGroupsChange(group)">
-                                                                  <ng-template ng-header-tmp>
-                                                                      <app-select-all-header [allSelected]="allMemberGroupsSelected(group)" (toggle)="toggleSelectAllMemberGroups(group)"></app-select-all-header>
-                                                                  </ng-template>
-                                                              </ng-select>
-                                                          } @else {
-                                                              <ng-select [items]="availableDistricts"
-                                                                         [multiple]="true"
-                                                                         [searchable]="true"
-                                                                         [clearable]="true"
-                                                                         [closeOnSelect]="false"
-                                                                         [hideSelected]="true"
-                                                                         [clearSearchOnAdd]="true"
-                                                                         [disabled]="group.nonGeographic"
-                                                                         placeholder="Select districts..."
-                                                                         [(ngModel)]="group.onsDistricts"
-                                                                         (change)="onDistrictsChange(group)">
-                                                              </ng-select>
-                                                          }
-                                                      }
-                                                  </div>
-                                              </td>
-                                              <td>
-                                                  <div class="d-flex align-items-center" style="gap: 0.25rem;">
-                                                      <input type="color"
-                                                             class="form-control form-control-color"
-                                                             [(ngModel)]="group.color"
-                                                             (ngModelChange)="updatePreviewAreaColors()">
-                                                      <button type="button" class="btn btn-sm btn-outline-secondary p-1"
-                                                              tooltip="Regenerate colour"
-                                                              (click)="regenerateColourForGroup(group)">
-                                                          <fa-icon [icon]="faRefresh" style="font-size: 0.7rem;"></fa-icon>
-                                                      </button>
-                                                  </div>
-                                              </td>
-                                              <td class="text-center align-middle">
-                                                  <input type="checkbox" class="form-check-input"
-                                                         [(ngModel)]="group.nonGeographic"
-                                                         (ngModelChange)="onNonGeographicChange(group)">
-                                              </td>
-                                          </tr>
                                       }
-                                  </tbody>
-                              </table>
-                          </div>
+                                  </div>
+                              </ng-template>
+                              <ng-template appSortableTableCell="colour" let-row>
+                                  @let group = row.group;
+                                  <div class="d-flex align-items-center" style="gap: 0.25rem;">
+                                      <input type="color"
+                                             class="form-control form-control-color"
+                                             [(ngModel)]="group.color"
+                                             (ngModelChange)="updatePreviewAreaColors()">
+                                      <button type="button" class="btn btn-sm btn-outline-secondary p-1"
+                                              tooltip="Regenerate colour"
+                                              (click)="regenerateColourForGroup(group)">
+                                          <fa-icon [icon]="faRefresh" style="font-size: 0.7rem;"></fa-icon>
+                                      </button>
+                                  </div>
+                              </ng-template>
+                              <ng-template appSortableTableCell="nonGeographic" let-row>
+                                  @let group = row.group;
+                                  <input type="checkbox" class="form-check-input"
+                                         [(ngModel)]="group.nonGeographic"
+                                         (ngModelChange)="onNonGeographicChange(group)">
+                              </ng-template>
+                          </app-sortable-table>
                           <app-resizer orientation="vertical" variant="tab" compact
                                              [size]="groupsTableHeight"
                                              [minSize]="200"
@@ -677,52 +644,24 @@ const QUERY_SPECS: QueryParamSpecs = {
                                              [(ngModel)]="parishFilterText">
                                   </div>
                               </div>
-                              <div class="table-responsive" [style.max-height.px]="parishTableHeight" style="overflow-y: auto;">
-                                  <table class="table table-sm table-striped table-sticky-header">
-                                      <thead>
-                                      <tr>
-                                          <th class="sortable-header" (click)="onParishSortChange(VolunteerParishSortField.PARISH_NAME)">
-                                              Parish Name
-                                              @if (parishSortField === VolunteerParishSortField.PARISH_NAME) {
-                                                  <fa-icon [icon]="parishSortAsc ? faArrowUp : faArrowDown" class="ms-1"></fa-icon>
-                                              }
-                                          </th>
-                                          <th class="sortable-header" (click)="onParishSortChange(VolunteerParishSortField.PARISH_CODE)">
-                                              Parish Code
-                                              @if (parishSortField === VolunteerParishSortField.PARISH_CODE) {
-                                                  <fa-icon [icon]="parishSortAsc ? faArrowUp : faArrowDown" class="ms-1"></fa-icon>
-                                              }
-                                          </th>
-                                          <th class="sortable-header" (click)="onParishSortChange(VolunteerParishSortField.STATUS)">
-                                              Status
-                                              @if (parishSortField === VolunteerParishSortField.STATUS) {
-                                                  <fa-icon [icon]="parishSortAsc ? faArrowUp : faArrowDown" class="ms-1"></fa-icon>
-                                              }
-                                          </th>
-                                          <th class="sortable-header" (click)="onParishSortChange(VolunteerParishSortField.ASSIGNEE)">
-                                              Assignee
-                                              @if (parishSortField === VolunteerParishSortField.ASSIGNEE) {
-                                                  <fa-icon [icon]="parishSortAsc ? faArrowUp : faArrowDown" class="ms-1"></fa-icon>
-                                              }
-                                          </th>
-                                      </tr>
-                                      </thead>
-                                      <tbody>
-                                          @for (alloc of filteredParishAllocations; track alloc.parishCode) {
-                                              <tr>
-                                                  <td>{{ alloc.parishName }}</td>
-                                                  <td class="text-muted small">{{ alloc.parishCode }}</td>
-                                                  <td>
-                                                      <span class="badge" [class.bg-success]="alloc.status === VolunteerCoverageStatus.COVERED" [class.bg-danger]="alloc.status === VolunteerCoverageStatus.VACANT">
-                                                          {{ alloc.status }}
-                                                      </span>
-                                                  </td>
-                                                  <td>{{ alloc.assignee || '—' }}</td>
-                                              </tr>
-                                          }
-                                      </tbody>
-                                  </table>
-                              </div>
+                              <app-sortable-table
+                                  [columns]="parishColumns"
+                                  [rows]="parishRows"
+                                  defaultSortKey="parishNameSort"
+                                  [trackBy]="trackParishRow"
+                                  [maxHeight]="parishTableHeight + 'px'"
+                                  emptyMessage="No parishes match the filter">
+                                  <ng-template [appSortableTableCell]="VolunteerParishSortField.PARISH_NAME" let-alloc>{{ alloc.parishName }}</ng-template>
+                                  <ng-template [appSortableTableCell]="VolunteerParishSortField.PARISH_CODE" let-alloc>
+                                      <span class="text-muted small">{{ alloc.parishCode }}</span>
+                                  </ng-template>
+                                  <ng-template [appSortableTableCell]="VolunteerParishSortField.STATUS" let-alloc>
+                                      <span class="badge" [class.bg-success]="alloc.status === VolunteerCoverageStatus.COVERED" [class.bg-danger]="alloc.status === VolunteerCoverageStatus.VACANT">
+                                          {{ alloc.status }}
+                                      </span>
+                                  </ng-template>
+                                  <ng-template [appSortableTableCell]="VolunteerParishSortField.ASSIGNEE" let-alloc>{{ alloc.assignee || '—' }}</ng-template>
+                              </app-sortable-table>
                               <app-resizer orientation="vertical" variant="tab" compact
                                                  [size]="parishTableHeight"
                                                  [minSize]="200"
@@ -736,7 +675,7 @@ const QUERY_SPECS: QueryParamSpecs = {
           }
       </div>
   `,
-  imports: [BadgeButtonComponent, ColourPaletteSelectorComponent, FontAwesomeModule, FormsModule, ResizerComponent, ContentTextEditor, NgHeaderTemplateDirective, NgSelectComponent, AreaMap, SelectAllHeaderComponent, SharedDistrictStyleSelectorComponent, SectionToggle, TooltipModule, NgClass]
+  imports: [BadgeButtonComponent, ColourPaletteSelectorComponent, FontAwesomeModule, FormsModule, ResizerComponent, ContentTextEditor, NgHeaderTemplateDirective, NgSelectComponent, AreaMap, SelectAllHeaderComponent, SharedDistrictStyleSelectorComponent, SectionToggle, TooltipModule, NgClass, SortableTableComponent, SortableTableCellDirective]
 })
 export class SystemAreaMapSyncComponent implements OnInit {
   private uiActionsService = inject(UiActionsService);
@@ -805,8 +744,17 @@ export class SystemAreaMapSyncComponent implements OnInit {
   sortField: AreaGroupSortField = AreaGroupSortField.GroupCode;
   sortAsc = true;
   faSearch = faSearch;
-  faArrowUp = faArrowUp;
-  faArrowDown = faArrowDown;
+  groupRows: AreaGroupRow[] = [];
+  protected readonly ASCENDING = ASCENDING;
+  protected readonly DESCENDING = DESCENDING;
+  protected readonly trackGroupRow = (_index: number, row: AreaGroupRow) => row.group.groupCode;
+  protected readonly groupColumns: SortableTableColumn<AreaGroupRow>[] = [
+    {key: AreaGroupSortField.GroupCode, label: "Group Code", sortKey: "groupCodeSort"},
+    {key: AreaGroupSortField.Name, label: "Group Name", sortKey: "nameSort"},
+    {key: AreaGroupSortField.Districts, label: "Boundary Source", sortKey: "districtCount"},
+    {key: "colour", label: "Colour"},
+    {key: "nonGeographic", label: "Non-Geographic", align: SortableTableAlignment.CENTER}
+  ];
 
   csvFileContent: string | null = null;
   csvFileName: string | null = null;
@@ -814,10 +762,16 @@ export class SystemAreaMapSyncComponent implements OnInit {
   csvImporting = false;
   csvImportResult: { created: number; updated: number; errors: number; total: number; errorDetails?: string[] } | null = null;
   csvErrorMessage: string | null = null;
-  parishAllocations: VolunteerParishCoverageRow[] = [];
-  parishFilterText = "";
-  parishSortField: VolunteerParishSortField = VolunteerParishSortField.PARISH_NAME;
-  parishSortAsc = true;
+  private parishAllocationList: VolunteerParishCoverageRow[] = [];
+  private parishFilter = "";
+  parishRows: VolunteerParishCoverageTableRow[] = [];
+  protected readonly trackParishRow = (_index: number, row: VolunteerParishCoverageTableRow) => row.parishCode;
+  protected readonly parishColumns: SortableTableColumn<VolunteerParishCoverageTableRow>[] = [
+    {key: VolunteerParishSortField.PARISH_NAME, label: "Parish Name", sortKey: "parishNameSort"},
+    {key: VolunteerParishSortField.PARISH_CODE, label: "Parish Code", sortKey: "parishCodeSort"},
+    {key: VolunteerParishSortField.STATUS, label: "Status", sortKey: "statusSort"},
+    {key: VolunteerParishSortField.ASSIGNEE, label: "Assignee", sortKey: "assigneeSort"}
+  ];
   clearingAllocations = false;
 
   get exclusiveDistricts(): boolean {
@@ -894,58 +848,55 @@ export class SystemAreaMapSyncComponent implements OnInit {
     }
     this.refreshMemberGroupOptionsCache();
     this.updatePreviewGroupNames();
+    this.refreshGroupRows();
   }
 
   get filteredAndSortedGroups(): AreaGroup[] {
-    let groups = this.editingGroups;
-    if (this.populatedDistrictsOnly) {
-      groups = groups.filter(g => {
-        const districts = isArray(g.onsDistricts) ? g.onsDistricts : [];
-        const memberGroups = isArray(g.memberGroupCodes) ? g.memberGroupCodes : [];
-        return districts.length > 0 || memberGroups.length > 0 || !!g.customGeometry;
-      });
-    }
-    if (this.filterText) {
-      const filter = this.filterText.toLowerCase();
-      groups = groups.filter(g =>
+    const prefix = this.sortAsc ? "" : "-";
+    return [...this.groupRows].sort(sortBy(`${prefix}${this.groupSortKey}`)).map(row => row.group);
+  }
+
+  private filteredGroups(): AreaGroup[] {
+    const filter = this.filterText.toLowerCase();
+    return this.editingGroups
+      .filter(g => !this.populatedDistrictsOnly || this.districtCount(g) > 0 || (isArray(g.memberGroupCodes) ? g.memberGroupCodes : []).length > 0 || !!g.customGeometry)
+      .filter(g => !filter ||
         g.groupCode?.toLowerCase().includes(filter) ||
         g.name?.toLowerCase().includes(filter) ||
         (isArray(g.onsDistricts) ? g.onsDistricts.join(" ").toLowerCase().includes(filter) : g.onsDistricts?.toLowerCase().includes(filter))
       );
-    }
-    return groups.slice().sort((a, b) => {
-      let comparison = 0;
-      switch (this.sortField) {
-        case AreaGroupSortField.GroupCode:
-          comparison = (a.groupCode || "").localeCompare(b.groupCode || "");
-          break;
-        case AreaGroupSortField.Name:
-          comparison = (a.name || "").localeCompare(b.name || "");
-          break;
-        case AreaGroupSortField.Districts:
-          const aDistricts = isArray(a.onsDistricts) ? a.onsDistricts.length : (a.onsDistricts ? 1 : 0);
-          const bDistricts = isArray(b.onsDistricts) ? b.onsDistricts.length : (b.onsDistricts ? 1 : 0);
-          comparison = aDistricts - bDistricts;
-          break;
-      }
-      return this.sortAsc ? comparison : -comparison;
-    });
+  }
+
+  private districtCount(group: AreaGroup): number {
+    return isArray(group.onsDistricts) ? group.onsDistricts.length : (group.onsDistricts ? 1 : 0);
+  }
+
+  private refreshGroupRows(): void {
+    this.groupRows = this.filteredGroups().map(group => ({
+      group,
+      groupCodeSort: (group.groupCode || "").toLowerCase(),
+      nameSort: (group.name || "").toLowerCase(),
+      districtCount: this.districtCount(group)
+    }));
+  }
+
+  protected get groupSortKey(): string {
+    return this.groupColumns.find(column => column.key === this.sortField)?.sortKey || "groupCodeSort";
   }
 
   onFilterChange() {
+    this.refreshGroupRows();
     this.updateQueryParams();
   }
 
-  onSortChange(field: AreaGroupSortField) {
-    if (this.sortField === field) {
-      this.sortAsc = !this.sortAsc;
-    } else {
+  onGroupSortChange(state: SortableTableSortState) {
+    const field = this.groupColumns.find(column => column.sortKey === state.key)?.key as AreaGroupSortField | undefined;
+    if (field) {
       this.sortField = field;
-      this.sortAsc = true;
+      this.sortAsc = state.direction !== DESCENDING;
+      this.updateQueryParams();
     }
-    this.updateQueryParams();
   }
-
   private updateQueryParams() {
     this.uiActionsService.updateQueryValues({
       [StoredValue.FILTER]: this.filterText || null,
@@ -998,32 +949,40 @@ export class SystemAreaMapSyncComponent implements OnInit {
     this.uiActionsService.saveValueFor(StoredValue.PARISH_TABLE_HEIGHT, height);
   }
 
-  get filteredParishAllocations(): VolunteerParishCoverageRow[] {
-    let allocations = this.parishAllocations;
-    if (this.parishFilterText) {
-      const filter = this.parishFilterText.toLowerCase();
-      allocations = allocations.filter(a =>
+  get parishAllocations(): VolunteerParishCoverageRow[] {
+    return this.parishAllocationList;
+  }
+
+  set parishAllocations(allocations: VolunteerParishCoverageRow[]) {
+    this.parishAllocationList = allocations;
+    this.refreshParishRows();
+  }
+
+  get parishFilterText(): string {
+    return this.parishFilter;
+  }
+
+  set parishFilterText(filterText: string) {
+    this.parishFilter = filterText;
+    this.refreshParishRows();
+  }
+
+  private refreshParishRows(): void {
+    const filter = this.parishFilter.toLowerCase();
+    this.parishRows = this.parishAllocationList
+      .filter(a => !filter ||
         a.parishName?.toLowerCase().includes(filter) ||
         a.parishCode?.toLowerCase().includes(filter) ||
         a.status?.toLowerCase().includes(filter) ||
         a.assignee?.toLowerCase().includes(filter)
-      );
-    }
-    return allocations.slice().sort((a, b) => {
-      const aVal = (a[this.parishSortField] || "").toLowerCase();
-      const bVal = (b[this.parishSortField] || "").toLowerCase();
-      const comparison = aVal.localeCompare(bVal);
-      return this.parishSortAsc ? comparison : -comparison;
-    });
-  }
-
-  onParishSortChange(field: VolunteerParishSortField) {
-    if (this.parishSortField === field) {
-      this.parishSortAsc = !this.parishSortAsc;
-    } else {
-      this.parishSortField = field;
-      this.parishSortAsc = true;
-    }
+      )
+      .map(allocation => ({
+        ...allocation,
+        parishNameSort: (allocation.parishName || "").toLowerCase(),
+        parishCodeSort: (allocation.parishCode || "").toLowerCase(),
+        statusSort: (allocation.status || "").toLowerCase(),
+        assigneeSort: (allocation.assignee || "").toLowerCase()
+      }));
   }
 
   private loadParishAllocations() {
@@ -1606,10 +1565,12 @@ export class SystemAreaMapSyncComponent implements OnInit {
       group.memberGroupCodes = null;
     }
     this.geoDataNeedsUpdate = true;
+    this.refreshGroupRows();
   }
 
   onMemberGroupsChange(_group: AreaGroup) {
     this.geoDataNeedsUpdate = true;
+    this.refreshGroupRows();
   }
 
   private memberGroupOptionsCache = new Map<string, { groupCode: string; label: string }[]>();
@@ -1647,6 +1608,7 @@ export class SystemAreaMapSyncComponent implements OnInit {
     }
     this.refreshMemberGroupOptionsCache();
     this.updateRelevantDistricts();
+    this.refreshGroupRows();
   }
 
   onDistrictsChange(group: AreaGroup) {
@@ -1658,6 +1620,7 @@ export class SystemAreaMapSyncComponent implements OnInit {
       }
     }
     this.updateRelevantDistricts();
+    this.refreshGroupRows();
   }
 
   private removeDistrictsFromOtherGroups(changedGroup: AreaGroup) {
@@ -1858,6 +1821,7 @@ export class SystemAreaMapSyncComponent implements OnInit {
       next: response => {
         this.logger.info(response.message);
         group.customGeometry = undefined;
+        this.refreshGroupRows();
         this.setBusy(false);
       },
       error: error => {

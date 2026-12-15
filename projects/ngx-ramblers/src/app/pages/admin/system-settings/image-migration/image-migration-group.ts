@@ -16,6 +16,9 @@ import { VisibilityToggleButton } from "../../../../shared/components/visibility
 import { AdminContentPath } from "../../../../models/admin-route-paths.model";
 import { StoredValue } from "../../../../models/ui-actions.model";
 import { encodedQueryParams, QUERY_KEBAB, QueryParamSpecs } from "../../../../functions/query-params";
+import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableColumn } from "../../../../modules/common/sortable-table/sortable-table.model";
 
 const CAROUSEL_LINK_QUERY_SPECS: QueryParamSpecs = {
   [StoredValue.CAROUSEL]: QUERY_KEBAB
@@ -54,69 +57,59 @@ const CAROUSEL_LINK_QUERY_SPECS: QueryParamSpecs = {
       </div>
       @if (group.expanded) {
         <div class="migration-details">
-          <table class="migration-images-table">
-            <thead>
-              <tr>
-                <th style="width: 40px;"></th>
-                <th style="width: 80px;">Preview</th>
-                <th style="width: 90px;">Type</th>
-                <th>URL</th>
-                <th style="width: 100px;">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (item of group.items; track item.id) {
-                <tr [ngClass]="{'row-success': item.status === ContentMigrationStatus.MIGRATED,
-                               'row-danger': item.status === ContentMigrationStatus.FAILED}">
-                  <td>
-                    <input type="checkbox" class="form-check-input"
-                           [checked]="item.selected"
-                           [disabled]="item.status === ContentMigrationStatus.MIGRATED"
-                           (change)="toggleItemSelection(item)">
-                  </td>
-                  <td>
-                    @if (item.documentType === ContentMigrationDocumentType.IMAGE) {
-                      <img [src]="item.thumbnailUrl"
-                           [alt]="item.sourceTitle"
-                           class="img-thumbnail"
-                           style="max-width: 60px; max-height: 60px;"
-                           (error)="onImageError($event)">
-                    } @else {
-                      <fa-icon [icon]="documentTypeIcon(item.documentType)" size="2x" class="text-muted"/>
-                    }
-                  </td>
-                  <td>
-                    <span class="badge" [ngClass]="documentTypeBadgeClass(item.documentType)">
-                      {{ item.documentType }}
-                    </span>
-                  </td>
-                  <td class="text-break small">
-                    <a [href]="item.currentUrl" target="_blank" rel="noopener noreferrer"
-                       class="text-decoration-none">
-                      {{ truncateUrl(item.currentUrl) }}
-                      <fa-icon [icon]="faExternalLinkAlt" class="ms-1 small"></fa-icon>
-                    </a>
-                    @if (item.newS3Url) {
-                      <div class="text-success small mt-1">
-                        → {{ item.newS3Url }}
-                      </div>
-                    }
-                    @if (item.errorMessage) {
-                      <div class="text-danger small mt-1">
-                        {{ item.errorMessage }}
-                      </div>
-                    }
-                  </td>
-                  <td class="text-nowrap">
-                    <span class="d-inline-flex align-items-center">
-                      <app-status-icon noLabel [status]="statusToIcon(item.status)"/>
-                      <span class="ms-1 small">{{ item.status }}</span>
-                    </span>
-                  </td>
-                </tr>
+          <app-sortable-table
+            [columns]="columns"
+            [rows]="group.items"
+            [trackBy]="trackItem"
+            emptyMessage="No items found">
+            <ng-template appSortableTableCell="select" let-item>
+              <input type="checkbox" class="form-check-input"
+                     [checked]="item.selected"
+                     [disabled]="item.status === ContentMigrationStatus.MIGRATED"
+                     (change)="toggleItemSelection(item)">
+            </ng-template>
+            <ng-template appSortableTableCell="preview" let-item>
+              @if (item.documentType === ContentMigrationDocumentType.IMAGE) {
+                <img [src]="item.thumbnailUrl"
+                     [alt]="item.sourceTitle"
+                     class="img-thumbnail"
+                     style="max-width: 60px; max-height: 60px;"
+                     (error)="onImageError($event)">
+              } @else {
+                <fa-icon [icon]="documentTypeIcon(item.documentType)" size="2x" class="text-muted"/>
               }
-            </tbody>
-          </table>
+            </ng-template>
+            <ng-template appSortableTableCell="documentType" let-item>
+              <span class="badge" [ngClass]="documentTypeBadgeClass(item.documentType)">
+                {{ item.documentType }}
+              </span>
+            </ng-template>
+            <ng-template appSortableTableCell="currentUrl" let-item>
+              <a [href]="item.currentUrl" target="_blank" rel="noopener noreferrer"
+                 class="text-decoration-none">
+                {{ truncateUrl(item.currentUrl) }}
+                <fa-icon [icon]="faExternalLinkAlt" class="ms-1 small"></fa-icon>
+              </a>
+              @if (item.newS3Url) {
+                <div class="text-success small mt-1">
+                  → {{ item.newS3Url }}
+                </div>
+              }
+              @if (item.errorMessage) {
+                <div class="text-danger small mt-1">
+                  {{ item.errorMessage }}
+                </div>
+              }
+            </ng-template>
+            <ng-template appSortableTableCell="status" let-item>
+              <span class="d-inline-flex align-items-center"
+                    [ngClass]="{'row-success': item.status === ContentMigrationStatus.MIGRATED,
+                                'row-danger': item.status === ContentMigrationStatus.FAILED}">
+                <app-status-icon noLabel [status]="statusToIcon(item.status)"/>
+                <span class="ms-1 small">{{ item.status }}</span>
+              </span>
+            </ng-template>
+          </app-sortable-table>
         </div>
       }
     </div>
@@ -185,50 +178,18 @@ const CAROUSEL_LINK_QUERY_SPECS: QueryParamSpecs = {
         opacity: 1
         transform: translateY(0)
 
-    .migration-images-table
-      width: 100%
-      border-collapse: separate
-      border-spacing: 0
-      background: white
-      border-radius: 8px
-      overflow: hidden
-      border: 1px solid rgba(155, 200, 171, 0.4)
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08)
-
-    .migration-images-table th,
-    .migration-images-table td
-      padding: 10px 14px
-      vertical-align: middle
-      border-bottom: 1px solid #e9ecef
-
-    .migration-images-table th
-      background: var(--rsm-table-header-bg)
-      color: #495057
-      font-weight: 600
-      text-align: left
-
-    .migration-images-table tbody tr:last-child td
-      border-bottom: none
-
-    .migration-images-table tbody tr:nth-child(odd)
-      background-color: #ffffff
-
-    .migration-images-table tbody tr:nth-child(even)
-      background-color: #fafafa
-
-    .migration-images-table tbody tr:hover
-      background-color: rgba(155, 200, 171, 0.1)
-
-    .row-success
+    :host ::ng-deep tr:has(.row-success) > td
       background-color: rgba(40, 167, 69, 0.1) !important
 
-    .row-danger
+    :host ::ng-deep tr:has(.row-danger) > td
       background-color: rgba(220, 53, 69, 0.1) !important
   `],
   imports: [
     FontAwesomeModule,
     FormsModule,
     NgClass,
+    SortableTableCellDirective,
+    SortableTableComponent,
     StatusIconComponent,
     VisibilityToggleButton
   ]
@@ -241,6 +202,14 @@ export class ContentMigrationGroupComponent {
   protected readonly faExternalLinkAlt = faExternalLinkAlt;
   protected readonly ContentMigrationStatus = ContentMigrationStatus;
   protected readonly ContentMigrationDocumentType = ContentMigrationDocumentType;
+  protected readonly trackItem = (_index: number, item: ExternalContentReference) => item.id;
+  protected readonly columns: SortableTableColumn<ExternalContentReference>[] = [
+    {key: "select", label: "", width: "40px"},
+    {key: "preview", label: "Preview", width: "80px"},
+    {key: "documentType", label: "Type", sortKey: "documentType", width: "90px"},
+    {key: "currentUrl", label: "URL", sortKey: "currentUrl", cellClass: "text-break small"},
+    {key: "status", label: "Status", sortKey: "status", width: "100px", cellClass: "text-nowrap"}
+  ];
 
   toggleExpand(): void {
     this.group.expanded = !this.group.expanded;

@@ -153,3 +153,8 @@ export interface StoredVenueApiResponse extends ApiResponse {
   response?: StoredVenue | StoredVenue[];
 }
 
+
+export interface StoredVenueRow {
+  venue: StoredVenue;
+  hasCoordinates: boolean;
+}

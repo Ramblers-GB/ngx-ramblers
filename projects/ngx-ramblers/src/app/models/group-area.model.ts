@@ -1,4 +1,4 @@
-import { AreaGroupGeometrySource, SharedDistrictStyle } from "./system.model";
+import { AreaGroup, AreaGroupGeometrySource, SharedDistrictStyle } from "./system.model";
 
 export interface ONSFeatureProperties {
   LAD23NM: string;
@@ -57,4 +57,11 @@ export enum AreaGroupSortField {
   GroupCode = "groupCode",
   Name = "name",
   Districts = "districts"
+}
+
+export interface AreaGroupRow {
+  group: AreaGroup;
+  groupCodeSort: string;
+  nameSort: string;
+  districtCount: number;
 }

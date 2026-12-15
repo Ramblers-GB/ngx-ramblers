@@ -7,9 +7,6 @@ import {
   faExclamationTriangle,
   faRefresh,
   faSearch,
-  faSort,
-  faSortDown,
-  faSortUp,
   faSpinner,
   faTrash,
   faUpRightFromSquare,
@@ -31,6 +28,7 @@ import { StringUtilsService } from "../../../../services/string-utils.service";
 import {
   BLOCKED_CONTACT_REASON_LABELS,
   BlockedContact,
+  BlockedContactRow,
   BlockedContactReasonCode,
   ClearAllBlocklistResult,
   ListInfo,
@@ -38,6 +36,7 @@ import {
   Sender,
   UNSUBSCRIBE_FEEDBACK_REASON_LABELS,
   UnsubscribeActivity,
+  UnsubscribeActivityRow,
   UnsubscribesListMode,
   UnsubscribeSortField
 } from "../../../../models/mail.model";
@@ -55,6 +54,10 @@ import { DateTime } from "luxon";
 import { UiActionsService } from "../../../../services/ui-actions.service";
 import { QUERY_DATE, QUERY_KEBAB, QUERY_TEXT, QueryParamSpecs, queryEnum, queryValueFrom } from "../../../../functions/query-params";
 import { valueForKebab } from "../../../../functions/query-value-codec";
+import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective, SortableTableHeaderCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableColumn, SortableTableSortState } from "../../../../modules/common/sortable-table/sortable-table.model";
+import { ASCENDING, DESCENDING } from "../../../../models/table-filtering.model";
 
 const ALL_REASONS = "all";
 const ALL_SENDERS = "all";
@@ -83,31 +86,6 @@ const QUERY_SPECS: QueryParamSpecs = {
       padding: 0 6px
     .mode-toggle-anchor ::ng-deep .section-toggle
       margin-bottom: 0
-    .table-container
-      max-height: calc(100vh - 420px)
-      overflow-y: auto
-      overflow-x: auto
-      border: 1px solid #dee2e6
-      border-radius: 4px
-    .blocks-table
-      table-layout: fixed
-      width: 100%
-      margin-bottom: 0
-    .blocks-table th,
-    .blocks-table td
-      vertical-align: middle
-      padding-top: 0.55rem
-      padding-bottom: 0.55rem
-    .blocks-table .col-name
-      width: 24%
-    .blocks-table .col-sender
-      width: 18%
-    .blocks-table .col-reason
-      width: 28%
-    .blocks-table .col-lists
-      width: 16%
-    .blocks-table .col-blocked-at
-      width: 14%
     .reason-detail
       display: -webkit-box
       -webkit-line-clamp: 2
@@ -118,46 +96,6 @@ const QUERY_SPECS: QueryParamSpecs = {
     .reason-related
       white-space: normal
       line-height: 1.3
-    th.sortable
-      cursor: pointer
-      user-select: none
-    th.sortable:hover
-      background-color: rgba(0, 0, 0, 0.05)
-    th .sort-icon
-      margin-left: 0.25rem
-      opacity: 0.5
-    th.sorted .sort-icon
-      opacity: 1
-    thead.sticky-top
-      background-color: #f8f9fa
-      border-top: 2px solid #dee2e6
-      border-bottom: 2px solid #dee2e6
-      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1)
-    thead th
-      font-weight: 600
-      padding-top: 0.75rem
-      padding-bottom: 0.75rem
-    td.truncate
-      white-space: nowrap
-      overflow: hidden
-      text-overflow: ellipsis
-    td.name-cell
-      vertical-align: middle
-      white-space: nowrap
-    td.lists-cell
-      white-space: nowrap
-      overflow: hidden
-      text-overflow: ellipsis
-    tr.no-hover,
-    tr.no-hover:hover,
-    tr.no-hover > td,
-    tr.no-hover:hover > td
-      --bs-table-bg-type: transparent !important
-      --bs-table-bg-state: transparent !important
-      --bs-table-accent-bg: transparent !important
-      --bs-table-striped-bg: transparent !important
-      background-color: white !important
-      cursor: default
     .reason-badge
       font-size: 0.75rem
       padding: 0.35em 0.65em
@@ -293,234 +231,159 @@ const QUERY_SPECS: QueryParamSpecs = {
                                description="Mail settings unsubscribes help"/>
         </div>
       </div>
-      @if (mode === UnsubscribesListMode.Blocks) {
-      <div class="table-responsive table-container">
-        <table class="table table-striped table-hover blocks-table">
-          <thead class="sticky-top">
-            <tr>
-              <th class="col-name sortable" [class.sorted]="sortField === UnsubscribeSortField.EMAIL"
-                  (click)="toggleSort(UnsubscribeSortField.EMAIL)">
-                Name
-                <fa-icon [icon]="sortIcon(UnsubscribeSortField.EMAIL)" class="sort-icon"></fa-icon>
-              </th>
-              <th class="col-sender sortable" [class.sorted]="sortField === UnsubscribeSortField.SENDER_EMAIL"
-                  (click)="toggleSort(UnsubscribeSortField.SENDER_EMAIL)">
-                Sender Email
-                <fa-icon [icon]="sortIcon(UnsubscribeSortField.SENDER_EMAIL)" class="sort-icon"></fa-icon>
-              </th>
-              <th class="col-reason sortable" [class.sorted]="sortField === UnsubscribeSortField.REASON_CODE"
-                  (click)="toggleSort(UnsubscribeSortField.REASON_CODE)">
-                Reason
-                <fa-icon [icon]="sortIcon(UnsubscribeSortField.REASON_CODE)" class="sort-icon"></fa-icon>
-              </th>
-              <th class="col-lists"
-                  tooltip="Brevo mail lists associated with the contact, and whether email is globally denied">
-                Lists
-              </th>
-              <th class="col-blocked-at sortable" [class.sorted]="sortField === UnsubscribeSortField.BLOCKED_AT"
-                  (click)="toggleSort(UnsubscribeSortField.BLOCKED_AT)">
-                Blocked At
-                <fa-icon [icon]="sortIcon(UnsubscribeSortField.BLOCKED_AT)" class="sort-icon"></fa-icon>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            @if (loading) {
-              <tr class="no-hover">
-                <td colspan="5" class="text-center py-4">
-                  <fa-icon [icon]="faSpinner" animation="spin" class="me-2"></fa-icon>Loading unsubscribes...
-                </td>
-              </tr>
-            } @else if (filteredUnsubscribes().length === 0) {
-              <tr class="no-hover">
-                <td colspan="5" class="text-center py-4 text-muted">
-                  @if (unsubscribes.length === 0) {
-                    <fa-icon [icon]="faEnvelopeOpen" class="me-2"></fa-icon>No unsubscribes or blocked contacts
-                  } @else {
-                    No unsubscribes match your filters
-                  }
-                </td>
-              </tr>
-            } @else {
-              @for (contact of filteredUnsubscribes(); track trackByContact($index, contact)) {
-                <tr>
-                  <td class="name-cell col-name">
-                    @if (contact.brevoContactId && mailLinkService.canNavigateToBrevo) {
-                      <a [href]="mailLinkService.contactView(contact.brevoContactId)"
-                         target="_blank"
-                         rel="noopener"
-                         class="brevo-link"
-                         tooltip="Open this contact in Brevo">
-                        <img src="/assets/images/local/brevo.ico" alt="Open in Brevo">
-                      </a>
-                    } @else {
-                      <span class="brevo-link-placeholder"></span>
-                    }
-                    @if (pendingRemovalEmail === contact.email) {
-                      <button type="button" class="btn btn-sm btn-danger row-action me-1"
-                              [disabled]="removalInProgress"
-                              tooltip="Confirm — this calls Brevo and clears the local block"
-                              (click)="confirmRemoveFromBlocklist(contact)">
-                        @if (removalInProgress) {
-                          <fa-icon [icon]="faSpinner" animation="spin"></fa-icon>
-                        } @else {
-                          <fa-icon [icon]="faCheck"></fa-icon>
-                        }
-                      </button>
-                      <button type="button" class="btn btn-sm btn-outline-secondary row-action me-2"
-                              [disabled]="removalInProgress"
-                              tooltip="Cancel"
-                              (click)="cancelRemoveFromBlocklist()">
-                        <fa-icon [icon]="faXmark"></fa-icon>
-                      </button>
-                    } @else {
-                      <button type="button" class="btn btn-sm btn-outline-danger row-action me-2"
-                              tooltip="Remove this contact from Brevo's account-level blocklist"
-                              (click)="startRemoveFromBlocklist(contact)">
-                        <fa-icon [icon]="faTrash"></fa-icon>
-                      </button>
-                    }
-                    <span class="d-inline-block align-middle">
-                      @if (contact.matchedMember?.membershipNumber) {
-                        <a [routerLink]="['/' + adminMembersMemberAdminPath]"
-                           [queryParams]="memberAdminQueryParams(contact.matchedMember.membershipNumber)"
-                           [tooltip]="contact.email || 'Open this member in Member Admin'">{{ contactDisplay(contact) }}</a>
-                        <div class="text-muted small">{{ contact.matchedMember.membershipNumber }}</div>
-                      } @else {
-                        <span [tooltip]="contact.email">{{ contactDisplay(contact) }}</span>
-                      }
-                    </span>
-                  </td>
-                  <td class="truncate col-sender" [tooltip]="senderTooltip(contact)">{{ senderDisplay(contact) }}</td>
-                  <td class="col-reason">
-                    <span class="badge reason-badge"
-                          [ngClass]="reasonBadgeClass(contact.reason?.code)"
-                          [tooltip]="reasonTooltip(contact)">
-                      @if (reasonIcon(contact.reason?.code); as icon) {
-                        <fa-icon [icon]="icon" class="me-1"></fa-icon>
-                      }
-                      {{ reasonLabel(contact.reason?.code) }}
-                    </span>
-                    @if (contact.reason?.message) {
-                      <div class="small mt-1 reason-detail" [tooltip]="contact.reason.message">
-                        <span class="fw-semibold">{{ contact.reason.message }}</span>
-                      </div>
-                    }
-                    @if (contact.detail) {
-                      <div class="text-muted small mt-1 reason-related" [tooltip]="contact.detail">
-                        {{ formatRelatedDetail(contact.detail) }}
-                      </div>
-                    }
-                    @if (contact.unsubscribeFeedback) {
-                      <div class="text-muted small mt-1 text-truncate" [tooltip]="feedbackTooltip(contact.unsubscribeFeedback)">
-                        {{ feedbackReasonLabel(contact.unsubscribeFeedback.reason) }}@if (contact.unsubscribeFeedback.comment) { &nbsp;&mdash; &ldquo;{{ contact.unsubscribeFeedback.comment }}&rdquo; }
-                      </div>
-                    }
-                  </td>
-                  <td class="lists-cell col-lists small"
-                      [tooltip]="listsCellTooltip(contact)">
-                    @if (contactListNames(contact); as names) {
-                      @if (names.length === 0) {
-                        <span class="text-muted">—</span>
-                      } @else {
-                        <span>{{ names.join(", ") }}</span>
-                      }
-                    }
-                    @if (showGlobalDenyHint(contact)) {
-                      <span class="text-danger ms-1">· denied</span>
-                    }
-                  </td>
-                  <td class="small text-nowrap col-blocked-at">{{ formatBlockedAt(contact.blockedAt) }}</td>
-                </tr>
-              }
-            }
-          </tbody>
-        </table>
-      </div>
-      }
-      @if (mode === UnsubscribesListMode.Unsubscribes) {
-        <div class="table-responsive table-container">
-          <table class="table table-striped table-hover">
-            <thead class="sticky-top">
-              <tr>
-                <th class="sortable" [class.sorted]="sortField === UnsubscribeSortField.NAME"
-                    (click)="toggleSort(UnsubscribeSortField.NAME)">
-                  Name
-                  <fa-icon [icon]="sortIcon(UnsubscribeSortField.NAME)" class="sort-icon"></fa-icon>
-                </th>
-                <th class="sortable" [class.sorted]="sortField === UnsubscribeSortField.LIST_NAME"
-                    (click)="toggleSort(UnsubscribeSortField.LIST_NAME)">
-                  List
-                  <fa-icon [icon]="sortIcon(UnsubscribeSortField.LIST_NAME)" class="sort-icon"></fa-icon>
-                </th>
-                <th class="sortable" [class.sorted]="sortField === UnsubscribeSortField.REASON_CODE"
-                    (click)="toggleSort(UnsubscribeSortField.REASON_CODE)">
-                  Reason
-                  <fa-icon [icon]="sortIcon(UnsubscribeSortField.REASON_CODE)" class="sort-icon"></fa-icon>
-                </th>
-                <th style="width: 170px" class="sortable" [class.sorted]="sortField === UnsubscribeSortField.BLOCKED_AT"
-                    (click)="toggleSort(UnsubscribeSortField.BLOCKED_AT)">
-                  Unsubscribed At
-                  <fa-icon [icon]="sortIcon(UnsubscribeSortField.BLOCKED_AT)" class="sort-icon"></fa-icon>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              @if (loading) {
-                <tr class="no-hover">
-                  <td colspan="4" class="text-center py-4">
-                    <fa-icon [icon]="faSpinner" animation="spin" class="me-2"></fa-icon>Loading unsubscribe activity...
-                  </td>
-                </tr>
-              } @else if (sortedActivity().length === 0) {
-                <tr class="no-hover">
-                  <td colspan="4" class="text-center py-4 text-muted">
-                    @if (activity.length === 0) {
-                      <fa-icon [icon]="faEnvelopeOpen" class="me-2"></fa-icon>No unsubscribe activity recorded
-                    } @else {
-                      No unsubscribes match your filters
-                    }
-                  </td>
-                </tr>
-              } @else {
-                @for (event of sortedActivity(); track trackByActivity($index, event)) {
-                  <tr>
-                    <td class="truncate">
-                      <span class="d-inline-block align-top">
-                        @if (event.membershipNumber) {
-<a [routerLink]="['/' + adminMembersMemberAdminPath]"
-                              [queryParams]="memberAdminQueryParams(event.membershipNumber)"
-                             [tooltip]="event.email || 'Open this member in Member Admin'">{{ activityDisplay(event) }}</a>
-                          <div class="text-muted small">{{ event.membershipNumber }}</div>
-                        } @else {
-                          <span [tooltip]="event.email">{{ activityDisplay(event) }}</span>
-                        }
-                      </span>
-                    </td>
-                    <td class="small">
-                      @if (event.listId === 0 || !event.listId) {
-                        <span class="text-muted">Unknown list</span>
-                      } @else {
-                        {{ event.listName || listNameById.get(event.listId) || ('#' + event.listId) }}
-                      }
-                    </td>
-                    <td>
-                      @if (event.reason) {
-                        <span class="badge reason-badge bg-info text-white">{{ feedbackReasonLabel(event.reason) }}@if (event.comment) { &mdash; &ldquo;{{ event.comment }}&rdquo;}</span>
-                      } @else {
-                        <span class="text-muted small">No reason given</span>
-                      }
-                    </td>
-                    <td class="small text-nowrap">{{ formatBlockedAt(event.unsubscribedAt) }}</td>
-                  </tr>
-                }
-              }
-            </tbody>
-          </table>
+      @if (loading) {
+        <div class="text-center py-4">
+          @if (mode === UnsubscribesListMode.Blocks) {
+            <fa-icon [icon]="faSpinner" animation="spin" class="me-2"></fa-icon>Loading unsubscribes...
+          } @else {
+            <fa-icon [icon]="faSpinner" animation="spin" class="me-2"></fa-icon>Loading unsubscribe activity...
+          }
         </div>
+      } @else if (mode === UnsubscribesListMode.Blocks) {
+        <app-sortable-table [columns]="blockColumns" [rows]="blockRows" [fixedLayout]="true" [maxHeight]="TABLE_MAX_HEIGHT"
+                            [defaultSortKey]="blocksSortKey" [defaultSortDirection]="tableSortDirection"
+                            [trackBy]="trackBlockRow"
+                            [emptyMessage]="unsubscribes.length === 0 ? 'No unsubscribes or blocked contacts' : 'No unsubscribes match your filters'"
+                            (sortChange)="onSortChange($event)">
+          <ng-template appSortableTableCell="email" let-row>
+            <div class="text-nowrap">
+              @if (row.contact.brevoContactId && mailLinkService.canNavigateToBrevo) {
+                <a [href]="mailLinkService.contactView(row.contact.brevoContactId)"
+                   target="_blank"
+                   rel="noopener"
+                   class="brevo-link"
+                   tooltip="Open this contact in Brevo">
+                  <img src="/assets/images/local/brevo.ico" alt="Open in Brevo">
+                </a>
+              } @else {
+                <span class="brevo-link-placeholder"></span>
+              }
+              @if (pendingRemovalEmail === row.contact.email) {
+                <button type="button" class="btn btn-sm btn-danger row-action me-1"
+                        [disabled]="removalInProgress"
+                        tooltip="Confirm — this calls Brevo and clears the local block"
+                        (click)="confirmRemoveFromBlocklist(row.contact)">
+                  @if (removalInProgress) {
+                    <fa-icon [icon]="faSpinner" animation="spin"></fa-icon>
+                  } @else {
+                    <fa-icon [icon]="faCheck"></fa-icon>
+                  }
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary row-action me-2"
+                        [disabled]="removalInProgress"
+                        tooltip="Cancel"
+                        (click)="cancelRemoveFromBlocklist()">
+                  <fa-icon [icon]="faXmark"></fa-icon>
+                </button>
+              } @else {
+                <button type="button" class="btn btn-sm btn-outline-danger row-action me-2"
+                        tooltip="Remove this contact from Brevo's account-level blocklist"
+                        (click)="startRemoveFromBlocklist(row.contact)">
+                  <fa-icon [icon]="faTrash"></fa-icon>
+                </button>
+              }
+              <span class="d-inline-block align-middle">
+                @if (row.contact.matchedMember?.membershipNumber) {
+                  <a [routerLink]="['/' + adminMembersMemberAdminPath]"
+                     [queryParams]="memberAdminQueryParams(row.contact.matchedMember.membershipNumber)"
+                     [tooltip]="row.contact.email || 'Open this member in Member Admin'">{{ row.email }}</a>
+                  <div class="text-muted small">{{ row.contact.matchedMember.membershipNumber }}</div>
+                } @else {
+                  <span [tooltip]="row.contact.email">{{ row.email }}</span>
+                }
+              </span>
+            </div>
+          </ng-template>
+          <ng-template appSortableTableCell="senderEmail" let-row>
+            <div class="text-truncate" [tooltip]="senderTooltip(row.contact)">{{ row.senderEmail }}</div>
+          </ng-template>
+          <ng-template appSortableTableCell="reasonCode" let-row>
+            <span class="badge reason-badge"
+                  [ngClass]="reasonBadgeClass(row.contact.reason?.code)"
+                  [tooltip]="reasonTooltip(row.contact)">
+              @if (reasonIcon(row.contact.reason?.code); as icon) {
+                <fa-icon [icon]="icon" class="me-1"></fa-icon>
+              }
+              {{ row.reasonCode }}
+            </span>
+            @if (row.contact.reason?.message) {
+              <div class="small mt-1 reason-detail" [tooltip]="row.contact.reason.message">
+                <span class="fw-semibold">{{ row.contact.reason.message }}</span>
+              </div>
+            }
+            @if (row.contact.detail) {
+              <div class="text-muted small mt-1 reason-related" [tooltip]="row.contact.detail">
+                {{ formatRelatedDetail(row.contact.detail) }}
+              </div>
+            }
+            @if (row.contact.unsubscribeFeedback) {
+              <div class="text-muted small mt-1 text-truncate" [tooltip]="feedbackTooltip(row.contact.unsubscribeFeedback)">
+                {{ feedbackReasonLabel(row.contact.unsubscribeFeedback.reason) }}@if (row.contact.unsubscribeFeedback.comment) { &nbsp;&mdash; &ldquo;{{ row.contact.unsubscribeFeedback.comment }}&rdquo; }
+              </div>
+            }
+          </ng-template>
+          <ng-template appSortableTableCell="lists" let-row>
+            <div class="small text-truncate" [tooltip]="listsCellTooltip(row.contact)">
+              @if (row.listNames.length === 0) {
+                <span class="text-muted">—</span>
+              } @else {
+                <span>{{ row.lists }}</span>
+              }
+              @if (showGlobalDenyHint(row.contact)) {
+                <span class="text-danger ms-1">· denied</span>
+              }
+            </div>
+          </ng-template>
+          <ng-template appSortableTableHeaderCell="lists">
+            <span tooltip="Brevo mail lists associated with the contact, and whether email is globally denied">Lists</span>
+          </ng-template>
+          <ng-template appSortableTableCell="blockedAt" let-row>
+            <span class="small text-nowrap">{{ formatBlockedAt(row.blockedAt) }}</span>
+          </ng-template>
+        </app-sortable-table>
+      } @else if (mode === UnsubscribesListMode.Unsubscribes) {
+        <app-sortable-table [columns]="activityColumns" [rows]="activityRows" [maxHeight]="TABLE_MAX_HEIGHT"
+                            [defaultSortKey]="activitySortKey" [defaultSortDirection]="tableSortDirection"
+                            [trackBy]="trackActivityRow"
+                            [emptyMessage]="activity.length === 0 ? 'No unsubscribe activity recorded' : 'No unsubscribes match your filters'"
+                            (sortChange)="onSortChange($event)">
+          <ng-template appSortableTableCell="name" let-row>
+            <div class="text-truncate">
+              <span class="d-inline-block align-top">
+                @if (row.event.membershipNumber) {
+                  <a [routerLink]="['/' + adminMembersMemberAdminPath]"
+                     [queryParams]="memberAdminQueryParams(row.event.membershipNumber)"
+                     [tooltip]="row.event.email || 'Open this member in Member Admin'">{{ row.name }}</a>
+                  <div class="text-muted small">{{ row.event.membershipNumber }}</div>
+                } @else {
+                  <span [tooltip]="row.event.email">{{ row.name }}</span>
+                }
+              </span>
+            </div>
+          </ng-template>
+          <ng-template appSortableTableCell="listName" let-row>
+            <span class="small">
+              @if (row.event.listId === 0 || !row.event.listId) {
+                <span class="text-muted">Unknown list</span>
+              } @else {
+                {{ row.listName }}
+              }
+            </span>
+          </ng-template>
+          <ng-template appSortableTableCell="reasonCode" let-row>
+            @if (row.event.reason) {
+              <span class="badge reason-badge bg-info text-white">{{ row.reasonCode }}@if (row.event.comment) { &mdash; &ldquo;{{ row.event.comment }}&rdquo;}</span>
+            } @else {
+              <span class="text-muted small">No reason given</span>
+            }
+          </ng-template>
+          <ng-template appSortableTableCell="blockedAt" let-row>
+            <span class="small text-nowrap">{{ formatBlockedAt(row.blockedAt) }}</span>
+          </ng-template>
+        </app-sortable-table>
       }
     </div>`,
-  imports: [FormsModule, BrevoButtonComponent, FontAwesomeModule, TooltipDirective, ContentTextEditor, NgClass, DateRangeSlider, RouterLink, SectionToggle]
+  imports: [FormsModule, BrevoButtonComponent, FontAwesomeModule, TooltipDirective, ContentTextEditor, NgClass, DateRangeSlider, RouterLink, SectionToggle, SortableTableComponent, SortableTableCellDirective, SortableTableHeaderCellDirective]
 })
 export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
   adminMembersMemberAdminPath = AdminMembersPath.MEMBER_ADMIN;
@@ -560,6 +423,24 @@ export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
   public dateFilterRange: DateRange | null = null;
   public availableSenders: Sender[] = [];
   protected listNameById = new Map<number, string>();
+  protected blockRows: BlockedContactRow[] = [];
+  protected activityRows: UnsubscribeActivityRow[] = [];
+  protected readonly TABLE_MAX_HEIGHT = "calc(100vh - 420px)";
+  protected readonly blockColumns: SortableTableColumn<BlockedContactRow>[] = [
+    {key: UnsubscribeSortField.EMAIL, label: "Name", sortKey: UnsubscribeSortField.EMAIL, width: "24%"},
+    {key: UnsubscribeSortField.SENDER_EMAIL, label: "Sender Email", sortKey: UnsubscribeSortField.SENDER_EMAIL, width: "18%"},
+    {key: UnsubscribeSortField.REASON_CODE, label: "Reason", sortKey: UnsubscribeSortField.REASON_CODE, width: "28%"},
+    {key: UnsubscribeSortField.LISTS, label: "Lists", sortKey: UnsubscribeSortField.LISTS, width: "16%"},
+    {key: UnsubscribeSortField.BLOCKED_AT, label: "Blocked At", sortKey: UnsubscribeSortField.BLOCKED_AT, width: "14%"}
+  ];
+  protected readonly activityColumns: SortableTableColumn<UnsubscribeActivityRow>[] = [
+    {key: UnsubscribeSortField.NAME, label: "Name", sortKey: UnsubscribeSortField.NAME},
+    {key: UnsubscribeSortField.LIST_NAME, label: "List", sortKey: UnsubscribeSortField.LIST_NAME},
+    {key: UnsubscribeSortField.REASON_CODE, label: "Reason", sortKey: UnsubscribeSortField.REASON_CODE},
+    {key: UnsubscribeSortField.BLOCKED_AT, label: "Unsubscribed At", sortKey: UnsubscribeSortField.BLOCKED_AT, width: "170px"}
+  ];
+  protected readonly trackBlockRow = (index: number, row: BlockedContactRow) => this.trackByContact(index, row.contact);
+  protected readonly trackActivityRow = (index: number, row: UnsubscribeActivityRow) => this.trackByActivity(index, row.event);
   private committeeMembers: {email?: string; description?: string; fullName?: string}[] = [];
   private configLoaded = false;
 
@@ -631,12 +512,14 @@ export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
         if (sender) {
           this.senderFilter = this.senderForQueryValue(sender);
         }
+        this.refreshRows();
       })
     );
     this.subscriptions.push(
       this.mailMessagingService.events().subscribe(async mailMessagingConfig => {
         this.rebuildListNameMap(mailMessagingConfig?.brevo?.lists?.lists);
         this.committeeMembers = mailMessagingConfig?.committeeReferenceData?.committeeMembers?.() || [];
+        this.refreshRows();
         if (mailMessagingConfig?.brevo?.accountError) {
           this.logger.info("Brevo account not configured — skipping unsubscribes load");
           this.errorMessage = "Brevo account is not configured. Configure the API key on the Mail API Settings tab first.";
@@ -705,6 +588,7 @@ export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
       this.unsubscribes = [];
       this.totalCount = 0;
     } finally {
+      this.refreshRows();
       this.loading = false;
     }
   }
@@ -727,6 +611,7 @@ export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
       this.activity = [];
       this.totalCount = 0;
     } finally {
+      this.refreshRows();
       this.loading = false;
     }
   }
@@ -742,9 +627,9 @@ export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
     this.updateQueryParams();
   }
 
-  sortedActivity(): UnsubscribeActivity[] {
+  private filteredActivity(): UnsubscribeActivity[] {
     const term = this.searchTerm?.toLowerCase()?.trim();
-    const filtered = !term ? this.activity : this.activity.filter(event => {
+    return !term ? this.activity : this.activity.filter(event => {
       return event.email?.toLowerCase().includes(term)
         || event.displayName?.toLowerCase().includes(term)
         || event.firstName?.toLowerCase().includes(term)
@@ -753,26 +638,6 @@ export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
         || event.listName?.toLowerCase().includes(term)
         || event.comment?.toLowerCase().includes(term);
     });
-    return [...filtered].sort((a, b) => {
-      const aVal = this.activitySortValue(a, this.sortField);
-      const bVal = this.activitySortValue(b, this.sortField);
-      const comparison = aVal.localeCompare(bVal);
-      return this.sortDirection === SortDirection.ASC ? comparison : -comparison;
-    });
-  }
-
-  private activitySortValue(event: UnsubscribeActivity, field: UnsubscribeSortField): string {
-    switch (field) {
-      case UnsubscribeSortField.NAME:
-        return this.activityDisplay(event).toLowerCase();
-      case UnsubscribeSortField.LIST_NAME:
-        return (event.listName || "").toLowerCase();
-      case UnsubscribeSortField.REASON_CODE:
-        return (event.reason || "").toLowerCase();
-      case UnsubscribeSortField.BLOCKED_AT:
-      default:
-        return event.unsubscribedAt || "";
-    }
   }
 
   activityDisplay(event: UnsubscribeActivity): string {
@@ -831,19 +696,9 @@ export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
     };
   }
 
-  private unsubscribeSortValue(contact: BlockedContact, field: UnsubscribeSortField): string {
-    if (field === UnsubscribeSortField.REASON_CODE) {
-      return this.reasonLabel(contact.reason?.code).toLowerCase();
-    }
-    if (field === UnsubscribeSortField.BLOCKED_AT) {
-      return contact.blockedAt || "";
-    }
-    return String((contact as any)[field] ?? "").toLowerCase();
-  }
-
-  filteredUnsubscribes(): BlockedContact[] {
+  private filteredUnsubscribes(): BlockedContact[] {
     const term = this.searchTerm?.toLowerCase()?.trim();
-    const filtered = this.unsubscribes.filter(contact => {
+    return this.unsubscribes.filter(contact => {
       const matchedMember = contact.matchedMember;
       const matchesSearch = !term
         || contact.email?.toLowerCase().includes(term)
@@ -857,32 +712,54 @@ export class MailUnsubscribesListComponent implements OnInit, OnDestroy {
         || contact.reason?.code === this.reasonFilter;
       return matchesSearch && matchesReason;
     });
-    return filtered.sort((a, b) => {
-      const aVal = this.unsubscribeSortValue(a, this.sortField);
-      const bVal = this.unsubscribeSortValue(b, this.sortField);
-      const comparison = aVal.localeCompare(bVal);
-      return this.sortDirection === SortDirection.ASC ? comparison : -comparison;
-    });
   }
 
-  toggleSort(field: UnsubscribeSortField) {
-    if (this.sortField === field) {
-      this.sortDirection = this.sortDirection === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC;
-    } else {
-      this.sortField = field;
-      this.sortDirection = field === UnsubscribeSortField.BLOCKED_AT ? SortDirection.DESC : SortDirection.ASC;
-    }
+  private refreshRows(): void {
+    this.blockRows = this.filteredUnsubscribes().map(contact => {
+      const listNames = this.contactListNames(contact);
+      return {
+        contact,
+        email: this.contactDisplay(contact),
+        senderEmail: this.senderDisplay(contact),
+        reasonCode: this.reasonLabel(contact.reason?.code),
+        lists: listNames.join(", "),
+        listNames,
+        blockedAt: contact.blockedAt || ""
+      };
+    });
+    this.activityRows = this.filteredActivity().map(event => ({
+      event,
+      name: this.activityDisplay(event),
+      listName: event.listId === 0 || !event.listId ? "" : event.listName || this.listNameById.get(event.listId) || `#${event.listId}`,
+      reasonCode: event.reason ? this.feedbackReasonLabel(event.reason) : "",
+      blockedAt: event.unsubscribedAt || ""
+    }));
+  }
+
+  protected get blocksSortKey(): string {
+    return this.sortKeyWithin(this.blockColumns);
+  }
+
+  protected get activitySortKey(): string {
+    return this.sortKeyWithin(this.activityColumns);
+  }
+
+  protected get tableSortDirection(): string {
+    return this.sortDirection === SortDirection.ASC ? ASCENDING : DESCENDING;
+  }
+
+  private sortKeyWithin(columns: SortableTableColumn[]): string {
+    return columns.some(column => column.sortKey === this.sortField) ? this.sortField : UnsubscribeSortField.BLOCKED_AT;
+  }
+
+  onSortChange(state: SortableTableSortState): void {
+    this.sortField = state.key as UnsubscribeSortField;
+    this.sortDirection = state.direction === DESCENDING ? SortDirection.DESC : SortDirection.ASC;
     this.updateQueryParams();
   }
 
-  sortIcon(field: UnsubscribeSortField) {
-    if (this.sortField !== field) {
-      return faSort;
-    }
-    return this.sortDirection === SortDirection.ASC ? faSortUp : faSortDown;
-  }
-
   updateQueryParams() {
+    this.refreshRows();
     const dateRangeOverridden = this.dateRangeOverridesDefault();
     this.uiActions.updateQueryValues({
       [StoredValue.SEARCH]: this.searchTerm || null,

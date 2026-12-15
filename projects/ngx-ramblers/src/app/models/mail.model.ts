@@ -1303,6 +1303,13 @@ export interface CampaignRecipient {
   links?: string[];
 }
 
+export interface CampaignRecipientRow extends CampaignRecipient {
+  rowKey: string;
+  subscriberSort: string;
+  dateSort: string;
+  clickedSort: string;
+}
+
 export interface CampaignRecipientsReport {
   recipients: CampaignRecipient[];
   truncated: boolean;
@@ -1621,7 +1628,26 @@ export enum UnsubscribeSortField {
   REASON_CODE = "reasonCode",
   BLOCKED_AT = "blockedAt",
   NAME = "name",
-  LIST_NAME = "listName"
+  LIST_NAME = "listName",
+  LISTS = "lists"
+}
+
+export interface BlockedContactRow {
+  contact: BlockedContact;
+  email: string;
+  senderEmail: string;
+  reasonCode: string;
+  lists: string;
+  listNames: string[];
+  blockedAt: string;
+}
+
+export interface UnsubscribeActivityRow {
+  event: UnsubscribeActivity;
+  name: string;
+  listName: string;
+  reasonCode: string;
+  blockedAt: string;
 }
 
 export interface CreateSenderResponse extends Identifiable {

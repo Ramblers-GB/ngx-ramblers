@@ -2,8 +2,7 @@ import {AuthService} from "../../../../auth/auth.service";
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { ActivatedRoute, Params, RouterLink } from "@angular/router";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faArrowLeft, faCircleExclamation, faPaperPlane, faPenToSquare, faPlus, faSort, faSortDown, faSortUp, faSpinner, faTriangleExclamation, faUsers } from "@fortawesome/free-solid-svg-icons";
-import { SortDirection } from "../../../../models/sort.model";
+import { faArrowLeft, faCircleExclamation, faPaperPlane, faPenToSquare, faPlus, faSpinner, faTriangleExclamation, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subject } from "rxjs";
 import { takeUntil } from "rxjs/operators";
@@ -11,8 +10,11 @@ import { EventType, MessageType } from "../../../../models/websocket.model";
 import { WebSocketClientService } from "../../../../services/websockets/websocket-client.service";
 import { UIDateFormat } from "../../../../models/date-format.model";
 import { AdminMembersPath, AdminPath } from "../../../../models/admin-route-paths.model";
-import { BrevoCampaignProgress } from "../../../../models/brevo-campaign-queue.model";
-import { CampaignRecipient, MailPerformanceCard, RecipientSortField } from "../../../../models/mail.model";
+import { BrevoCampaignProgress, CampaignAudienceListRow, CampaignDeliveryBreakdownRow } from "../../../../models/brevo-campaign-queue.model";
+import { CampaignRecipient, CampaignRecipientRow, MailPerformanceCard, RecipientSortField } from "../../../../models/mail.model";
+import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableAlignment, SortableTableColumn } from "../../../../modules/common/sortable-table/sortable-table.model";
 import { EmailPreviewComponent } from "../../../../modules/common/email-preview/email-preview.component";
 import { PageComponent } from "../../../../page/page.component";
 import { DateUtilsService } from "../../../../services/date-utils.service";
@@ -35,7 +37,7 @@ export const CAMPAIGN_QUERY_SPECS: QueryParamSpecs = {
 
 @Component({
   selector: "app-campaign-detail",
-  imports: [EmailPreviewComponent, FontAwesomeModule, PageComponent, RouterLink],
+  imports: [EmailPreviewComponent, FontAwesomeModule, PageComponent, RouterLink, SortableTableComponent, SortableTableCellDirective],
   template: `
     <app-page [pageTitle]="pageTitle" [showTitle]="false">
 
@@ -121,58 +123,46 @@ export const CAMPAIGN_QUERY_SPECS: QueryParamSpecs = {
               @if (truncated) {
                 <div class="alert alert-warning"><fa-icon [icon]="faTriangleExclamation" class="me-2"/>Showing the first {{ recipients.length }} {{ activeEventLabel }}.</div>
               }
-              <div class="ngx-data-table-card">
-                <table class="ngx-data-table">
-                  <thead>
-                    <tr>
-                      <th class="sortable" [class.sorted]="recipientSortField === RecipientSortField.SUBSCRIBER" (click)="toggleRecipientSort(RecipientSortField.SUBSCRIBER)">Subscriber <fa-icon [icon]="recipientSortIcon(RecipientSortField.SUBSCRIBER)" size="xs"/></th>
-                      <th class="sortable" [class.sorted]="recipientSortField === RecipientSortField.DATE" (click)="toggleRecipientSort(RecipientSortField.DATE)">Date <fa-icon [icon]="recipientSortIcon(RecipientSortField.DATE)" size="xs"/></th>
-                      @if (selectedEventType === 'clicks') {
-                        <th class="sortable" [class.sorted]="recipientSortField === RecipientSortField.CLICKED" (click)="toggleRecipientSort(RecipientSortField.CLICKED)">Clicked <fa-icon [icon]="recipientSortIcon(RecipientSortField.CLICKED)" size="xs"/></th>
+              <app-sortable-table
+                [columns]="selectedEventType === 'clicks' ? clickRecipientColumns : recipientColumns"
+                [rows]="recipientRows"
+                [defaultSortKey]="'subscriberSort'"
+                [trackBy]="trackRecipient"
+                [emptyMessage]="'No ' + activeEventLabel + ' found for this campaign.'">
+                <ng-template [appSortableTableCell]="RecipientSortField.SUBSCRIBER" let-recipient>
+                  @if (recipient.membershipNumber) {
+                    <a [routerLink]="['/' + adminMembersMemberAdminPath]"
+                       [queryParams]="memberAdminQueryParams(recipient.membershipNumber)">
+                      @if (recipient.name) {
+                        <div class="fw-semibold">{{ recipient.name }}</div>
+                      } @else {
+                        <div class="fw-semibold">{{ recipient.email }}</div>
                       }
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (recipient of sortedRecipients; track $index) {
-                      <tr>
-                        <td>
-                          @if (recipient.membershipNumber) {
-                            <a [routerLink]="['/' + adminMembersMemberAdminPath]"
-                               [queryParams]="memberAdminQueryParams(recipient.membershipNumber)">
-                              @if (recipient.name) {
-                                <div class="fw-semibold">{{ recipient.name }}</div>
-                              } @else {
-                                <div class="fw-semibold">{{ recipient.email }}</div>
-                              }
-                            </a>
-                            @if (recipient.name) {
-                              <div class="text-muted small">{{ recipient.email }}</div>
-                            }
-                            <div class="text-muted small">{{ recipient.membershipNumber }}</div>
-                          } @else if (recipient.name) {
-                            <div class="fw-semibold">{{ recipient.name }}</div>
-                            <div class="text-muted small">{{ recipient.email }}</div>
-                          } @else {
-                            {{ recipient.email }}
-                          }
-                        </td>
-                        <td class="text-nowrap">{{ recipient.date }}</td>
-                        @if (selectedEventType === 'clicks') {
-                          <td>
-                            @if (recipient.links?.length) {
-                              @for (link of recipient.links; track link) {
-                                <div><a [href]="link" target="_blank" rel="noopener noreferrer">{{ linkLabel(link) }}</a></div>
-                              }
-                            } @else {
-                              <span class="text-muted">—</span>
-                            }
-                          </td>
-                        }
-                      </tr>
+                    </a>
+                    @if (recipient.name) {
+                      <div class="text-muted small">{{ recipient.email }}</div>
                     }
-                  </tbody>
-                </table>
-              </div>
+                    <div class="text-muted small">{{ recipient.membershipNumber }}</div>
+                  } @else if (recipient.name) {
+                    <div class="fw-semibold">{{ recipient.name }}</div>
+                    <div class="text-muted small">{{ recipient.email }}</div>
+                  } @else {
+                    {{ recipient.email }}
+                  }
+                </ng-template>
+                <ng-template [appSortableTableCell]="RecipientSortField.DATE" let-recipient>
+                  <span class="text-nowrap">{{ recipient.date }}</span>
+                </ng-template>
+                <ng-template [appSortableTableCell]="RecipientSortField.CLICKED" let-recipient>
+                  @if (recipient.links?.length) {
+                    @for (link of recipient.links; track link) {
+                      <div><a [href]="link" target="_blank" rel="noopener noreferrer">{{ linkLabel(link) }}</a></div>
+                    }
+                  } @else {
+                    <span class="text-muted">—</span>
+                  }
+                </ng-template>
+              </app-sortable-table>
             } @else {
               <p class="text-muted">No {{ activeEventLabel }} found for this campaign.</p>
             }
@@ -193,35 +183,37 @@ export const CAMPAIGN_QUERY_SPECS: QueryParamSpecs = {
           <div class="report-stats">
             <div class="ngx-data-table-card">
               <div class="panel-header">Delivery breakdown</div>
-              <table class="ngx-data-table">
-                <tbody>
-                  <tr><td>Sent</td><td class="text-end fw-semibold">{{ campaign.sent }}</td></tr>
-                  <tr><td class="clickable" (click)="toggleEventType('delivered')">Delivered</td><td class="text-end fw-semibold">{{ campaign.delivered }}</td></tr>
-                  <tr><td>Total opens</td><td class="text-end fw-semibold">{{ campaign.viewed }}</td></tr>
-                  <tr><td class="clickable" (click)="toggleEventType('hardBounces')">Hard bounces</td><td class="text-end fw-semibold">{{ campaign.hardBounces }}</td></tr>
-                  <tr><td class="clickable" (click)="toggleEventType('softBounces')">Soft bounces</td><td class="text-end fw-semibold">{{ campaign.softBounces }}</td></tr>
-                  <tr><td>Complaints</td><td class="text-end fw-semibold">{{ campaign.complaints }}</td></tr>
-                  <tr><td>Remaining</td><td class="text-end fw-semibold">{{ campaign.remaining }}</td></tr>
-                </tbody>
-              </table>
+              <app-sortable-table
+                [flat]="true"
+                [columns]="deliveryBreakdownColumns"
+                [rows]="deliveryBreakdownRows"
+                [trackBy]="trackDeliveryBreakdown">
+                <ng-template appSortableTableCell="label" let-row>
+                  @if (row.eventType) {
+                    <span class="clickable" (click)="toggleEventType(row.eventType)">{{ row.label }}</span>
+                  } @else {
+                    {{ row.label }}
+                  }
+                </ng-template>
+                <ng-template appSortableTableCell="value" let-row>
+                  <span class="fw-semibold">{{ row.value }}</span>
+                </ng-template>
+              </app-sortable-table>
             </div>
 
             <div class="ngx-data-table-card">
               <div class="panel-header">Campaign audience</div>
-              @if (campaign.audienceLists && campaign.audienceLists.length > 0) {
-                <table class="ngx-data-table">
-                  <tbody>
-                    @for (list of campaign.audienceLists; track list.id) {
-                      <tr>
-                        <td>#{{ list.id }} {{ list.name }}</td>
-                        <td class="text-end fw-semibold text-nowrap">{{ list.uniqueSubscribers }} contacts</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              } @else {
-                <div class="p-3 text-muted">No lists recorded for this campaign.</div>
-              }
+              <app-sortable-table
+                [flat]="true"
+                [columns]="audienceListColumns"
+                [rows]="audienceListRows"
+                [trackBy]="trackAudienceList"
+                emptyMessage="No lists recorded for this campaign.">
+                <ng-template appSortableTableCell="label" let-row>{{ row.label }}</ng-template>
+                <ng-template appSortableTableCell="uniqueSubscribers" let-row>
+                  <span class="fw-semibold text-nowrap">{{ row.uniqueSubscribers }} contacts</span>
+                </ng-template>
+              </app-sortable-table>
             </div>
 
             <div class="ngx-data-table-card">
@@ -373,22 +365,12 @@ export const CAMPAIGN_QUERY_SPECS: QueryParamSpecs = {
       padding: 12px 16px
       border-bottom: 2px solid rgba(155, 200, 171, 0.4)
 
-    .ngx-data-table td.clickable
+    .clickable
       cursor: pointer
       color: #1d6f42
 
-    .ngx-data-table td.clickable:hover
+    .clickable:hover
       text-decoration: underline
-
-    .ngx-data-table th.sortable
-      cursor: pointer
-      user-select: none
-
-    .ngx-data-table th.sortable:hover
-      background: rgba(155, 200, 171, 0.4)
-
-    .ngx-data-table th.sorted
-      background: rgba(155, 200, 171, 0.45)
 
     .campaign-timeline
       list-style: none
@@ -443,22 +425,42 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
   private authService = inject(AuthService);
   private destroy$ = new Subject<void>();
 
-  protected campaign: BrevoCampaignProgress | null = null;
+  private campaignProgress: BrevoCampaignProgress | null = null;
+  protected deliveryBreakdownRows: CampaignDeliveryBreakdownRow[] = [];
+  protected audienceListRows: CampaignAudienceListRow[] = [];
   protected campaignHtml: string | null = null;
   protected pageTitle = "Campaign Details";
   protected loading = true;
   protected error: string | null = null;
 
   protected selectedEventType: string | null = null;
-  protected recipients: CampaignRecipient[] = [];
+  private recipientList: CampaignRecipient[] = [];
+  protected recipientRows: CampaignRecipientRow[] = [];
   protected loadingRecipients = false;
   protected recipientsProgressMessage: string = null;
   protected recipientsError: string = null;
   protected recipientsErrorWarning = false;
   protected truncated = false;
   protected readonly RecipientSortField = RecipientSortField;
-  protected recipientSortField: RecipientSortField = RecipientSortField.SUBSCRIBER;
-  protected recipientSortDirection: SortDirection = SortDirection.ASC;
+  protected readonly recipientColumns: SortableTableColumn<CampaignRecipientRow>[] = [
+    {key: RecipientSortField.SUBSCRIBER, label: "Subscriber", sortKey: "subscriberSort"},
+    {key: RecipientSortField.DATE, label: "Date", sortKey: "dateSort"}
+  ];
+  protected readonly clickRecipientColumns: SortableTableColumn<CampaignRecipientRow>[] = [
+    ...this.recipientColumns,
+    {key: RecipientSortField.CLICKED, label: "Clicked", sortKey: "clickedSort"}
+  ];
+  protected readonly deliveryBreakdownColumns: SortableTableColumn<CampaignDeliveryBreakdownRow>[] = [
+    {key: "label", label: "Status", sortKey: "label"},
+    {key: "value", label: "Count", sortKey: "value", align: SortableTableAlignment.RIGHT}
+  ];
+  protected readonly audienceListColumns: SortableTableColumn<CampaignAudienceListRow>[] = [
+    {key: "label", label: "List", sortKey: "labelSort"},
+    {key: "uniqueSubscribers", label: "Contacts", sortKey: "uniqueSubscribers", align: SortableTableAlignment.RIGHT}
+  ];
+  protected readonly trackRecipient = (_index: number, row: CampaignRecipientRow) => row.rowKey;
+  protected readonly trackDeliveryBreakdown = (_index: number, row: CampaignDeliveryBreakdownRow) => row.label;
+  protected readonly trackAudienceList = (_index: number, row: CampaignAudienceListRow) => row.id;
 
   private campaignId: number | null = null;
   protected startDate: string | null = null;
@@ -498,6 +500,42 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
   protected readonly faPenToSquare = faPenToSquare;
   protected readonly faPlus = faPlus;
   protected readonly AdminPath = AdminPath;
+
+  protected get campaign(): BrevoCampaignProgress | null {
+    return this.campaignProgress;
+  }
+
+  protected set campaign(campaign: BrevoCampaignProgress | null) {
+    this.campaignProgress = campaign;
+    this.deliveryBreakdownRows = campaign ? [
+      {label: "Sent", value: campaign.sent, eventType: null},
+      {label: "Delivered", value: campaign.delivered, eventType: "delivered"},
+      {label: "Total opens", value: campaign.viewed, eventType: null},
+      {label: "Hard bounces", value: campaign.hardBounces, eventType: "hardBounces"},
+      {label: "Soft bounces", value: campaign.softBounces, eventType: "softBounces"},
+      {label: "Complaints", value: campaign.complaints, eventType: null},
+      {label: "Remaining", value: campaign.remaining, eventType: null}
+    ] : [];
+    this.audienceListRows = (campaign?.audienceLists ?? []).map(list => {
+      const label = `#${list.id} ${list.name}`;
+      return {...list, label, labelSort: label.toLowerCase()};
+    });
+  }
+
+  protected get recipients(): CampaignRecipient[] {
+    return this.recipientList;
+  }
+
+  protected set recipients(recipients: CampaignRecipient[]) {
+    this.recipientList = recipients;
+    this.recipientRows = recipients.map((recipient, index) => ({
+      ...recipient,
+      rowKey: `${recipient.email}-${index}`,
+      subscriberSort: (recipient.name || recipient.email || "").toLowerCase(),
+      dateSort: this.sortableDate(recipient.date),
+      clickedSort: (recipient.links ?? []).join(" ").toLowerCase()
+    }));
+  }
 
   get performanceCards(): MailPerformanceCard[] {
     const c = this.campaign;
@@ -613,55 +651,12 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
     }
   }
 
-  get sortedRecipients(): CampaignRecipient[] {
-    const direction = this.recipientSortDirection === SortDirection.ASC ? 1 : -1;
-    const field = this.recipientSortField;
-    return [...this.recipients].sort((left, right) => {
-      const leftValue = this.recipientSortValue(left, field);
-      const rightValue = this.recipientSortValue(right, field);
-      if (leftValue < rightValue) {
-        return -direction;
-      } else if (leftValue > rightValue) {
-        return direction;
-      } else {
-        return 0;
-      }
-    });
-  }
-
-  private recipientSortValue(recipient: CampaignRecipient, field: RecipientSortField): string {
-    if (field === RecipientSortField.SUBSCRIBER) {
-      return (recipient.name || recipient.email || "").toLowerCase();
-    } else if (field === RecipientSortField.CLICKED) {
-      return (recipient.links ?? []).join(" ").toLowerCase();
-    } else {
-      return this.sortableDate(recipient.date);
-    }
-  }
-
   private sortableDate(date: string): string {
     const match = /(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2}):(\d{2})/.exec(date ?? "");
     if (match) {
       return `${match[3]}${match[2]}${match[1]}${match[4]}${match[5]}${match[6]}`;
     } else {
       return date ?? "";
-    }
-  }
-
-  protected toggleRecipientSort(field: RecipientSortField): void {
-    if (this.recipientSortField === field) {
-      this.recipientSortDirection = this.recipientSortDirection === SortDirection.ASC ? SortDirection.DESC : SortDirection.ASC;
-    } else {
-      this.recipientSortField = field;
-      this.recipientSortDirection = SortDirection.ASC;
-    }
-  }
-
-  protected recipientSortIcon(field: RecipientSortField) {
-    if (this.recipientSortField !== field) {
-      return faSort;
-    } else {
-      return this.recipientSortDirection === SortDirection.ASC ? faSortUp : faSortDown;
     }
   }
 

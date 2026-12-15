@@ -7,8 +7,12 @@ import { Chart, ChartConfiguration, registerables } from "chart.js";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faExclamationTriangle, faRotate } from "@fortawesome/free-solid-svg-icons";
 import {
-  CloudflareWebAnalyticsSummary
+  CloudflareWebAnalyticsSummary,
+  CloudflareWebAnalyticsWebVitalsEntry
 } from "../../../../models/cloudflare-web-analytics.model";
+import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableAlignment, SortableTableColumn } from "../../../../modules/common/sortable-table/sortable-table.model";
 import { UIDateFormat } from "../../../../models/date-format.model";
 import { CloudflareWebAnalyticsService } from "../../../../services/cloudflare/cloudflare-web-analytics.service";
 import { LoggerFactory } from "../../../../services/logger-factory.service";
@@ -29,37 +33,10 @@ const CUSTOM_RANGE_LABEL = "Custom";
 
 @Component({
   selector: "app-cloudflare-web-analytics-dashboard",
-  imports: [CommonModule, FormsModule, FontAwesomeModule, BaseChartDirective, SectionToggle, DateRangeSlider, AnalyticsBreakdownTable],
+  imports: [CommonModule, FormsModule, FontAwesomeModule, BaseChartDirective, SectionToggle, DateRangeSlider, AnalyticsBreakdownTable, SortableTableComponent, SortableTableCellDirective],
   styles: [`
     :host ::ng-deep .section-toggle
       margin-bottom: 0
-
-    .analytics-table-frame
-      border: 1px solid var(--rsm-border)
-      border-radius: 6px
-      overflow: hidden
-
-    .analytics-table
-      width: 100%
-      border-collapse: collapse
-      font-size: 0.88rem
-
-    .analytics-table thead th
-      background: var(--rsm-table-header-bg)
-      color: var(--rsm-table-header-text)
-      font-weight: 600
-      padding: 10px 16px
-      white-space: nowrap
-
-    .analytics-table tbody td
-      padding: 10px 16px
-      border-top: 1px solid var(--rsm-border)
-
-    .analytics-table tbody tr:nth-child(odd)
-      background-color: var(--rsm-panel-bg)
-
-    .analytics-table tbody tr:nth-child(even)
-      background-color: var(--rsm-row-stripe)
   `],
   template: `
     <div class="row thumbnail-heading-frame">
@@ -172,32 +149,13 @@ const CUSTOM_RANGE_LABEL = "Custom";
               </div>
               <div class="col-md-6">
                 <h5>Core Web Vitals</h5>
-                @if (summary.webVitals.length === 0) {
-                  <div class="text-muted small">No web vitals reported in this range.</div>
-                } @else {
-                  <div class="analytics-table-frame">
-                    <table class="analytics-table">
-                      <thead>
-                      <tr>
-                        <th>Metric</th>
-                        <th class="text-end">Good</th>
-                        <th class="text-end">Needs improvement</th>
-                        <th class="text-end">Poor</th>
-                      </tr>
-                      </thead>
-                      <tbody>
-                        @for (row of summary.webVitals; track row.metric) {
-                          <tr>
-                            <td>{{ row.metric }}</td>
-                            <td class="text-end">{{ row.good | number }}</td>
-                            <td class="text-end">{{ row.needsImprovement | number }}</td>
-                            <td class="text-end">{{ row.poor | number }}</td>
-                          </tr>
-                        }
-                      </tbody>
-                    </table>
-                  </div>
-                }
+                <app-sortable-table [columns]="webVitalsColumns" [rows]="summary.webVitals"
+                                    defaultSortKey="metric" [trackBy]="trackWebVital"
+                                    emptyMessage="No web vitals reported in this range.">
+                  <ng-template appSortableTableCell="good" let-row>{{ row.good | number }}</ng-template>
+                  <ng-template appSortableTableCell="needsImprovement" let-row>{{ row.needsImprovement | number }}</ng-template>
+                  <ng-template appSortableTableCell="poor" let-row>{{ row.poor | number }}</ng-template>
+                </app-sortable-table>
               </div>
             </div>
           } @else if (busy) {
@@ -248,6 +206,13 @@ export class CloudflareWebAnalyticsDashboard {
   protected readonly StoredValue = StoredValue;
   protected readonly faRotate = faRotate;
   protected readonly faExclamationTriangle = faExclamationTriangle;
+  protected readonly trackWebVital = (_index: number, row: CloudflareWebAnalyticsWebVitalsEntry) => row.metric;
+  protected readonly webVitalsColumns: SortableTableColumn<CloudflareWebAnalyticsWebVitalsEntry>[] = [
+    {key: "metric", label: "Metric", sortKey: "metric", cellGetter: row => row.metric},
+    {key: "good", label: "Good", sortKey: "good", align: SortableTableAlignment.RIGHT},
+    {key: "needsImprovement", label: "Needs improvement", sortKey: "needsImprovement", align: SortableTableAlignment.RIGHT},
+    {key: "poor", label: "Poor", sortKey: "poor", align: SortableTableAlignment.RIGHT}
+  ];
   protected readonly presets: PresetRange[] = [
     {label: "24h", days: 1},
     {label: "7d", days: 7},

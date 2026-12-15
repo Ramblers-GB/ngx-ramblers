@@ -11,10 +11,19 @@ import {
   MemoryUsageResponse
 } from "../../../../models/health.model";
 import { FlyMachineHistoryComponent } from "./fly-machine-history";
+import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableColumn } from "../../../../modules/common/sortable-table/sortable-table.model";
+
+interface MemoryDetailRow {
+  label: string;
+  value: string;
+  emphasised: boolean;
+}
 
 @Component({
   selector: "app-system-memory-settings",
-  imports: [FontAwesomeModule, FlyMachineHistoryComponent],
+  imports: [FontAwesomeModule, FlyMachineHistoryComponent, SortableTableComponent, SortableTableCellDirective],
   template: `
     <app-fly-machine-history/>
     <div class="row thumbnail-heading-frame">
@@ -95,20 +104,18 @@ import { FlyMachineHistoryComponent } from "./fly-machine-history";
           </div>
           <div class="row">
             <div class="col-md-6">
-              <table class="table table-sm">
-                <tbody>
-                  <tr><th>Environment</th><td>{{ memory.environment }}</td></tr>
-                  <tr><th>Uptime</th><td>{{ uptimeText }}</td></tr>
-                  <tr><th>Node</th><td>{{ memory.nodeVersion }}</td></tr>
-                  <tr><th>RSS (total process)</th><td><strong>{{ memory.processMemoryMb.rss }} MB</strong></td></tr>
-                  <tr><th>Heap used</th><td>{{ memory.processMemoryMb.heapUsed }} MB</td></tr>
-                  <tr><th>Heap total</th><td>{{ memory.processMemoryMb.heapTotal }} MB</td></tr>
-                  <tr><th>Heap size limit</th><td>{{ memory.v8HeapMb.heapSizeLimit }} MB</td></tr>
-                  <tr><th>External (buffers)</th><td>{{ memory.processMemoryMb.external }} MB</td></tr>
-                  <tr><th>ArrayBuffers</th><td>{{ memory.processMemoryMb.arrayBuffers }} MB</td></tr>
-                  <tr><th>Native contexts</th><td>{{ memory.nativeContexts }}</td></tr>
-                </tbody>
-              </table>
+              <app-sortable-table [columns]="memoryColumns" [rows]="memoryRows" [trackBy]="trackMemoryRow">
+                <ng-template appSortableTableCell="label" let-row>
+                  <strong>{{ row.label }}</strong>
+                </ng-template>
+                <ng-template appSortableTableCell="value" let-row>
+                  @if (row.emphasised) {
+                    <strong>{{ row.value }}</strong>
+                  } @else {
+                    {{ row.value }}
+                  }
+                </ng-template>
+              </app-sortable-table>
             </div>
           </div>
         }
@@ -120,6 +127,12 @@ export class SystemMemorySettingsComponent implements OnInit, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("SystemMemorySettings", NgxLoggerLevel.ERROR);
   private http = inject(HttpClient);
   protected memory: MemoryUsageResponse | null = null;
+  protected memoryRows: MemoryDetailRow[] = [];
+  protected readonly trackMemoryRow = (_index: number, row: MemoryDetailRow) => row.label;
+  protected readonly memoryColumns: SortableTableColumn<MemoryDetailRow>[] = [
+    {key: "label", label: "Measure", sortKey: "label"},
+    {key: "value", label: "Value", sortKey: "value"}
+  ];
   protected snapshot: HeapSnapshotResponse | null = null;
   protected busy = false;
   protected error: string | null = null;
@@ -184,6 +197,7 @@ export class SystemMemorySettingsComponent implements OnInit, OnDestroy {
     this.error = null;
     try {
       this.memory = await firstValueFrom(this.http.get<MemoryUsageResponse>("/api/health/memory"));
+      this.memoryRows = this.memoryRowsFrom(this.memory);
     } catch (error) {
       this.logger.error("memory refresh failed", error);
       this.error = error?.error?.message || error?.message || "Failed to read memory usage";
@@ -230,6 +244,21 @@ export class SystemMemorySettingsComponent implements OnInit, OnDestroy {
       clearInterval(this.snapshotTimer);
       this.snapshotTimer = null;
     }
+  }
+
+  private memoryRowsFrom(memory: MemoryUsageResponse | null): MemoryDetailRow[] {
+    return memory ? [
+      {label: "Environment", value: `${memory.environment}`, emphasised: false},
+      {label: "Uptime", value: this.uptimeText, emphasised: false},
+      {label: "Node", value: `${memory.nodeVersion}`, emphasised: false},
+      {label: "RSS (total process)", value: `${memory.processMemoryMb.rss} MB`, emphasised: true},
+      {label: "Heap used", value: `${memory.processMemoryMb.heapUsed} MB`, emphasised: false},
+      {label: "Heap total", value: `${memory.processMemoryMb.heapTotal} MB`, emphasised: false},
+      {label: "Heap size limit", value: `${memory.v8HeapMb.heapSizeLimit} MB`, emphasised: false},
+      {label: "External (buffers)", value: `${memory.processMemoryMb.external} MB`, emphasised: false},
+      {label: "ArrayBuffers", value: `${memory.processMemoryMb.arrayBuffers} MB`, emphasised: false},
+      {label: "Native contexts", value: `${memory.nativeContexts}`, emphasised: false}
+    ] : [];
   }
 
   async refreshAll(): Promise<void> {

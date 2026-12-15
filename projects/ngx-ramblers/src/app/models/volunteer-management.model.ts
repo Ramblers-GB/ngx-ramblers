@@ -216,6 +216,13 @@ export interface VolunteerParishCoverageRow {
   assignee: string;
 }
 
+export interface VolunteerParishCoverageTableRow extends VolunteerParishCoverageRow {
+  parishNameSort: string;
+  parishCodeSort: string;
+  statusSort: string;
+  assigneeSort: string;
+}
+
 export interface VolunteerParishTableRow extends VolunteerParish {
   authority: string;
   localFootpathOfficer: string;
