@@ -4,6 +4,7 @@ import { SystemConfig } from "../../models/system.model";
 import { RamblersEventType } from "../../models/ramblers-walks-manager.model";
 import { Link } from "../../models/page.model";
 import { rowsWithin } from "../map-location-markers";
+import { fieldStartsWithPath } from "../mongo";
 
 export function walkAlbumEventIds(walk: ExtendedGroupEvent): string[] {
   return [walk?.id, walk?.groupEvent?.id, walk?.ramblersId, walk?.fields?.migratedFromId]
@@ -82,14 +83,49 @@ export function navbarPagePaths(pages: Link[]): string[] {
     .filter((path, index, all) => !!path && all.indexOf(path) === index);
 }
 
+export function navbarPageContentCriteria(pages: Link[]): Record<string, unknown> | null {
+  const paths = navbarPagePaths(pages);
+  const listsEvents = {$or: [{"rows.type": PageContentType.EVENTS}, {"rows.columns.rows.type": PageContentType.EVENTS}]};
+  return paths.length ? {$or: [{path: {$in: paths}}, ...paths.map(path => ({$and: [{path: fieldStartsWithPath(path)}, listsEvents]}))]} : null;
+}
+
 export function navbarEventPage(pages: Link[], pageContents: PageContent[], eventType: RamblersEventType): Link | null {
   return (pages || []).find(page => (pageContents || []).some(content => content?.path === withoutSurroundingSlashes(page?.href)
     && rowsWithin(content.rows).some(row => row.type === PageContentType.EVENTS && row.events?.eventTypes?.includes(eventType)))) || null;
 }
 
+function listsEventType(content: PageContent, eventType: RamblersEventType): boolean {
+  return rowsWithin(content?.rows).some(row => row.type === PageContentType.EVENTS && row.events?.eventTypes?.includes(eventType));
+}
+
+export function eventListingPagePath(pages: Link[], pageContents: PageContent[], eventType: RamblersEventType): string | null {
+  const navbarPaths = navbarPagePaths(pages);
+  const candidates = (pageContents || [])
+    .map(content => ({content, path: withoutSurroundingSlashes(content?.path)}))
+    .filter(candidate => listsEventType(candidate.content, eventType))
+    .map(candidate => ({...candidate, navbarIndex: navbarPaths.findIndex(navbarPath => candidate.path === navbarPath || candidate.path.startsWith(`${navbarPath}/`))}))
+    .filter(candidate => candidate.navbarIndex >= 0);
+  const best = candidates.reduce((chosen, candidate) => {
+    const depth = candidate.path.split("/").length;
+    const chosenDepth = chosen ? chosen.path.split("/").length : Number.MAX_SAFE_INTEGER;
+    const sameRank = depth === chosenDepth && candidate.navbarIndex === chosen?.navbarIndex;
+    if (!chosen || depth < chosenDepth || (depth === chosenDepth && candidate.navbarIndex < chosen.navbarIndex) || (sameRank && candidate.path.localeCompare(chosen.path) < 0)) {
+      return candidate;
+    } else {
+      return chosen;
+    }
+  }, null as {path: string; navbarIndex: number} | null);
+  return best?.path || null;
+}
+
+function discoveredListingPath(config: SystemConfig, eventType: RamblersEventType): string | null {
+  const eventArea = eventType === RamblersEventType.GROUP_EVENT ? config?.group?.eventAreas?.socialEvents : config?.group?.eventAreas?.walks;
+  const area = withoutSurroundingSlashes(eventArea?.area);
+  return area ? (eventArea.programmePaths ?? []).map(withoutSurroundingSlashes).find(path => path === area || path.startsWith(`${area}/`)) ?? null : null;
+}
+
 export function defaultPhotoAlbumBasePath(config: SystemConfig, pageContents: PageContent[], eventType: RamblersEventType): string | null {
-  const pages = (config?.group?.pages || []).filter(page => siteRelativeHref(page?.href));
-  const area = withoutSurroundingSlashes(navbarEventPage(pages, pageContents, eventType)?.href);
+  const area = discoveredListingPath(config, eventType) || eventListingPagePath(config?.group?.pages, pageContents, eventType);
   return area ? `${area}/photos` : null;
 }
 

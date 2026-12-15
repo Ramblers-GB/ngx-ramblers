@@ -1,6 +1,6 @@
 import {GroupEventSummary, GroupEventTypes} from "../models/committee.model";
 import {PageContentService} from "./page-content.service";
-import {navbarPagePaths} from "../functions/walks/walk-album-lookup";
+import {navbarPageContentCriteria} from "../functions/walks/walk-album-lookup";
 import {eventAreaFor} from "../functions/walks/event-areas";
 import {PageContent} from "../models/content-text.model";
 import {RamblersEventType} from "../models/ramblers-walks-manager.model";
@@ -86,8 +86,8 @@ export class PageService {
   }
 
   async navbarPageContents(pages: Link[]): Promise<PageContent[]> {
-    const paths = navbarPagePaths(pages);
-    return paths.length ? this.injector.get(PageContentService).all({criteria: {path: {$in: paths}}}) : [];
+    const criteria = navbarPageContentCriteria(pages);
+    return criteria ? this.injector.get(PageContentService).all({criteria}) : [];
   }
 
   eventPageLink(event: Pick<GroupEventSummary, "slug" | "id" | "ramblersEventType">): string {

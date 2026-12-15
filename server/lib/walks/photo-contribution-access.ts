@@ -7,7 +7,7 @@ import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.
 import { WalksConfig } from "../../../projects/ngx-ramblers/src/app/models/walks-config.model";
 import { AccessLevel } from "../../../projects/ngx-ramblers/src/app/models/member-resource.model";
 import { DEFAULT_PHOTO_DROP_BOX_ALBUM_NAME, RootFolder, SystemConfig } from "../../../projects/ngx-ramblers/src/app/models/system.model";
-import { isEventPhotoAlbumName, navbarPagePaths } from "../../../projects/ngx-ramblers/src/app/functions/walks/walk-album-lookup";
+import { isEventPhotoAlbumName, navbarPageContentCriteria } from "../../../projects/ngx-ramblers/src/app/functions/walks/walk-album-lookup";
 import { PageContent } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import { pageContent } from "../mongo/models/page-content";
 import { systemConfig } from "../config/system-config";
@@ -60,8 +60,8 @@ export function albumNameFromUploadFolder(rootFolder: string): string | null {
 }
 
 async function navbarPageContents(config: SystemConfig): Promise<PageContent[]> {
-  const paths = navbarPagePaths(config?.group?.pages);
-  return paths.length ? pageContent.find({path: {$in: paths}}).lean<PageContent[]>().exec() : [];
+  const criteria = navbarPageContentCriteria(config?.group?.pages);
+  return criteria ? pageContent.find(criteria).lean<PageContent[]>().exec() : [];
 }
 
 async function publicContributionAllowed(albumName: string): Promise<boolean> {

@@ -5,6 +5,7 @@ import {
   albumRowReferencesEvent,
   normalisedAlbumBasePaths,
   defaultPhotoAlbumBasePath,
+  navbarPageContentCriteria,
   navbarPagePaths,
   photoAlbumLookupPrefixes,
   preferredWalkAlbumPage,
@@ -77,6 +78,49 @@ describe("walk-album-lookup", () => {
     ] as any;
     expect(defaultPhotoAlbumBasePath(config, pageContents, RamblersEventType.GROUP_WALK)).toEqual("rambles/photos");
     expect(defaultPhotoAlbumBasePath(config, pageContents, RamblersEventType.GROUP_EVENT)).toEqual("get-together/photos");
+  });
+
+  it("finds an events list on a page beneath a navbar item when the navbar page itself has none", () => {
+    const config = {group: {pages: [{title: "Walks", href: "walks"}, {title: "Events", href: "events"}, {title: "Photos", href: "photos"}]}} as any;
+    const pageContents = [
+      {path: "walks", rows: [eventsRow(RamblersEventType.GROUP_WALK)]},
+      {path: "events", rows: [{type: PageContentType.TEXT}, {type: PageContentType.ACTION_BUTTONS}]},
+      {path: "events/social", rows: [{type: PageContentType.TEXT}, eventsRow(RamblersEventType.GROUP_EVENT)]},
+      {path: "events/social/archive", rows: [eventsRow(RamblersEventType.GROUP_EVENT)]},
+      {path: "photos", rows: [{type: PageContentType.ALBUM_INDEX}]}
+    ] as any;
+    expect(defaultPhotoAlbumBasePath(config, pageContents, RamblersEventType.GROUP_EVENT)).toEqual("events/social/photos");
+    expect(defaultPhotoAlbumBasePath(config, pageContents, RamblersEventType.GROUP_WALK)).toEqual("walks/photos");
+  });
+
+  it("chooses the same album place whatever order equally ranked listings are found in", () => {
+    const config = {group: {pages: [{title: "Calendar", href: "calendar"}]}} as any;
+    const meetings = {path: "calendar/meetings", rows: [eventsRow(RamblersEventType.GROUP_EVENT)]};
+    const archive = {path: "calendar/archive", rows: [eventsRow(RamblersEventType.GROUP_EVENT)]};
+    expect(defaultPhotoAlbumBasePath(config, [meetings, archive] as any, RamblersEventType.GROUP_EVENT)).toEqual("calendar/archive/photos");
+    expect(defaultPhotoAlbumBasePath(config, [archive, meetings] as any, RamblersEventType.GROUP_EVENT)).toEqual("calendar/archive/photos");
+  });
+
+  it("uses the event listing the site found, including one shown through a shared fragment", () => {
+    const config = {group: {pages: [{title: "Events", href: "events"}], eventAreas: {
+      socialEvents: {area: "events", programmePath: "events/social", programmePaths: ["events/social"]}
+    }}} as any;
+    expect(defaultPhotoAlbumBasePath(config, [], RamblersEventType.GROUP_EVENT)).toEqual("events/social/photos");
+    expect(defaultPhotoAlbumBasePath(config, [], RamblersEventType.GROUP_WALK)).toBeNull();
+  });
+
+  it("loads the navbar pages and only those pages beneath them that list events", () => {
+    const criteria = navbarPageContentCriteria([{title: "Events", href: "/events/"}, {title: "Website", href: "https://www.example.org.uk"}]) as any;
+    expect(criteria.$or[0]).toEqual({path: {$in: ["events"]}});
+    expect(criteria.$or[1].$and[1]).toEqual({$or: [{"rows.type": PageContentType.EVENTS}, {"rows.columns.rows.type": PageContentType.EVENTS}]});
+    expect(criteria.$or.length).toBe(2);
+    expect(navbarPageContentCriteria([])).toBeNull();
+  });
+
+  it("does not use an events list on a page outside the navbar", () => {
+    const config = {group: {pages: [{title: "Events", href: "events"}]}} as any;
+    const pageContents = [{path: "hidden/socials", rows: [eventsRow(RamblersEventType.GROUP_EVENT)]}] as any;
+    expect(defaultPhotoAlbumBasePath(config, pageContents, RamblersEventType.GROUP_EVENT)).toBeNull();
   });
 
   it("ignores navbar links to other websites", () => {
