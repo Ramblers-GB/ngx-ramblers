@@ -132,6 +132,7 @@ export enum StoredValue {
   DAYS_OF_WEEK = "days-of-week",
   DIFFICULTY = "difficulty",
   DIRECTIONS = "directions",
+  DIRECTIONS_APP = "directions-app",
   DISTANCE_MAX = "distance-max",
   DISTANCE_MIN = "distance-min",
   DISTANCE_UNIT = "distance-unit",

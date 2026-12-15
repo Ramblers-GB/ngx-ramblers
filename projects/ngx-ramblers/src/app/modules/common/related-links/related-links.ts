@@ -6,6 +6,7 @@ import { RelatedLinkComponent } from "./related-link";
 import { directionsLinks } from "../../../functions/locate";
 import { AppShellService } from "../../../services/maps/app-shell.service";
 import { DirectionsLink } from "../../../models/locate.model";
+import { DirectionsDropdown } from "../../../shared/components/directions-dropdown";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { DisplayedWalk, Links } from "../../../models/walk.model";
 import { WalkDisplayService } from "../../../pages/walks/walk-display.service";
@@ -67,8 +68,7 @@ import { FileNameData } from "../../../models/aws-object.model";
     @if (showLink('relatedLinkShowDirections') && directionsToStart().length > 0) {
       <div app-related-link [mediaWidth]="display.relatedLinksMediaWidth" class="col-sm-12">
         <fa-icon title [icon]="faDirections" class="fa-icon"/>
-        <a content [href]="directionsToStart()[0].url" target="_blank" rel="noopener"
-           tooltip="Drive to the exact start pin set on the OS map, using your current location as the origin">Drive to the start in Google Maps</a>
+        <app-directions-dropdown content [latitude]="startCoordinates().latitude" [longitude]="startCoordinates().longitude" label="the start" prompt="Drive to the start in"/>
       </div>
     }
     @if (gpxDownloadUrl() && showLink('relatedLinkShowGpx')) {
@@ -112,7 +112,7 @@ import { FileNameData } from "../../../models/aws-object.model";
   `,
   styles: [`
   `],
-  imports: [FontAwesomeModule, RelatedLinkComponent, TooltipDirective, VenueIconPipe, AddToCalendarLinkComponent]
+  imports: [FontAwesomeModule, RelatedLinkComponent, TooltipDirective, VenueIconPipe, AddToCalendarLinkComponent, DirectionsDropdown]
 })
 export class RelatedLinksComponent implements OnInit, OnChanges, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("RelatedLinksComponent", NgxLoggerLevel.ERROR);
@@ -218,7 +218,7 @@ export class RelatedLinksComponent implements OnInit, OnChanges, OnDestroy {
     return coords ? directionsLinks(coords.latitude, coords.longitude, this.appShell.platform()) : [];
   }
 
-  private startCoordinates(): { latitude: number; longitude: number } | null {
+  startCoordinates(): { latitude: number; longitude: number } | null {
     const start = this.displayedWalk?.walk?.groupEvent?.start_location;
     const latitude = start?.latitude;
     const longitude = start?.longitude;

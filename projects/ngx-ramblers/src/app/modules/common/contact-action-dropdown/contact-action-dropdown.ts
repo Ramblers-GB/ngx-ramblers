@@ -1,4 +1,6 @@
-import { Component, Input, OnDestroy, ViewChild, ViewEncapsulation } from "@angular/core";
+import { booleanAttribute, Component, EventEmitter, Input, OnDestroy, Output, ViewChild, ViewEncapsulation } from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
+import { faChevronDown } from "@fortawesome/free-solid-svg-icons";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective } from "ngx-bootstrap/dropdown";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
@@ -11,6 +13,7 @@ export interface ContactAction {
   href?: string;
   target?: string;
   onClick?: () => void;
+  onSelect?: () => void;
 }
 
 @Component({
@@ -29,6 +32,18 @@ export interface ContactAction {
       background-color: #eeeeee
       border: 1px solid #ddd
 
+    app-contact-action-dropdown .contact-action-button
+      background: none
+      border: 0
+      padding: 0
+      font: inherit
+      color: inherit
+      cursor: pointer
+
+    app-contact-action-dropdown .contact-action-menu-toggle
+      margin-left: 0.25rem
+      font-size: 0.8em
+
     .contact-action-dropdown-menu .dropdown-item
       text-decoration: none !important
       background-image: none !important
@@ -40,9 +55,25 @@ export interface ContactAction {
     <div class="contact-dropdown" dropdown dropup container="body"
          (mouseenter)="showDropdown()" (mouseleave)="scheduleHide()"
          #dropdownRef="bs-dropdown">
-      <a dropdownToggle class="tooltip-link">
-        <ng-content/>
-      </a>
+      <ng-template #labelContent><ng-content/></ng-template>
+      @if (split) {
+        @if (href) {
+          <a class="tooltip-link" [href]="href" [attr.target]="target" rel="noopener" (click)="labelClick.emit()">
+            <ng-container [ngTemplateOutlet]="labelContent"/>
+          </a>
+        } @else {
+          <button type="button" class="tooltip-link contact-action-button" (click)="labelClick.emit()">
+            <ng-container [ngTemplateOutlet]="labelContent"/>
+          </button>
+        }
+        <button type="button" dropdownToggle class="contact-action-button contact-action-menu-toggle" [attr.aria-label]="menuLabel">
+          <fa-icon [icon]="faChevronDown"/>
+        </button>
+      } @else {
+        <a dropdownToggle class="tooltip-link" [attr.href]="href" [attr.target]="href ? target : null" [attr.rel]="href ? 'noopener' : null" (click)="labelClick.emit()">
+          <ng-container [ngTemplateOutlet]="labelContent"/>
+        </a>
+      }
       <ul *dropdownMenu class="dropdown-menu contact-action-dropdown-menu"
           (mouseenter)="showDropdown()" (mouseleave)="scheduleHide()">
         @for (action of actions; track action.label) {
@@ -57,6 +88,7 @@ export interface ContactAction {
               <a class="dropdown-item"
                  [href]="action.href"
                  [target]="action.target || '_self'"
+                 (click)="selected(action)"
                  container="body" [tooltip]="action.tooltip" placement="right">
                 <fa-icon [icon]="action.icon" class="fa-icon me-2"/>{{ action.label }}
               </a>
@@ -66,10 +98,16 @@ export interface ContactAction {
       </ul>
     </div>
   `,
-  imports: [TooltipDirective, BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective, FontAwesomeModule]
+  imports: [TooltipDirective, BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective, FontAwesomeModule, NgTemplateOutlet]
 })
 export class ContactActionDropdownComponent implements OnDestroy {
   @Input() actions: ContactAction[] = [];
+  @Input() href: string | null = null;
+  @Input() target = "_blank";
+  @Input({transform: booleanAttribute}) split = false;
+  @Input() menuLabel = "More choices";
+  protected readonly faChevronDown = faChevronDown;
+  @Output() labelClick = new EventEmitter<void>();
 
   private showTimeout: ReturnType<typeof setTimeout>;
   private hideTimeout: ReturnType<typeof setTimeout>;
@@ -78,6 +116,11 @@ export class ContactActionDropdownComponent implements OnDestroy {
   invoke(event: MouseEvent, action: ContactAction) {
     event.preventDefault();
     action.onClick?.();
+    this.dropdownRef?.hide();
+  }
+
+  selected(action: ContactAction) {
+    action.onSelect?.();
     this.dropdownRef?.hide();
   }
 

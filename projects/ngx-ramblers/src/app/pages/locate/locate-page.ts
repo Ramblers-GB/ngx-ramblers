@@ -55,7 +55,7 @@ import { PageService } from "../../services/page.service";
 import { UiActionsService } from "../../services/ui-actions.service";
 import { UrlService } from "../../services/url.service";
 import { AddressQueryService } from "../../services/walks/address-query.service";
-import { DirectionsPill } from "../../shared/components/directions-pill";
+import { DirectionsDropdown } from "../../shared/components/directions-dropdown";
 import { DrivingOrigin } from "../../shared/components/driving-origin";
 import { DrivingOriginMode } from "../../models/current-location.model";
 import { MemberLoginService } from "../../services/member/member-login.service";
@@ -75,7 +75,7 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../modules/common/tooltip-config";
 @Component({
   selector: "app-locate-page",
   providers: [LocateMarkersService, ...DELAYED_TOOLTIP_PROVIDERS],
-  imports: [PostcodeNavigationCheckComponent, LocatePointsListComponent, FormsModule, TooltipDirective, CopyIconComponent, FontAwesomeModule, LeafletModule, RouterLink, NgTemplateOutlet, LocationAutocompleteComponent, LocationLinksComponent, DirectionsPill, MapControls, ResizerComponent, DrivingOrigin, MaximisableMapComponent, AdvancedToggle],
+  imports: [PostcodeNavigationCheckComponent, LocatePointsListComponent, FormsModule, TooltipDirective, CopyIconComponent, FontAwesomeModule, LeafletModule, RouterLink, NgTemplateOutlet, LocationAutocompleteComponent, LocationLinksComponent, DirectionsDropdown, MapControls, ResizerComponent, DrivingOrigin, MaximisableMapComponent, AdvancedToggle],
   styles: [`
     .locate-map-stack
       position: relative
@@ -362,15 +362,15 @@ import { DELAYED_TOOLTIP_PROVIDERS } from "../../modules/common/tooltip-config";
         @if (location) {
           <div class="thumbnail-heading-frame thumbnail-heading-frame-compact mt-4 mb-0 w-100">
             <div class="thumbnail-heading">Directions</div>
-          <app-directions-pill [compact]="true" [latitude]="location.latitude" [longitude]="location.longitude"
+          <app-directions-dropdown [latitude]="location.latitude" [longitude]="location.longitude"
                                [inlineApps]="inlineApps" [shownApp]="shownApp"
                                (show)="toggleApp($event)">
-            <a compact-directions class="btn btn-quiet btn-icon" [href]="osMapsLink" target="_blank" rel="noopener" tooltip="Open location in OS Maps" aria-label="Open location in OS Maps"><img src="/assets/images/local/ordnance-survey.png" width="20" height="20" alt=""/></a>
+            <a directions-extra class="btn btn-quiet btn-icon" [href]="osMapsLink" target="_blank" rel="noopener" tooltip="Open location in OS Maps" aria-label="Open location in OS Maps"><img src="/assets/images/local/ordnance-survey.png" width="20" height="20" alt=""/></a>
             @if (shownApp === DirectionsApp.GOOGLE_MAPS) {
               <app-driving-origin driving-origin [stacked]="true" name="locate-driving-origin" [mode]="originMode" [postcode]="originPostcode" [locating]="locating"
                                   (modeChange)="setOriginMode($event)" (postcodeChange)="setOriginPostcode($event)"/>
             }
-          </app-directions-pill>
+          </app-directions-dropdown>
           @if (frameMessage) {
             <p class="text-muted small mt-3 mb-0" role="status">{{ frameMessage }}</p>
           }
