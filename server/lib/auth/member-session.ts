@@ -7,5 +7,5 @@ import { Member, MemberCookie } from "../../../projects/ngx-ramblers/src/app/mod
 export async function currentMemberSession(memberId: string): Promise<MemberCookie | null> {
   const document = memberId ? await member.findById(memberId) : null;
   const currentMember = document ? toObjectWithId(document) as Member : null;
-  return currentMember && booleanOf(currentMember.groupMember) && !currentMember.expiredPassword && !currentMember.revoked ? toMemberCookie(currentMember) : null;
+  return currentMember && booleanOf(currentMember.groupMember) && !currentMember.expiredPassword ? toMemberCookie(currentMember) : null;
 }

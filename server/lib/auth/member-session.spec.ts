@@ -53,13 +53,6 @@ describe("Current member privileges across existing sessions", () => {
     expect(lookup.called).toBe(false);
   });
 
-  it("refuses to renew revoked sessions", async () => {
-    sandbox.stub(refreshToken, "findOne").resolves({memberPayload: {memberId}});
-    state.member.revoked = true;
-    const response = {status: 0};
-    await refresh({body: {refreshToken: "fictional-refresh-token"}} as Request, {sendStatus: status => {response.status = status;}} as Response);
-    expect(response.status).toBe(401);
-  });
 
   it("blocks existing sessions when login is disabled or a password reset is required", async () => {
     state.member.groupMember = false;
@@ -94,7 +87,5 @@ describe("Current member privileges across existing sessions", () => {
     expect(await statuses()).toEqual([403, 403]);
     state.member.memberAdmin = true;
     expect(await statuses()).toEqual([200, 200]);
-    state.member.revoked = true;
-    expect(await statuses()).toEqual([401, 401]);
   });
 });

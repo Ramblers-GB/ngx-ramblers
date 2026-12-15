@@ -198,6 +198,7 @@ export enum StoredValue {
   GROUP_AREA_TEXT_OPACITY = "group-area-text-opacity",
   GROUP_CODES = "group-codes",
   GROUPS_TABLE_HEIGHT = "groups-table-height",
+  HIDE_UNCHANGED_MEMBER_ACTIONS = "hide-unchanged-member-actions",
   HOSTING_FLY_MACHINE = "hosting-fly-machine",
   HOSTING_SITE_STATUS = "hosting-site-status",
   HOSTING_SORT = "hosting-sort",

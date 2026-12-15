@@ -16,7 +16,7 @@ import {
   WriteDataType
 } from "../models/member.model";
 import { MemberSyncNotificationCandidate, MemberSyncNotificationResolution } from "../models/member-sync-notification.model";
-import { effectiveSyncMode, MemberSyncPolicyMode } from "../models/member-sync-policy.model";
+import { effectiveSyncMode, effectiveWriteDataRule, MemberSyncPolicyMode } from "../models/member-sync-policy.model";
 import { AUDIT_FIELDS, AuditField } from "../models/ramblers-insight-hub.model";
 import { MailProvider } from "../models/system.model";
 import {
@@ -278,17 +278,15 @@ function notificationValue(formattedValue: any): string | null {
   return formattedValue === NONE || noValueFor(formattedValue) ? null : String(formattedValue);
 }
 
-function ruleBasedUpdate(field: AuditField, ramblersMember: RamblersMember, member: Member, newDataValue: any, oldDataValue: any, newFormattedValue: any, dataDifferent: boolean): boolean {
+function ruleBasedUpdate(field: AuditField, rule: WriteDataRule, ramblersMember: RamblersMember, member: Member, newDataValue: any, oldDataValue: any, dataDifferent: boolean): boolean {
   const fieldName = field.fieldName;
-  switch (field.writeDataIf) {
+  switch (rule) {
     case WriteDataRule.CHANGED:
       return !!(dataDifferent && ramblersMember[fieldName]);
     case WriteDataRule.NO_OLD_VALUE:
       return !!(newDataValue && !member[fieldName]);
     case WriteDataRule.TRANSITION_TO_TRUE_NEW_VALUE:
       return booleanOf(newDataValue) && !booleanOf(oldDataValue);
-    case WriteDataRule.NOT_REVOKED:
-      return !!(newFormattedValue && dataDifferent && !member.revoked);
     default:
       return !noValueFor(newDataValue);
   }
@@ -312,7 +310,7 @@ export function applyAuditField(context: MemberApplyContext, updateAudit: Update
   const dataDifferent = oldFormattedValue.toString() !== newFormattedValue.toString();
   const expiryOrRuleUpdate = expiryField && !newDataValue && clearExpiry
     ? !!member.membershipExpiryDate
-    : ruleBasedUpdate(field, ramblersMember, member, newDataValue, oldDataValue, newFormattedValue, dataDifferent);
+    : ruleBasedUpdate(field, effectiveWriteDataRule(context.syncPolicy, field), ramblersMember, member, newDataValue, oldDataValue, dataDifferent);
   const creatingMember = !member.id;
   const performMemberUpdate = effectiveMode === MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE
     ? dataDifferent

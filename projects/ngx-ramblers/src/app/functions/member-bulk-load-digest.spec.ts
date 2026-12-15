@@ -1,13 +1,16 @@
 import { Member, MemberAction, MemberBulkLoadAudit, MemberFieldResolution, MemberUpdateAudit } from "../models/member.model";
 import { EmailTemplateName, MemberSelection, NotificationConfig, WorkflowAction } from "../models/mail.model";
+import { MemberBulkLoadSource } from "../models/salesforce.model";
 import {
   expiryNotificationConfigIds,
+  fieldChangeDetails,
   memberBulkLoadDigest,
   memberBulkLoadDigestCountsLabel,
   memberBulkLoadDigestHasChanges,
   memberBulkLoadDigestHtml,
   memberBulkLoadDigestStatus,
   memberLoadEmailConfigIds,
+  memberUpdateAuditHasChanges,
   summariseFieldChanges
 } from "./member-bulk-load-digest";
 
@@ -184,5 +187,47 @@ describe("member bulk load digest", () => {
       config({id: "expiry", templateName: "anything", postSendActions: [WorkflowAction.BULK_DELETE_GROUP_MEMBER]})
     ];
     expect(memberLoadEmailConfigIds(configs, ["welcome"])).toEqual(["welcome", "welcome-follow-up", "expiry"]);
+  });
+});
+
+describe("fieldChangeDetails", () => {
+  it("shows the site value next to the Team Emails value, with blanks named", () => {
+    expect(fieldChangeDetails([
+      {fieldName: "mobileNumber", from: "07700 900001", to: "07700 900002", resolution: MemberFieldResolution.NOT_OVERWRITTEN},
+      {fieldName: "email", from: "", to: "walker@example.org.uk", resolution: MemberFieldResolution.UPDATED}
+    ], MemberBulkLoadSource.RAMBLERS_TEAM_EMAILS)).toEqual([
+      {fieldLabel: "Mobile Number", siteLabel: "site", siteValue: "07700 900001", incomingLabel: "Team Emails", incomingValue: "07700 900002", resolution: MemberFieldResolution.NOT_OVERWRITTEN},
+      {fieldLabel: "Email", siteLabel: "site", siteValue: "(blank)", incomingLabel: "Team Emails", incomingValue: "walker@example.org.uk", resolution: MemberFieldResolution.UPDATED}
+    ]);
+  });
+
+  it("names Insight Hub for an Insight Hub load", () => {
+    expect(fieldChangeDetails([{fieldName: "email", from: "a@example.org.uk", to: "b@example.org.uk", resolution: MemberFieldResolution.UPDATED}], MemberBulkLoadSource.INSIGHT_HUB_XLSX)[0].incomingLabel).toBe("Insight Hub");
+  });
+
+  it("shows values the load worked out itself as before and after, not as coming from Head office", () => {
+    const details = fieldChangeDetails([
+      {fieldName: "mailSubscriptions", from: "subscribed", to: "unsubscribed", resolution: "Head office email marketing consent not given"},
+      {fieldName: "groupMember", from: "true", to: "false", resolution: MemberFieldResolution.UPDATED}
+    ], MemberBulkLoadSource.RAMBLERS_TEAM_EMAILS);
+    expect(details.map(detail => [detail.siteLabel, detail.incomingLabel])).toEqual([["was", "now"], ["was", "now"]]);
+  });
+
+  it("returns nothing when there are no field changes", () => {
+    expect(fieldChangeDetails(null)).toEqual([]);
+  });
+});
+
+describe("memberUpdateAuditHasChanges", () => {
+  it("is false for an audit with no field changes and no error", () => {
+    expect(memberUpdateAuditHasChanges({fieldChanges: []} as MemberUpdateAudit)).toBe(false);
+  });
+
+  it("is true when a field differs", () => {
+    expect(memberUpdateAuditHasChanges({fieldChanges: [{fieldName: "email", from: "a", to: "b", resolution: MemberFieldResolution.UPDATED}]} as MemberUpdateAudit)).toBe(true);
+  });
+
+  it("is true when the save failed", () => {
+    expect(memberUpdateAuditHasChanges({fieldChanges: [], auditErrorMessage: {message: "ValidationError"}} as MemberUpdateAudit)).toBe(true);
   });
 });

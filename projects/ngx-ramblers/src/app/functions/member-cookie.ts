@@ -13,7 +13,7 @@ export function toMemberCookie(member: Member): MemberCookie {
     socialMember: member.socialMember,
     contentAdmin: member.contentAdmin,
     memberAdmin: member.memberAdmin,
-    viewAsMember: booleanOf(member.viewAsMember) && !booleanOf(member.revoked),
+    viewAsMember: booleanOf(member.viewAsMember),
     financeAdmin: member.financeAdmin,
     committee: member.committee,
     treasuryAdmin: member.treasuryAdmin,
@@ -31,5 +31,5 @@ export function canViewAsMember(member: Partial<MemberCookie> | null): boolean {
 }
 
 export function memberSessionFields(): string[] {
-  return [...keys(toMemberCookie({} as Member)).filter(field => field !== "memberId"), "groupMember", "expiredPassword", "revoked"];
+  return [...keys(toMemberCookie({} as Member)).filter(field => field !== "memberId"), "groupMember", "expiredPassword"];
 }

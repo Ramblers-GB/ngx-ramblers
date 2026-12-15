@@ -1,12 +1,17 @@
-import { Component, inject, Input } from "@angular/core";
-import { startCase } from "es-toolkit/compat";
+import { Component, inject, Input, OnInit } from "@angular/core";
+import { FormsModule } from "@angular/forms";
+import { startCase, uniq } from "es-toolkit/compat";
 import { memberFullName } from "../../../functions/member-names";
 import { AUDIT_FIELDS } from "../../../models/ramblers-insight-hub.model";
 import { DisplayDateAndTimePipe } from "../../../pipes/display-date-and-time.pipe";
 import { DateUtilsService } from "../../../services/date-utils.service";
 import { MemberService } from "../../../services/member/member.service";
 import { VisibilityToggleButton } from "../../../shared/components/visibility-toggle-button";
-import { Member, MemberAuditFieldChange, MemberUpdateAudit, WriteDataType } from "../../../models/member.model";
+import { Member, MemberAuditFieldChange, MemberBulkLoadAudit, MemberUpdateAudit, WriteDataType } from "../../../models/member.model";
+import { memberBulkLoadValueLabel } from "../../../functions/member-bulk-load-digest";
+import { MemberBulkLoadAuditService } from "../../../services/member/member-bulk-load-audit.service";
+import { UiActionsService } from "../../../services/ui-actions.service";
+import { StoredValue } from "../../../models/ui-actions.model";
 
 interface MemberAuditRow {
   id: string;
@@ -15,11 +20,13 @@ interface MemberAuditRow {
   by: string;
   changes: MemberAuditFieldChange[];
   summary: string;
+  fromHeading: string;
+  toHeading: string;
 }
 
 @Component({
   selector: "app-member-audit-history",
-  imports: [DisplayDateAndTimePipe, VisibilityToggleButton],
+  imports: [DisplayDateAndTimePipe, VisibilityToggleButton, FormsModule],
   styles: [`
     .history-accordion
       border: 1px solid #dee2e6
@@ -135,6 +142,13 @@ interface MemberAuditRow {
       padding: 12px 0
   `],
   template: `
+    @if (allRows.length > 0) {
+      <div class="form-check mb-2">
+        <input type="checkbox" class="form-check-input" id="hide-unchanged-member-audits"
+               [(ngModel)]="hideUnchanged" (ngModelChange)="hideUnchangedChanged()">
+        <label class="form-check-label" for="hide-unchanged-member-audits">Hide no changes</label>
+      </div>
+    }
     @if (rows.length > 0) {
       <div class="history-accordion">
         <div class="history-column-header">
@@ -164,8 +178,8 @@ interface MemberAuditRow {
                   <thead>
                   <tr>
                     <th style="width: 25%">Field</th>
-                    <th style="width: 30%">From</th>
-                    <th style="width: 30%">To</th>
+                    <th style="width: 30%">{{ row.fromHeading }}</th>
+                    <th style="width: 30%">{{ row.toHeading }}</th>
                     <th style="width: 15%">Resolution</th>
                   </tr>
                   </thead>
@@ -190,25 +204,60 @@ interface MemberAuditRow {
     }
   `
 })
-export class MemberAuditHistoryComponent {
+export class MemberAuditHistoryComponent implements OnInit {
   private memberService = inject(MemberService);
+  private memberBulkLoadAuditService = inject(MemberBulkLoadAuditService);
+  private uiActionsService = inject(UiActionsService);
   private dateUtils = inject(DateUtilsService);
   private readonly dateFieldNames = new Set(
     AUDIT_FIELDS.filter(field => field.type === WriteDataType.DATE).map(field => field.fieldName as string)
   );
   private _audits: MemberUpdateAudit[] = [];
   private _members: Member[] = [];
+  private _sessions: MemberBulkLoadAudit[] = [];
+  private sessionsRequested = false;
+  public allRows: MemberAuditRow[] = [];
   public rows: MemberAuditRow[] = [];
+  public hideUnchanged = false;
   private expandedIds = new Set<string>();
 
   @Input() set audits(value: MemberUpdateAudit[]) {
     this._audits = value || [];
-    this.rows = this.buildRows();
+    this.refreshRows();
+    this.loadSessionSources();
   }
 
   @Input() set members(value: Member[]) {
     this._members = value || [];
-    this.rows = this.buildRows();
+    this.refreshRows();
+  }
+
+  ngOnInit() {
+    this.hideUnchanged = this.uiActionsService.initialBooleanValueFor(StoredValue.HIDE_UNCHANGED_MEMBER_ACTIONS, false);
+    this.refreshRows();
+  }
+
+  hideUnchangedChanged() {
+    this.uiActionsService.saveValueFor(StoredValue.HIDE_UNCHANGED_MEMBER_ACTIONS, this.hideUnchanged);
+    this.refreshRows();
+  }
+
+  private refreshRows() {
+    this.allRows = this.buildRows();
+    this.rows = this.hideUnchanged ? this.allRows.filter(row => row.changes.length > 0) : this.allRows;
+  }
+
+  private loadSessionSources() {
+    const sessionIds = uniq(this._audits.map(audit => audit.uploadSessionId).filter(Boolean));
+    if (!this.sessionsRequested && sessionIds.length > 0) {
+      this.sessionsRequested = true;
+      this.memberBulkLoadAuditService.all({criteria: {_id: {$in: sessionIds}}, select: {source: 1}})
+        .then(sessions => {
+          this._sessions = sessions;
+          this.refreshRows();
+        })
+        .catch(() => this.sessionsRequested = false);
+    }
   }
 
   humanise(fieldName: string): string {
@@ -250,9 +299,19 @@ export class MemberAuditHistoryComponent {
           action: audit.memberAction,
           by: this.actorLabel(audit),
           changes,
-          summary: this.summaryFor(changes)
+          summary: this.summaryFor(changes),
+          ...this.headingsFor(audit)
         };
       });
+  }
+
+  private headingsFor(audit: MemberUpdateAudit): {fromHeading: string; toHeading: string} {
+    if (audit.uploadSessionId) {
+      const source = this._sessions.find(session => session.id === audit.uploadSessionId)?.source ?? null;
+      return {fromHeading: "Site", toHeading: startCase(memberBulkLoadValueLabel(source))};
+    } else {
+      return {fromHeading: "From", toHeading: "To"};
+    }
   }
 
   private actorLabel(audit: MemberUpdateAudit): string {

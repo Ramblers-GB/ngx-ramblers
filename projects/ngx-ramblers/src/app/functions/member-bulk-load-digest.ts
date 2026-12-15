@@ -3,6 +3,7 @@ import {
   Member,
   MemberAction,
   MemberAuditFieldChange,
+  MemberAuditFieldChangeDetail,
   MemberBulkLoadAudit,
   MemberBulkLoadDigest,
   MemberBulkLoadDigestEmailSends,
@@ -17,6 +18,10 @@ import { memberForUpdateAudit, memberUpdateAuditRows } from "./member-bulk-load-
 import { memberFullName } from "./member-names";
 import { escapeHtml } from "./strings";
 import { notificationConfigChain } from "./notification-config-chain";
+import { AUDIT_FIELDS } from "../models/ramblers-insight-hub.model";
+import { isRamblersTeamEmailsBulkLoadSource, MemberBulkLoadSource } from "../models/salesforce.model";
+
+const BLANK_VALUE = "(blank)";
 
 export function changedFieldNames(fieldChanges: MemberAuditFieldChange[]): string[] {
   return (fieldChanges ?? []).map(change => startCase(change.fieldName));
@@ -29,6 +34,37 @@ export function summariseFieldChanges(fieldChanges: MemberAuditFieldChange[]): s
     const fields = changedFieldNames(fieldChanges);
     return `${fields.length === 1 ? "1 field" : `${fields.length} fields`}: ${fields.join(", ")}`;
   }
+}
+
+const FIELDS_WORKED_OUT_BY_LOAD = ["mailSubscriptions", "teamEmailsIgnoredReason", ...AUDIT_FIELDS.filter(field => !!field.memberDerivedValue).map(field => field.fieldName)];
+
+export function memberBulkLoadValueLabel(source: string | null | undefined): string {
+  if (isRamblersTeamEmailsBulkLoadSource(source)) {
+    return "Team Emails";
+  } else if (source === MemberBulkLoadSource.INSIGHT_HUB_XLSX) {
+    return "Insight Hub";
+  } else {
+    return "load";
+  }
+}
+
+export function fieldChangeDetails(fieldChanges: MemberAuditFieldChange[], source: string | null = null): MemberAuditFieldChangeDetail[] {
+  const shown = (value: string) => value?.trim() ? value : BLANK_VALUE;
+  return (fieldChanges ?? []).map(change => {
+    const workedOut = FIELDS_WORKED_OUT_BY_LOAD.includes(change.fieldName);
+    return {
+      fieldLabel: startCase(change.fieldName),
+      siteLabel: workedOut ? "was" : "site",
+      siteValue: shown(change.from),
+      incomingLabel: workedOut ? "now" : memberBulkLoadValueLabel(source),
+      incomingValue: shown(change.to),
+      resolution: change.resolution
+    };
+  });
+}
+
+export function memberUpdateAuditHasChanges(audit: MemberUpdateAudit): boolean {
+  return (audit?.fieldChanges?.length ?? 0) > 0 || !!audit?.auditErrorMessage;
 }
 
 export function appliedFieldChanges(fieldChanges: MemberAuditFieldChange[]): MemberAuditFieldChange[] {

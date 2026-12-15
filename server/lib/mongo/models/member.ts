@@ -95,7 +95,6 @@ export const memberSchema = new mongoose.Schema({
   treasuryAdmin: {type: Boolean},
   fileAdmin: {type: Boolean},
   committee: {type: Boolean},
-  revoked: {type: Boolean},
   profileSettingsConfirmed: {type: Boolean},
   routePreferences: {type: new mongoose.Schema({
     favouriteKeys: {type: [String], default: []},

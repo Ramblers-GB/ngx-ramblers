@@ -13,7 +13,7 @@ export function validateViewAsPermissionChange(actor: Partial<MemberCookie> | nu
     throw Object.assign(new Error("Member Admin permission is required to change administrator access"), {status: 403});
   }
   const permissionChanges = !isUndefined(next.viewAsMember) && booleanOf(next.viewAsMember) !== booleanOf(prior?.viewAsMember);
-  const activatesExistingGrant = booleanOf(prior?.viewAsMember) && ((!booleanOf(prior.memberAdmin) && booleanOf(next.memberAdmin)) || (booleanOf(prior.revoked) && next.revoked === false));
+  const activatesExistingGrant = booleanOf(prior?.viewAsMember) && !booleanOf(prior.memberAdmin) && booleanOf(next.memberAdmin);
   if ((permissionChanges || activatesExistingGrant) && !actor?.memberAdmin) {
     throw Object.assign(new Error("Only a member administrator can change the View as another member permission"), {status: 403});
   }
@@ -22,6 +22,6 @@ export function validateViewAsPermissionChange(actor: Partial<MemberCookie> | nu
 export async function validateViewAsPermissionChanges(req: Request, priorById: Map<string, Member>, members: Member[]): Promise<void> {
   const actorId = (req.user as Partial<MemberCookie>)?.memberId;
   const actor = actorId ? await memberModel.findById(actorId) : null;
-  const currentActor = actor ? {memberId: actorId, memberAdmin: booleanOf(actor.memberAdmin) && !booleanOf(actor.revoked)} : null;
+  const currentActor = actor ? {memberId: actorId, memberAdmin: booleanOf(actor.memberAdmin)} : null;
   members.forEach(next => validateViewAsPermissionChange(currentActor, priorById.get(next.id) ?? null, next));
 }

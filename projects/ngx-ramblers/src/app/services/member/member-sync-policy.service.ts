@@ -5,10 +5,10 @@ import { shareReplay } from "rxjs/operators";
 import { ConfigKey } from "../../models/config.model";
 import { NamedEventType } from "../../models/broadcast.model";
 import {
-  DEFAULT_MEMBER_SYNC_POLICY,
   effectiveSyncMode,
   MemberSyncPolicy,
-  MemberSyncPolicyMode
+  MemberSyncPolicyMode,
+  normalisedMemberSyncPolicy
 } from "../../models/member-sync-policy.model";
 import { BroadcastService } from "../broadcast-service";
 import { ConfigService } from "../config.service";
@@ -32,14 +32,11 @@ export class MemberSyncPolicyService {
   }
 
   private cloneDefault(): MemberSyncPolicy {
-    return {defaultMode: DEFAULT_MEMBER_SYNC_POLICY.defaultMode, overrides: {}};
+    return normalisedMemberSyncPolicy(null);
   }
 
   private normalise(value: MemberSyncPolicy): MemberSyncPolicy {
-    return {
-      defaultMode: value?.defaultMode ?? DEFAULT_MEMBER_SYNC_POLICY.defaultMode,
-      overrides: {...(value?.overrides ?? {})}
-    };
+    return normalisedMemberSyncPolicy(value);
   }
 
   async refresh(): Promise<MemberSyncPolicy> {

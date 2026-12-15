@@ -92,7 +92,7 @@ describe("Member sessions on other computers", () => {
     await vi.waitFor(() => expect(url.refresh).toHaveBeenCalled());
   });
 
-  it("signs out a session whose account has been revoked", async () => {
+  it("signs out a session the server no longer accepts", async () => {
     const {notifications, auth, url} = setup();
     await vi.waitFor(() => expect(auth.performTokenRefresh).toHaveBeenCalledOnce());
     auth.performTokenRefresh.mockImplementation(() => throwError(() => new HttpErrorResponse({status: 401})));

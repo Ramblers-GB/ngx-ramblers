@@ -148,7 +148,7 @@ export function memberFrom(candidate: RegistrationCommitteeCandidate): Member {
   const email = candidate.email.trim().toLowerCase();
   return {
     userName: email || generatedUserName, ...(email ? {email} : {}), firstName, lastName,
-    displayName: candidate.name, groupMember: true, committee: true, revoked: false, createdDate: createdAt, createdBy: "site-registration",
+    displayName: candidate.name, groupMember: true, committee: true, createdDate: createdAt, createdBy: "site-registration",
     updatedDate: createdAt, updatedBy: "site-registration"
   };
 }

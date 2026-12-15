@@ -125,11 +125,11 @@ describe("registration committee import", () => {
   it("never names the same member field in both $set and $setOnInsert, which MongoDB rejects", () => {
     const update = committeeMemberUpsert({
       userName: "jane@example.org", email: "jane@example.org", firstName: "Jane", lastName: "Doe", displayName: "Jane Doe",
-      groupMember: true, committee: true, revoked: false, createdDate: 1, createdBy: "site-registration", updatedDate: 1, updatedBy: "site-registration"
+      groupMember: true, committee: true, createdDate: 1, createdBy: "site-registration", updatedDate: 1, updatedBy: "site-registration"
     });
     expect(keys(update.$set).filter(key => key in update.$setOnInsert)).toEqual([]);
     expect(update.$set).toEqual({committee: true, groupMember: true, updatedDate: 1, updatedBy: "site-registration"});
-    expect(update.$setOnInsert).toEqual(expect.objectContaining({userName: "jane@example.org", createdBy: "site-registration", revoked: false}));
+    expect(update.$setOnInsert).toEqual(expect.objectContaining({userName: "jane@example.org", createdBy: "site-registration"}));
   });
 
   it("leaves the email off a member whose old site shows none, so several can be added", () => {

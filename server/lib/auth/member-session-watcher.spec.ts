@@ -56,7 +56,6 @@ describe("Member session change notifications", () => {
     const pipeline = JSON.stringify(watch.firstCall.args[0]);
     expect(pipeline).toContain("updateDescription.updatedFields.viewAsMember");
     expect(pipeline).toContain("updateDescription.updatedFields.memberAdmin");
-    expect(pipeline).toContain("updateDescription.updatedFields.revoked");
     expect(pipeline).toContain("updateDescription.removedFields");
     expect(watch.firstCall.args[1]).toEqual({maxAwaitTimeMS: MEMBER_SESSION_STREAM_MAX_AWAIT_MS});
   });

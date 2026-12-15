@@ -67,11 +67,6 @@ describe("View as another member", () => {
     expect(state.lookups).toEqual([actorId]);
   });
 
-  it("rejects revoked administrator accounts", async () => {
-    state.administrator.revoked = true;
-    await expect(applyViewAs(request())).rejects.toMatchObject({status: 403});
-  });
-
   it("requires current Member Admin permission as well as the dedicated grant", async () => {
     state.administrator.memberAdmin = false;
     await expect(applyViewAs(request())).rejects.toMatchObject({status: 403});

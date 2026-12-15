@@ -283,7 +283,6 @@ export interface MemberPrivileges {
   userAdmin?: boolean;
   walkAdmin?: boolean;
   volunteerAdmin?: boolean;
-  revoked?: boolean;
   contentAdmin?: boolean;
   financeAdmin?: boolean;
   treasuryAdmin?: boolean;
@@ -400,15 +399,13 @@ export interface MemberLifecycleStatus {
 export enum WriteDataRule {
   CHANGED = "changed",
   NO_OLD_VALUE = "no-old-value",
-  TRANSITION_TO_TRUE_NEW_VALUE = "true-new-value",
-  NOT_REVOKED = "not-revoked"
+  TRANSITION_TO_TRUE_NEW_VALUE = "true-new-value"
 }
 
 export const WRITE_DATA_RULE_DESCRIPTIONS: Record<WriteDataRule, string> = {
-  [WriteDataRule.CHANGED]: "Head Office value, unless it's blank",
-  [WriteDataRule.NO_OLD_VALUE]: "Our value, unless it's blank",
-  [WriteDataRule.TRANSITION_TO_TRUE_NEW_VALUE]: "Head Office can only turn it on",
-  [WriteDataRule.NOT_REVOKED]: "Head Office value, unless revoked"
+  [WriteDataRule.CHANGED]: "Head Office's value, unless they send nothing",
+  [WriteDataRule.NO_OLD_VALUE]: "Our value, unless we don't have a value",
+  [WriteDataRule.TRANSITION_TO_TRUE_NEW_VALUE]: "Head Office can only turn it on"
 };
 
 export enum WriteDataType {
@@ -455,6 +452,15 @@ export enum MemberFieldResolution {
   KEPT = "Kept (admin policy)",
   UPDATED = "Updated",
   NOT_OVERWRITTEN = "Not overwritten"
+}
+
+export interface MemberAuditFieldChangeDetail {
+  fieldLabel: string;
+  siteLabel: string;
+  siteValue: string;
+  incomingLabel: string;
+  incomingValue: string;
+  resolution: string;
 }
 
 export const UNAPPLIED_FIELD_RESOLUTIONS: string[] = [MemberFieldResolution.KEPT, MemberFieldResolution.NOT_OVERWRITTEN];

@@ -27,7 +27,7 @@ import {
   MemberPlannedWrite
 } from "../../../../projects/ngx-ramblers/src/app/models/member-bulk-apply.model";
 import { Member, MemberAction, MemberBulkLoadAudit, MemberUpdateAudit, RamblersMember } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
-import { DEFAULT_MEMBER_SYNC_POLICY, MemberSyncPolicy } from "../../../../projects/ngx-ramblers/src/app/models/member-sync-policy.model";
+import { MemberSyncPolicy, normalisedMemberSyncPolicy } from "../../../../projects/ngx-ramblers/src/app/models/member-sync-policy.model";
 import { MailProvider } from "../../../../projects/ngx-ramblers/src/app/models/system.model";
 import { applyRamblersMember, rowsCombinedForSameMember } from "../../../../projects/ngx-ramblers/src/app/functions/member-bulk-apply";
 import { memberApplyDates } from "../../../../projects/ngx-ramblers/src/app/functions/member-apply-dates";
@@ -62,7 +62,7 @@ function yieldToEventLoop(): Promise<void> {
 async function syncPolicy(): Promise<MemberSyncPolicy> {
   const document = await config.queryKey(ConfigKey.MEMBER_SYNC_POLICY);
   const value = document?.value as MemberSyncPolicy;
-  return {defaultMode: value?.defaultMode ?? DEFAULT_MEMBER_SYNC_POLICY.defaultMode, overrides: {...(value?.overrides ?? {})}};
+  return normalisedMemberSyncPolicy(value);
 }
 
 async function brevoListIds(mailConfig: MailConfig): Promise<number[]> {

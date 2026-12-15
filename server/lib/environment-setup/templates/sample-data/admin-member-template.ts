@@ -41,7 +41,6 @@ export function createAdminMember(params: AdminMemberParams): AdminMemberResult 
       fileAdmin: true,
       committee: true,
       walkChangeNotifications: true,
-      revoked: false,
       profileSettingsConfirmed: true,
       profileSettingsConfirmedAt: createdAt,
       createdDate: createdAt,

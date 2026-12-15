@@ -34,6 +34,7 @@ import {
   Member,
   MemberAction,
   MemberBulkLoadAudit,
+  MemberAuditFieldChangeDetail,
   MemberBulkLoadAuditApiResponse,
   MemberBulkLoadDigestPreview,
   MemberBulkLoadUploadedRow,
@@ -57,7 +58,7 @@ import { SortableTableColumn, SortableTableSortState } from "../../../modules/co
 import { SortableTableComponent } from "../../../modules/common/sortable-table/sortable-table.component";
 import { SortableTableCellDirective } from "../../../modules/common/sortable-table/sortable-table-cell.directive";
 import { memberBulkLoadSessionMemberCount, memberBulkLoadUploadedRows, memberUpdateAuditRows } from "../../../functions/member-bulk-load-rows";
-import { memberBulkLoadDigestCountsLabel } from "../../../functions/member-bulk-load-digest";
+import { fieldChangeDetails, memberBulkLoadDigestCountsLabel, memberUpdateAuditHasChanges } from "../../../functions/member-bulk-load-digest";
 import { ComposerExternalRecipient } from "../../../models/email-composer.model";
 import { RecipientFieldComponent } from "../../../modules/common/recipient-field/recipient-field";
 import { EmailPreviewComponent } from "../../../modules/common/email-preview/email-preview.component";
@@ -500,6 +501,12 @@ function memberBulkLoadQueryValue(params: Record<string, string>, key: StoredVal
                                 }
                               </select>
                             </div>
+                            <div class="form-check mb-0 text-nowrap">
+                              <input type="checkbox" class="form-check-input" id="hide-unchanged-member-actions"
+                                     [(ngModel)]="hideUnchangedMemberActions"
+                                     (ngModelChange)="hideUnchangedMemberActionsChanged()">
+                              <label class="form-check-label" for="hide-unchanged-member-actions">Hide no changes</label>
+                            </div>
                             @if (canManageUploadHistory && committeeSummaryConfigured()) {
                               <button type="button"
                                       class="btn btn-primary text-nowrap"
@@ -651,6 +658,13 @@ function memberBulkLoadQueryValue(params: Record<string, string>, key: StoredVal
                               <ng-template appSortableTableCell="fieldChanges" let-row>
                                 @if (auditChangeSummary(row)) {
                                   <div>{{ auditChangeSummary(row) }}</div>
+                                }
+                                @for (detail of auditChangeDetails(row); track detail.fieldLabel) {
+                                  <div class="small mt-1">
+                                    <strong>{{ detail.fieldLabel }}:</strong>
+                                    {{ detail.siteLabel }} {{ detail.siteValue }}, {{ detail.incomingLabel }} {{ detail.incomingValue }}
+                                    <span class="text-muted">({{ detail.resolution }})</span>
+                                  </div>
                                 }
                                 @if (row.auditErrorMessage) {
                                   <div class="mt-1">
@@ -873,6 +887,7 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   public memberTabHeading = "0 Members uploaded";
   public auditTabHeading = "0 Member audits";
   public uploadHistoryLoaded = false;
+  public hideUnchangedMemberActions = false;
 
   get uploadHistoryFailed(): boolean {
     return !!this.uploadHistoryError;
@@ -918,6 +933,7 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
   private applyingQueryParams = false;
 
   ngOnInit() {
+    this.hideUnchangedMemberActions = this.uiActionsService.initialBooleanValueFor(StoredValue.HIDE_UNCHANGED_MEMBER_ACTIONS, false);
     this.filters = {
       memberUpdateAudit: {
         query: this.uploadSessionStatuses[0],
@@ -1355,9 +1371,9 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
       : uploadedRows;
     this.applyFilterToList(this.filters.membersUploaded, uploadedForAction);
     const auditRows = memberUpdateAuditRows(this.memberUpdateAudits, this.members);
-    const auditsForAction = memberAction
+    const auditsForAction = (memberAction
       ? auditRows.filter(row => row.memberAction === memberAction)
-      : auditRows;
+      : auditRows).filter(row => !this.hideUnchangedMemberActions || memberUpdateAuditHasChanges(row));
     this.applyFilterToList(this.filters.memberUpdateAudit, auditsForAction);
     this.updateTabHeadings();
   }
@@ -1540,6 +1556,15 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
       return detail.replace(/^ValidationError:\s*/i, "");
     }
     return this.stringUtils.stringify(errorMessage);
+  }
+
+  protected auditChangeDetails(audit: MemberUpdateAudit): MemberAuditFieldChangeDetail[] {
+    return fieldChangeDetails(audit.fieldChanges, this.memberBulkLoadAudits.find(session => session.id === audit.uploadSessionId)?.source ?? null);
+  }
+
+  hideUnchangedMemberActionsChanged(): void {
+    this.uiActionsService.saveValueFor(StoredValue.HIDE_UNCHANGED_MEMBER_ACTIONS, this.hideUnchangedMemberActions);
+    this.filterLists();
   }
 
   protected auditChangeSummary(audit: MemberUpdateAudit): string {

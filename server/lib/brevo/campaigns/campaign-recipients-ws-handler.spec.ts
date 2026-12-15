@@ -36,7 +36,7 @@ describe("campaign recipient WebSocket authentication", () => {
     expect(send.args.every(([message]) => JSON.parse(message).type === MessageType.ERROR)).toBe(true);
   });
 
-  it("rejects a previously signed-in member whose login has since been revoked", async () => {
+  it("rejects a previously signed-in member who no longer exists", async () => {
     sandbox.restore();
     sandbox.stub(envConfig, "auth").returns({secret});
     sandbox.stub(member, "findById").resolves(null);

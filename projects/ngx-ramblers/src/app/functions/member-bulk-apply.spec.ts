@@ -28,6 +28,22 @@ function applyField(context: MemberApplyContext, fieldName: string, member: Memb
 }
 
 describe("member-bulk-apply", () => {
+  describe("data population rule chosen in the sync policy", () => {
+    const context = (): MemberApplyContext => ({...contextWith(), syncPolicy: {defaultMode: MemberSyncPolicyMode.USE_LEGACY_RULES, overrides: {}, rules: {email: WriteDataRule.CHANGED}}});
+
+    it("takes Head office's email when it has one", () => {
+      const member = {id: "member-1", email: "old@example.org"} as Member;
+      applyField(context(), "email", member, {email: "new@example.org"} as RamblersMember);
+      expect(member.email).toBe("new@example.org");
+    });
+
+    it("keeps our email when Head office has none", () => {
+      const member = {id: "member-1", email: "old@example.org"} as Member;
+      applyField(context(), "email", member, {email: ""} as RamblersMember);
+      expect(member.email).toBe("old@example.org");
+    });
+  });
+
   describe("member matching", () => {
     it("matches by generated user name before creating a duplicate", () => {
       const existing = {id: "existing", firstName: "Wendy", lastName: "Williams", title: "Ms", userName: "wendy.williams"} as Member;
