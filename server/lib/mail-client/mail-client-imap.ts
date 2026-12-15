@@ -632,8 +632,10 @@ async function createMailbox(session: ImapSession, tag: string, name: string): P
 
 async function transferMessages(session: ImapSession, tag: string, args: string, byUid: boolean, move: boolean): Promise<void> {
   const [setText, mailboxName] = splitSetAndItems(args);
-  const mailbox = await mailboxForWrite(session, unquote(mailboxName));
-  if (!mailbox || !session.role || !session.member) {
+  const mailbox = move && session.readOnly ? null : await mailboxForWrite(session, unquote(mailboxName));
+  if (move && session.readOnly) {
+    write(session, `${tag} NO mailbox is read-only`);
+  } else if (!mailbox || !session.role || !session.member) {
     write(session, `${tag} NO [TRYCREATE] mailbox does not exist`);
   } else {
     const selected = messagesForSet(session.messages, setText, byUid);
@@ -641,8 +643,8 @@ async function transferMessages(session: ImapSession, tag: string, args: string,
     const copied = await selected.reduce<Promise<{source: number; destination: number}[]>>(async (previous, entry) => {
       const soFar = await previous;
       const full = await mailboxMessageById(entry.message.id ?? "") ?? entry.message;
-      const appended = await copyMailClientMessage(role, mailbox, full);
-      return [...soFar, {source: entry.uid, destination: appended.uid}];
+      const appended = await copyMailClientMessage(role, mailbox, full, move);
+      return appended.uid ? [...soFar, {source: entry.uid, destination: appended.uid}] : soFar;
     }, Promise.resolve([]));
     const state = await mailboxUidState(role, mailbox);
     const copyUid = copied.length

@@ -1,7 +1,7 @@
 import expect from "expect";
 import sinon from "sinon";
 import {afterEach, beforeEach, describe, it} from "mocha";
-import {appendFlagsSeen, appendMailClientRfc822, storeMailClientRfc822, copyMailClientMessage, mailClientMessageDate, quietAppend} from "./mail-client-imap-append";
+import {appendFlagsSeen, appendMailClientRfc822, storeMailClientRfc822, copyMailClientMessage, discardsDraft, mailClientMessageDate, quietAppend} from "./mail-client-imap-append";
 import * as aliases from "../inbox/inbox-aliases";
 import * as mailboxQueries from "./mail-client-imap-mailbox";
 import * as submission from "./mail-client-submit";
@@ -159,6 +159,43 @@ describe("mail application saved copies", () => {
     expect(uid.firstCall.args).toEqual([role, destination, messageId, "source-message"]);
     expect(source.threadId).toBe("source-thread");
     expect(upload.called).toBe(false);
+  });
+
+  it("throws away a superseded draft moved to Deleted instead of keeping it there", async () => {
+    const draft = {id: "draft-message", _id: "draft-message", threadId: "draft-thread", messageId, direction: InboxMessageDirection.OUTBOUND, attachments: []} as unknown as InboxMessage;
+    const destination = {name: "Deleted", folder: InboxThreadFolder.DELETED, userFolderId: null};
+    (inboxThread.findById as sinon.SinonStub).returns({lean: async () => ({folder: InboxThreadFolder.DRAFTS})} as any);
+    sandbox.stub(inboxMessage, "find").returns({select: () => ({lean: async () => [{direction: InboxMessageDirection.OUTBOUND}]})} as any);
+    const discard = sandbox.stub(deleted, "permanentlyDeleteThread").resolves();
+    const record = sandbox.stub(deleted, "recordThreadDeletion").resolves();
+    expect(await copyMailClientMessage(role, destination, draft, true)).toEqual({uidValidity: 4, uid: null});
+    expect(discard.calledOnceWith("draft-thread")).toBe(true);
+    expect(record.called).toBe(false);
+  });
+
+  it("keeps a draft copied rather than moved to Deleted", async () => {
+    const draft = {id: "draft-message", _id: "draft-message", threadId: "draft-thread", messageId, direction: InboxMessageDirection.OUTBOUND, attachments: []} as unknown as InboxMessage;
+    const destination = {name: "Deleted", folder: InboxThreadFolder.DELETED, userFolderId: null};
+    (inboxThread.findById as sinon.SinonStub).returns({lean: async () => ({folder: InboxThreadFolder.DRAFTS}), select: () => ({lean: async () => ({folder: InboxThreadFolder.DRAFTS})})} as any);
+    const find = sandbox.stub(inboxMessage, "find").returns({lean: async () => []} as any);
+    sandbox.stub(mailboxQueries, "mailboxMessageUid").resolves(7);
+    const discard = sandbox.stub(deleted, "permanentlyDeleteThread").resolves();
+    sandbox.stub(deleted, "recordThreadDeletion").resolves();
+    expect(await copyMailClientMessage(role, destination, draft)).toEqual({uidValidity: 4, uid: 7});
+    expect(discard.called).toBe(false);
+    expect(find.calledOnceWith({threadId: "draft-thread"})).toBe(true);
+  });
+
+  it("only throws away a conversation that holds nothing but one draft", async () => {
+    const deletedFolder = {name: "Deleted", folder: InboxThreadFolder.DELETED, userFolderId: null};
+    const drafts = {folder: InboxThreadFolder.DRAFTS};
+    const oneDraft = [{direction: InboxMessageDirection.OUTBOUND}];
+    expect(discardsDraft(deletedFolder, true, drafts, oneDraft)).toBe(true);
+    expect(discardsDraft(deletedFolder, false, drafts, oneDraft)).toBe(false);
+    expect(discardsDraft({name: "Ideas", folder: InboxThreadFolder.DELETED, userFolderId: "folder-1"}, true, drafts, oneDraft)).toBe(false);
+    expect(discardsDraft(deletedFolder, true, {folder: InboxThreadFolder.INBOX}, oneDraft)).toBe(false);
+    expect(discardsDraft(deletedFolder, true, drafts, [{direction: InboxMessageDirection.INBOUND}])).toBe(false);
+    expect(discardsDraft(deletedFolder, true, drafts, [...oneDraft, {direction: InboxMessageDirection.INBOUND}])).toBe(false);
   });
 
   it("does not report another message's identifier when the saved message is absent", async () => {

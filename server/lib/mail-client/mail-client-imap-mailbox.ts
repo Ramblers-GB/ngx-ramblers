@@ -1,6 +1,7 @@
 import { CommitteeMember } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import {
   foldersExcludedFromInboxList,
+  InboxMessageDirection,
   INBOX_FOLDER_PATH_DELIMITER,
   INBOX_MAILBOX_NAME_ALIASES,
   InboxFolderDeleteContents,
@@ -14,6 +15,7 @@ import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
 import { inboxFolder as inboxFolderModel } from "../mongo/models/inbox-folder";
 import { defaultTenantSlug } from "../inbox/inbox-aliases";
+import { permanentlyDeleteThread } from "../inbox/inbox-deleted";
 import { permittedInboxRoleTypesForMember } from "../inbox/inbox-access";
 import { threadUnreadForMember } from "../inbox/inbox-unread-counts";
 import { inboxThreadId, inboxFolderSlug, inboxFolderMovedToTrash, uniqueInboxFolderSlug } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
@@ -347,6 +349,12 @@ export async function markThreadDeleted(thread: InboxThread): Promise<void> {
   );
 }
 
+export function draftOnlyThread(thread: Pick<InboxThread, "folder"> | null, threadMessages: Pick<InboxMessage, "direction">[]): boolean {
+  return thread?.folder === InboxThreadFolder.DRAFTS
+    && threadMessages.length === 1
+    && threadMessages[0].direction === InboxMessageDirection.OUTBOUND;
+}
+
 export async function expungeImapMessage(role: CommitteeMember, mailbox: MailClientMailbox, message: InboxMessage, thread: InboxThread): Promise<void> {
   const mailboxKey = imapMailboxKey(uidMailboxFor(role, mailbox));
   const messageId = message.id ?? (message as unknown as {_id: {toString(): string}})._id?.toString();
@@ -359,7 +367,14 @@ export async function expungeImapMessage(role: CommitteeMember, mailbox: MailCli
     }
     const remaining = await memberships.countDocuments({threadId, active: true});
     if (remaining === 0) {
-      await markThreadDeleted(thread);
+      const threadMessages = mailbox.folder === InboxThreadFolder.DRAFTS && !mailbox.userFolderId
+        ? await inboxMessageModel.find({threadId}).select("direction").lean() as InboxMessage[]
+        : [];
+      if (draftOnlyThread(thread, threadMessages)) {
+        await permanentlyDeleteThread(threadId);
+      } else {
+        await markThreadDeleted(thread);
+      }
     }
   });
 }

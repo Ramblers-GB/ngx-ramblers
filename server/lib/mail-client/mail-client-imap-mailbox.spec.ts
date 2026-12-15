@@ -8,6 +8,7 @@ import * as uidStore from "./mail-client-imap-uid-store";
 import * as access from "../inbox/inbox-access";
 import * as mongooseClient from "../mongo/mongoose-client";
 import mongoose from "mongoose";
+import * as deleted from "../inbox/inbox-deleted";
 import { listMailboxes, mailboxByName, messagesInMailbox, mailboxUidState, mailboxMessageUid, expungeImapMessage, mailboxMessagesById } from "./mail-client-imap-mailbox";
 import {MailClientUidMailboxRecord} from "./mail-client-imap-uid.model";
 import {InboxMessage, InboxThread} from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
@@ -96,6 +97,30 @@ describe("mail application mailbox contents", () => {
     await expungeImapMessage(role, {name: "INBOX", folder: InboxThreadFolder.INBOX, userFolderId: null}, {id: "message-0"} as InboxMessage, {id: "thread-1"} as InboxThread);
     expect(updateOne.firstCall.args).toEqual([{_id: expect.any(String)}, {$inc: {revision: 1}}]);
     expect(updateMany.firstCall.args[1]).toEqual({$set: {active: false, expunged: true}});
+  });
+
+  it("throws away a draft a mail app expunges from Drafts instead of filling Deleted", async () => {
+    sandbox.stub(mongoose, "connection").value({db: {collection: name => name === uidStore.IMAP_UID_MEMBERSHIPS_COLLECTION
+      ? {updateMany: sandbox.stub().resolves({modifiedCount: 1}), countDocuments: sandbox.stub().resolves(0)} : {updateOne: sandbox.stub().resolves({})}}});
+    sandbox.stub(inboxMessage, "find").returns({select: () => ({lean: async () => [{direction: InboxMessageDirection.OUTBOUND}]})} as any);
+    const discard = sandbox.stub(deleted, "permanentlyDeleteThread").resolves();
+    const markDeleted = sandbox.stub(inboxThread, "updateOne").resolves({} as any);
+    const drafts = {name: "Drafts", folder: InboxThreadFolder.DRAFTS, userFolderId: null};
+    await expungeImapMessage(role, drafts, {id: "draft-1"} as InboxMessage, {id: "thread-1", folder: InboxThreadFolder.DRAFTS} as InboxThread);
+    expect(discard.calledOnceWith("thread-1")).toBe(true);
+    expect(markDeleted.called).toBe(false);
+  });
+
+  it("keeps an expunged draft in Deleted when its conversation also holds received mail", async () => {
+    sandbox.stub(mongoose, "connection").value({db: {collection: name => name === uidStore.IMAP_UID_MEMBERSHIPS_COLLECTION
+      ? {updateMany: sandbox.stub().resolves({modifiedCount: 1}), countDocuments: sandbox.stub().resolves(0)} : {updateOne: sandbox.stub().resolves({})}}});
+    sandbox.stub(inboxMessage, "find").returns({select: () => ({lean: async () => [{direction: InboxMessageDirection.INBOUND}, {direction: InboxMessageDirection.OUTBOUND}]})} as any);
+    const discard = sandbox.stub(deleted, "permanentlyDeleteThread").resolves();
+    const markDeleted = sandbox.stub(inboxThread, "updateOne").resolves({} as any);
+    const drafts = {name: "Drafts", folder: InboxThreadFolder.DRAFTS, userFolderId: null};
+    await expungeImapMessage(role, drafts, {id: "draft-1"} as InboxMessage, {id: "thread-1", folder: InboxThreadFolder.DRAFTS} as InboxThread);
+    expect(discard.called).toBe(false);
+    expect(markDeleted.firstCall.args[1]).toEqual({$set: {folder: InboxThreadFolder.DELETED}, $unset: {userFolderId: 1}});
   });
 
   it("does not keep re-synchronising messages that were deleted in a mail app", async () => {

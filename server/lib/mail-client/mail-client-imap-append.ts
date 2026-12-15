@@ -12,7 +12,7 @@ import {
   InboxThreadFolder
 } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { derivedAliasForEmail } from "../inbox/inbox-aliases";
-import { recordThreadDeletion, restoreDeletedThread } from "../inbox/inbox-deleted";
+import { permanentlyDeleteThread, recordThreadDeletion, restoreDeletedThread } from "../inbox/inbox-deleted";
 import { recordOutboundMessage, storeInboundMessage } from "../inbox/inbox-message-import";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
@@ -20,7 +20,7 @@ import { dateTimeNow } from "../shared/dates";
 import { defaultTenantSlug } from "../inbox/inbox-aliases";
 import { MailClientAppendResult, MailClientMailbox, MailClientStoredMessage, MailClientStoreOptions } from "./mail-client-imap.model";
 import { storeMailClientAttachments } from "./mail-client-submit";
-import { mailboxUidState, mailboxMessageUid, mailboxByName, markThreadSeen } from "./mail-client-imap-mailbox";
+import { draftOnlyThread, mailboxUidState, mailboxMessageUid, mailboxByName, markThreadSeen } from "./mail-client-imap-mailbox";
 import { Member } from "../../../projects/ngx-ramblers/src/app/models/member.model";
 import { normaliseEmail } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 import { committeeSenderDisplayName } from "../../../projects/ngx-ramblers/src/app/functions/committee-senders";
@@ -179,9 +179,21 @@ export function receivedByRole(message: InboxMessage, role: CommitteeMember): bo
   return Boolean(from) && from !== normaliseEmail(role.email || "");
 }
 
-export async function copyMailClientMessage(role: CommitteeMember, mailbox: MailClientMailbox, message: InboxMessage): Promise<MailClientAppendResult> {
-  await fileThreadInMailbox(message.threadId, mailbox);
-  return appendResult(role, mailbox, message.messageId, message.id);
+export function discardsDraft(mailbox: MailClientMailbox, move: boolean, thread: Pick<InboxThread, "folder"> | null, threadMessages: Pick<InboxMessage, "direction">[]): boolean {
+  return move && mailbox.folder === InboxThreadFolder.DELETED && !mailbox.userFolderId && draftOnlyThread(thread, threadMessages);
+}
+
+export async function copyMailClientMessage(role: CommitteeMember, mailbox: MailClientMailbox, message: InboxMessage, move = false): Promise<MailClientAppendResult> {
+  const thread = move && message.threadId ? await inboxThreadModel.findById(message.threadId).lean() as InboxThread | null : null;
+  const threadMessages = thread ? await inboxMessageModel.find({threadId: message.threadId}).select("direction").lean() as InboxMessage[] : [];
+  if (discardsDraft(mailbox, move, thread, threadMessages)) {
+    await permanentlyDeleteThread(message.threadId);
+    const state = await mailboxUidState(role, mailbox);
+    return {uidValidity: state.uidValidity, uid: null};
+  } else {
+    await fileThreadInMailbox(message.threadId, mailbox);
+    return appendResult(role, mailbox, message.messageId, message.id);
+  }
 }
 
 export async function fileThreadInMailbox(threadId: string, mailbox: MailClientMailbox): Promise<void> {

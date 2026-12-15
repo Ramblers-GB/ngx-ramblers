@@ -7,6 +7,7 @@ import * as mimeSource from "./mail-client-mime";
 import * as credentials from "./mail-client-credentials";
 import * as access from "./mail-client-auth";
 import * as mailboxSource from "./mail-client-imap-mailbox";
+import * as appendSource from "./mail-client-imap-append";
 import * as delaySource from "../shared/delay";
 import { ImapSession, MailClientMailbox } from "./mail-client-imap.model";
 import { InboxMessage, InboxMessageDirection, InboxThread, InboxThreadFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
@@ -414,6 +415,31 @@ describe("mail application IMAP commands", () => {
     expect(expunge.calledOnce).toBe(true);
     expect(expunge.firstCall.args[2].id).toEqual("message-1");
     expect(outputOf(write)).toContain("EXPUNGE");
+  });
+
+  it("tells the save code whether a message was copied or moved", async () => {
+    const write = sandbox.spy();
+    const session = sessionFor(write);
+    sandbox.stub(mailboxSource, "listMailboxes").resolves(mailboxes);
+    sandbox.stub(mailboxSource, "mailboxMessageById").resolves(null);
+    sandbox.stub(mailboxSource, "messagesInMailbox").resolves(session.messages);
+    const copy = sandbox.stub(appendSource, "copyMailClientMessage").resolves({uidValidity: 2, uid: 9});
+    await handleMailClientImapCommand(session, "a1", "UID", "COPY 101 Deleted");
+    await handleMailClientImapCommand(session, "a2", "UID", "MOVE 101 Deleted");
+    expect(copy.firstCall.args[3]).toBe(false);
+    expect(copy.secondCall.args[3]).toBe(true);
+    expect(outputOf(write)).toContain("a1 OK [COPYUID 2 101 9] COPY completed");
+  });
+
+  it("refuses to move messages out of an examined mailbox", async () => {
+    const write = sandbox.spy();
+    const session = sessionFor(write);
+    session.readOnly = true;
+    sandbox.stub(mailboxSource, "listMailboxes").resolves(mailboxes);
+    const copy = sandbox.stub(appendSource, "copyMailClientMessage");
+    await handleMailClientImapCommand(session, "a1", "UID", "MOVE 101 Deleted");
+    expect(copy.called).toBe(false);
+    expect(outputOf(write)).toContain("a1 NO mailbox is read-only");
   });
 
   it("removes a deletion flag without filing or deleting a conversation", async () => {
