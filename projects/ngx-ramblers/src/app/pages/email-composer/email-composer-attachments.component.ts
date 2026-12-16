@@ -17,6 +17,7 @@ import {LoggerFactory} from "../../services/logger-factory.service";
 import {NgxLoggerLevel} from "ngx-logger";
 import {AttachmentPreviewComponent} from "../../modules/common/attachment-preview/attachment-preview";
 import {storedZipFile} from "../../functions/zip-store";
+import {campaignAttachmentsZipFileName} from "../../functions/email-attachment-names";
 
 @Component({
   selector: "app-email-composer-attachments",
@@ -69,7 +70,7 @@ import {storedZipFile} from "../../functions/zip-store";
         </div>
       }
       @if (channel === SendingChannel.CAMPAIGN && listedAttachments.length > 1) {
-        <small class="text-muted d-block mt-1">Emails sent to an entire list include only the first attachment — send to selected members or external recipients to include them all.</small>
+        <small class="text-muted d-block mt-1">Emails sent to an entire list attach these as one zip file, {{ campaignZipName() }}.</small>
       }
     </div>
     <app-attachment-preview #attachmentPreview/>
@@ -84,6 +85,7 @@ export class EmailComposerAttachmentsComponent implements OnDestroy {
     }
   }
   @Input() showHeading = true;
+  @Input() subject = "";
   @Input() channel: SendingChannel = SendingChannel.TRANSACTIONAL_BATCH;
   @Output() attachmentsChange = new EventEmitter<EmailAttachment[]>();
   protected listedAttachments: EmailAttachment[] = [];
@@ -133,6 +135,10 @@ export class EmailComposerAttachmentsComponent implements OnDestroy {
       this.warning = `${item.file.name} failed to upload — please try again`;
     };
     return uploader;
+  }
+
+  protected campaignZipName(): string {
+    return campaignAttachmentsZipFileName(this.subject);
   }
 
   protected onFilesSelected(files: File[]): void {

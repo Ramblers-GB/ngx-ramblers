@@ -201,6 +201,7 @@ import {
   releaseNoteUpdateSettingsFrom,
   releaseNoteUpdateSubject
 } from "../../functions/email-composer";
+import { campaignAttachmentSentName, campaignAttachmentZipEntryNames } from "../../functions/email-attachment-names";
 import { committeeFileEmailHtml, hasCommitteeDocumentContent } from "../../functions/committee-file-email";
 import { AiService } from "../../services/ai/ai.service";
 import { RESEND_WITHIN_PERIOD_LABEL } from "../../functions/newsletter-purpose";
@@ -1152,7 +1153,7 @@ function emailComposerQueryValue(queryParams: ParamMap, key: StoredValue): strin
             }
             <div class="mb-3">
               <label>Attachments</label>
-              <app-email-composer-attachments [showHeading]="false" [attachments]="state.attachments ?? []" [channel]="state.sendingChannel"
+              <app-email-composer-attachments [showHeading]="false" [attachments]="state.attachments ?? []" [channel]="state.sendingChannel" [subject]="state.subject"
                                               (attachmentsChange)="state.attachments = $event"/>
             </div>
             @if (state.brandingMode !== BrandingMode.UNBRANDED) {
@@ -1297,6 +1298,9 @@ function emailComposerQueryValue(queryParams: ParamMap, key: StoredValue): strin
         <ul class="mb-3">
           <li>Sending mode: <strong>{{ sendingChannelLabel() }}</strong></li>
           <li>Recipients: <strong>{{ recipientCountSummary() }}</strong></li>
+          @if (attachmentsSummary(); as attachmentsSent) {
+            <li>Attachments: <strong>{{ attachmentsSent }}</strong></li>
+          }
           @if (canShareRecipientAddressesOnTo()) {
             <li>To: <strong>visible to all recipients</strong> {{ sharedToAddressPreview() }}</li>
           }
@@ -3247,6 +3251,19 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     }
   }
 
+  protected attachmentsSummary(): string | null {
+    const attachments = (this.session.state.attachments ?? []).filter(attachment => !!attachment?.url);
+    if (attachments.length === 0) {
+      return null;
+    } else if (!this.recipientResolution.sendingAsCampaign()) {
+      return attachments.map(attachment => attachment.name).join(", ");
+    } else if (attachments.length === 1) {
+      return campaignAttachmentSentName(attachments, this.session.state.subject);
+    } else {
+      return `${campaignAttachmentSentName(attachments, this.session.state.subject)}, a zip file of ${campaignAttachmentZipEntryNames(attachments).join(", ")}`;
+    }
+  }
+
   sendingChannelLabel(): string {
     if (this.recipientResolution.sendingAsCampaign()) {
       return "to the whole list";
@@ -4980,6 +4997,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
         showTitle: this.session.state.showTitle,
         htmlContent: campaignCombined,
         attachmentUrl: this.session.state.attachments?.[0]?.url,
+        attachments: this.session.state.attachments ?? [],
         inlineImageActivation: false,
         mirrorActive: true,
         name: this.session.state.subject,

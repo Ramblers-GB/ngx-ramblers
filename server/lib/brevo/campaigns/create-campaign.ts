@@ -22,7 +22,7 @@ import { ngxBrevoCampaign } from "../../mongo/models/ngx-brevo-campaign";
 import { systemConfig } from "../../config/system-config";
 import { contactUsParentSegment } from "../contacts/unsubscribe-token";
 import { fetchBrevoAccount } from "../account/account";
-import { publicCampaignAttachmentUrl } from "./campaign-attachment";
+import { campaignAttachmentUrl } from "./campaign-attachment";
 import { stripTrailingSlash } from "../../../../projects/ngx-ramblers/src/app/functions/strings";
 import {campaignReplyToAddress} from "../../../../projects/ngx-ramblers/src/app/functions/email-addresses";
 import {CAMPAIGN_TO_FIELD} from "../../../../projects/ngx-ramblers/src/app/common/campaign-contact-tokens";
@@ -109,7 +109,7 @@ export async function createCampaign(req: Request, res: Response): Promise<void>
       debugLog("Email campaign preparation scheduling at:", scheduledAt);
       createEmailCampaign.scheduledAt = scheduledAt;
     }
-    createEmailCampaign.attachmentUrl = await publicCampaignAttachmentUrl(createCampaignRequest.attachmentUrl, req);
+    createEmailCampaign.attachmentUrl = await campaignAttachmentUrl(createCampaignRequest.attachments, createCampaignRequest.attachmentUrl, createCampaignRequest.subject, req);
     createEmailCampaign.header = "<!-- -->";
     createEmailCampaign.footer = "<!--[if !mso]><!--><span style=\"display:none;visibility:hidden;font-size:0;line-height:0;color:transparent;height:0;width:0;overflow:hidden\" aria-hidden=\"true\">{unsubscribe}</span><!--<![endif]-->";
     createEmailCampaign.inlineImageActivation = createCampaignRequest.inlineImageActivation;

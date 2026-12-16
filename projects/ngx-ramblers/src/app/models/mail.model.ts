@@ -317,6 +317,7 @@ export interface CreateCampaignRequest extends EmailRequest {
   toField?: string;
   recipients: { segmentIds?: number[], exclusionListIds?: number[]; listIds?: number[] };
   attachmentUrl?: string;
+  attachments?: EmailAttachment[];
   inlineImageActivation?: boolean;
   mirrorActive: boolean;
   header?: string;

@@ -20,6 +20,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { ListItem } from "@tiptap/extension-list";
 import { HtmlBold, HtmlItalic, HtmlLink, SafeParagraph, markdownMarksForClipboard } from "./html-marks.extension";
 import { ImageAlign, ImageResizeCorner, ImageSpacing, SpacedImage } from "./spaced-image.extension";
+import { insertImagesAndContinueBelow } from "./insert-images";
 import { Markdown } from "@tiptap/markdown";
 import { MermaidCodeBlock, refreshMermaidCodeBlockPreviews } from "./mermaid-code-block.extension";
 import { TableRow } from "@tiptap/extension-table-row";
@@ -2516,7 +2517,9 @@ export class TiptapMarkdownEditor implements OnInit, OnDestroy {
         const src = await this.uploadedPastedImageUrl(file);
         return [...uploaded, {type: "image", attrs: {src, alt: ""}}];
       }, Promise.resolve([] as {type: string; attrs: {src: string; alt: string}}[]));
-      this.editor?.chain().focus().insertContent(images).run();
+      if (this.editor) {
+        insertImagesAndContinueBelow(this.editor, images);
+      }
     } catch (error) {
       this.pasteError = error?.message || "The image could not be uploaded";
       this.logger.error("pasted image upload failed:", error);
@@ -2641,7 +2644,7 @@ export class TiptapMarkdownEditor implements OnInit, OnDestroy {
     if (this.replaceSelectedImageOnSave && this.imageSelected) {
       this.editor.chain().focus().updateAttributes("image", { src }).run();
     } else {
-      this.editor.chain().focus().setImage({ src, alt: "" }).run();
+      insertImagesAndContinueBelow(this.editor, [{type: "image", attrs: {src, alt: ""}}]);
     }
     this.imageCropperOpen = false;
     this.cropperPreloadSrc = null;
