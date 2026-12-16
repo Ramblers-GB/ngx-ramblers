@@ -103,15 +103,37 @@ describe("pasting into a recipient field", () => {
   });
 });
 
-describe("choosing someone without marketing consent", () => {
+describe("adding several addresses at once", () => {
+  function added(text: string): ComposerExternalRecipient[] {
+    const instance = Object.create(RecipientFieldComponent.prototype);
+    const emitted: ComposerExternalRecipient[][] = [];
+    Object.assign(instance, {
+      draft: {to: text}, knownOnly: false, nameDirectory: () => [],
+      valueFor: () => [], entryFor: (item: {email: string; name?: string}) => ({email: item.email, name: item.name}),
+      emit: (_field: string, value: ComposerExternalRecipient[]) => emitted.push(value), setError: () => undefined
+    });
+    instance.add("to");
+    return emitted[0];
+  }
+
+  it("treats a pasted list of addresses as a bulk add, so marketing consent still applies", () => {
+    expect(added("alex.reed@example.com, sam@example.com").map(recipient => recipient.fromBulkAudience)).toEqual([true, true]);
+  });
+
+  it("treats a single address as added by name", () => {
+    expect(added("alex.reed@example.com")[0].fromBulkAudience).toBeUndefined();
+  });
+});
+
+describe("choosing someone marked Do Not Email", () => {
   it("adds them as a chip so the composer can block the step", () => {
     const instance = Object.create(RecipientFieldComponent.prototype);
     const chosen: ComposerExternalRecipient = {email: "alex.reed@example.com", name: "Alex Reed", memberId: "alex"};
     const problem = {emit: vi.fn(), observed: true};
     Object.assign(instance, {
       to: [], cc: [], bcc: [], savedRecipients: [], cachedMemberEntries: [], searchedMemberEntries: [],
-      draft: {to: "alex"}, error: {to: null, cc: null, bcc: null}, problem, requireConsent: true,
-      memberFor: () => ({emailMarketingConsent: false}), toChange: {emit: vi.fn()},
+      draft: {to: "alex"}, error: {to: null, cc: null, bcc: null}, problem, respectDoNotEmail: true,
+      memberFor: () => ({doNotEmail: true}), toChange: {emit: vi.fn()},
       changeDetector: {markForCheck: vi.fn()}, fitSuggestionsToViewport: vi.fn()
     });
     instance.chooseSuggestion("to", chosen);
@@ -135,7 +157,7 @@ describe("suggestions from the member search", () => {
   const searchedHolder: ComposerExternalRecipient = {email: "alex.reed@example.com", name: "Alex Reed", memberId: "alex"};
   const searchedMember: ComposerExternalRecipient = {email: "alex.blake@example.com", name: "Alex Blake", memberId: "blake"};
 
-  function suggestionsFor(cachedMemberEntries: ComposerExternalRecipient[], searchedMemberEntries: ComposerExternalRecipient[], requireConsent = false, overrides = {}) {
+  function suggestionsFor(cachedMemberEntries: ComposerExternalRecipient[], searchedMemberEntries: ComposerExternalRecipient[], respectDoNotEmail = false, overrides = {}) {
     const instance = Object.create(RecipientFieldComponent.prototype);
     Object.assign(instance, {
       activeField: "to",
@@ -146,8 +168,8 @@ describe("suggestions from the member search", () => {
       savedRecipients: [],
       committeeAddresses: [],
       memberSearch: vi.fn(),
-      requireConsent,
-      memberFor: () => ({emailMarketingConsent: false}),
+      respectDoNotEmail,
+      memberFor: () => ({doNotEmail: true}),
       cachedMemberEntries,
       searchedMemberEntries,
       ...overrides
@@ -160,8 +182,8 @@ describe("suggestions from the member search", () => {
     expect(suggestionsFor([roleHolder], [searchedHolder, searchedMember]).visibleMemberSuggestions).toEqual([roleHolder, searchedMember]);
   });
 
-  it("lists a committee member without marketing consent once", () => {
-    expect(suggestionsFor([roleHolder], [searchedHolder], true).visibleWithoutConsentSuggestions).toEqual([roleHolder]);
+  it("lists a committee member marked Do Not Email once", () => {
+    expect(suggestionsFor([roleHolder], [searchedHolder], true).visibleDoNotEmailSuggestions).toEqual([roleHolder]);
   });
 
   it("shows the role of a committee member whose record has not been loaded", () => {

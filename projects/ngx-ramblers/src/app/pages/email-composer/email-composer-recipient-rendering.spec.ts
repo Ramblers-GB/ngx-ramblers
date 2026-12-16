@@ -37,7 +37,7 @@ describe("recipient picker rendering investigation", () => {
     const pool = {
       members: () => members,
       unbrandedCommitteeLists: () => noLists,
-      requiresConsent: () => false,
+      respectsDoNotEmail: () => false,
       memberBulkLoadDateMap: null
     };
     const resolver = {

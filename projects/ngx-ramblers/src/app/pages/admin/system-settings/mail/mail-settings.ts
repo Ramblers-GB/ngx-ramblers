@@ -279,7 +279,7 @@ const QUERY_SPECS: QueryParamSpecs = {
                             type="checkbox" class="form-check-input" id="respect-head-office-consent">
                           <label class="form-check-label" for="respect-head-office-consent">Respect Head Office marketing consent</label>
                           <div class="form-text">
-                            On by default. When on, members without Head office marketing consent are removed from all lists on bulk load, disabled in the email composer, and skipped when mail is sent.
+                            On by default. When on, members without Head office marketing consent are removed from all lists on bulk load, and left out when the email composer sends to a list, filter or selection of members. A member you add by name can still be emailed. Members marked Do Not Email by Head office are never emailed from the composer.
                             When off, those site-wide rules are not applied, and the per-list option on the
                             <a href="#" (click)="$event.preventDefault(); selectTab(MailSettingsTab.MAIL_LIST_SETTINGS)">Lists</a> tab
                             (&ldquo;Only auto-subscribe members that have given email marketing consent&rdquo;) can give finer control of who is auto-ticked onto each list.

@@ -225,13 +225,11 @@ export class EmailComposerRecipientSourcesService {
     workflowRemovesRecipients(): boolean {
         return this.bulkDeletionPending() || this.memberDisablePending();
     }
-    requiresConsent(): boolean {
-        if (this.session.state.recipientMode !== RecipientMode.SELECTED_MEMBERS) {
-            return false;
-        }
-        else {
-            return this.mailMessagingConfig?.mailConfig?.respectHeadOfficeConsent !== false;
-        }
+    respectsDoNotEmail(): boolean {
+        return true;
+    }
+    respectsHeadOfficeConsent(): boolean {
+        return this.session.state.recipientMode === RecipientMode.SELECTED_MEMBERS && this.mailMessagingConfig?.mailConfig?.respectHeadOfficeConsent !== false;
     }
     respectsBlocks(): boolean {
         return this.mailMessagingConfig?.mailConfig?.respectEmailBlocks === true;
@@ -260,6 +258,6 @@ export class EmailComposerRecipientSourcesService {
         return this.loadMemberBulkLoadDateMapIfNeeded();
     }
     sendRules(): MemberSendRules {
-        return {respectEmailBlocks: this.respectsBlocks(), respectHeadOfficeConsent: this.requiresConsent(), referenceListId: this.unsubscribeReferenceListId()};
+        return {respectEmailBlocks: this.respectsBlocks(), respectDoNotEmail: this.respectsDoNotEmail(), respectHeadOfficeConsent: this.respectsHeadOfficeConsent(), referenceListId: this.unsubscribeReferenceListId()};
     }
 }

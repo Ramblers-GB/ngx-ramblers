@@ -25,7 +25,7 @@ import {
   composerCcFieldAvailable,
   composerCommitteeRoleSendOffered,
   composerRecipientsHoldCommitteeRole,
-  composerRecipientLacksMarketingConsent,
+  composerRecipientMarkedDoNotEmail,
   composerMemberIdentityRecipients,
   composerRecipientForStorage,
   composerRecipientFromSuggestion,
@@ -298,29 +298,29 @@ describe("composer cc field", () => {
   });
 });
 
-describe("composerRecipientLacksMarketingConsent", () => {
+describe("composerRecipientMarkedDoNotEmail", () => {
 
-  it("is false when the site does not respect consent", () => {
-    expect(composerRecipientLacksMarketingConsent({
-      requireConsent: false,
+  it("is false when the site is not respecting Do Not Email", () => {
+    expect(composerRecipientMarkedDoNotEmail({
+      respectDoNotEmail: false,
       recipient: {email: "alex@example.com", memberId: "alex"},
-      member: {id: "alex", email: "alex@example.com", emailMarketingConsent: false} as Member
+      member: {id: "alex", email: "alex@example.com", doNotEmail: true} as Member
     })).toEqual(false);
   });
 
-  it("is true for a member who has withheld Head office marketing consent", () => {
-    expect(composerRecipientLacksMarketingConsent({
-      requireConsent: true,
+  it("is true for a member who has been marked Do Not Email by Head office", () => {
+    expect(composerRecipientMarkedDoNotEmail({
+      respectDoNotEmail: true,
       recipient: {email: "alex@example.com", memberId: "alex"},
-      member: {id: "alex", email: "alex@example.com", emailMarketingConsent: false} as Member
+      member: {id: "alex", email: "alex@example.com", doNotEmail: true} as Member
     })).toEqual(true);
   });
 
   it("does not apply to mailing-list chips", () => {
-    expect(composerRecipientLacksMarketingConsent({
-      requireConsent: true,
+    expect(composerRecipientMarkedDoNotEmail({
+      respectDoNotEmail: true,
       recipient: {email: "list@group.example.org.uk", listId: 12, listCount: 20},
-      member: {id: "alex", emailMarketingConsent: false} as Member
+      member: {id: "alex", doNotEmail: true} as Member
     })).toEqual(false);
   });
 });

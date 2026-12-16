@@ -2,7 +2,7 @@ import expect from "expect";
 import sift from "sift";
 import { values } from "es-toolkit/compat";
 import { DateTime } from "luxon";
-import { audienceQuery, filterSelectionQueries, listSubscriberQuery, memberSelectionQuery, sendBlockReasonQuery } from "./email-composer-audience-queries";
+import { audienceQuery, filterSelectionQueries, listSubscriberQuery, memberSelectionQuery, sendableQuery, sendBlockReasonQuery } from "./email-composer-audience-queries";
 import { memberSelectionWindow } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer-audience";
 import { memberSendBlockReason } from "../../../../projects/ngx-ramblers/src/app/functions/member-send-eligibility";
 import { MemberSelection, WorkflowAction } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
@@ -28,7 +28,7 @@ function fixture(index: number, overrides: Partial<Member>): Member & {_id: stri
 const members = [
   fixture(1, {createdDate: recent, profileSettingsConfirmed: true}),
   fixture(2, {createdDate: recent, emailBlock: {reasonCode: "hardBounce"} as any}),
-  fixture(3, {createdDate: recent, emailMarketingConsent: false}),
+  fixture(3, {createdDate: recent, emailMarketingConsent: false, doNotEmail: true}),
   fixture(4, {createdDate: recent, groupMember: false}),
   fixture(5, {createdDate: recent, email: ""}),
   fixture(6, {createdDate: old, mail: {subscriptions: [{id: 3, subscribed: false, unsubscribedAt: old}, {id: 4, subscribed: true}]} as any}),
@@ -47,7 +47,7 @@ function matching(query: object): number[] {
   return members.filter(sift(query as any)).map(item => Number(item.id.slice(-2)));
 }
 
-const strictRules = {respectEmailBlocks: true, respectHeadOfficeConsent: true, referenceListId: null};
+const strictRules = {respectEmailBlocks: true, respectDoNotEmail: true, respectHeadOfficeConsent: true, referenceListId: null};
 
 describe("email composer audience queries", () => {
   it("find recently added, expired and bulk load members", () => {
@@ -102,13 +102,23 @@ describe("email composer audience queries", () => {
 
   it("give each person the same reason they cannot be emailed as the rules the send uses", () => {
     [null, 3, 4].flatMap(referenceListId => [
-      {respectEmailBlocks: true, respectHeadOfficeConsent: true, referenceListId},
-      {respectEmailBlocks: true, respectHeadOfficeConsent: false, referenceListId},
-      {respectEmailBlocks: false, respectHeadOfficeConsent: true, referenceListId}
+      {respectEmailBlocks: true, respectDoNotEmail: true, respectHeadOfficeConsent: true, referenceListId},
+      {respectEmailBlocks: true, respectDoNotEmail: true, respectHeadOfficeConsent: false, referenceListId},
+      {respectEmailBlocks: true, respectDoNotEmail: false, respectHeadOfficeConsent: true, referenceListId},
+      {respectEmailBlocks: false, respectDoNotEmail: true, respectHeadOfficeConsent: true, referenceListId},
+      {respectEmailBlocks: false, respectDoNotEmail: false, respectHeadOfficeConsent: true, referenceListId}
     ]).forEach(rules => values(MemberSendBlockReason).forEach(reason => {
       expect(matching(sendBlockReasonQuery(reason, rules)))
         .toEqual(members.filter(item => memberSendBlockReason(item, rules) === reason).map(item => Number(item.id.slice(-2))));
     }));
+  });
+
+  it("leave members without Head office marketing consent out of an audience, and never send to anyone marked Do Not Email", () => {
+    const people = [fixture(1, {emailMarketingConsent: false}), fixture(2, {emailMarketingConsent: false, doNotEmail: true}), fixture(3, {})];
+    const ids = (query: object) => people.filter(sift(query as any)).map(item => Number(item.id.slice(-2)));
+    expect(ids(sendableQuery(strictRules))).toEqual([3]);
+    expect(ids(sendableQuery({...strictRules, respectHeadOfficeConsent: false}))).toEqual([1, 3]);
+    expect(ids(sendBlockReasonQuery(MemberSendBlockReason.NO_MARKETING_CONSENT, strictRules))).toEqual([1]);
   });
 
   it("build each kind of audience", () => {

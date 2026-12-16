@@ -172,6 +172,45 @@ describe("composer batch delivery and sent inbox headers", () => {
     });
   });
 
+  it("emails a member without Head office marketing consent who was picked by name, but not one who came from an audience", async () => {
+    const named = "bbbbbbbbbbbbbbbbbbbbbbb1";
+    const fromAudience = "bbbbbbbbbbbbbbbbbbbbbbb2";
+    const fromBulkChip = "bbbbbbbbbbbbbbbbbbbbbbb3";
+    const people = [named, fromAudience, fromBulkChip].map((_id, index) => ({_id, firstName: `Jo ${index}`, lastName: "Hill", email: `jo.${index}@example.com`, groupMember: true, emailMarketingConsent: false}));
+    const byId = new Map(people.map(person => [person._id, person]));
+    sandbox.stub(composerAudiences, "memberIdsForAudience").resolves([fromAudience]);
+    (member.find as sinon.SinonStub).callsFake(criteria => ({lean: async () => (criteria._id?.$in ?? []).map(id => byId.get(id)).filter(Boolean)}));
+    const jobIdsBefore = new Set(batchSendJobs.keys());
+    const sent = await send({
+      brandingMode: BrandingMode.BRANDED,
+      sharedToRecipients: false,
+      memberIds: [],
+      audiences: {to: [{scope: ComposerAudienceScope.MAILING_LIST, recipientMode: RecipientMode.SELECTED_MEMBERS, listId: 7}], cc: [], bcc: []},
+      externalRecipients: [{email: "jo.0@example.com", memberId: named}, {email: "jo.2@example.com", memberId: fromBulkChip, fromBulkAudience: true}],
+      ccRecipients: [], bccRecipients: []
+    });
+    const job = batchSendJobs.get([...batchSendJobs.keys()].find(id => !jobIdsBefore.has(id)));
+    expect(sent.map(request => request.to[0].email)).toEqual(["jo.0@example.com"]);
+    expect(job.entries.filter(entry => entry.errorMessage === "No Head office marketing consent").map(entry => entry.memberId).sort()).toEqual([fromAudience, fromBulkChip]);
+  });
+
+  it("leaves out a member without Head office marketing consent whose address was given by an automatic email, such as a meeting invite", async () => {
+    const guest = {_id: "bbbbbbbbbbbbbbbbbbbbbbb4", firstName: "Sam", lastName: "Lee", email: "sam.lee@example.com", groupMember: true, emailMarketingConsent: false};
+    (member.find as sinon.SinonStub).callsFake(criteria => ({lean: async () => (criteria.email?.$in ?? []).includes(guest.email) ? [guest] : []}));
+    const jobIdsBefore = new Set(batchSendJobs.keys());
+    const sent = await send({
+      brandingMode: BrandingMode.BRANDED,
+      sharedToRecipients: false,
+      memberIds: [],
+      recipientMode: undefined,
+      externalRecipients: [{email: guest.email, name: "Sam Lee"}],
+      ccRecipients: [], bccRecipients: []
+    });
+    const job = batchSendJobs.get([...batchSendJobs.keys()].find(id => !jobIdsBefore.has(id)));
+    expect(sent).toEqual([]);
+    expect(job.entries.map(entry => entry.errorMessage)).toEqual(["No Head office marketing consent"]);
+  });
+
   it("rejects a non-committee list before starting any delivery", async () => {
     const sendMail = sandbox.stub(transactionalMail, "sendTransactionalEmailRequest");
     const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};

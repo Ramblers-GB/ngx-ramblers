@@ -774,15 +774,15 @@ export function composerCcFieldAvailable(options: {inboxReply: boolean; committe
   return options.inboxReply || options.committeeOnlyAudience || !!options.unbranded;
 }
 
-export function composerRecipientLacksMarketingConsent(options: {
-  requireConsent: boolean;
+export function composerRecipientMarkedDoNotEmail(options: {
+  respectDoNotEmail: boolean;
   recipient: ComposerExternalRecipient;
   member?: Member | null;
 }): boolean {
-  if (!options.requireConsent || options.recipient.listId || options.recipient.filterKey) {
+  if (!options.respectDoNotEmail || options.recipient.listId || options.recipient.filterKey) {
     return false;
   } else {
-    return options.member?.emailMarketingConsent === false;
+    return options.member?.doNotEmail === true;
   }
 }
 

@@ -3,7 +3,7 @@ import { emailComposerAllowed, fullyUnsubscribedAt, listUnsubscribedAt, memberSe
 import { Member, MemberCookie } from "../models/member.model";
 import { MemberSendBlockReason, MemberSendRules } from "../models/email-composer.model";
 
-const allRules: MemberSendRules = {respectEmailBlocks: true, respectHeadOfficeConsent: true, referenceListId: null};
+const allRules: MemberSendRules = {respectEmailBlocks: true, respectDoNotEmail: true, respectHeadOfficeConsent: true, referenceListId: null};
 
 function member(overrides: Partial<Member> = {}): Member {
   return {id: "m1", email: "jo@example.com", groupMember: true, mail: {subscriptions: [{id: 3, subscribed: true}]}, ...overrides} as Member;
@@ -24,17 +24,25 @@ describe("member-send-eligibility", () => {
     expect(fullyUnsubscribedAt(member())).toBeNull();
   });
 
-  it("gives the first reason a member cannot be emailed, in order: blocked, unsubscribed, no consent", () => {
+  it("gives the first reason a member cannot be emailed, in order: blocked, unsubscribed, do not email, no marketing consent", () => {
     expect(memberSendBlockReason(member({emailBlock: {reasonCode: "hardBounce"}} as Partial<Member>), allRules)).toBe(MemberSendBlockReason.BLOCKED);
     expect(memberSendBlockReason(member({mail: {subscriptions: [{id: 3, subscribed: false, unsubscribedAt: 100}]}} as Partial<Member>), allRules)).toBe(MemberSendBlockReason.UNSUBSCRIBED_FROM_ALL);
     expect(memberSendBlockReason(member({mail: {subscriptions: [{id: 3, subscribed: false, unsubscribedAt: 100}]}} as Partial<Member>), {...allRules, referenceListId: 3})).toBe(MemberSendBlockReason.UNSUBSCRIBED_FROM_LIST);
+    expect(memberSendBlockReason(member({doNotEmail: true}), allRules)).toBe(MemberSendBlockReason.DO_NOT_EMAIL);
+    expect(memberSendBlockReason(member({doNotEmail: true, emailMarketingConsent: false}), allRules)).toBe(MemberSendBlockReason.DO_NOT_EMAIL);
     expect(memberSendBlockReason(member({emailMarketingConsent: false}), allRules)).toBe(MemberSendBlockReason.NO_MARKETING_CONSENT);
     expect(memberSendBlockReason(member(), allRules)).toBeNull();
   });
 
-  it("ignores blocks and unsubscribes unless the site respects them, and consent unless it is required", () => {
-    const noRules: MemberSendRules = {respectEmailBlocks: false, respectHeadOfficeConsent: false, referenceListId: null};
-    expect(memberSendBlockReason(member({emailBlock: {reasonCode: "hardBounce"}, emailMarketingConsent: false} as Partial<Member>), noRules)).toBeNull();
+  it("lets a member without Head office marketing consent be emailed when consent does not apply, but never one marked Do Not Email", () => {
+    const pickedByName: MemberSendRules = {...allRules, respectHeadOfficeConsent: false};
+    expect(memberSendBlockReason(member({emailMarketingConsent: false}), pickedByName)).toBeNull();
+    expect(memberSendBlockReason(member({emailMarketingConsent: false, doNotEmail: true}), pickedByName)).toBe(MemberSendBlockReason.DO_NOT_EMAIL);
+  });
+
+  it("ignores blocks and unsubscribes unless the site respects them, and Do Not Email unless it is respected", () => {
+    const noRules: MemberSendRules = {respectEmailBlocks: false, respectDoNotEmail: false, respectHeadOfficeConsent: false, referenceListId: null};
+    expect(memberSendBlockReason(member({emailBlock: {reasonCode: "hardBounce"}, doNotEmail: true} as Partial<Member>), noRules)).toBeNull();
   });
 
   it("lets committee members, social admins and walk admins use the email composer", () => {

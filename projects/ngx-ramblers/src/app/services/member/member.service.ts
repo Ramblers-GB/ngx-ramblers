@@ -77,6 +77,7 @@ export class MemberService {
   privilegedFieldsDataQueryOptions: DataQueryOptions = {
     select: {
       ...this.publicFieldsDataQueryOptions.select,
+      doNotEmail: 1,
       membershipNumber: 1,
       memberStatus: 1,
       memberTerm: 1,

@@ -164,7 +164,7 @@ import {EmailComposerAudienceService} from "../../services/email-composer/email-
                 [listRecipients]="recipientResolution.unbrandedSelectedListId() ? [] : recipients.unbrandedCommitteeListRecipients()"
                 [ccAllowedEmails]="session.inboxReplyContext || state.brandingMode === BrandingMode.UNBRANDED ? null : recipients.committeeCcEmails()"
                 [ccAvailable]="recipients.ccFieldAvailable()"
-                [requireConsent]="recipientSources.requiresConsent()"
+                [respectDoNotEmail]="recipientSources.respectsDoNotEmail()"
                 [audienceFilter]="state.preFilterKey"
                 [memberBulkLoadDateMap]="recipientSources.memberBulkLoadDateMap"
                 [savedRecipients]="recipients.unbrandedSuggestionSavedRecipients()"

@@ -23,7 +23,7 @@ import { ListSubscriberCountComponent } from "../mail/list-subscriber-count";
 import { interpretRecipientDraft, isValidEmailAddress } from "../../../functions/email-addresses";
 import { committeeAudienceChipQualifier, combinedMemberChipQualifier } from "../../../functions/member-chip-qualifier";
 import { MemberBulkLoadDateMap } from "../../../models/member.model";
-import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,composerRecipientFromMember, composerRecipientFromSuggestion, composerRecipientIsExpandableSet, composerRecipientIsSamePerson, composerRecipientSetCanExpand, composerRecipientWithCommitteeRole, composerRecipientLacksMarketingConsent, composerRecipientMatchesQuery, composerShouldKeepRecipientQuery, composerSuggestionShowsEmail } from "../../../functions/email-composer";
+import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,composerRecipientFromMember, composerRecipientFromSuggestion, composerRecipientIsExpandableSet, composerRecipientIsSamePerson, composerRecipientSetCanExpand, composerRecipientWithCommitteeRole, composerRecipientMarkedDoNotEmail, composerRecipientMatchesQuery, composerShouldKeepRecipientQuery, composerSuggestionShowsEmail } from "../../../functions/email-composer";
 
 @Component({
   selector: "app-recipient-field",
@@ -214,9 +214,9 @@ import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,co
                     </li>
                   }
                 }
-                @if (visibleWithoutConsentSuggestions.length) {
-                  <li class="recipient-suggestions-heading">Without Head office marketing consent</li>
-                  @for (suggestion of visibleWithoutConsentSuggestions; track suggestion.email; let i = $index) {
+                @if (visibleDoNotEmailSuggestions.length) {
+                  <li class="recipient-suggestions-heading">Marked Do Not Email by Head office</li>
+                  @for (suggestion of visibleDoNotEmailSuggestions; track suggestion.email; let i = $index) {
                     <li>
                       <button type="button" class="recipient-suggestion is-unavailable"
                               [class.is-active]="activeSuggestionIndex === visibleMemberSuggestions.length + i"
@@ -238,8 +238,8 @@ import { composerCommitteeRecipientForEmail, composerMemberIdentityRecipients,co
                   @for (suggestion of visibleSavedSuggestions; track suggestion.id || suggestion.email; let i = $index) {
                     <li>
                       <button type="button" class="recipient-suggestion"
-                              [class.is-active]="activeSuggestionIndex === visibleMemberSuggestions.length + visibleWithoutConsentSuggestions.length + i"
-                              (mouseenter)="activeSuggestionIndex = visibleMemberSuggestions.length + visibleWithoutConsentSuggestions.length + i"
+                              [class.is-active]="activeSuggestionIndex === visibleMemberSuggestions.length + visibleDoNotEmailSuggestions.length + i"
+                              (mouseenter)="activeSuggestionIndex = visibleMemberSuggestions.length + visibleDoNotEmailSuggestions.length + i"
                               (click)="chooseSuggestion(field.key, suggestion)">
                         <span class="recipient-suggestion-main">
                           <strong>{{ suggestion.name || suggestion.email }}</strong>
@@ -318,7 +318,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
   @Input() listRecipients: ComposerExternalRecipient[] = [];
   @Input() ccAllowedEmails: string[] | null = null;
   ccAvailable = true;
-  requireConsent = false;
+  respectDoNotEmail = false;
   @Input() audienceFilter: MemberSelection | null = null;
   @Input() memberBulkLoadDateMap: MemberBulkLoadDateMap | null = null;
   @Input() saveForReuse = true;
@@ -342,8 +342,8 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
     this.ccAvailable = coerceBooleanProperty(value);
   }
 
-  @Input("requireConsent") set requireConsentValue(value: boolean) {
-    this.requireConsent = coerceBooleanProperty(value);
+  @Input("respectDoNotEmail") set respectDoNotEmailValue(value: boolean) {
+    this.respectDoNotEmail = coerceBooleanProperty(value);
   }
 
   @Output() toChange = new EventEmitter<ComposerExternalRecipient[]>();
@@ -411,7 +411,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
     this.changeDetector.markForCheck();
   });
   protected visibleMemberSuggestions: ComposerExternalRecipient[] = [];
-  protected visibleWithoutConsentSuggestions: ComposerExternalRecipient[] = [];
+  protected visibleDoNotEmailSuggestions: ComposerExternalRecipient[] = [];
   protected visibleSavedSuggestions: ExternalRecipient[] = [];
 
   ngOnDestroy(): void {
@@ -420,7 +420,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes["members"] || changes["knownMembers"] || changes["committeeAddresses"] || changes["listRecipients"] || changes["savedRecipients"] || changes["to"] || changes["cc"] || changes["bcc"] || changes["audienceFilter"] || changes["memberBulkLoadDateMap"] || changes["requireConsent"]) {
+    if (changes["members"] || changes["knownMembers"] || changes["committeeAddresses"] || changes["listRecipients"] || changes["savedRecipients"] || changes["to"] || changes["cc"] || changes["bcc"] || changes["audienceFilter"] || changes["memberBulkLoadDateMap"] || changes["respectDoNotEmail"]) {
       if (changes["members"] || changes["knownMembers"] || changes["committeeAddresses"] || changes["listRecipients"] || changes["audienceFilter"] || changes["memberBulkLoadDateMap"]) {
         this.rebuildMemberIndex();
       }
@@ -513,7 +513,8 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
           return acc;
         } else {
           existing.add(email);
-          return [...acc, this.entryFor(item)];
+          const entry = this.entryFor(item);
+          return [...acc, outcome.mailboxes.length > 1 ? {...entry, fromBulkAudience: true} : entry];
         }
       }, []);
       const allowedAdditions = field === RecipientField.CC
@@ -920,7 +921,7 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
 
   protected suggestions(field: RecipientField): ComposerExternalRecipient[] {
     return this.activeField === field
-      ? [...this.visibleMemberSuggestions, ...this.visibleWithoutConsentSuggestions, ...this.visibleSavedSuggestions]
+      ? [...this.visibleMemberSuggestions, ...this.visibleDoNotEmailSuggestions, ...this.visibleSavedSuggestions]
       : [];
   }
 
@@ -986,12 +987,12 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
     const field = this.activeField;
     if (!field) {
       this.visibleMemberSuggestions = [];
-      this.visibleWithoutConsentSuggestions = [];
+      this.visibleDoNotEmailSuggestions = [];
       this.visibleSavedSuggestions = [];
     } else {
       const matches = this.matchingSuggestions(field, this.suggestionEntries(field));
-      this.visibleMemberSuggestions = matches.filter(item => !this.lacksMarketingConsent(item)).slice(0, 50);
-      this.visibleWithoutConsentSuggestions = matches.filter(item => this.lacksMarketingConsent(item)).slice(0, 50);
+      this.visibleMemberSuggestions = matches.filter(item => !this.markedDoNotEmail(item)).slice(0, 50);
+      this.visibleDoNotEmailSuggestions = matches.filter(item => this.markedDoNotEmail(item)).slice(0, 50);
       const knownEmails = new Set([
         ...this.cachedMemberEntries.map(item => item.email.toLowerCase()),
         ...(this.committeeAddresses || []).map(item => (item.email || "").trim().toLowerCase()).filter(email => !!email)
@@ -1004,9 +1005,9 @@ export class RecipientFieldComponent implements OnChanges, OnDestroy {
     }
   }
 
-  private lacksMarketingConsent(recipient: ComposerExternalRecipient): boolean {
-    return composerRecipientLacksMarketingConsent({
-      requireConsent: this.requireConsent,
+  private markedDoNotEmail(recipient: ComposerExternalRecipient): boolean {
+    return composerRecipientMarkedDoNotEmail({
+      respectDoNotEmail: this.respectDoNotEmail,
       recipient,
       member: this.memberFor(recipient)
     });

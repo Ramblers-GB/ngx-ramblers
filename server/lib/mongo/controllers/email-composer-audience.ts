@@ -90,6 +90,7 @@ async function sendRules(request: {narrowListId?: number | null; recipientMode: 
   const referenceListId = isNumber(request.narrowListId) ? request.narrowListId : isNumber(notification?.defaultListId) ? notification.defaultListId : null;
   return {
     respectEmailBlocks: brevoConfig?.respectEmailBlocks === true,
+    respectDoNotEmail: true,
     respectHeadOfficeConsent: request.recipientMode === RecipientMode.SELECTED_MEMBERS && brevoConfig?.respectHeadOfficeConsent !== false,
     referenceListId
   };

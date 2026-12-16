@@ -1,5 +1,5 @@
 import { chunk, uniq, uniqBy } from "es-toolkit/compat";
-import { BatchTransactionalSendRequest, BrandingMode, ComposerAudienceDefinition, ComposerExternalRecipient, MemberSendRules } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
+import { BatchTransactionalSendRequest, BrandingMode, ComposerAudienceDefinition, ComposerExternalRecipient, MemberSendRules, RecipientMode } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
 import { memberIdsForAudience } from "../../mongo/controllers/email-composer-audience";
 import { member } from "../../mongo/models/member";
 import { toObjectWithId } from "../../mongo/controllers/transforms";
@@ -35,7 +35,8 @@ async function sendRulesForRequest(request: BatchTransactionalSendRequest): Prom
   ]);
   return {
     respectEmailBlocks: brevoConfig?.value?.respectEmailBlocks === true,
-    respectHeadOfficeConsent: brevoConfig?.value?.respectHeadOfficeConsent !== false,
+    respectDoNotEmail: true,
+    respectHeadOfficeConsent: request.recipientMode !== RecipientMode.ENTIRE_LIST && brevoConfig?.value?.respectHeadOfficeConsent !== false,
     referenceListId: request.narrowListId ?? notificationConfig?.defaultListId ?? null
   };
 }
@@ -100,7 +101,8 @@ export async function explicitRecipientBlockError(request: BatchTransactionalSen
             : normaliseEmail(candidate.email || "") === normaliseEmail(recipient.email));
           const typedCommitteeAddress = !!person && !recipient.memberId && !!recipient.exactAddress
             && (!!person.committee || committeeMemberIds.has(person.id));
-          return person && !typedCommitteeAddress && memberSendBlockReason(person, rules) ? person : null;
+          const personRules = recipient.fromBulkAudience ? rules : {...rules, respectHeadOfficeConsent: false};
+          return person && !typedCommitteeAddress && memberSendBlockReason(person, personRules) ? person : null;
         })
         .find(person => !!person);
       return blocked

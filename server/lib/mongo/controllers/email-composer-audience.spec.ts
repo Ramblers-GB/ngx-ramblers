@@ -88,13 +88,13 @@ describe("Email composer audience API", () => {
   });
 
   it("counts an audience and who cannot be emailed with database counts rather than loading members", async () => {
-    sandbox.stub(config, "queryKey").resolves({value: {respectEmailBlocks: true, respectHeadOfficeConsent: true}} as any);
+    sandbox.stub(config, "queryKey").resolves({value: {respectEmailBlocks: true}} as any);
     const find = sandbox.stub(member, "find");
     const countDocuments = sandbox.stub(member, "countDocuments").callsFake(((query: any) => resolving(query.$and ? (query.$and[1].emailBlock ? 2 : 0) : 10)) as any);
     const res = response();
     await summary({body: {definition: {scope: ComposerAudienceScope.EVERYONE, recipientMode: RecipientMode.SELECTED_MEMBERS}}} as any, res as any);
     expect(find.called).toBe(false);
-    expect(countDocuments.callCount).toBe(5);
+    expect(countDocuments.callCount).toBe(6);
     expect(res.json.firstCall.args[0]).toEqual({response: {total: 10, sendable: 8, unavailable: [{reason: MemberSendBlockReason.BLOCKED, count: 2}]}});
   });
 
@@ -137,7 +137,7 @@ describe("Email composer audience API", () => {
 
   it("works out the member filter selection with database queries, leaving out people already sent this email", async () => {
     sandbox.stub(notificationConfig, "findById").returns({lean: sandbox.stub().returns(resolving({defaultMemberSelection: MemberSelection.RECENTLY_ADDED, postSendActions: [], monthsInPast: 1, timeUnit: "months"}))} as any);
-    sandbox.stub(config, "queryKey").resolves({value: {respectEmailBlocks: true, respectHeadOfficeConsent: true}} as any);
+    sandbox.stub(config, "queryKey").resolves({value: {respectEmailBlocks: true}} as any);
     sandbox.stub(memberEmailSend, "aggregate").resolves([{_id: "64b000000000000000000003", sentAt: 7}] as any);
     sandbox.stub(member, "countDocuments").returns(resolving(4) as any);
     const find = sandbox.stub(member, "find");

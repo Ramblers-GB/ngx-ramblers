@@ -29,14 +29,14 @@ describe("batch recipient audience resolution", () => {
     expect(resolved.audiences).toBeNull();
   });
 
-  it("leaves blocked, unsubscribed and non-consenting members out of copied audiences", async () => {
-    brevoRules({respectEmailBlocks: true, respectHeadOfficeConsent: true});
+  it("leaves blocked, unsubscribed and Do Not Email members out of copied audiences", async () => {
+    brevoRules({respectEmailBlocks: true});
     sandbox.stub(audiences, "memberIdsForAudience").resolves([id, blockedId, unsubscribedId, noConsentId]);
     sandbox.stub(member, "find").returns({lean: async () => [
       {_id: id, firstName: "Alex", lastName: "Reed", email: "alex@example.com"},
       {_id: blockedId, firstName: "Blake", lastName: "Stone", email: "blake@example.com", emailBlock: {blocked: true}},
       {_id: unsubscribedId, firstName: "Casey", lastName: "Hill", email: "casey@example.com", mail: {subscriptions: [{id: 2, subscribed: false, unsubscribedAt: 1}]}},
-      {_id: noConsentId, firstName: "Drew", lastName: "Lane", email: "drew@example.com", emailMarketingConsent: false}
+      {_id: noConsentId, firstName: "Drew", lastName: "Lane", email: "drew@example.com", doNotEmail: true}
     ]} as any);
     const request = {memberIds: [], narrowListId: 2, audiences: {to: [], cc: [definition(2)], bcc: [definition(2)]}} as BatchTransactionalSendRequest;
     const resolved = await resolveBatchRecipientAudiences(request);
@@ -44,7 +44,40 @@ describe("batch recipient audience resolution", () => {
     expect(resolved.bccRecipients.map(recipient => recipient.memberId)).toEqual([id]);
   });
 
-  it("copies everyone when the site does not respect blocks or Head office consent", async () => {
+  it("leaves members without marketing consent out of copied audiences unless the site does not respect consent", async () => {
+    brevoRules({respectEmailBlocks: false});
+    sandbox.stub(audiences, "memberIdsForAudience").resolves([id, noConsentId]);
+    sandbox.stub(member, "find").returns({lean: async () => [
+      {_id: id, firstName: "Alex", lastName: "Reed", email: "alex@example.com"},
+      {_id: noConsentId, firstName: "Drew", lastName: "Lane", email: "drew@example.com", emailMarketingConsent: false}
+    ]} as any);
+    const resolved = await resolveBatchRecipientAudiences({recipientMode: RecipientMode.SELECTED_MEMBERS, memberIds: [], audiences: {to: [], cc: [definition(2)], bcc: []}} as BatchTransactionalSendRequest);
+    expect(resolved.ccRecipients.map(recipient => recipient.memberId)).toEqual([id]);
+  });
+
+  it("still leaves members without marketing consent out when an automatic email gives no recipient mode", async () => {
+    brevoRules({respectEmailBlocks: false});
+    sandbox.stub(audiences, "memberIdsForAudience").resolves([id, noConsentId]);
+    sandbox.stub(member, "find").returns({lean: async () => [
+      {_id: id, firstName: "Alex", lastName: "Reed", email: "alex@example.com"},
+      {_id: noConsentId, firstName: "Drew", lastName: "Lane", email: "drew@example.com", emailMarketingConsent: false}
+    ]} as any);
+    const resolved = await resolveBatchRecipientAudiences({memberIds: [], audiences: {to: [], cc: [definition(2)], bcc: []}} as BatchTransactionalSendRequest);
+    expect(resolved.ccRecipients.map(recipient => recipient.memberId)).toEqual([id]);
+  });
+
+  it("copies members without marketing consent to a whole-list send, where the list decides who receives it", async () => {
+    brevoRules({respectEmailBlocks: false});
+    sandbox.stub(audiences, "memberIdsForAudience").resolves([id, noConsentId]);
+    sandbox.stub(member, "find").returns({lean: async () => [
+      {_id: id, firstName: "Alex", lastName: "Reed", email: "alex@example.com"},
+      {_id: noConsentId, firstName: "Drew", lastName: "Lane", email: "drew@example.com", emailMarketingConsent: false}
+    ]} as any);
+    const resolved = await resolveBatchRecipientAudiences({recipientMode: RecipientMode.ENTIRE_LIST, memberIds: [], audiences: {to: [], cc: [definition(2)], bcc: []}} as BatchTransactionalSendRequest);
+    expect(resolved.ccRecipients.map(recipient => recipient.memberId)).toEqual([id, noConsentId]);
+  });
+
+  it("copies members without marketing consent when the site does not respect consent", async () => {
     brevoRules({respectEmailBlocks: false, respectHeadOfficeConsent: false});
     sandbox.stub(audiences, "memberIdsForAudience").resolves([id, noConsentId]);
     sandbox.stub(member, "find").returns({lean: async () => [
@@ -74,23 +107,23 @@ describe("batch recipient audience resolution", () => {
   describe("addresses sent as typed", () => {
     const rules = (brevo: object, roles: object[] = []) => sandbox.stub(config, "queryKey").callsFake(async (key: string) => (key === "committee" ? {key, value: {roles}} : {key, value: brevo}) as any);
 
-    it("refuses a branded send with a pasted Bcc address of a member who has not given consent", async () => {
-      rules({respectHeadOfficeConsent: true});
-      const find = sandbox.stub(member, "find").returns({lean: async () => [{_id: noConsentId, firstName: "Drew", lastName: "Lane", email: "drew@example.com", emailMarketingConsent: false}]} as any);
+    it("refuses a branded send with a pasted Bcc address of a member marked Do Not Email", async () => {
+      rules({});
+      const find = sandbox.stub(member, "find").returns({lean: async () => [{_id: noConsentId, firstName: "Drew", lastName: "Lane", email: "drew@example.com", doNotEmail: true}]} as any);
       const request = {brandingMode: BrandingMode.BRANDED, externalRecipients: [{email: "alex@example.com", memberId: id}], bccRecipients: [{email: "Drew@Example.com", exactAddress: true}]} as BatchTransactionalSendRequest;
       expect(await explicitRecipientBlockError(request)).toEqual("Drew Lane cannot be emailed. Remove them from the recipients before sending.");
       expect(find.firstCall.args[0]).toEqual({$or: [{email: {$in: ["Drew@Example.com", "drew@example.com"]}}]});
     });
 
     it("checks Cc and an exact To address the same way", async () => {
-      rules({respectHeadOfficeConsent: true});
-      sandbox.stub(member, "find").returns({lean: async () => [{_id: noConsentId, firstName: "Drew", lastName: "Lane", email: "drew@example.com", emailMarketingConsent: false}]} as any);
+      rules({});
+      sandbox.stub(member, "find").returns({lean: async () => [{_id: noConsentId, firstName: "Drew", lastName: "Lane", email: "drew@example.com", doNotEmail: true}]} as any);
       expect(await explicitRecipientBlockError({brandingMode: BrandingMode.BRANDED, ccRecipients: [{email: "drew@example.com"}]} as BatchTransactionalSendRequest)).toContain("Drew Lane");
       expect(await explicitRecipientBlockError({brandingMode: BrandingMode.BRANDED, externalRecipients: [{email: "drew@example.com", exactAddress: true}]} as BatchTransactionalSendRequest)).toContain("Drew Lane");
     });
 
     it("allows copies to members who can be emailed and to committee role inboxes", async () => {
-      rules({respectHeadOfficeConsent: true}, [{type: "secretary", email: "secretary@group.example.org.uk"}]);
+      rules({}, [{type: "secretary", email: "secretary@group.example.org.uk"}]);
       const find = sandbox.stub(member, "find").returns({lean: async () => [{_id: id, firstName: "Alex", lastName: "Reed", email: "alex@example.com"}]} as any);
       const request = {brandingMode: BrandingMode.BRANDED, ccRecipients: [{email: "secretary@group.example.org.uk"}, {email: "chair@group.example.org.uk", committeeRoleType: "chair"}], bccRecipients: [{email: "alex@example.com"}]} as BatchTransactionalSendRequest;
       expect(await explicitRecipientBlockError(request)).toBeNull();
@@ -98,18 +131,19 @@ describe("batch recipient audience resolution", () => {
     });
 
     it("lets a committee member's own address through when it was typed, as the composer does", async () => {
-      rules({respectHeadOfficeConsent: true}, [{type: "chair", email: "chair@group.example.org.uk", memberId: noConsentId}]);
-      sandbox.stub(member, "find").returns({lean: async () => [{_id: noConsentId, firstName: "Drew", lastName: "Lane", email: "drew@example.com", emailMarketingConsent: false}]} as any);
+      rules({}, [{type: "chair", email: "chair@group.example.org.uk", memberId: noConsentId}]);
+      sandbox.stub(member, "find").returns({lean: async () => [{_id: noConsentId, firstName: "Drew", lastName: "Lane", email: "drew@example.com", doNotEmail: true}]} as any);
       expect(await explicitRecipientBlockError({brandingMode: BrandingMode.BRANDED, bccRecipients: [{email: "drew@example.com", exactAddress: true}]} as BatchTransactionalSendRequest)).toBeNull();
       expect(await explicitRecipientBlockError({brandingMode: BrandingMode.BRANDED, ccRecipients: [{email: "drew@example.com", memberId: noConsentId}]} as BatchTransactionalSendRequest)).toContain("Drew Lane");
     });
 
-    it("leaves unbranded correspondence and sites that do not check consent alone", async () => {
-      rules({respectHeadOfficeConsent: false});
+    it("leaves unbranded correspondence and members without marketing consent alone", async () => {
+      rules({});
       const find = sandbox.stub(member, "find").returns({lean: async () => [{_id: noConsentId, email: "drew@example.com", emailMarketingConsent: false}]} as any);
       expect(await explicitRecipientBlockError({brandingMode: BrandingMode.UNBRANDED, bccRecipients: [{email: "drew@example.com"}]} as BatchTransactionalSendRequest)).toBeNull();
       expect(find.called).toBe(false);
       expect(await explicitRecipientBlockError({brandingMode: BrandingMode.BRANDED, bccRecipients: [{email: "drew@example.com"}]} as BatchTransactionalSendRequest)).toBeNull();
+      expect(await explicitRecipientBlockError({brandingMode: BrandingMode.BRANDED, recipientMode: RecipientMode.SELECTED_MEMBERS, bccRecipients: [{email: "drew@example.com", fromBulkAudience: true}]} as BatchTransactionalSendRequest)).toContain("drew@example.com");
     });
   });
 });

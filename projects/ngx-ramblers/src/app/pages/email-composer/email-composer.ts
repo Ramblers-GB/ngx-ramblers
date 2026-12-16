@@ -2956,8 +2956,9 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     return fullName || member.displayName?.trim() || "the selected member";
   }
 
-  protected memberSendBlockReason(member: Member): string | null {
-    const reason = memberSendBlockReason(member, this.recipientSources.sendRules());
+  protected memberSendBlockReason(member: Member, pickedByName = false): string | null {
+    const rules = this.recipientSources.sendRules();
+    const reason = memberSendBlockReason(member, pickedByName ? {...rules, respectHeadOfficeConsent: false} : rules);
     return reason ? MEMBER_SEND_BLOCK_REASON_LABELS[reason] : null;
   }
 
@@ -2969,7 +2970,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
   private unavailableSendRecipients(): UnavailableRecipientsSnapshot {
     const entries = [...this.recipientResolution.uniqueSendEntries(), ...this.copiedMemberEntries()];
     const committeeEmails = this.recipients.committeeCcEmails();
-    const key = [this.recipientSources.respectsBlocks(), this.recipientSources.requiresConsent(),
+    const key = [this.recipientSources.respectsBlocks(), this.recipientSources.respectsDoNotEmail(), this.recipientSources.respectsHeadOfficeConsent(),
       this.recipientSources.unsubscribeReferenceListId(), committeeEmails.join(",")].join("|");
     const snapshot = this.unavailableRecipientsSnapshot;
     if (!snapshot || snapshot.entries !== entries || snapshot.key !== key) {
@@ -3005,7 +3006,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     const committeeEmails = new Set(committeeCcEmails);
     const blocked: UnavailableRecipient[] = entries
       .filter(entry => !!entry.member && !this.committeeAddressSentAsTyped(entry, committeeEmails))
-      .map(entry => ({member: entry.member as Member, email: entry.external?.email, reason: this.memberSendBlockReason(entry.member as Member) ?? ""}))
+      .map(entry => ({member: entry.member as Member, email: entry.external?.email, reason: this.memberSendBlockReason(entry.member as Member, !!entry.external && !entry.external.fromBulkAudience) ?? ""}))
       .filter(entry => !!entry.reason);
     return blocked;
   }

@@ -16,9 +16,9 @@ describe("email-composer-audience", () => {
   });
 
   it("describes one person in an audience with the reason they cannot be emailed", () => {
-    const member = {id: "cat", firstName: "Cat", lastName: "Moor", email: "cat@example.com", emailMarketingConsent: false} as Member;
-    expect(audienceRow(member, {respectEmailBlocks: true, respectHeadOfficeConsent: true, referenceListId: null}))
-      .toEqual({memberId: "cat", name: "Cat Moor", email: "cat@example.com", unavailableReason: MemberSendBlockReason.NO_MARKETING_CONSENT});
+    const member = {id: "cat", firstName: "Cat", lastName: "Moor", email: "cat@example.com", doNotEmail: true} as Member;
+    expect(audienceRow(member, {respectEmailBlocks: true, respectDoNotEmail: true, respectHeadOfficeConsent: true, referenceListId: null}))
+      .toEqual({memberId: "cat", name: "Cat Moor", email: "cat@example.com", unavailableReason: MemberSendBlockReason.DO_NOT_EMAIL});
   });
 
   it("offers only the email type's own member filter unless the sender may choose one", () => {

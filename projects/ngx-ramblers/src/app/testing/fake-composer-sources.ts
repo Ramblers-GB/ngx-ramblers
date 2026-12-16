@@ -79,12 +79,13 @@ export function fakeComposerSources(options: {
     bulkDeletionPending: () => configActions().includes(WorkflowAction.BULK_DELETE_GROUP_MEMBER),
     memberDisablePending: () => configActions().includes(WorkflowAction.DISABLE_GROUP_MEMBER),
     workflowRemovesRecipients: () => configActions().includes(WorkflowAction.BULK_DELETE_GROUP_MEMBER) || configActions().includes(WorkflowAction.DISABLE_GROUP_MEMBER),
-    requiresConsent: () => options.state?.recipientMode === RecipientMode.SELECTED_MEMBERS && options.mailMessagingConfig?.mailConfig?.respectHeadOfficeConsent !== false,
+    respectsDoNotEmail: () => true,
+    respectsHeadOfficeConsent: () => options.state?.recipientMode === RecipientMode.SELECTED_MEMBERS && options.mailMessagingConfig?.mailConfig?.respectHeadOfficeConsent !== false,
     respectsBlocks: () => options.mailMessagingConfig?.mailConfig?.respectEmailBlocks === true,
     bulkLoadFilterInUse: () => false,
     loadMemberBulkLoadDateMapIfNeeded: async () => undefined,
     reloadMemberBulkLoadDateMap: async () => undefined,
-    sendRules: (): MemberSendRules => ({respectEmailBlocks: fake.respectsBlocks(), respectHeadOfficeConsent: fake.requiresConsent(), referenceListId: null})
+    sendRules: (): MemberSendRules => ({respectEmailBlocks: fake.respectsBlocks(), respectDoNotEmail: fake.respectsDoNotEmail(), respectHeadOfficeConsent: fake.respectsHeadOfficeConsent(), referenceListId: null})
   };
   return fake as unknown as EmailComposerRecipientSourcesService;
 }

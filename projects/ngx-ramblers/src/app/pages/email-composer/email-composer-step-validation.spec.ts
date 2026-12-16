@@ -52,7 +52,7 @@ describe("composer step validation", () => {
     const instance = Object.create(EmailComposer.prototype);
     Object.assign(instance, {
       session: {state},
-      recipientSources: {workflowRemovesRecipients: () => false, respectsBlocks: () => true, requiresConsent: () => true, unsubscribeReferenceListId: () => null},
+      recipientSources: {workflowRemovesRecipients: () => false, respectsBlocks: () => true, respectsDoNotEmail: () => true, respectsHeadOfficeConsent: () => true, unsubscribeReferenceListId: () => null},
       recipientResolution: {uniqueSendEntries: () => []},
       recipients: {committeeCcEmails: () => []},
       blockedSelectedMembers: () => [
@@ -80,21 +80,44 @@ describe("composer step validation", () => {
       session: {state},
       recipientSources: {workflowRemovesRecipients: () => false},
       unavailableSelectedMembers: () => [
-        {member: {firstName: "Alice Roberts"}, reason: "has not given Head Office marketing consent"},
-        {member: {firstName: "Alice Taylor"}, reason: "has not given Head Office marketing consent"},
-        {member: {firstName: "Alice Thomas"}, reason: "has not given Head Office marketing consent"},
+        {member: {firstName: "Alice Roberts"}, reason: "is marked Do Not Email by Head office"},
+        {member: {firstName: "Alice Taylor"}, reason: "is marked Do Not Email by Head office"},
+        {member: {firstName: "Alice Thomas"}, reason: "is marked Do Not Email by Head office"},
         {member: {firstName: "Bob"}, reason: "is blocked from email"}
       ],
       memberFullName: (member: Member) => member.firstName
     });
     expect(instance.recipientsStepErrors()).toEqual([
-      "Alice Roberts, Alice Taylor, Alice Thomas have not given Head Office marketing consent and cannot be emailed — remove these members from the recipients to continue",
+      "Alice Roberts, Alice Taylor, Alice Thomas are marked Do Not Email by Head office and cannot be emailed — remove these members from the recipients to continue",
       "Bob is blocked from email and cannot be emailed — remove this member from the recipients to continue"
     ]);
   });
 
-  describe("committee member without marketing consent", () => {
-    const alex = {id: "alex", firstName: "Alex", email: "alex@example.com", emailMarketingConsent: false} as Member;
+  it("lets a member without Head office marketing consent be emailed when picked by name, but not when they came from an audience", () => {
+    const jo = {id: "jo", firstName: "Jo", email: "jo@example.com", emailMarketingConsent: false} as Member;
+    const errorsFor = (external: object) => {
+      const state = {...defaultEmailComposerState(), brandingMode: BrandingMode.BRANDED, recipientMode: RecipientMode.SELECTED_MEMBERS, externalRecipients: [external]};
+      const instance = Object.create(EmailComposer.prototype);
+      Object.assign(instance, {
+        session: {state},
+        recipientSources: {
+          workflowRemovesRecipients: () => false, respectsBlocks: () => false, respectsDoNotEmail: () => true, respectsHeadOfficeConsent: () => true, unsubscribeReferenceListId: () => null,
+          sendRules: () => ({respectEmailBlocks: false, respectDoNotEmail: true, respectHeadOfficeConsent: true, referenceListId: null})
+        },
+        recipientResolution: {uniqueSendEntries: () => [{name: "Jo", member: jo, external}], uniqueEntriesFrom: () => [], unbrandedListsAllowed: () => true},
+        recipients: {committeeCcEmails: () => []},
+        templateStepValid: () => true, eventsStepOmitted: () => false, composeStepOmitted: () => false
+      });
+      return instance.recipientsStepErrors();
+    };
+    expect(errorsFor({email: "jo@example.com", name: "Jo", memberId: "jo"})).toEqual([]);
+    expect(errorsFor({email: "jo@example.com", name: "Jo", memberId: "jo", fromBulkAudience: true})).toEqual([
+      "Jo has not given Head office marketing consent and cannot be emailed — remove this member from the recipients to continue"
+    ]);
+  });
+
+  describe("committee member marked Do Not Email", () => {
+    const alex = {id: "alex", firstName: "Alex", email: "alex@example.com", doNotEmail: true} as Member;
 
     function composerFor(brandingMode: BrandingMode, to: object[], cc: object[] = [], bcc: object[] = []) {
       const state = {...defaultEmailComposerState(), brandingMode, recipientMode: RecipientMode.SELECTED_MEMBERS, externalRecipients: to, ccRecipients: cc, bccRecipients: bcc};
@@ -103,8 +126,8 @@ describe("composer step validation", () => {
       Object.assign(instance, {
         session: {state},
         recipientSources: {
-          workflowRemovesRecipients: () => false, respectsBlocks: () => false, requiresConsent: () => true, unsubscribeReferenceListId: () => null,
-          sendRules: () => ({respectEmailBlocks: false, respectHeadOfficeConsent: true, referenceListId: null})
+          workflowRemovesRecipients: () => false, respectsBlocks: () => false, respectsDoNotEmail: () => true, respectsHeadOfficeConsent: () => true, unsubscribeReferenceListId: () => null,
+          sendRules: () => ({respectEmailBlocks: false, respectDoNotEmail: true, respectHeadOfficeConsent: true, referenceListId: null})
         },
         recipientResolution: {uniqueSendEntries: () => entriesFor(state.externalRecipients as {email: string}[]), uniqueEntriesFrom: entriesFor, unbrandedListsAllowed: () => true},
         recipients: {committeeCcEmails: () => ["alex@example.com", "footpaths@example.com"]},
@@ -117,7 +140,7 @@ describe("composer step validation", () => {
 
     it.each([BrandingMode.BRANDED, BrandingMode.UNBRANDED])("blocks the next step until they are removed in %s mode", brandingMode => {
       const instance = composerFor(brandingMode, [chosen]);
-      expect(instance.recipientsStepErrors()).toEqual(["Alex has not given Head office marketing consent and cannot be emailed — remove this member from the recipients to continue"]);
+      expect(instance.recipientsStepErrors()).toEqual(["Alex is marked Do Not Email by Head office and cannot be emailed — remove this member from the recipients to continue"]);
       expect(instance.canAccessStep(EmailComposerStepKey.COMPOSE)).toBe(false);
       instance.session.state.externalRecipients = [{email: "sam@elsewhere.example", name: "Sam"}];
       instance.recipientResolution.uniqueSendEntries = () => [];

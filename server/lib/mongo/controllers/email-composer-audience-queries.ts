@@ -109,7 +109,12 @@ function unsubscribedQuery(referenceListId: number | null): FilterQuery<Member> 
 }
 
 const BLOCKED: FilterQuery<Member> = {emailBlock: {$exists: true, $ne: null}};
+const DO_NOT_EMAIL: FilterQuery<Member> = {doNotEmail: true};
 const NO_CONSENT: FilterQuery<Member> = {emailMarketingConsent: false};
+
+function excluding(queries: FilterQuery<Member>[]): FilterQuery<Member> {
+  return queries.length ? {$nor: queries} : {};
+}
 
 export function sendBlockReasonQuery(reason: MemberSendBlockReason, rules: MemberSendRules): FilterQuery<Member> {
   if (reason === MemberSendBlockReason.BLOCKED) {
@@ -118,9 +123,13 @@ export function sendBlockReasonQuery(reason: MemberSendBlockReason, rules: Membe
     return rules.respectEmailBlocks && isNumber(rules.referenceListId) ? all({$nor: [BLOCKED]}, unsubscribedQuery(rules.referenceListId)) : NOTHING;
   } else if (reason === MemberSendBlockReason.UNSUBSCRIBED_FROM_ALL) {
     return rules.respectEmailBlocks && !isNumber(rules.referenceListId) ? all({$nor: [BLOCKED]}, unsubscribedQuery(null)) : NOTHING;
+  } else if (reason === MemberSendBlockReason.DO_NOT_EMAIL) {
+    return rules.respectDoNotEmail
+      ? all(rules.respectEmailBlocks ? {$nor: [BLOCKED, unsubscribedQuery(rules.referenceListId)]} : {}, DO_NOT_EMAIL)
+      : NOTHING;
   } else if (reason === MemberSendBlockReason.NO_MARKETING_CONSENT) {
     return rules.respectHeadOfficeConsent
-      ? all(rules.respectEmailBlocks ? {$nor: [BLOCKED, unsubscribedQuery(rules.referenceListId)]} : {}, NO_CONSENT)
+      ? all(excluding([...(rules.respectEmailBlocks ? [BLOCKED, unsubscribedQuery(rules.referenceListId)] : []), ...(rules.respectDoNotEmail ? [DO_NOT_EMAIL] : [])]), NO_CONSENT)
       : NOTHING;
   } else {
     return NOTHING;
@@ -130,6 +139,7 @@ export function sendBlockReasonQuery(reason: MemberSendBlockReason, rules: Membe
 export function sendableQuery(rules: MemberSendRules): FilterQuery<Member> {
   const blocking = [
     ...(rules.respectEmailBlocks ? [BLOCKED, unsubscribedQuery(rules.referenceListId)] : []),
+    ...(rules.respectDoNotEmail ? [DO_NOT_EMAIL] : []),
     ...(rules.respectHeadOfficeConsent ? [NO_CONSENT] : [])
   ];
   return blocking.length ? {$nor: blocking} : {};

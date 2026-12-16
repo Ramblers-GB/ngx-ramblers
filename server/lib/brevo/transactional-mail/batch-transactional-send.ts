@@ -32,7 +32,7 @@ import {
   UNBRANDED_RECIPIENT_LIST_ERROR,
   ResolvedSenderAddresses
 } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
-import { MEMBER_SEND_BLOCK_REASON_DESCRIPTIONS, MemberSendBlockReason } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
+import { MEMBER_SEND_BLOCK_REASON_DESCRIPTIONS, MemberSendBlockReason, RecipientMode } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
 import { emailComposerAllowed, memberSendBlockReason } from "../../../../projects/ngx-ramblers/src/app/functions/member-send-eligibility";
 import { BrandingMode, PostSendActionsResult, SendPurpose, WorkflowAction } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { recordMemberEmailSends, releaseMemberEmailSends, saveMemberEmailSends } from "../../mongo/controllers/member-email-send";
@@ -270,7 +270,7 @@ function applyMemberSendEligibility(
 }
 
 function memberSkipReason(member: Member, referenceListId: number | null, respectEmailBlocks: boolean, respectHeadOfficeConsent: boolean): string | null {
-  const reason = memberSendBlockReason(member, {respectEmailBlocks, respectHeadOfficeConsent, referenceListId});
+  const reason = memberSendBlockReason(member, {respectEmailBlocks, respectDoNotEmail: true, respectHeadOfficeConsent, referenceListId});
   if (reason === MemberSendBlockReason.BLOCKED) {
     return blockSkipReason(member.emailBlock);
   } else {
@@ -549,6 +549,7 @@ async function resolveMembersForBatchSend(request: BatchTransactionalSendRequest
   members: Member[];
   externalRecipients: ComposerExternalRecipient[];
   memberIdsMatchedByEmail: Set<string>;
+  namedMemberIds: Set<string>;
 }> {
   const suppliedExternal = (request.externalRecipients ?? []).filter(item => !!item?.email?.trim());
   const idsFromHeaders = batchSendRecipientSplit(suppliedExternal).memberIds;
@@ -579,7 +580,11 @@ async function resolveMembersForBatchSend(request: BatchTransactionalSendRequest
     memberIds: members.map(member => member.id).filter((id): id is string => !!id),
     members,
     externalRecipients,
-    memberIdsMatchedByEmail: new Set(members.map(member => member.id).filter((id): id is string => !!id && !requestedIds.has(id)))
+    memberIdsMatchedByEmail: new Set(members.map(member => member.id).filter((id): id is string => !!id && !requestedIds.has(id))),
+    namedMemberIds: new Set([
+      ...batchSendRecipientSplit(suppliedExternal.filter(item => !item.fromBulkAudience)).memberIds,
+      ...(request.recipientMode ? members.map(member => member.id).filter((id): id is string => !!id && !requestedIds.has(id)) : [])
+    ])
   };
 }
 
@@ -605,7 +610,7 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
     const committeeCfg: CommitteeConfig = committeeConfigDoc?.value;
     const brevoConfigDoc = await config.queryKey(ConfigKey.BREVO);
     const respectEmailBlocks: boolean = brevoConfigDoc?.value?.respectEmailBlocks === true;
-    const respectHeadOfficeConsent: boolean = brevoConfigDoc?.value?.respectHeadOfficeConsent !== false;
+    const respectHeadOfficeConsent: boolean = request.recipientMode !== RecipientMode.ENTIRE_LIST && brevoConfigDoc?.value?.respectHeadOfficeConsent !== false;
     const allBanners: BannerConfig[] = await banner.find({}).lean().then((docs: any[]) => docs.map(transforms.toObjectWithId) as BannerConfig[]);
     const groupHref = systemCfg?.group?.href ?? baseUrl;
     const committeeRoles = committeeCfg?.roles ?? [];
@@ -630,6 +635,7 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
       return;
     }
     const { sender, replyTo, bcc, senderRoleType } = addresses;
+    const consentAppliesTo = (memberId: string) => respectHeadOfficeConsent && !resolvedRecipients.namedMemberIds.has(memberId);
     const useCommitteeRoleAddressFor = (memberId: string) => request.useCommitteeRoleAddresses === true && !resolvedRecipients.memberIdsMatchedByEmail.has(memberId);
     const bannerImageSrc = bannerImageSource(allBanners, request.bannerId, groupHref);
     const accountFields = ramblersAccountMergeFields();
@@ -674,7 +680,7 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
       const eligibleMemberAddresses: EmailAddress[] = [];
       memberEntries.forEach(entry => {
         const memberRecord = membersById.get(entry.memberId);
-        if (applyMemberSendEligibility(entry, memberRecord, committeeRoles, notifConfig, useCommitteeRoleAddressFor(entry.memberId), referenceListId, respectEmailBlocks, respectHeadOfficeConsent, progress) && memberRecord) {
+        if (applyMemberSendEligibility(entry, memberRecord, committeeRoles, notifConfig, useCommitteeRoleAddressFor(entry.memberId), referenceListId, respectEmailBlocks, consentAppliesTo(entry.memberId), progress) && memberRecord) {
           eligibleMemberAddresses.push({
             email: recipientEmailForMember(memberRecord, committeeRoles, notifConfig, useCommitteeRoleAddressFor(entry.memberId)),
             name: entry.fullName
@@ -784,7 +790,7 @@ async function processBatch(jobId: string, request: BatchTransactionalSendReques
       progress.currentEntry = entry;
       publishBatchProgress(jobId);
       const skippedMember = item.kind === "member"
-        && !applyMemberSendEligibility(entry, membersById.get(entry.memberId), committeeRoles, notifConfig, useCommitteeRoleAddressFor(entry.memberId), referenceListId, respectEmailBlocks, respectHeadOfficeConsent, progress);
+        && !applyMemberSendEligibility(entry, membersById.get(entry.memberId), committeeRoles, notifConfig, useCommitteeRoleAddressFor(entry.memberId), referenceListId, respectEmailBlocks, consentAppliesTo(entry.memberId), progress);
       if (item.kind === "external" && !item.recipient.email) {
         entry.status = BatchSendEntryStatus.Failed;
         entry.errorMessage = "Recipient missing email";
