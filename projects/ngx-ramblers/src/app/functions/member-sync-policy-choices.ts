@@ -4,6 +4,7 @@ import {
   effectiveWriteDataRule,
   MemberSyncFieldChoice,
   MemberSyncPolicy,
+  MEMBER_SYNC_STANDARD_MODE,
   MemberSyncPolicyMode
 } from "../models/member-sync-policy.model";
 import { AuditField } from "../models/ramblers-insight-hub.model";
@@ -36,12 +37,6 @@ export function memberSyncFieldChoices(policy: MemberSyncPolicy, field: AuditFie
   return MEMBER_SYNC_FIELD_CHOICES.filter(choice => choice.key === current.key || choiceSuitsField(choice, field));
 }
 
-export const MEMBER_SYNC_DEFAULT_CHOICES: MemberSyncFieldChoice[] = [
-  ALWAYS_HEAD_OFFICE,
-  {key: MemberSyncPolicyMode.USE_LEGACY_RULES, label: "Legacy rule for each field", mode: MemberSyncPolicyMode.USE_LEGACY_RULES, rule: null},
-  ALWAYS_OURS
-];
-
 function choiceFor(mode: MemberSyncPolicyMode, rule: WriteDataRule): MemberSyncFieldChoice {
   return mode === MemberSyncPolicyMode.USE_LEGACY_RULES
     ? MEMBER_SYNC_FIELD_CHOICES.find(choice => choice.rule === rule)
@@ -57,9 +52,8 @@ export function memberSyncPolicyWithFieldChoice(policy: MemberSyncPolicy, field:
   const rules = {...(policy.rules ?? {})};
   delete overrides[field.fieldName];
   delete rules[field.fieldName];
-  const standard = choiceFor(policy.defaultMode, field.writeDataIf);
-  if (choice.key !== standard.key) {
-    if (choice.mode !== policy.defaultMode) {
+  if (choice.key !== ALWAYS_HEAD_OFFICE.key) {
+    if (choice.mode !== MEMBER_SYNC_STANDARD_MODE) {
       overrides[field.fieldName] = choice.mode;
     }
     if (choice.rule && choice.rule !== field.writeDataIf) {

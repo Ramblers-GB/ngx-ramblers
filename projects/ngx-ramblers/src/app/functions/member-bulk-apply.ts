@@ -296,6 +296,20 @@ function bothMeanNo(field: AuditField, oldDataValue: any, newDataValue: any): bo
   return field.type === WriteDataType.BOOLEAN && noValueFor(oldDataValue) && newDataValue === false;
 }
 
+const PHONE_FIELDS = ["mobileNumber", "landlineTelephone"];
+const EMAIL_FIELDS = ["email"];
+
+export function comparableMemberValue(fieldName: string, formattedValue: any): string {
+  const text = String(formattedValue ?? "");
+  if (PHONE_FIELDS.includes(fieldName)) {
+    return text.replace(/\s+/g, "");
+  } else if (EMAIL_FIELDS.includes(fieldName)) {
+    return text.trim().toLowerCase();
+  } else {
+    return text;
+  }
+}
+
 export function applyAuditField(context: MemberApplyContext, updateAudit: UpdateAudit, member: Member, ramblersMember: RamblersMember, field: AuditField, candidates: MemberSyncNotificationCandidate[]): void {
   const dates = context.dates;
   const fieldName: string = field.fieldName;
@@ -307,7 +321,7 @@ export function applyAuditField(context: MemberApplyContext, updateAudit: Update
   const rawNewDataValue = newDataValueForField(field, ramblersMember, member, dates);
   const newDataValue = expiryField && !rawNewDataValue && clearExpiry ? null : rawNewDataValue;
   const newFormattedValue = formatValue(newDataValue, field, dates);
-  const dataDifferent = oldFormattedValue.toString() !== newFormattedValue.toString();
+  const dataDifferent = comparableMemberValue(fieldName, oldFormattedValue) !== comparableMemberValue(fieldName, newFormattedValue);
   const expiryOrRuleUpdate = expiryField && !newDataValue && clearExpiry
     ? !!member.membershipExpiryDate
     : ruleBasedUpdate(field, effectiveWriteDataRule(context.syncPolicy, field), ramblersMember, member, newDataValue, oldDataValue, dataDifferent);
@@ -327,7 +341,7 @@ export function applyAuditField(context: MemberApplyContext, updateAudit: Update
     }
     updateAudit.fieldChanges.push({fieldName, from: String(oldFormattedValue), to: String(newFormattedValue), resolution: auditResolutionFor(effectiveMode, performMemberUpdate)});
   }
-  if (member.id && effectiveMode !== MemberSyncPolicyMode.SKIP && dataDifferent && effectiveMode !== MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE && !performMemberUpdate && !bothMeanNo(field, oldDataValue, newDataValue)) {
+  if (member.id && dataDifferent && !performMemberUpdate && !bothMeanNo(field, oldDataValue, newDataValue)) {
     candidates.push({
       memberId: member.id,
       fieldName,

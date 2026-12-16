@@ -44,7 +44,7 @@ function displayValue(value: string | null, fallback: string): string {
 
 function resolutionLabel(resolution: MemberSyncNotificationResolution): string {
   return resolution === MemberSyncNotificationResolution.APPLIED_FROM_HEAD_OFFICE
-    ? "Applied locally (from Head Office)"
+    ? "Applied locally (from Head office)"
     : "Kept (you may want to review)";
 }
 
@@ -70,16 +70,16 @@ function buildBodyHtml(notifications: MemberSyncNotification[], contactDetailsUr
     ? appliedFromHeadOfficeHelpHtml()
     : "";
   const keptParagraph = keptFields.length > 0
-    ? "<p>The fields marked <strong>Kept (you may want to review)</strong> still differ from what Head Office holds. You can correct these yourself on the site using the button below.</p>"
+    ? "<p>The fields marked <strong>Kept (you may want to review)</strong> still differ from what Head office holds. If our value is right, please update your details with Ramblers by logging in to your account at <a href=\"https://www.ramblers.org.uk\">ramblers.org.uk</a>, so both match. If Head office's value is right, update your details with us using the button below.</p>"
     : "";
   return `
-    <p>We have compared your membership details with the records held at Ramblers Head Office and found the following differences:</p>
+    <p>We have compared your membership details with the records held at Ramblers Head office and found the following differences:</p>
     <table role="presentation" style="border-collapse:collapse;width:100%;margin:12px 0;">
       <thead>
         <tr>
           <th style="padding:6px 10px;border:1px solid #dddddd;text-align:left;">Field</th>
           <th style="padding:6px 10px;border:1px solid #dddddd;text-align:left;">What we held</th>
-          <th style="padding:6px 10px;border:1px solid #dddddd;text-align:left;">What Head Office says</th>
+          <th style="padding:6px 10px;border:1px solid #dddddd;text-align:left;">What Head office says</th>
           <th style="padding:6px 10px;border:1px solid #dddddd;text-align:left;">Resolution</th>
         </tr>
       </thead>

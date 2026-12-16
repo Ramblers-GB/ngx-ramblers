@@ -27,7 +27,7 @@ import { seedAdminMenuStructure } from "../mongo/migrations/shared/seed-admin-me
 import { seedDefaultLogoBanner } from "../mongo/migrations/shared/seed-default-banner";
 import { seedMissingDefaultContentText } from "../mongo/migrations/shared/seed-default-content-text";
 import { BannerPictureStore } from "./banner-picture.model";
-import { NEW_ENVIRONMENT_MEMBER_SYNC_POLICY } from "../../../projects/ngx-ramblers/src/app/models/member-sync-policy.model";
+import { DEFAULT_MEMBER_SYNC_POLICY } from "../../../projects/ngx-ramblers/src/app/models/member-sync-policy.model";
 import { recaptchaKeys } from "../config/recaptcha-keys";
 import { member as memberModel } from "../mongo/models/member";
 import { pageContent as pageContentModel } from "../mongo/models/page-content";
@@ -170,7 +170,7 @@ export async function initialiseDatabase(
     reportProgress("Creating SystemConfig", SetupStepStatus.Completed);
 
     reportProgress("Creating member sync policy", SetupStepStatus.Running);
-    await upsertConfigDocument(db, ConfigKey.MEMBER_SYNC_POLICY, NEW_ENVIRONMENT_MEMBER_SYNC_POLICY);
+    await upsertConfigDocument(db, ConfigKey.MEMBER_SYNC_POLICY, DEFAULT_MEMBER_SYNC_POLICY);
     reportProgress("Creating member sync policy", SetupStepStatus.Completed, "Head office member records always apply");
 
     reportProgress("Creating default banner", SetupStepStatus.Running);

@@ -6,29 +6,23 @@ import { MEMBER_SYNC_FIELD_CHOICES, memberSyncFieldChoice, memberSyncFieldChoice
 
 const email = AUDIT_FIELDS.find(field => field.fieldName === "email");
 const choice = (label: string) => MEMBER_SYNC_FIELD_CHOICES.find(item => item.label === label);
-const standardRules: MemberSyncPolicy = {defaultMode: MemberSyncPolicyMode.USE_LEGACY_RULES, overrides: {}, rules: {}};
-const alwaysHeadOffice: MemberSyncPolicy = {defaultMode: MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE, overrides: {}, rules: {}};
+const alwaysHeadOffice: MemberSyncPolicy = {overrides: {}, rules: {}};
+const standardRules: MemberSyncPolicy = {overrides: {email: MemberSyncPolicyMode.USE_LEGACY_RULES, groupMember: MemberSyncPolicyMode.USE_LEGACY_RULES}, rules: {}};
 
 describe("member sync policy choices", () => {
-  it("shows what happens to a field that follows the overall setting", () => {
+  it("shows what happens to a field, taking Head Office's value when it has no setting of its own", () => {
     expect(memberSyncFieldChoice(standardRules, email).label).toBe("Our value, unless we don't have a value");
     expect(memberSyncFieldChoice(alwaysHeadOffice, email).label).toBe("Always Head Office value");
   });
 
-  it("stores a different rule for one field", () => {
-    const policy = memberSyncPolicyWithFieldChoice(standardRules, email, choice("Head Office's value, unless they send nothing"));
-    expect(policy.overrides).toEqual({});
+  it("stores a rule for one field", () => {
+    const policy = memberSyncPolicyWithFieldChoice(alwaysHeadOffice, email, choice("Head Office's value, unless they send nothing"));
+    expect(policy.overrides).toEqual({email: MemberSyncPolicyMode.USE_LEGACY_RULES});
     expect(policy.rules).toEqual({email: WriteDataRule.CHANGED});
     expect(memberSyncFieldChoice(policy, email).label).toBe("Head Office's value, unless they send nothing");
   });
 
-  it("stores a rule for one field when everything else always takes Head Office's value", () => {
-    const policy = memberSyncPolicyWithFieldChoice(alwaysHeadOffice, email, choice("Head Office's value, unless they send nothing"));
-    expect(policy.overrides).toEqual({email: MemberSyncPolicyMode.USE_LEGACY_RULES});
-    expect(policy.rules).toEqual({email: WriteDataRule.CHANGED});
-  });
-
-  it("clears the field's own setting when it is put back to the overall setting", () => {
+  it("clears the field's own setting when it is put back to Head Office's value", () => {
     const changed = memberSyncPolicyWithFieldChoice(alwaysHeadOffice, email, choice("Always our value"));
     const restored = memberSyncPolicyWithFieldChoice(changed, email, choice("Always Head Office value"));
     expect(restored.overrides).toEqual({});

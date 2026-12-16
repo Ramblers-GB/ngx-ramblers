@@ -37,7 +37,7 @@ describe("MemberSyncPolicySettings", () => {
   }
 
   it("shows every field as Always Head Office value when that is how member data is handled", async () => {
-    const shown = await shownChoices({defaultMode: MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE, overrides: {}});
+    const shown = await shownChoices({overrides: {}});
     expect(shown["First Name"]).toBe("Always Head Office value");
     expect(new Set(Object.values(shown))).toEqual(new Set(["Always Head Office value"]));
   });

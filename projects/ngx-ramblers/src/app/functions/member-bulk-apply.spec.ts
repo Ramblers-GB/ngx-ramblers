@@ -9,10 +9,14 @@ import { MemberSyncPolicyMode } from "../models/member-sync-policy.model";
 import { AUDIT_FIELDS, InsightHubDateFormat } from "../models/ramblers-insight-hub.model";
 import { MailProvider } from "../models/system.model";
 
-function contextWith(defaultMode: MemberSyncPolicyMode = MemberSyncPolicyMode.USE_LEGACY_RULES, mailProvider: MailProvider = MailProvider.BREVO): MemberApplyContext {
+function everyField(mode: MemberSyncPolicyMode): Record<string, MemberSyncPolicyMode> {
+  return Object.fromEntries(AUDIT_FIELDS.map(field => [field.fieldName, mode]));
+}
+
+function contextWith(mode: MemberSyncPolicyMode = MemberSyncPolicyMode.USE_LEGACY_RULES, mailProvider: MailProvider = MailProvider.BREVO): MemberApplyContext {
   return {
     dates: memberApplyDates(),
-    syncPolicy: {defaultMode, overrides: {}},
+    syncPolicy: {overrides: everyField(mode)},
     mail: {mailProvider, respectHeadOfficeConsent: true, brevoListIds: [1], listSettings: [{id: 1, autoSubscribeNewMembers: true, memberSubscribable: true, requiresMemberEmailMarketingConsent: false}], autoSubscribeNewMembers: true}
   };
 }
@@ -29,7 +33,7 @@ function applyField(context: MemberApplyContext, fieldName: string, member: Memb
 
 describe("member-bulk-apply", () => {
   describe("data population rule chosen in the sync policy", () => {
-    const context = (): MemberApplyContext => ({...contextWith(), syncPolicy: {defaultMode: MemberSyncPolicyMode.USE_LEGACY_RULES, overrides: {}, rules: {email: WriteDataRule.CHANGED}}});
+    const context = (): MemberApplyContext => ({...contextWith(), syncPolicy: {overrides: {email: MemberSyncPolicyMode.USE_LEGACY_RULES}, rules: {email: WriteDataRule.CHANGED}}});
 
     it("takes Head office's email when it has one", () => {
       const member = {id: "member-1", email: "old@example.org"} as Member;
@@ -125,6 +129,28 @@ describe("member-bulk-apply", () => {
     it("does not queue a notification when Head office values are applied automatically", () => {
       const candidates: MemberSyncNotificationCandidate[] = [];
       applyField(contextWith(MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE), "email", {id: "member-1", email: "old@example.org"} as Member, {email: "new@example.org"} as RamblersMember, candidates);
+      expect(candidates).toEqual([]);
+    });
+
+    it("queues a notification when our value is always kept", () => {
+      const candidates: MemberSyncNotificationCandidate[] = [];
+      applyField(contextWith(MemberSyncPolicyMode.SKIP), "email", {id: "member-1", email: "local@example.org"} as Member, {email: "head-office@example.org"} as RamblersMember, candidates);
+      expect(candidates.map(item => [item.fieldName, item.localValue, item.headOfficeValue])).toEqual([["email", "local@example.org", "head-office@example.org"]]);
+    });
+
+    it("ignores phone numbers that differ only by spaces", () => {
+      const candidates: MemberSyncNotificationCandidate[] = [];
+      const member = {id: "member-1", mobileNumber: "07700 900123"} as Member;
+      const audit = applyField(contextWith(MemberSyncPolicyMode.SKIP), "mobileNumber", member, {mobileNumber: "07700900123"} as RamblersMember, candidates);
+      expect(audit.fieldChanges).toEqual([]);
+      expect(candidates).toEqual([]);
+      expect(member.mobileNumber).toBe("07700 900123");
+    });
+
+    it("ignores email addresses that differ only by capital letters", () => {
+      const candidates: MemberSyncNotificationCandidate[] = [];
+      const audit = applyField(contextWith(MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE), "email", {id: "member-1", email: "Pat.Example@Example.org"} as Member, {email: "pat.example@example.org"} as RamblersMember, candidates);
+      expect(audit.fieldChanges).toEqual([]);
       expect(candidates).toEqual([]);
     });
 

@@ -15,18 +15,13 @@ export function isHeadOfficeLockedField(fieldName: string, mode: MemberSyncPolic
 }
 
 export interface MemberSyncPolicy {
-  defaultMode: MemberSyncPolicyMode;
   overrides: Record<string, MemberSyncPolicyMode>;
   rules?: Record<string, WriteDataRule>;
 }
 
-export const DEFAULT_MEMBER_SYNC_POLICY: MemberSyncPolicy = {
-  defaultMode: MemberSyncPolicyMode.USE_LEGACY_RULES,
-  overrides: {}
-};
+export const MEMBER_SYNC_STANDARD_MODE = MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE;
 
-export const NEW_ENVIRONMENT_MEMBER_SYNC_POLICY: MemberSyncPolicy = {
-  defaultMode: MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE,
+export const DEFAULT_MEMBER_SYNC_POLICY: MemberSyncPolicy = {
   overrides: {}
 };
 
@@ -37,7 +32,6 @@ export interface MemberSyncPolicyApiResponse extends ApiResponse {
 
 export function normalisedMemberSyncPolicy(value: MemberSyncPolicy | null | undefined): MemberSyncPolicy {
   return {
-    defaultMode: value?.defaultMode ?? DEFAULT_MEMBER_SYNC_POLICY.defaultMode,
     overrides: {...(value?.overrides ?? {})},
     rules: {...(value?.rules ?? {})}
   };
@@ -48,7 +42,7 @@ export function effectiveWriteDataRule(policy: MemberSyncPolicy, field: AuditFie
 }
 
 export function effectiveSyncMode(policy: MemberSyncPolicy, fieldName: string): MemberSyncPolicyMode {
-  return policy?.overrides?.[fieldName] ?? policy?.defaultMode ?? DEFAULT_MEMBER_SYNC_POLICY.defaultMode;
+  return policy?.overrides?.[fieldName] ?? MEMBER_SYNC_STANDARD_MODE;
 }
 
 export interface MemberSyncFieldChoice {

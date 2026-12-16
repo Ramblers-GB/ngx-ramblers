@@ -4,8 +4,8 @@ import { NgxLoggerLevel } from "ngx-logger";
 import { Subscription } from "rxjs";
 import { startCase } from "es-toolkit/compat";
 import { AUDIT_FIELDS, AuditField } from "../../../../models/ramblers-insight-hub.model";
-import { MemberSyncFieldChoice, MemberSyncPolicy, MemberSyncPolicyMode, normalisedMemberSyncPolicy } from "../../../../models/member-sync-policy.model";
-import { MEMBER_SYNC_DEFAULT_CHOICES, MEMBER_SYNC_FIELD_CHOICES, memberSyncFieldChoice, memberSyncFieldChoices, memberSyncPolicyWithFieldChoice } from "../../../../functions/member-sync-policy-choices";
+import { MemberSyncFieldChoice, MemberSyncPolicy, normalisedMemberSyncPolicy } from "../../../../models/member-sync-policy.model";
+import { MEMBER_SYNC_FIELD_CHOICES, memberSyncFieldChoice, memberSyncFieldChoices, memberSyncPolicyWithFieldChoice } from "../../../../functions/member-sync-policy-choices";
 import { MemberSyncPolicyService } from "../../../../services/member/member-sync-policy.service";
 import { Logger, LoggerFactory } from "../../../../services/logger-factory.service";
 import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
@@ -32,18 +32,6 @@ interface PolicyFieldRow {
           Ramblers Team Emails). Members can't edit fields whose sync policy is Always Head Office value.
           Saved with the rest of the System Settings.
         </p>
-        <div class="row mb-3">
-          <div class="col-md-6">
-            <label for="member-sync-default-mode">How to handle member data</label>
-            <select id="member-sync-default-mode" class="form-select"
-                    [ngModel]="policy.defaultMode"
-                    (ngModelChange)="setDefaultMode($event)">
-              @for (choice of defaultChoices; track choice.key) {
-                <option [ngValue]="choice.mode">{{ choice.label }}</option>
-              }
-            </select>
-          </div>
-        </div>
         <app-sortable-table [columns]="columns" [rows]="rows" defaultSortKey="fieldLabel"
                             [trackBy]="trackRow" emptyMessage="No fields">
           <ng-template appSortableTableCell="fieldLabel" let-row>
@@ -72,7 +60,6 @@ export class MemberSyncPolicySettings implements OnInit, OnDestroy {
   policy: MemberSyncPolicy = normalisedMemberSyncPolicy(null);
   rows: PolicyFieldRow[] = [];
   protected readonly fieldChoices: MemberSyncFieldChoice[] = MEMBER_SYNC_FIELD_CHOICES;
-  protected readonly defaultChoices: MemberSyncFieldChoice[] = MEMBER_SYNC_DEFAULT_CHOICES;
   protected readonly trackRow = (_index: number, row: PolicyFieldRow) => row.field.fieldName;
   protected readonly columns: SortableTableColumn<PolicyFieldRow>[] = [
     {key: "fieldLabel", label: "Field", sortKey: "fieldLabel"},
@@ -89,11 +76,6 @@ export class MemberSyncPolicySettings implements OnInit, OnDestroy {
       this.refreshRows();
       this.logger.info("policy received", this.policy);
     }));
-  }
-
-  setDefaultMode(value: MemberSyncPolicyMode): void {
-    this.policy = {...this.policy, defaultMode: value};
-    this.pushLocal();
   }
 
   setChoice(field: AuditField, key: string): void {
