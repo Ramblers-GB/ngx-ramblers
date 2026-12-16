@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { EmailComposer } from "./email-composer";
+import { convertToParamMap } from "@angular/router";
+import { EmailComposer, openedDirectly } from "./email-composer";
 import { StoredValue } from "../../models/ui-actions.model";
 import {
   AddresseeType,
@@ -98,7 +99,23 @@ describe("composer branding mode", () => {
     expect(instance.session.state.introMarkdown).toEqual("Hosting disruption note");
     expect(instance.session.state.subject).toEqual("Website hosting disruption on 16 October");
     expect(instance.session.syncStateToUrl).toHaveBeenCalledWith({[StoredValue.BRANDING]: BrandingMode.UNBRANDED, [StoredValue.CONFIG_ID]: null}, expect.anything());
+    expect(instance.uiActions.saveValueFor).not.toHaveBeenCalled();
+  });
+
+  it("remembers the style only when the sender picks it", () => {
+    const instance = composer();
+    instance.chooseBrandingMode(BrandingMode.UNBRANDED);
+    expect(instance.session.state.brandingMode).toEqual(BrandingMode.UNBRANDED);
     expect(instance.uiActions.saveValueFor).toHaveBeenCalledWith(StoredValue.BRANDING, BrandingMode.UNBRANDED);
+  });
+
+  it("uses the remembered style only when the composer is opened directly", () => {
+    const params = (values: Record<string, string>) => convertToParamMap(values);
+    expect(openedDirectly(params({}), params({}))).toBe(true);
+    expect(openedDirectly(params({[StoredValue.TAB]: "compose"}), params({}))).toBe(true);
+    expect(openedDirectly(params({[StoredValue.EVENT]: "6b22ff5d817bc976fe99a787"}), params({}))).toBe(false);
+    expect(openedDirectly(params({[StoredValue.MEMBER]: "52ab5d94e4b0f92ce9a5caee"}), params({}))).toBe(false);
+    expect(openedDirectly(params({}), params({[StoredValue.COMMITTEE_EVENT_ID]: "event-1"}))).toBe(false);
   });
 
   it("clears the whole recipient selection when switching a non-committee audience to unbranded", () => {

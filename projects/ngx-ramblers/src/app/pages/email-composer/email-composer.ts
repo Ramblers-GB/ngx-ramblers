@@ -332,6 +332,22 @@ const LINKED_PAGE_QUERY_SPECS: QueryParamSpecs = {
 function emailComposerQueryValue(queryParams: ParamMap, key: StoredValue): string | null {
   return queryValueFrom(queryParams, key, EMAIL_COMPOSER_QUERY_SPECS[key]);
 }
+
+const ENTRY_POINT_QUERY_KEYS: StoredValue[] = [
+  StoredValue.EVENT,
+  StoredValue.COMMITTEE_FILE,
+  StoredValue.SOURCE_PAGE,
+  StoredValue.AUDIENCE,
+  StoredValue.MEMBER,
+  StoredValue.CONFIG_ID,
+  StoredValue.DRAFT_ID,
+  StoredValue.COPY_OF
+];
+
+export function openedDirectly(queryParams: ParamMap, pathParams: ParamMap): boolean {
+  return !pathParams.get(StoredValue.COMMITTEE_EVENT_ID)
+    && ENTRY_POINT_QUERY_KEYS.every(key => !emailComposerQueryValue(queryParams, key));
+}
 @Component({
   selector: "app-email-composer",
   styleUrls: ["./email-composer.sass"],
@@ -1023,7 +1039,7 @@ function emailComposerQueryValue(queryParams: ParamMap, key: StoredValue): strin
                 <div class="form-check branding-mode-option">
                   <input class="form-check-input" type="radio" [id]="'branding-' + option.key" name="branding-mode"
                          [checked]="state.brandingMode === option.key"
-                         (change)="setBrandingMode(option.key)">
+                         (change)="chooseBrandingMode(option.key)">
                   <label class="form-check-label" [for]="'branding-' + option.key">
                     <strong>{{ option.label }}</strong><span class="text-muted small">{{ EM_DASH_WITH_SPACES }}{{ option.hint }}</span>
                   </label>
@@ -2406,6 +2422,10 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
         [StoredValue.PRE_FILTER]: null
       } : {})
     });
+  }
+
+  chooseBrandingMode(mode: BrandingMode): void {
+    this.setBrandingMode(mode);
     if (this.rememberBranding) {
       this.uiActions.saveValueFor(StoredValue.BRANDING, mode);
     }
@@ -2486,14 +2506,15 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     const storedCompositionRoute = !!emailComposerQueryValue(queryParams, StoredValue.DRAFT_ID) || !!emailComposerQueryValue(queryParams, StoredValue.COPY_OF);
     const branding = emailComposerQueryValue(queryParams, StoredValue.BRANDING);
     const storedBranding = this.uiActions.initialValueFor(StoredValue.BRANDING, BrandingMode.BRANDED);
+    const useRememberedBranding = this.rememberBranding && !branding && openedDirectly(queryParams, this.route.snapshot.paramMap);
     if (!storedCompositionRoute) {
       if (branding === BrandingMode.UNBRANDED && this.session.state.brandingMode !== BrandingMode.UNBRANDED) {
         this.setBrandingMode(BrandingMode.UNBRANDED, true);
       } else if (branding === BrandingMode.BRANDED && this.session.state.brandingMode !== BrandingMode.BRANDED) {
         this.setBrandingMode(BrandingMode.BRANDED, true);
-      } else if (this.rememberBranding && !branding && storedBranding === BrandingMode.UNBRANDED && this.session.state.brandingMode !== BrandingMode.UNBRANDED) {
+      } else if (useRememberedBranding && storedBranding === BrandingMode.UNBRANDED && this.session.state.brandingMode !== BrandingMode.UNBRANDED) {
         this.setBrandingMode(BrandingMode.UNBRANDED, true);
-      } else if (this.rememberBranding && !branding && storedBranding === BrandingMode.BRANDED && this.session.state.brandingMode !== BrandingMode.BRANDED) {
+      } else if (useRememberedBranding && storedBranding === BrandingMode.BRANDED && this.session.state.brandingMode !== BrandingMode.BRANDED) {
         this.setBrandingMode(BrandingMode.BRANDED, true);
       }
     }
@@ -4071,7 +4092,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
 
   private loadComposerPrefs(): void {
     this.messagePreferences.blocking = () => !this.templateStepValid() || !this.recipientsStepValid() || !this.composeStepValid();
-    this.rememberBranding = this.uiActions.initialBooleanValueFor(StoredValue.COMPOSER_REMEMBER_BRANDING, true);
+    this.rememberBranding = this.uiActions.initialBooleanValueFor(StoredValue.COMPOSER_REMEMBER_BRANDING, false);
     this.confirmSend = this.uiActions.initialBooleanValueFor(StoredValue.COMPOSER_CONFIRM_SEND, true);
     this.warnUnsaved = this.uiActions.initialBooleanValueFor(StoredValue.COMPOSER_WARN_UNSAVED, true);
   }
