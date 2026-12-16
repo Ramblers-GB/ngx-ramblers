@@ -6,7 +6,7 @@
 
 Welcome to {{params.systemMergeFields.APP_LONGNAME}}!
 
-This is the first email sent to you via our website, using [Brevo](https://www.brevo.com), the email automation system behind every [NGX-Ramblers](https://www.ngx-ramblers.org.uk) website.
+This is the first email sent to you from our website.
 
 This email shows the kind of communication you can expect from our group, and includes important information about your login details.
 
