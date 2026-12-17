@@ -153,6 +153,10 @@ function representationUrl(baseHref: string, exportablePath: string, format: str
   return `${canonicalUrlFor(baseHref, `/${exportablePath}`)}?format=${format}`;
 }
 
+export function headerSafeUrl(url: string): string {
+  return url.replace(/[^\x21-\x7E]/gu, character => encodeURIComponent(character));
+}
+
 export function withRepresentationAlternates(html: string, baseHref: string, descriptor: PageSeoDescriptor): string {
   if (!descriptor?.exportablePath) {
     return html;
@@ -213,13 +217,13 @@ export async function serveIndexHtml(indexPath: string, res: Response, requestPa
     const transformed = transformations.reduce((current, transformation) => transformation(current), html);
     if (headConfig?.baseHref) {
       const discoveryLinks = [
-        `<${headConfig.baseHref}/llms.txt>; rel="alternate"; type="text/plain"; title="llms.txt"`,
-        `<${headConfig.baseHref}/for-ai>; rel="alternate"; type="text/markdown"; title="For AI assistants"`
+        `<${headerSafeUrl(headConfig.baseHref)}/llms.txt>; rel="alternate"; type="text/plain"; title="llms.txt"`,
+        `<${headerSafeUrl(headConfig.baseHref)}/for-ai>; rel="alternate"; type="text/markdown"; title="For AI assistants"`
       ];
       const pageLinks = seoDescriptor?.exportablePath ? [
-        `<${representationUrl(headConfig.baseHref, seoDescriptor.exportablePath, "markdown")}>; rel="alternate"; type="text/markdown"`,
-        `<${representationUrl(headConfig.baseHref, seoDescriptor.exportablePath, "html")}>; rel="alternate"; type="text/html"`,
-        `<${representationUrl(headConfig.baseHref, seoDescriptor.exportablePath, "json")}>; rel="alternate"; type="application/json"`
+        `<${headerSafeUrl(representationUrl(headConfig.baseHref, seoDescriptor.exportablePath, "markdown"))}>; rel="alternate"; type="text/markdown"`,
+        `<${headerSafeUrl(representationUrl(headConfig.baseHref, seoDescriptor.exportablePath, "html"))}>; rel="alternate"; type="text/html"`,
+        `<${headerSafeUrl(representationUrl(headConfig.baseHref, seoDescriptor.exportablePath, "json"))}>; rel="alternate"; type="application/json"`
       ] : [];
       res.setHeader("Link", discoveryLinks.concat(pageLinks).join(", "));
     }

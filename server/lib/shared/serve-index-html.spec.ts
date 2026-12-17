@@ -2,6 +2,7 @@ import expect from "expect";
 import { describe, it } from "mocha";
 import { OpenGraphType, PageSeoDescriptor } from "../../../projects/ngx-ramblers/src/app/models/content-export.model";
 import {
+  headerSafeUrl,
   withAiDiscoveryLinks,
   withAppIdentity,
   withOpenGraphTags,
