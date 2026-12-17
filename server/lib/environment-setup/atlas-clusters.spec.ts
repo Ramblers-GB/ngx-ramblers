@@ -216,6 +216,11 @@ sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
     expect(fullness.storage).toEqual({percent: 20, level: ClusterFullnessLevel.OK, label: "1.0 GB of 5.0 GB storage"});
   });
 
+  it("warns about storage once a third of a free cluster is left, as MongoDB does", () => {
+    const row = {name: "x", host: "x.abc", projectId: "project-1", instanceSize: AtlasClusterTier.M0, region: "", stateName: "IDLE", inProvisioningProject: true, isDefault: false, environmentCount: 5, collectionCount: 171, indexCount: 0, databaseCount: 5, dataSizeBytes: 340 * 1024 * 1024, canAddEnvironment: true, limitHeadline: ""} as never;
+    expect(clusterFullness(row).storage).toEqual({percent: 66, level: ClusterFullnessLevel.FILLING, label: "340 MB of 512 MB storage"});
+  });
+
   it("reports a dedicated cluster by collections and indexes with no storage limit", () => {
     const row = {name: "x", host: "x.abc", projectId: "project-1", instanceSize: AtlasClusterTier.M10, region: "", stateName: "IDLE", inProvisioningProject: true, isDefault: false, environmentCount: 3, collectionCount: 1000, indexCount: 3500, databaseCount: 3, dataSizeBytes: 0, canAddEnvironment: true, limitHeadline: ""} as never;
     const fullness = clusterFullness(row);

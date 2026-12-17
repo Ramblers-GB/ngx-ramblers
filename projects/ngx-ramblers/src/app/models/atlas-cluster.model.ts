@@ -107,6 +107,9 @@ export const ATLAS_CONNECTION_LIMIT: Record<AtlasClusterTier, number | null> = {
 };
 
 export const ATLAS_CONNECTION_WARNING_PERCENT = 70;
+export const ATLAS_FILLING_PERCENT = 70;
+export const ATLAS_STORAGE_FILLING_PERCENT = 65;
+export const ATLAS_FULL_PERCENT = 85;
 export const ATLAS_ALERT_HISTORY_DAYS = 7;
 
 export enum AtlasAlertMetric {
@@ -163,9 +166,9 @@ function clusterLoadSummary(cluster: AtlasClusterRow): {load: ClusterFullnessMea
   }
 }
 
-function fullnessMeasure(used: number, limit: number, label: string): ClusterFullnessMeasure {
+function fullnessMeasure(used: number, limit: number, label: string, fillingPercent: number = ATLAS_FILLING_PERCENT): ClusterFullnessMeasure {
   const percent = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
-  const level = percent >= 85 ? ClusterFullnessLevel.FULL : percent >= 70 ? ClusterFullnessLevel.FILLING : ClusterFullnessLevel.OK;
+  const level = percent >= ATLAS_FULL_PERCENT ? ClusterFullnessLevel.FULL : percent >= fillingPercent ? ClusterFullnessLevel.FILLING : ClusterFullnessLevel.OK;
   return {percent, level, label};
 }
 
@@ -216,7 +219,7 @@ export function clusterFullness(cluster: AtlasClusterRow): ClusterFullness {
     : fullnessMeasure(cluster.collectionCount, ATLAS_M0_MAX_COLLECTIONS, `${cluster.collectionCount} of ${ATLAS_M0_MAX_COLLECTIONS} collections`);
   const storageLimit = ATLAS_STORAGE_LIMIT_BYTES[cluster.instanceSize];
   const storage = storageLimit
-    ? fullnessMeasure(cluster.dataSizeBytes || 0, storageLimit, `${megabytes(cluster.dataSizeBytes || 0)} of ${megabytes(storageLimit)} storage`)
+    ? fullnessMeasure(cluster.dataSizeBytes || 0, storageLimit, `${megabytes(cluster.dataSizeBytes || 0)} of ${megabytes(storageLimit)} storage`, ATLAS_STORAGE_FILLING_PERCENT)
     : null;
   return {collections, storage, ...clusterLoadSummary(cluster), ...clusterConnectionsSummary(cluster)};
 }
