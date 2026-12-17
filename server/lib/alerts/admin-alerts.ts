@@ -20,7 +20,11 @@ import * as config from "../mongo/controllers/config";
 import { brevoClient } from "../brevo/brevo-config";
 import { scheduleBrevo } from "../brevo/common/rate-limiting";
 import { assertSendAllowed } from "../brevo/send-permission";
-import { SendPurpose } from "../../../projects/ngx-ramblers/src/app/models/mail.model";
+import { EmailAddress, Sender, SendPurpose } from "../../../projects/ngx-ramblers/src/app/models/mail.model";
+import { BrevoClient } from "@getbrevo/brevo";
+import { CommitteeConfig } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
+import { listDomains } from "../brevo/domains/domain-management";
+import { adminAlertSender, platformAlertSender } from "../../../projects/ngx-ramblers/src/app/functions/admin-alert-sender";
 const debugLog = debug(envConfig.logNamespace("admin-alerts"));
 debugLog.enabled = true;
 
@@ -177,6 +181,20 @@ export async function alertRecipientsFor(audiences: AdminAlertAudience[]): Promi
   return uniqBy(recipients.flat(), recipient => recipient.email.toLowerCase());
 }
 
+async function alertSenderFor(client: BrevoClient): Promise<EmailAddress> {
+  try {
+    const [senderResponse, domains] = await Promise.all([
+      scheduleBrevo(() => client.senders.getSenders()),
+      listDomains(client)
+    ]);
+    const committee = (await config.queryKey(ConfigKey.COMMITTEE))?.value as CommitteeConfig | null;
+    return adminAlertSender(committee?.roles || [], (senderResponse.senders ?? []) as Sender[], domains);
+  } catch (error: any) {
+    debugLog("Could not read the Brevo senders for an alert, using the platform sender:", error?.message || error);
+    return platformAlertSender();
+  }
+}
+
 async function adminAlertRecipients(audiences: AdminAlertAudience[]): Promise<Brevo.SendTransacEmailRequest["to"]> {
   const recipients = await alertRecipientsFor(audiences);
   return recipients.map(recipient => recipient.name ? {email: recipient.email, name: recipient.name} : {email: recipient.email});
@@ -198,7 +216,7 @@ export async function sendAdminAlertEmail(request: AdminAlertEmailRequest): Prom
       const client = await brevoClient();
       const sendSmtpEmail: Brevo.SendTransacEmailRequest = {
         subject,
-        sender: {email: "backup@ngx-ramblers.org.uk", name: "NGX-Ramblers Alerts"},
+        sender: await alertSenderFor(client),
         to: recipients,
         htmlContent: request.htmlContent
       };

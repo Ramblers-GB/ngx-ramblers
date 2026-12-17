@@ -13,7 +13,8 @@ import {
   orderedRamblersRoles,
   ramblersCommitteeRoles,
   rejectedRamblersRoles,
-  vacantRoleTypesNotListed
+  vacantRoleTypesNotListed,
+  vacantTechnicalSupportRole
 } from "./committee-ramblers-roles";
 
 function member(id: string, firstName: string, lastName: string, volunteerRoles: string): Member {
@@ -277,5 +278,17 @@ describe("editing an entry's Ramblers roles", () => {
     const custom = role("chair", "Chairman and tech", {vacant: false, ramblersRoleNames: ["Group Chair", "Technical Support"], customDescription: true});
     expect(committeeRoleWithRamblersRoleNames(custom, ["Group Chair"]).description).toEqual("Chairman and tech");
     expect(committeeRoleWithGeneratedDescription(custom)).toEqual(expect.objectContaining({description: "Chair & Technical Support", customDescription: false, type: "chair"}));
+  });
+});
+
+describe("vacantTechnicalSupportRole", () => {
+  it("is filled by the person Ramblers lists as Technical Support, not duplicated", () => {
+    const roles = [role("chair", "Chair"), vacantTechnicalSupportRole([role("chair", "Chair")], "group.example.org.uk")];
+    const holder = member("eeeeeeeeeeeeeeeeeeeeeeee", "Robin", "Fell", "Group Technical Support");
+    const changes = committeeRoleChanges(roles, [holder], ["Group Technical Support"]);
+    expect(changes.map(change => [change.kind, change.roleType])).toEqual([[CommitteeRoleChangeKind.ASSIGN, "technical-support"]]);
+    const updated = committeeRolesWithChanges(roles, changes, "group.example.org.uk");
+    expect(updated).toHaveLength(2);
+    expect(updated[1]).toEqual(expect.objectContaining({type: "technical-support", vacant: false, memberId: holder.id, email: "technical-support@group.example.org.uk"}));
   });
 });

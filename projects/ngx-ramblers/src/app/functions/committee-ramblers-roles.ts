@@ -22,6 +22,7 @@ const AREA_ROLE = /^area\s/i;
 const GROUP_PREFIX = /^group\s+/i;
 const WEBMASTER = "webmaster";
 const WEBPAGE_EDITOR = "webpage editor";
+export const TECHNICAL_SUPPORT_RAMBLERS_ROLE = "Group Technical Support";
 
 export function normalisedCommitteeRoleName(name: string): string {
   return (name || "")
@@ -192,21 +193,29 @@ function assignedRole(role: CommitteeMember, change: CommitteeRoleChange, baseDo
   return {...linked, vacant: false, email: fullNameEmail ?? reassigned.email};
 }
 
-function createdRole(roles: CommitteeMember[], change: CommitteeRoleChange, baseDomain: string | null): CommitteeMember {
-  const description = committeeRoleDescriptionFromRamblersRoles(change.ramblersRoleNames);
+function newCommitteeRole(roles: CommitteeMember[], ramblersRoleNames: string[], memberId: string | null, memberName: string | null, baseDomain: string | null): CommitteeMember {
+  const description = committeeRoleDescriptionFromRamblersRoles(ramblersRoleNames);
   const role: CommitteeMember = {
     type: uniqueCommitteeRoleType(committeeRoleTypeFromDescription(description), roles.map(existing => existing.type)),
     description,
     roleType: RoleType.COMMITTEE_MEMBER,
     emailDerivation: EmailDerivation.ROLE,
-    memberId: change.memberId,
-    fullName: change.memberName,
-    vacant: false,
+    memberId,
+    fullName: memberName,
+    vacant: !memberId,
     email: null,
-    ramblersRoleNames: change.ramblersRoleNames,
+    ramblersRoleNames,
     customDescription: false
   };
   return {...role, email: baseDomain ? derivedRoleTypeAddress(role, baseDomain) : null};
+}
+
+function createdRole(roles: CommitteeMember[], change: CommitteeRoleChange, baseDomain: string | null): CommitteeMember {
+  return {...newCommitteeRole(roles, change.ramblersRoleNames, change.memberId, change.memberName, baseDomain), vacant: false};
+}
+
+export function vacantTechnicalSupportRole(roles: CommitteeMember[], baseDomain: string | null): CommitteeMember {
+  return newCommitteeRole(roles, [TECHNICAL_SUPPORT_RAMBLERS_ROLE], null, null, baseDomain);
 }
 
 export function committeeRolesWithChange(roles: CommitteeMember[], change: CommitteeRoleChange, baseDomain: string | null): CommitteeMember[] {
