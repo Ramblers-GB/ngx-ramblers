@@ -931,8 +931,11 @@ const MAIL_SETTINGS_LINK_QUERY_SPECS: QueryParamSpecs = {
             </div>
           }
           @if (selectedThread) {
-            <div class="d-flex align-items-start gap-2 mb-3 inbox-detail-header">
-              <div class="me-auto">
+            <div class="d-flex align-items-start gap-2 mb-3 inbox-detail-header" (dblclick)="maximiseConversationFromHeader($event, conversationPanel)">
+              @if (!layout.mobile && !conversationPanel.maximised) {
+                <div class="inbox-detail-header-backdrop" delay="500" tooltip="Double-click to maximise this conversation"></div>
+              }
+              <div class="me-auto inbox-detail-header-text">
                 <h5 class="mb-1">{{selectedThread.subject || selectedThread.normalisedSubject || "(no subject)"}}</h5>
                 @if (threadFromLabel(); as fromLabel) {
                   <small class="text-muted d-block">From {{ fromLabel }}
@@ -1546,6 +1549,12 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
 
   async markSelectedJunk(scope: InboxSenderRuleScope): Promise<void> {
     await this.markThreadIdsJunk(this.selectedActionIds(), scope);
+  }
+
+  maximiseConversationFromHeader(event: MouseEvent, panel: MaximisablePanelComponent): void {
+    if (!this.layout.mobile && !panel.maximised && (event.target as HTMLElement).classList.contains("inbox-detail-header-backdrop")) {
+      panel.toggle();
+    }
   }
 
   async markCurrentThreadJunk(): Promise<void> {

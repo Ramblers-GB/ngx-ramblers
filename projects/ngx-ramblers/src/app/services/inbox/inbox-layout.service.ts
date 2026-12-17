@@ -24,6 +24,9 @@ export class InboxLayoutService implements OnDestroy {
     public compactDetailHeader = false;
     public listSize = 352;
     public readonly minListSize = 140;
+    private static readonly SPLITTER_SIZE = 8;
+    private static readonly MIN_STACKED_CONVERSATION_SIZE = 200;
+    private static readonly MIN_SIDE_BY_SIDE_CONVERSATION_SIZE = 360;
     private static readonly LAYOUT_KEY = "inbox-layout";
     private static readonly SIZE_KEY = "inbox-list-size";
     private static readonly STACKED_SIZE_KEY = "inbox-list-size-stacked";
@@ -51,6 +54,7 @@ export class InboxLayoutService implements OnDestroy {
     private zone = inject(NgZone);
     private layoutResizeObserver: ResizeObserver | null = null;
     private listRatio: number | null = null;
+    private measuredLayoutSpan = 0;
     private navRatio: number | null = null;
     private splitterDragging = false;
     updateMobile(): void {
@@ -73,8 +77,14 @@ export class InboxLayoutService implements OnDestroy {
             return Number.POSITIVE_INFINITY;
         }
         else {
-            return (this.stackedLayout ? window.innerHeight : window.innerWidth) * 0.7;
+            const windowLimit = (this.stackedLayout ? window.innerHeight : window.innerWidth) * 0.7;
+            const minConversationSize = this.stackedLayout ? InboxLayoutService.MIN_STACKED_CONVERSATION_SIZE : InboxLayoutService.MIN_SIDE_BY_SIDE_CONVERSATION_SIZE;
+            const spaceLimit = this.measuredLayoutSpan > 0 ? this.measuredLayoutSpan - InboxLayoutService.SPLITTER_SIZE - minConversationSize : Number.POSITIVE_INFINITY;
+            return Math.max(this.minListSize, Math.min(windowLimit, spaceLimit));
         }
+    }
+    private clampedListSize(size: number): number {
+        return Math.min(Math.max(Math.round(size), this.minListSize), this.maxListSize);
     }
     persistListSize(): void {
         if (!isUndefined(window)) {
@@ -113,6 +123,7 @@ export class InboxLayoutService implements OnDestroy {
             }
             const span = this.layoutSpan();
             if (span > 0 && this.listRatio === null && !this.mobile) {
+                this.listSize = this.clampedListSize(this.listSize);
                 this.listRatio = this.listSize / span;
             }
         }
@@ -130,7 +141,8 @@ export class InboxLayoutService implements OnDestroy {
     }
     private layoutSpan(): number {
         const rect = this.inboxLayoutRef?.nativeElement?.getBoundingClientRect();
-        return rect ? (this.stackedLayout ? rect.height : rect.width) : 0;
+        this.measuredLayoutSpan = rect ? (this.stackedLayout ? rect.height : rect.width) : 0;
+        return this.measuredLayoutSpan;
     }
     private shellWidth(): number {
         return this.inboxShellRef?.nativeElement?.getBoundingClientRect()?.width ?? 0;
@@ -147,8 +159,8 @@ export class InboxLayoutService implements OnDestroy {
                 }
             }
             const span = this.layoutSpan();
-            if (span > 0 && !this.mobile && this.listRatio !== null) {
-                this.listSize = Math.min(Math.max(Math.round(this.listRatio * span), this.minListSize), this.maxListSize);
+            if (span > 0 && !this.mobile) {
+                this.listSize = this.clampedListSize(this.listRatio === null ? this.listSize : this.listRatio * span);
             }
         }
     }
@@ -210,6 +222,7 @@ export class InboxLayoutService implements OnDestroy {
         this.persistListSize();
         this.stackedLayout = !this.stackedLayout;
         this.listRatio = null;
+        this.measuredLayoutSpan = 0;
         this.listSize = this.storedListSize() ?? this.defaultListSize();
         if (!isUndefined(window)) {
             window.localStorage.setItem(InboxLayoutService.LAYOUT_KEY, this.stackedLayout ? "stacked" : "side-by-side");
