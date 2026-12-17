@@ -111,12 +111,19 @@ function unsubscribedQuery(referenceListId: number | null): FilterQuery<Member> 
 const BLOCKED: FilterQuery<Member> = {emailBlock: {$exists: true, $ne: null}};
 const DO_NOT_EMAIL: FilterQuery<Member> = {doNotEmail: true};
 const NO_CONSENT: FilterQuery<Member> = {emailMarketingConsent: false};
+const NOT_CURRENT_MEMBER: FilterQuery<Member> = {teamEmailsIgnoredReason: {$exists: true, $nin: [null, ""]}};
+
+export function sendBlockReasonQuery(reason: MemberSendBlockReason, rules: MemberSendRules): FilterQuery<Member> {
+  return reason === MemberSendBlockReason.NOT_CURRENT_MEMBER
+    ? NOT_CURRENT_MEMBER
+    : all({$nor: [NOT_CURRENT_MEMBER]}, ruleBlockReasonQuery(reason, rules));
+}
 
 function excluding(queries: FilterQuery<Member>[]): FilterQuery<Member> {
   return queries.length ? {$nor: queries} : {};
 }
 
-export function sendBlockReasonQuery(reason: MemberSendBlockReason, rules: MemberSendRules): FilterQuery<Member> {
+function ruleBlockReasonQuery(reason: MemberSendBlockReason, rules: MemberSendRules): FilterQuery<Member> {
   if (reason === MemberSendBlockReason.BLOCKED) {
     return rules.respectEmailBlocks ? BLOCKED : NOTHING;
   } else if (reason === MemberSendBlockReason.UNSUBSCRIBED_FROM_LIST) {
@@ -138,11 +145,12 @@ export function sendBlockReasonQuery(reason: MemberSendBlockReason, rules: Membe
 
 export function sendableQuery(rules: MemberSendRules): FilterQuery<Member> {
   const blocking = [
+    NOT_CURRENT_MEMBER,
     ...(rules.respectEmailBlocks ? [BLOCKED, unsubscribedQuery(rules.referenceListId)] : []),
     ...(rules.respectDoNotEmail ? [DO_NOT_EMAIL] : []),
     ...(rules.respectHeadOfficeConsent ? [NO_CONSENT] : [])
   ];
-  return blocking.length ? {$nor: blocking} : {};
+  return {$nor: blocking};
 }
 
 function scopeQuery(definition: ComposerAudienceDefinition, window: MemberSelectionWindow, context: MemberSelectionContext): FilterQuery<Member> {

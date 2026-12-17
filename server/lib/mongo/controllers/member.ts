@@ -1,3 +1,4 @@
+import { dateTimeNowAsValue } from "../../shared/dates";
 import { validateViewAsPermissionChanges } from "../../auth/view-as-permission";
 import debug from "debug";
 import { pick, isString } from "es-toolkit/compat";
@@ -18,6 +19,7 @@ import { configuredSalesforce } from "../../salesforce/salesforce-config";
 import { applyHeadOfficeSendingPermissionBounds } from "../../salesforce/salesforce-permissions";
 import { bulkDeleteMembersCascade } from "./member-bulk-delete";
 import { MailSubscription, MemberSubscriptionChange } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
+import { withholdListsFromIgnoredMember } from "../../../../projects/ngx-ramblers/src/app/functions/mail-subscription-defaults";
 
 const debugLog = debug(envConfig.logNamespace("member"));
 debugLog.enabled = false;
@@ -35,7 +37,13 @@ function normaliseConsentFields(member: Member): Member {
       (member as any)[field] = booleanOf(value);
     }
   });
-  return member;
+  return withholdListsFromIgnoredMember(member, dateTimeNowAsValue());
+}
+
+export function withStoredIgnoredReason(request: Member, prior: Member | undefined): Member {
+  return request.teamEmailsIgnoredReason === undefined && prior?.teamEmailsIgnoredReason
+    ? withholdListsFromIgnoredMember({...request, teamEmailsIgnoredReason: prior.teamEmailsIgnoredReason}, dateTimeNowAsValue())
+    : request;
 }
 
 async function priorMembersById(members: Member[]): Promise<Map<string, Member>> {
@@ -101,7 +109,7 @@ export async function createOrUpdateAll(req: Request, res: Response) {
     const lockSendingPermissions = await teamEmailsLocksSendingPermissions(false);
     const createOrUpdatedMembers = await Promise.all(members.map(async member => {
       const hashedMember: Member = applyHeadOfficeSendingPermissionBounds(
-        normaliseConsentFields(await updateHashValue(member)),
+        withStoredIgnoredReason(normaliseConsentFields(await updateHashValue(member)), priorMembers.get(member.id)),
         priorMembers.get(member.id),
         lockSendingPermissions);
       return member.id
@@ -155,9 +163,10 @@ function uploadSessionIdFrom(req: Request): string | null {
 }
 
 export async function update(req: Request, res: Response) {
-  const updatedRequest: Member = normaliseConsentFields(await updateHashValue({...req.body, id: req.params.id}));
+  const requested: Member = normaliseConsentFields(await updateHashValue({...req.body, id: req.params.id}));
   try {
-    const priorMembers = await priorMembersById([updatedRequest]);
+    const priorMembers = await priorMembersById([requested]);
+    const updatedRequest: Member = withStoredIgnoredReason(requested, priorMembers.get(requested.id));
     await validateViewAsPermissionChanges(req, priorMembers, [updatedRequest]);
     const priorById = subscriptionsById(priorMembers);
     const boundedRequest = applyHeadOfficeSendingPermissionBounds(

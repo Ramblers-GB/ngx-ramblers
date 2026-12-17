@@ -1,5 +1,5 @@
 import { chunk, uniq, uniqBy } from "es-toolkit/compat";
-import { BatchTransactionalSendRequest, BrandingMode, ComposerAudienceDefinition, ComposerExternalRecipient, MemberSendRules, RecipientMode } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
+import { BatchTransactionalSendRequest, BrandingMode, ComposerAudienceDefinition, ComposerExternalRecipient, MemberSendBlockReason, MemberSendRules, RecipientMode } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
 import { memberIdsForAudience } from "../../mongo/controllers/email-composer-audience";
 import { member } from "../../mongo/models/member";
 import { toObjectWithId } from "../../mongo/controllers/transforms";
@@ -102,7 +102,8 @@ export async function explicitRecipientBlockError(request: BatchTransactionalSen
           const typedCommitteeAddress = !!person && !recipient.memberId && !!recipient.exactAddress
             && (!!person.committee || committeeMemberIds.has(person.id));
           const personRules = recipient.fromBulkAudience ? rules : {...rules, respectHeadOfficeConsent: false};
-          return person && !typedCommitteeAddress && memberSendBlockReason(person, personRules) ? person : null;
+          const exempt = typedCommitteeAddress && memberSendBlockReason(person, personRules) !== MemberSendBlockReason.NOT_CURRENT_MEMBER;
+          return person && !exempt && memberSendBlockReason(person, personRules) ? person : null;
         })
         .find(person => !!person);
       return blocked

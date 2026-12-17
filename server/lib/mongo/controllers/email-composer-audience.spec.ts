@@ -1,6 +1,8 @@
 import expect from "expect";
 import sinon from "sinon";
 import { filterSelection, listCounts, listSelectionMemberIds, membersByReference, memberSearch, requireEmailComposer, requireMemberLookupAccess, summary } from "./email-composer-audience";
+import { sendBlockReasonQuery } from "./email-composer-audience-queries";
+import { isEqual } from "es-toolkit/compat";
 import * as extendedGroupEvents from "./extended-group-event";
 import * as salesforceConfig from "../../salesforce/salesforce-config";
 import { member } from "../models/member";
@@ -89,12 +91,13 @@ describe("Email composer audience API", () => {
 
   it("counts an audience and who cannot be emailed with database counts rather than loading members", async () => {
     sandbox.stub(config, "queryKey").resolves({value: {respectEmailBlocks: true}} as any);
+    const blockedQuery = sendBlockReasonQuery(MemberSendBlockReason.BLOCKED, {respectEmailBlocks: true, respectDoNotEmail: true, respectHeadOfficeConsent: true, referenceListId: null});
     const find = sandbox.stub(member, "find");
-    const countDocuments = sandbox.stub(member, "countDocuments").callsFake(((query: any) => resolving(query.$and ? (query.$and[1].emailBlock ? 2 : 0) : 10)) as any);
+    const countDocuments = sandbox.stub(member, "countDocuments").callsFake(((query: any) => resolving(query.$and ? (isEqual(query.$and[1], blockedQuery) ? 2 : 0) : 10)) as any);
     const res = response();
     await summary({body: {definition: {scope: ComposerAudienceScope.EVERYONE, recipientMode: RecipientMode.SELECTED_MEMBERS}}} as any, res as any);
     expect(find.called).toBe(false);
-    expect(countDocuments.callCount).toBe(6);
+    expect(countDocuments.callCount).toBe(7);
     expect(res.json.firstCall.args[0]).toEqual({response: {total: 10, sendable: 8, unavailable: [{reason: MemberSendBlockReason.BLOCKED, count: 2}]}});
   });
 

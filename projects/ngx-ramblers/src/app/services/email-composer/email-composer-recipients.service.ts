@@ -468,9 +468,13 @@ export class EmailComposerRecipientsService {
             return !!member && (memberHoldsCommitteeRole(member, roles) || !!member.committee);
         }
     }
+    committeeRoleEmails(): string[] {
+        const roles = this.pool.committeeReferenceData?.committeeMembers() ?? [];
+        return composerCommitteeRecipients(roles).map(recipient => recipient.email.toLowerCase());
+    }
     committeeCcEmails(): string[] {
         const roles = this.pool.committeeReferenceData?.committeeMembers() ?? [];
-        const roleEmails = composerCommitteeRecipients(roles).map(recipient => recipient.email.toLowerCase());
+        const roleEmails = this.committeeRoleEmails();
         const memberEmails = this.pool.members()
             .filter(member => member.committee || memberHoldsCommitteeRole(member, roles))
             .map(member => (member.email || "").toLowerCase())

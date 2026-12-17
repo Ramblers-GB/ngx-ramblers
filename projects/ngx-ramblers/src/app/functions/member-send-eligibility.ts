@@ -30,11 +30,12 @@ function unsubscribeReason(member: Member, referenceListId: number | null): Memb
 }
 
 export function memberSendBlockReason(member: Member, rules: MemberSendRules): MemberSendBlockReason | null {
+  const ignored = member?.teamEmailsIgnoredReason ? MemberSendBlockReason.NOT_CURRENT_MEMBER : null;
   const blockReason = rules.respectEmailBlocks && member?.emailBlock ? MemberSendBlockReason.BLOCKED : null;
   const unsubscribed = !blockReason && rules.respectEmailBlocks && member ? unsubscribeReason(member, rules.referenceListId) : null;
   const doNotEmail = rules.respectDoNotEmail && member?.doNotEmail === true ? MemberSendBlockReason.DO_NOT_EMAIL : null;
   const noConsent = rules.respectHeadOfficeConsent && member?.emailMarketingConsent === false ? MemberSendBlockReason.NO_MARKETING_CONSENT : null;
-  return blockReason ?? unsubscribed ?? doNotEmail ?? noConsent;
+  return ignored ?? blockReason ?? unsubscribed ?? doNotEmail ?? noConsent;
 }
 
 export function emailComposerAllowed(member: Partial<MemberCookie>): boolean {

@@ -1092,7 +1092,8 @@ export enum MemberSendBlockReason {
   UNSUBSCRIBED_FROM_LIST = "unsubscribed-from-list",
   UNSUBSCRIBED_FROM_ALL = "unsubscribed-from-all",
   DO_NOT_EMAIL = "do-not-email",
-  NO_MARKETING_CONSENT = "no-marketing-consent"
+  NO_MARKETING_CONSENT = "no-marketing-consent",
+  NOT_CURRENT_MEMBER = "not-current-member"
 }
 
 export interface MemberSendRules {
@@ -1107,7 +1108,8 @@ export const MEMBER_SEND_BLOCK_REASON_DESCRIPTIONS: Record<MemberSendBlockReason
   [MemberSendBlockReason.UNSUBSCRIBED_FROM_LIST]: "Already unsubscribed from this mailing list",
   [MemberSendBlockReason.UNSUBSCRIBED_FROM_ALL]: "Already unsubscribed from all mailing lists",
   [MemberSendBlockReason.DO_NOT_EMAIL]: "Marked Do Not Email by Head office",
-  [MemberSendBlockReason.NO_MARKETING_CONSENT]: "No Head office marketing consent"
+  [MemberSendBlockReason.NO_MARKETING_CONSENT]: "No Head office marketing consent",
+  [MemberSendBlockReason.NOT_CURRENT_MEMBER]: "Suspended, lapsed or not a member of this group"
 };
 
 export const MEMBER_SEND_BLOCK_REASON_LABELS: Record<MemberSendBlockReason, string> = {
@@ -1115,7 +1117,8 @@ export const MEMBER_SEND_BLOCK_REASON_LABELS: Record<MemberSendBlockReason, stri
   [MemberSendBlockReason.UNSUBSCRIBED_FROM_LIST]: "has unsubscribed from email",
   [MemberSendBlockReason.UNSUBSCRIBED_FROM_ALL]: "has unsubscribed from email",
   [MemberSendBlockReason.DO_NOT_EMAIL]: "is marked Do Not Email by Head office",
-  [MemberSendBlockReason.NO_MARKETING_CONSENT]: "has not given Head office marketing consent"
+  [MemberSendBlockReason.NO_MARKETING_CONSENT]: "has not given Head office marketing consent",
+  [MemberSendBlockReason.NOT_CURRENT_MEMBER]: "is suspended, lapsed or not a member of this group"
 };
 
 export interface MemberSelectionWindow {
@@ -1251,6 +1254,7 @@ export const COMPOSER_MEMBER_FIELDS: Record<string, 1> = {
   emailBlock: 1,
   emailMarketingConsent: 1,
   doNotEmail: 1,
+  teamEmailsIgnoredReason: 1,
   "mail.subscriptions": 1,
   createdDate: 1,
   updatedDate: 1,

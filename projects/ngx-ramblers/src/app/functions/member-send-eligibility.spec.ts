@@ -45,6 +45,12 @@ describe("member-send-eligibility", () => {
     expect(memberSendBlockReason(member({emailBlock: {reasonCode: "hardBounce"}, doNotEmail: true} as Partial<Member>), noRules)).toBeNull();
   });
 
+  it("never lets a member Head office says is suspended, lapsed or not in the group be emailed, whatever the site settings", () => {
+    const noRules: MemberSendRules = {respectEmailBlocks: false, respectDoNotEmail: false, respectHeadOfficeConsent: false, referenceListId: null};
+    expect(memberSendBlockReason(member({teamEmailsIgnoredReason: "Membership suspended"}), noRules)).toBe(MemberSendBlockReason.NOT_CURRENT_MEMBER);
+    expect(memberSendBlockReason(member({teamEmailsIgnoredReason: "Membership suspended", doNotEmail: true}), allRules)).toBe(MemberSendBlockReason.NOT_CURRENT_MEMBER);
+  });
+
   it("lets committee members, social admins and walk admins use the email composer", () => {
     expect(emailComposerAllowed({committee: true} as MemberCookie)).toBe(true);
     expect(emailComposerAllowed({socialAdmin: true} as MemberCookie)).toBe(true);

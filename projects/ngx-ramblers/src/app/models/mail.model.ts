@@ -1702,6 +1702,7 @@ export interface MailSubscription {
   subscribed?: boolean;
   id?: number;
   unsubscribedAt?: number;
+  removedByMemberLoadAt?: number;
 }
 
 export interface SubscriptionTransition {

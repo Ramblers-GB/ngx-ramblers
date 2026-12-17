@@ -30,10 +30,13 @@ export function becameFullyUnsubscribed(prior: MailSubscription[] | undefined, n
   return activeSubscribedCount(prior) > 0 && activeSubscribedCount(next) === 0;
 }
 
+export function membersToReportAsFullyOptedOut(savedMembers: Member[], priorSubscriptionsById: Map<string, MailSubscription[]>): Member[] {
+  return savedMembers.filter(member =>
+    !!member.salesforceMemberRef && !!member.email && !member.teamEmailsIgnoredReason && becameFullyUnsubscribed(priorSubscriptionsById.get(member.id ?? ""), member.mail?.subscriptions));
+}
+
 export async function writeBackFullOptOuts(savedMembers: Member[], priorSubscriptionsById: Map<string, MailSubscription[]>, createdBy: string): Promise<void> {
-  const fullOptOuts = savedMembers.filter(member =>
-    !!member.salesforceMemberRef && !!member.email && becameFullyUnsubscribed(priorSubscriptionsById.get(member.id ?? ""), member.mail?.subscriptions));
-  await Promise.all(fullOptOuts.map(member => writeBackOne(member, createdBy)));
+  await Promise.all(membersToReportAsFullyOptedOut(savedMembers, priorSubscriptionsById).map(member => writeBackOne(member, createdBy)));
 }
 
 export async function writeBackOptOutsForRemovedMembers(removedMembers: Member[], createdBy: string): Promise<void> {

@@ -16,7 +16,8 @@ const MailchimpSubscription = {
 const MailSubscription = new mongoose.Schema({
   subscribed: {type: Boolean},
   id: {type: Number},
-  unsubscribedAt: {type: Number}
+  unsubscribedAt: {type: Number},
+  removedByMemberLoadAt: {type: Number}
 }, {_id: false});
 
 export const memberSchema = new mongoose.Schema({

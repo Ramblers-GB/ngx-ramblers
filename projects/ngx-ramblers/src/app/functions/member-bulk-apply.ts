@@ -23,14 +23,15 @@ import {
   applyAutoSubscribeDefaults,
   applyDefaultMailSettings,
   resetMailchimpUpdateStatus,
-  unsubscribeFromAllLists
+  unsubscribeFromAllLists,
+  withholdAllSubscriptions
 } from "./mail-subscription-defaults";
 import { memberFullName } from "./member-names";
 import { createDisplayNameFromMember, createUserName, removeCharactersNotPartOfName, uniqueValueAgainst } from "./member-naming";
 import { asNumber } from "./numbers";
 import { booleanOf } from "./strings";
 import { differentMemberships, sameHeadOfficeRecord, samePerson } from "./head-office-records";
-import { fromTeamEmailsFeed, strongestTeamStatus, teamEmailsIgnoredReason } from "./team-emails-membership";
+import { fromTeamEmailsFeed, ignoredMember, strongestTeamStatus, teamEmailsIgnoredReason } from "./team-emails-membership";
 import { ramblersVolunteerRoleName } from "./volunteer-roles";
 
 export const TEAM_EMAILS_IGNORED_RESOLUTION = "Ignored: would not be on Insight Hub";
@@ -406,6 +407,7 @@ export function applyRamblersMember(context: MemberApplyContext, ramblersMember:
     resetMailchimpUpdateStatus(member);
   }
   const previousEmailMarketingConsent = member.emailMarketingConsent;
+  const previouslyIgnored = ignoredMember(member);
   const updateAudit: UpdateAudit = {fieldChanges: [], fieldsChanged: 0, fieldsSkipped: 0};
   applySalesforceId(updateAudit, member, ramblersMember.salesforceId);
   const notificationCandidates: MemberSyncNotificationCandidate[] = [];
@@ -426,10 +428,13 @@ export function applyRamblersMember(context: MemberApplyContext, ramblersMember:
     .forEach(field => applyAuditField(context, updateAudit, member, ramblersMember, field, notificationCandidates));
   if (memberMatch === MemberAction.created) {
     applyDefaultMailSettings(member, context.mail);
+    if (ignoredReason) {
+      withholdAllSubscriptions(member, context.dates.now());
+    }
   }
   const brevo = context.mail.mailProvider === MailProvider.BREVO;
   const now = context.dates.now();
-  if (brevo && context.mail.respectHeadOfficeConsent && member.emailMarketingConsent === false && unsubscribeFromAllLists(member, context.mail, now)) {
+  if (brevo && context.mail.respectHeadOfficeConsent && member.emailMarketingConsent === false && unsubscribeFromAllLists(member, context.mail, now, true)) {
     mailSubscriptionChange(updateAudit, "subscribed", "unsubscribed", "Head office email marketing consent not given");
   }
   const consentRestored = previousEmailMarketingConsent === false && booleanOf(member.emailMarketingConsent);
@@ -438,6 +443,12 @@ export function applyRamblersMember(context: MemberApplyContext, ramblersMember:
   }
   if (fromTeamEmailsFeed(ramblersMember)) {
     applyTeamEmailsIgnoredReason(updateAudit, member, ignoredReason);
+  }
+  if (ignoredMember(member) && withholdAllSubscriptions(member, now)) {
+    mailSubscriptionChange(updateAudit, "subscribed", "not on any list", `Not on any list: ${member.teamEmailsIgnoredReason}`);
+  }
+  if (brevo && previouslyIgnored && !ignoredMember(member) && applyAutoSubscribeDefaults(member, context.mail, now, true)) {
+    mailSubscriptionChange(updateAudit, "not on any list", "subscribed", "Back on the group's lists: membership current again");
   }
   const fieldChanges: MemberAuditFieldChange[] = updateAudit.fieldChanges;
   memberKeysCache.delete(member);

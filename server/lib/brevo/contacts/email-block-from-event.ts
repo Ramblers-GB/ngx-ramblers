@@ -45,8 +45,8 @@ export function isFirstTransitionToEmailBlock(existingEmailBlock: unknown): bool
   return !existingEmailBlock;
 }
 
-export function subscriptionsAfterClearingBounce(subscriptions: MailSubscription[], block: MemberEmailBlock, consent: boolean): MailSubscription[] {
-  return block?.reasonCode === BlockedContactReasonCode.HARD_BOUNCE && !!block.blockedAt && consent !== false
+export function subscriptionsAfterClearingBounce(subscriptions: MailSubscription[], block: MemberEmailBlock, consent: boolean, ignoredReason?: string | null): MailSubscription[] {
+  return block?.reasonCode === BlockedContactReasonCode.HARD_BOUNCE && !!block.blockedAt && consent !== false && !ignoredReason
     ? subscriptions.map(subscription => !subscription.subscribed && subscription.unsubscribedAt === block.blockedAt
       ? {...subscription, subscribed: true, unsubscribedAt: null}
       : subscription)

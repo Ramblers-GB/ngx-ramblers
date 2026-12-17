@@ -642,10 +642,10 @@ export async function removeFromBlocklist(req: Request, res: Response): Promise<
     }
     const matchedMember = await member.findOne(
       {email: email.toLowerCase()},
-      {_id: 1, emailBlock: 1, "mail.subscriptions": 1, emailMarketingConsent: 1}
+      {_id: 1, emailBlock: 1, "mail.subscriptions": 1, emailMarketingConsent: 1, teamEmailsIgnoredReason: 1}
     ).lean().exec();
     const previousSubscriptions = matchedMember?.mail?.subscriptions ?? [];
-    const subscriptions = subscriptionsAfterClearingBounce(previousSubscriptions, matchedMember?.emailBlock, matchedMember?.emailMarketingConsent);
+    const subscriptions = subscriptionsAfterClearingBounce(previousSubscriptions, matchedMember?.emailBlock, matchedMember?.emailMarketingConsent, matchedMember?.teamEmailsIgnoredReason);
     const restoredListIds = subscriptions.filter((subscription, index) => subscription.subscribed && !previousSubscriptions[index].subscribed)
       .map(subscription => subscription.id).filter(isNumber);
     const client = await brevoClient();

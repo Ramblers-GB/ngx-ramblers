@@ -78,6 +78,7 @@ export class MemberService {
     select: {
       ...this.publicFieldsDataQueryOptions.select,
       doNotEmail: 1,
+      teamEmailsIgnoredReason: 1,
       membershipNumber: 1,
       memberStatus: 1,
       memberTerm: 1,

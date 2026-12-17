@@ -3,9 +3,10 @@ import { ListInfo, ListSetting, MailConfig, MailMessagingConfig, MailSubscriptio
 import { MailProvider, SystemConfig } from "../models/system.model";
 import { MemberApplyMailContext } from "../models/member-bulk-apply.model";
 import { Member } from "../models/member.model";
+import { ignoredMember } from "./team-emails-membership";
 
 export function subscribedByDefault(listSetting: ListSetting, member: Member): boolean {
-  if (member?.emailBlock) {
+  if (member?.emailBlock || member?.doNotEmail === true || ignoredMember(member)) {
     return false;
   } else {
     return !listSetting?.memberSelection && listSetting?.autoSubscribeNewMembers && (listSetting?.requiresMemberEmailMarketingConsent ? member?.emailMarketingConsent : true) && !!(member.email);
@@ -31,7 +32,7 @@ export function marketingConsentBlocksSubscribeToList(member: Member, listId: nu
 }
 
 export function setSubscription(member: Member, listId: number, subscribed: boolean, mail: MemberApplyMailContext, now: number): void {
-  const nextSubscribed = subscribed && marketingConsentBlocksSubscribeToList(member, listId, mail) ? false : subscribed;
+  const nextSubscribed = subscribed && !ignoredMember(member) && !marketingConsentBlocksSubscribeToList(member, listId, mail);
   if (!member.mail) {
     member.mail = {subscriptions: [], email: member.email, id: null};
   }
@@ -44,6 +45,7 @@ export function setSubscription(member: Member, listId: number, subscribed: bool
   subscription.subscribed = nextSubscribed;
   if (nextSubscribed) {
     subscription.unsubscribedAt = undefined;
+    delete subscription.removedByMemberLoadAt;
   } else if (wasSubscribed) {
     subscription.unsubscribedAt = now;
   }
@@ -60,16 +62,22 @@ export function setSelectionSubscription(member: Member, listId: number, subscri
     member.mail.subscriptions = [];
   }
   const existing: MailSubscription = subscriptionFor(member, listId);
+  const nextSubscribed = subscribed && !ignoredMember(member);
   if (existing) {
-    existing.subscribed = subscribed;
+    existing.subscribed = nextSubscribed;
   } else {
-    member.mail.subscriptions.push({id: listId, subscribed});
+    member.mail.subscriptions.push({id: listId, subscribed: nextSubscribed});
   }
 }
 
-export function unsubscribeFromAllLists(member: Member, mail: MemberApplyMailContext, now: number): boolean {
+export function unsubscribeFromAllLists(member: Member, mail: MemberApplyMailContext, now: number, byMemberLoad = false): boolean {
   const subscribed: MailSubscription[] = (member?.mail?.subscriptions ?? []).filter(subscription => subscription.subscribed);
-  subscribed.forEach(subscription => setSubscription(member, subscription.id, false, mail, now));
+  subscribed.forEach(subscription => {
+    setSubscription(member, subscription.id, false, mail, now);
+    if (byMemberLoad) {
+      subscription.removedByMemberLoadAt = now;
+    }
+  });
   return subscribed.length > 0;
 }
 
@@ -77,11 +85,32 @@ export function initialiseSubscriptionsFromLists(member: Member, mail: MemberApp
   member.mail = {
     email: null,
     id: null,
-    subscriptions: mail?.brevoListIds?.map(listId => ({id: listId, subscribed: subscribedByDefault(listSettingFor(mail, listId), member)}))
+    subscriptions: mail?.brevoListIds?.map(listId => ({id: listId, subscribed: subscribedByDefault(listSettingFor(mail, listId), member) && !marketingConsentBlocksSubscribeToList(member, listId, mail)}))
   };
 }
 
-export function applyAutoSubscribeDefaults(member: Member, mail: MemberApplyMailContext, now: number): boolean {
+export function withholdAllSubscriptions(member: Member, now: number): boolean {
+  const anySubscribed = (member?.mail?.subscriptions ?? []).some(subscription => subscription.subscribed);
+  if (anySubscribed) {
+    member.mail.subscriptions = member.mail.subscriptions.map(subscription => subscription.subscribed ? {...subscription, subscribed: false, removedByMemberLoadAt: now} : subscription);
+  }
+  return anySubscribed;
+}
+
+export function withholdListsFromIgnoredMember(member: Member, now: number): Member {
+  if (ignoredMember(member)) {
+    withholdAllSubscriptions(member, now);
+  }
+  return member;
+}
+
+function restorableAfterMemberLoad(subscription: MailSubscription | undefined, member: Member): boolean {
+  const removedAt = subscription?.removedByMemberLoadAt;
+  const unsubscribedSince = !!subscription?.unsubscribedAt && subscription.unsubscribedAt > removedAt;
+  return !!removedAt && !unsubscribedSince && !member?.emailBlock && member?.doNotEmail !== true;
+}
+
+export function applyAutoSubscribeDefaults(member: Member, mail: MemberApplyMailContext, now: number, keepOptOuts = false): boolean {
   const listIds = mail?.brevoListIds ?? [];
   if (listIds.length === 0) {
     return false;
@@ -90,10 +119,13 @@ export function applyAutoSubscribeDefaults(member: Member, mail: MemberApplyMail
     return (member.mail?.subscriptions ?? []).some(subscription => subscription.subscribed);
   } else {
     return listIds.reduce((changed, listId) => {
-      const shouldSubscribe = subscribedByDefault(listSettingFor(mail, listId), member);
-      if (shouldSubscribe && !subscriptionFor(member, listId)?.subscribed) {
+      const existing = subscriptionFor(member, listId);
+      const restorable = keepOptOuts && restorableAfterMemberLoad(existing, member);
+      const shouldSubscribe = restorable || subscribedByDefault(listSettingFor(mail, listId), member);
+      const optedOut = keepOptOuts && !!existing?.unsubscribedAt && !restorable;
+      if (shouldSubscribe && !existing?.subscribed && !optedOut) {
         setSubscription(member, listId, true, mail, now);
-        return true;
+        return changed || !!subscriptionFor(member, listId)?.subscribed;
       } else {
         return changed;
       }

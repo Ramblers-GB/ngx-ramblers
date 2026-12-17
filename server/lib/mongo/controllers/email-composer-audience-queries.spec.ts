@@ -6,7 +6,7 @@ import { audienceQuery, filterSelectionQueries, listSubscriberQuery, memberSelec
 import { memberSelectionWindow } from "../../../../projects/ngx-ramblers/src/app/functions/email-composer-audience";
 import { memberSendBlockReason } from "../../../../projects/ngx-ramblers/src/app/functions/member-send-eligibility";
 import { MemberSelection, WorkflowAction } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
-import { ComposerAudienceDefinition, ComposerAudienceScope, MemberSendBlockReason, RecipientMode } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
+import { ComposerAudienceDefinition, ComposerAudienceScope, MemberSendBlockReason, MemberSendRules, RecipientMode } from "../../../../projects/ngx-ramblers/src/app/models/email-composer.model";
 import { Member, MemberTerm, WalkLeaderSource } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
 import { NO_DATE_FILTER } from "../../../../projects/ngx-ramblers/src/app/models/search.model";
 
@@ -110,6 +110,17 @@ describe("email composer audience queries", () => {
     ]).forEach(rules => values(MemberSendBlockReason).forEach(reason => {
       expect(matching(sendBlockReasonQuery(reason, rules)))
         .toEqual(members.filter(item => memberSendBlockReason(item, rules) === reason).map(item => Number(item.id.slice(-2))));
+    }));
+  });
+
+  it("never treat a member Head office says is suspended, lapsed or not in the group as sendable, and give the same reason the send gives", () => {
+    const people = [fixture(1, {}), fixture(2, {teamEmailsIgnoredReason: "Membership suspended"}), fixture(3, {teamEmailsIgnoredReason: "Membership suspended", doNotEmail: true, emailBlock: {reasonCode: "hardBounce"}} as Partial<Member>), fixture(4, {doNotEmail: true})];
+    const ids = (query: object) => people.filter(sift(query as any)).map(item => Number(item.id.slice(-2)));
+    const noRules: MemberSendRules = {respectEmailBlocks: false, respectDoNotEmail: false, respectHeadOfficeConsent: false, referenceListId: null};
+    expect(ids(sendableQuery(strictRules))).toEqual([1]);
+    expect(ids(sendableQuery(noRules))).toEqual([1, 4]);
+    [strictRules, noRules].forEach(rules => values(MemberSendBlockReason).forEach(reason => {
+      expect(ids(sendBlockReasonQuery(reason, rules))).toEqual(people.filter(item => memberSendBlockReason(item, rules) === reason).map(item => Number(item.id.slice(-2))));
     }));
   });
 

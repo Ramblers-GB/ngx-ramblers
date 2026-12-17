@@ -1,6 +1,21 @@
 import expect from "expect";
 import { describe, it } from "mocha";
-import { becameFullyUnsubscribed } from "./member-consent-writeback";
+import { becameFullyUnsubscribed, membersToReportAsFullyOptedOut } from "./member-consent-writeback";
+import { Member } from "../../../projects/ngx-ramblers/src/app/models/member.model";
+
+describe("membersToReportAsFullyOptedOut", () => {
+  const prior = new Map([["m1", [{id: 1, subscribed: true}]]]);
+
+  it("reports a member who took themselves off every list", () => {
+    const saved = {id: "m1", salesforceMemberRef: "ref", email: "jo@example.org", mail: {subscriptions: [{id: 1, subscribed: false}]}} as unknown as Member;
+    expect(membersToReportAsFullyOptedOut([saved], prior).map(member => member.id)).toEqual(["m1"]);
+  });
+
+  it("never reports a member taken off the lists because Head office says they are suspended or not in the group", () => {
+    const saved = {id: "m1", salesforceMemberRef: "ref", email: "jo@example.org", teamEmailsIgnoredReason: "Membership suspended", mail: {subscriptions: [{id: 1, subscribed: false}]}} as unknown as Member;
+    expect(membersToReportAsFullyOptedOut([saved], prior)).toEqual([]);
+  });
+});
 
 describe("becameFullyUnsubscribed", () => {
 

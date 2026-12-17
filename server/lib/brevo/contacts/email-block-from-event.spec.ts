@@ -65,8 +65,9 @@ describe("email-block-from-event", () => {
       ]);
     });
 
-    it("preserves opt-outs and withheld consent", () => {
+    it("preserves opt-outs, withheld consent and members Head office says are lapsed", () => {
       expect(subscriptionsAfterClearingBounce(subscriptions, block, false)).toEqual(subscriptions);
+      expect(subscriptionsAfterClearingBounce(subscriptions, block, true, "Membership lapsed")).toEqual(subscriptions);
       expect(subscriptionsAfterClearingBounce(subscriptions, {...block, reasonCode: BlockedContactReasonCode.UNSUBSCRIBED_VIA_EMAIL}, true)).toEqual(subscriptions);
     });
   });

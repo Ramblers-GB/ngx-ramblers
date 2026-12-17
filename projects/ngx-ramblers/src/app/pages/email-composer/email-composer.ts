@@ -60,6 +60,7 @@ import {
   UNBRANDED_RECIPIENT_LIST_ERROR,
   EmailComposerRecipientEntry,
   MEMBER_SEND_BLOCK_REASON_LABELS,
+  MemberSendBlockReason,
   NO_UNAVAILABLE_RECIPIENTS,
   UnavailableRecipient,
   UnavailableRecipientsSnapshot,
@@ -2995,7 +2996,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       this.recipientSources.unsubscribeReferenceListId(), committeeEmails.join(",")].join("|");
     const snapshot = this.unavailableRecipientsSnapshot;
     if (!snapshot || snapshot.entries !== entries || snapshot.key !== key) {
-      const blocked = this.blockedSelectedMembers(entries, committeeEmails);
+      const blocked = this.blockedSelectedMembers(entries, committeeEmails, this.recipients.committeeRoleEmails());
       const unavailable = uniqBy(blocked, entry => entry.member.id || entry.member.email);
       this.unavailableRecipientsSnapshot = {
         entries,
@@ -3023,12 +3024,16 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     return copied.length > 0 ? this.recipientResolution.uniqueEntriesFrom(copied) : [];
   }
 
-  private blockedSelectedMembers(entries: EmailComposerRecipientEntry[], committeeCcEmails: string[]): UnavailableRecipient[] {
+  private blockedSelectedMembers(entries: EmailComposerRecipientEntry[], committeeCcEmails: string[], committeeRoleEmails: string[]): UnavailableRecipient[] {
     const committeeEmails = new Set(committeeCcEmails);
+    const roleEmails = new Set(committeeRoleEmails);
+    const notCurrent = MEMBER_SEND_BLOCK_REASON_LABELS[MemberSendBlockReason.NOT_CURRENT_MEMBER];
     const blocked: UnavailableRecipient[] = entries
-      .filter(entry => !!entry.member && !this.committeeAddressSentAsTyped(entry, committeeEmails))
-      .map(entry => ({member: entry.member as Member, email: entry.external?.email, reason: this.memberSendBlockReason(entry.member as Member, !!entry.external && !entry.external.fromBulkAudience) ?? ""}))
-      .filter(entry => !!entry.reason);
+      .filter(entry => !!entry.member)
+      .map(entry => ({entry, reason: this.memberSendBlockReason(entry.member as Member, !!entry.external && !entry.external.fromBulkAudience) ?? ""}))
+      .filter(item => !!item.reason && !(this.committeeAddressSentAsTyped(item.entry, committeeEmails)
+        && (item.reason !== notCurrent || roleEmails.has((item.entry.external?.email || "").toLowerCase()))))
+      .map(item => ({member: item.entry.member as Member, email: item.entry.external?.email, reason: item.reason}));
     return blocked;
   }
 

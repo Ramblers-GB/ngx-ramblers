@@ -54,7 +54,7 @@ describe("composer step validation", () => {
       session: {state},
       recipientSources: {workflowRemovesRecipients: () => false, respectsBlocks: () => true, respectsDoNotEmail: () => true, respectsHeadOfficeConsent: () => true, unsubscribeReferenceListId: () => null},
       recipientResolution: {uniqueSendEntries: () => []},
-      recipients: {committeeCcEmails: () => []},
+      recipients: {committeeCcEmails: () => [], committeeRoleEmails: () => []},
       blockedSelectedMembers: () => [
         {member: {id: "alex", firstName: "Alex", email: "alex@example.com"}, reason: "has not given consent"},
         {member: {id: "sam", firstName: "Sam", email: "sam@example.com"}, reason: "has unsubscribed"}
@@ -105,7 +105,7 @@ describe("composer step validation", () => {
           sendRules: () => ({respectEmailBlocks: false, respectDoNotEmail: true, respectHeadOfficeConsent: true, referenceListId: null})
         },
         recipientResolution: {uniqueSendEntries: () => [{name: "Jo", member: jo, external}], uniqueEntriesFrom: () => [], unbrandedListsAllowed: () => true},
-        recipients: {committeeCcEmails: () => []},
+        recipients: {committeeCcEmails: () => [], committeeRoleEmails: () => []},
         templateStepValid: () => true, eventsStepOmitted: () => false, composeStepOmitted: () => false
       });
       return instance.recipientsStepErrors();
@@ -130,7 +130,7 @@ describe("composer step validation", () => {
           sendRules: () => ({respectEmailBlocks: false, respectDoNotEmail: true, respectHeadOfficeConsent: true, referenceListId: null})
         },
         recipientResolution: {uniqueSendEntries: () => entriesFor(state.externalRecipients as {email: string}[]), uniqueEntriesFrom: entriesFor, unbrandedListsAllowed: () => true},
-        recipients: {committeeCcEmails: () => ["alex@example.com", "footpaths@example.com"]},
+        recipients: {committeeCcEmails: () => ["alex@example.com", "footpaths@example.com"], committeeRoleEmails: () => ["footpaths@example.com"]},
         templateStepValid: () => true, eventsStepOmitted: () => false, composeStepOmitted: () => false
       });
       return instance;
@@ -168,6 +168,15 @@ describe("composer step validation", () => {
       const instance = composerFor(BrandingMode.BRANDED, [{...chosen, email: "footpaths@example.com"}], [], [{email: "alex.personal@example.com", exactAddress: true}]);
       expect(instance.recipientsStepErrors()).toHaveLength(1);
       expect(Object.keys(instance.unavailableRecipientReasons()).sort()).toEqual(["alex.personal@example.com", "alex@example.com", "footpaths@example.com"]);
+    });
+
+    it("blocks a lapsed committee member typed by their own address, but not their role inbox", () => {
+      const lapsed = {id: "alex", firstName: "Alex", email: "alex@example.com", teamEmailsIgnoredReason: "Membership lapsed"} as Member;
+      const instance = composerFor(BrandingMode.BRANDED, [{email: "alex@example.com", exactAddress: true}]);
+      instance.recipientResolution.uniqueSendEntries = () => [{name: "Alex", member: lapsed, external: {email: "alex@example.com", exactAddress: true}}];
+      expect(Object.keys(instance.unavailableRecipientReasons())).toEqual(["alex@example.com"]);
+      instance.recipientResolution.uniqueSendEntries = () => [{name: "Alex", member: lapsed, external: {email: "footpaths@example.com", exactAddress: true}}];
+      expect(instance.unavailableRecipientReasons()).toEqual({});
     });
 
     it("leaves role inboxes and unbranded typed addresses alone", () => {

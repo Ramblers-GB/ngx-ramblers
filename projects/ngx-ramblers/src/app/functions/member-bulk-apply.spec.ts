@@ -304,6 +304,55 @@ describe("member-bulk-apply", () => {
     });
   });
 
+  describe("which lists a member is put on", () => {
+    function contextRespectingConsent(respectHeadOfficeConsent: boolean): MemberApplyContext {
+      const context = contextWith();
+      return {...context, mail: {...context.mail, respectHeadOfficeConsent}};
+    }
+
+    function subscribedListIds(member: Member): number[] {
+      return (member.mail?.subscriptions ?? []).filter(subscription => subscription.subscribed).map(subscription => subscription.id);
+    }
+
+    it("puts an ordinary new member on the auto-subscribe lists", () => {
+      const outcome = applyRamblersMember(contextRespectingConsent(false), {firstName: "Ann", lastName: "Lee", email: "ann@example.org", membershipNumber: "11", memberStatus: "Active", emailMarketingConsent: "true", salesforceTeamStatus: "Member"} as unknown as RamblersMember, []);
+      expect(subscribedListIds(outcome.member)).toEqual([1]);
+    });
+
+    it("keeps a suspended member off every list, even when the site does not respect Head office consent", () => {
+      const outcome = applyRamblersMember(contextRespectingConsent(false), {firstName: "Sam", lastName: "Reed", email: "sam@example.org", membershipNumber: "9", memberStatus: "Suspended", salesforceTeamStatus: "Member"} as unknown as RamblersMember, []);
+      expect(outcome.member.groupMember).toBe(false);
+      expect(subscribedListIds(outcome.member)).toEqual([]);
+    });
+
+    it("keeps a member marked Do Not Email by Head office off every list", () => {
+      const outcome = applyRamblersMember(contextRespectingConsent(false), {firstName: "Kit", lastName: "Shaw", email: "kit@example.org", membershipNumber: "12", memberStatus: "Active", doNotEmail: "true", emailMarketingConsent: "true", salesforceTeamStatus: "Member"} as unknown as RamblersMember, []);
+      expect(outcome.member.doNotEmail).toBe(true);
+      expect(subscribedListIds(outcome.member)).toEqual([]);
+    });
+
+    it("takes an existing member off every list when Head office suspends them, and records why", () => {
+      const existing = {id: "existing", membershipNumber: "14", firstName: "Pat", lastName: "Cole", email: "pat@example.org", groupMember: true, emailMarketingConsent: true, mail: {subscriptions: [{id: 1, subscribed: true}]}} as unknown as Member;
+      const outcome = applyRamblersMember(contextRespectingConsent(false), {firstName: "Pat", lastName: "Cole", email: "pat@example.org", membershipNumber: "14", memberStatus: "Suspended", emailMarketingConsent: "true", salesforceTeamStatus: "Member"} as unknown as RamblersMember, [existing]);
+      expect(subscribedListIds(outcome.member)).toEqual([]);
+      expect(outcome.member.mail.subscriptions[0].unsubscribedAt).toBeUndefined();
+      expect(outcome.fieldChanges.some(change => change.resolution === "Not on any list: Membership suspended")).toBe(true);
+    });
+
+    it("puts a member back on the auto-subscribe lists when their membership is current again", () => {
+      const existing = {id: "existing", membershipNumber: "15", firstName: "Ray", lastName: "Dunn", email: "ray@example.org", groupMember: false, teamEmailsIgnoredReason: "Membership suspended", emailMarketingConsent: true, mail: {subscriptions: [{id: 1, subscribed: false}]}} as unknown as Member;
+      const outcome = applyRamblersMember(contextRespectingConsent(false), {firstName: "Ray", lastName: "Dunn", email: "ray@example.org", membershipNumber: "15", memberStatus: "Active", emailMarketingConsent: "true", salesforceTeamStatus: "Member"} as unknown as RamblersMember, [existing]);
+      expect(outcome.member.teamEmailsIgnoredReason).toBeNull();
+      expect(subscribedListIds(outcome.member)).toEqual([1]);
+      expect(outcome.fieldChanges.some(change => change.resolution === "Back on the group's lists: membership current again")).toBe(true);
+    });
+
+    it("keeps a member without Head office consent off every list when the site respects that consent", () => {
+      const outcome = applyRamblersMember(contextRespectingConsent(true), {firstName: "Lee", lastName: "Moss", email: "lee@example.org", membershipNumber: "13", memberStatus: "Active", emailMarketingConsent: "false", salesforceTeamStatus: "Member"} as unknown as RamblersMember, []);
+      expect(subscribedListIds(outcome.member)).toEqual([]);
+    });
+  });
+
   describe("consent", () => {
     it("unsubscribes a member from every list when Head office consent is not given", () => {
       const existing = {id: "existing", membershipNumber: "5", firstName: "Jo", lastName: "Hart", emailMarketingConsent: true, mail: {subscriptions: [{id: 1, subscribed: true}]}} as unknown as Member;
