@@ -13,7 +13,8 @@ import {
   notifyMemoryWatchdogRestartLoop,
   pruneWatchdogRestartHistory,
   releaseMemoryWatchdogRestart,
-  watchdogRestartHistoryFromUnknown
+  watchdogRestartHistoryFromUnknown,
+  withMemoryWatchdogRestartHeld
 } from "./memory-watchdog";
 
 describe("memory watchdog restart hold", () => {
@@ -36,6 +37,14 @@ describe("memory watchdog restart hold", () => {
     releaseMemoryWatchdogRestart();
     expect(memoryWatchdogRestartHeld()).toEqual(true);
     releaseMemoryWatchdogRestart();
+    expect(memoryWatchdogRestartHeld()).toEqual(false);
+  });
+
+  it("holds a restart while a member load runs and releases it afterwards, even when the load fails", async () => {
+    const heldDuringLoad = await withMemoryWatchdogRestartHeld("member load", async () => memoryWatchdogRestartHeld());
+    expect(heldDuringLoad).toEqual(true);
+    expect(memoryWatchdogRestartHeld()).toEqual(false);
+    await expect(withMemoryWatchdogRestartHeld("member load", () => Promise.reject(new Error("load failed")))).rejects.toThrow("load failed");
     expect(memoryWatchdogRestartHeld()).toEqual(false);
   });
 

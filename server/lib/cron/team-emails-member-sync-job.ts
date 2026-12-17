@@ -3,6 +3,7 @@ import { envConfig } from "../env-config/env-config";
 import { registerScheduledTask, scheduledTaskSettings, setScheduledTaskSettings } from "./scheduled-task-registry";
 import { ScheduledTaskId } from "../../../projects/ngx-ramblers/src/app/models/scheduled-task.model";
 import { DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS } from "../../../projects/ngx-ramblers/src/app/models/team-emails-member-sync.model";
+import { withMemoryWatchdogRestartHeld } from "../health/memory-watchdog";
 import { normalisedTeamEmailsMemberSyncSettings } from "../../../projects/ngx-ramblers/src/app/functions/team-emails-member-sync";
 
 const debugLog = debug(envConfig.logNamespace("cron:team-emails-member-sync"));
@@ -11,7 +12,7 @@ debugLog.enabled = true;
 export async function runScheduledTeamEmailsMemberSync(): Promise<void> {
   const settings = normalisedTeamEmailsMemberSyncSettings(await scheduledTaskSettings(ScheduledTaskId.TEAM_EMAILS_MEMBER_SYNC, DEFAULT_TEAM_EMAILS_MEMBER_SYNC_SETTINGS));
   const {runTeamEmailsMemberSync} = await import("../salesforce/team-emails-member-sync");
-  const result = await runTeamEmailsMemberSync(settings);
+  const result = await withMemoryWatchdogRestartHeld("Ramblers Team Emails member sync", () => runTeamEmailsMemberSync(settings));
   if (result.loaded && settings.allowNextLargeChange) {
     await setScheduledTaskSettings(ScheduledTaskId.TEAM_EMAILS_MEMBER_SYNC, {...settings, allowNextLargeChange: false});
   }

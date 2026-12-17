@@ -118,6 +118,14 @@ export interface ScheduledTaskRunRecord extends ScheduledTaskRun {
   taskId: string;
 }
 
+export interface ScheduledTaskClaim {
+  _id: string;
+  slot: string;
+  holder: string;
+  running: boolean;
+  expiresAt: number;
+}
+
 export interface ScheduledTaskHistoryRow extends ScheduledTaskRun {
   rowKey: string;
   startedAtValue: number;

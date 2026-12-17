@@ -33,6 +33,18 @@ export function samePerson(first: RamblersMember, second: RamblersMember): boole
     || (!conflictingValue(first.membershipNumber, second.membershipNumber) && sameEmailAndName(first, second));
 }
 
+export function samePersonMatchKeys(row: RamblersMember): string[] {
+  return [
+    ["ref", row.salesforceMemberRef],
+    ["contact", row.salesforceId],
+    ["membership", row.membershipNumber],
+    ["email", row.email]
+  ]
+    .map(([kind, value]) => ({kind, value: normalised(value)}))
+    .filter(key => !!key.value)
+    .map(key => `${key.kind}:${key.value}`);
+}
+
 export function differentMemberships(first: RamblersMember, second: RamblersMember): boolean {
   return conflictingValue(first.membershipNumber, second.membershipNumber);
 }

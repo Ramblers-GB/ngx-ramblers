@@ -35,6 +35,7 @@ import { pluraliseWithCount } from "../../../../projects/ngx-ramblers/src/app/fu
 import { mailContextFromParts } from "../../../../projects/ngx-ramblers/src/app/functions/mail-subscription-defaults";
 import { memberBulkLoadApplySummary, memberUpdateAuditWorthKeeping, withoutRepeatedDifferences } from "../../../../projects/ngx-ramblers/src/app/functions/member-load-history";
 import { previousRecordedDifferences } from "./member-load-history";
+import { withMemoryWatchdogRestartHeld } from "../../health/memory-watchdog";
 
 const debugLog = debug(envConfig.logNamespace("member-bulk-apply"));
 debugLog.enabled = true;
@@ -251,14 +252,16 @@ export async function applyMemberBulkLoad(request: MemberBulkApplyRequest, updat
   } else {
     activeApply.uploadSessionId = request.uploadSessionId;
     try {
-      const bulkLoad = await claimUploadSession(request.uploadSessionId);
-      const result = await applyClaimedSession(request, bulkLoad, updatedBy)
-        .catch(async error => {
-          await memberBulkLoadAudit.updateOne({_id: request.uploadSessionId}, {$unset: {applyStartedAt: ""}}).exec();
-          throw error;
-        });
-      await memberBulkLoadAudit.updateOne({_id: request.uploadSessionId}, {$set: {appliedAt: dateTimeNowAsValue(), applySummary: memberBulkLoadApplySummary(result), memberCount: bulkLoad.members?.length ?? 0}}).exec();
-      return result;
+      return await withMemoryWatchdogRestartHeld(`member load ${request.uploadSessionId}`, async () => {
+        const bulkLoad = await claimUploadSession(request.uploadSessionId);
+        const result = await applyClaimedSession(request, bulkLoad, updatedBy)
+          .catch(async error => {
+            await memberBulkLoadAudit.updateOne({_id: request.uploadSessionId}, {$unset: {applyStartedAt: ""}}).exec();
+            throw error;
+          });
+        await memberBulkLoadAudit.updateOne({_id: request.uploadSessionId}, {$set: {appliedAt: dateTimeNowAsValue(), applySummary: memberBulkLoadApplySummary(result), memberCount: bulkLoad.members?.length ?? 0}}).exec();
+        return result;
+      });
     } finally {
       activeApply.uploadSessionId = null;
     }

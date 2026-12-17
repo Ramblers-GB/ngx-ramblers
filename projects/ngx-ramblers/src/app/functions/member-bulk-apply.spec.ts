@@ -261,6 +261,20 @@ describe("member-bulk-apply", () => {
       expect(combined[0].ramblersMember.membershipNumber).toBe("300");
     });
 
+    it("joins a record to the earliest matching person when it matches two", () => {
+      const byEmail = {firstName: "Ann", lastName: "Lee", email: "ann.lee@example.com"} as RamblersMember;
+      const byMembership = {firstName: "Ann", lastName: "Lee", membershipNumber: "600", salesforceId: "contact-600"} as RamblersMember;
+      const both = {firstName: "Ann", lastName: "Lee", email: "ann.lee@example.com", membershipNumber: "600"} as RamblersMember;
+      expect(rowsCombinedForSameMember([byEmail, byMembership, both], []).map(row => row.rowNumbers)).toEqual([[1, 3], [2]]);
+    });
+
+    it("joins records that match the same site member even with nothing else in common", () => {
+      const first = {firstName: "Ann", lastName: "Lee", salesforceId: "contact-volunteer"} as RamblersMember;
+      const second = {firstName: "Ann", lastName: "Lee", salesforceId: "contact-other"} as RamblersMember;
+      const unrelated = {firstName: "Bob", lastName: "Hart", membershipNumber: "401"} as RamblersMember;
+      expect(rowsCombinedForSameMember([first, unrelated, second], [existing()]).map(row => row.rowNumbers)).toEqual([[1, 3], [2]]);
+    });
+
     it("combines the same Head office record sent for more than one team", () => {
       const combined = rowsCombinedForSameMember([{...membershipRow, groupCodes: ["XX01"]}, {...membershipRow, groupCodes: ["XX02"]}], []);
       expect(combined).toHaveLength(1);

@@ -1,4 +1,5 @@
 import debug from "debug";
+import { runningOnFlyMachine } from "../fly/fly-machine-runtime";
 import {
   ScheduledTaskId,
   BACKUPS_TASK_NAME,
@@ -21,14 +22,10 @@ function platformAdminEnabled(): boolean {
   return booleanOf(process.env[Environment.PLATFORM_ADMIN_ENABLED]);
 }
 
-function flyRuntimeAvailable(): boolean {
-  return Boolean(process.env[Environment.FLY_MACHINE_ID]);
-}
-
 export function platformBackupSchedulerEnabled(): boolean {
   return platformAdminEnabled()
     && process.env[Environment.NODE_ENV] === "production"
-    && flyRuntimeAvailable();
+    && runningOnFlyMachine();
 }
 
 export { backupAllEnvironments };

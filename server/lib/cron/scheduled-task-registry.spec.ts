@@ -4,7 +4,9 @@ import * as cron from "node-cron";
 import sinon from "sinon";
 import { DateTime } from "luxon";
 import { ScheduledTasksConfiguration } from "../../../projects/ngx-ramblers/src/app/models/scheduled-task.model";
-import { carryForwardConfiguration, cronScheduleDescription } from "./scheduled-task-registry";
+import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
+import { ScheduledTaskDefinition } from "./scheduled-task-registry.model";
+import { carryForwardConfiguration, cronScheduleDescription, runtimeEnabled } from "./scheduled-task-registry";
 
 function partInZone(date: Date, type: string): string {
   return new Intl.DateTimeFormat("en-GB", {
@@ -105,5 +107,41 @@ describe("carryForwardConfiguration", () => {
     const {sourceId, migrated} = carryForwardConfiguration(current, "backups", ["all-environments-backup"]);
     expect(sourceId).toBeNull();
     expect(migrated).toBe(current);
+  });
+});
+
+describe("where scheduled tasks start", () => {
+  const savedMachineId = process.env[Environment.FLY_MACHINE_ID];
+  const task = (extra: Partial<ScheduledTaskDefinition> = {}): ScheduledTaskDefinition => ({
+    id: "team-emails-member-sync",
+    name: "Ramblers Team Emails member sync",
+    description: "",
+    cronExpression: "30 5 * * *",
+    enabled: true,
+    run: () => Promise.resolve(),
+    ...extra
+  });
+
+  afterEach(() => {
+    if (savedMachineId) {
+      process.env[Environment.FLY_MACHINE_ID] = savedMachineId;
+    } else {
+      delete process.env[Environment.FLY_MACHINE_ID];
+    }
+  });
+
+  it("does not start them on a local server, even one connected to a live site's database", () => {
+    delete process.env[Environment.FLY_MACHINE_ID];
+    expect(runtimeEnabled(task())).toEqual(false);
+  });
+
+  it("starts them on a Fly machine", () => {
+    process.env[Environment.FLY_MACHINE_ID] = "d8d1234fee5678";
+    expect(runtimeEnabled(task())).toEqual(true);
+  });
+
+  it("still applies a task's own condition on a Fly machine", () => {
+    process.env[Environment.FLY_MACHINE_ID] = "d8d1234fee5678";
+    expect(runtimeEnabled(task({runtimeEnabled: () => false}))).toEqual(false);
   });
 });

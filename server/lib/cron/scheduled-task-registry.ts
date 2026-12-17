@@ -13,7 +13,7 @@ import {
 } from "../../../projects/ngx-ramblers/src/app/models/scheduled-task.model";
 import * as config from "../mongo/controllers/config";
 import { scheduledTaskRun } from "../mongo/models/scheduled-task-run";
-import { dateTimeNow } from "../shared/dates";
+import { dateTimeFromJsDate, dateTimeNow } from "../shared/dates";
 import { isString, isUndefined } from "es-toolkit/compat";
 import { RegisteredScheduledTask, ScheduledTaskDefinition } from "./scheduled-task-registry.model";
 import { scheduledTaskEvents } from "./scheduled-task-events";
@@ -21,6 +21,8 @@ import { humanFileSize } from "../../../projects/ngx-ramblers/src/app/functions/
 import { notifyPlatformAdminsOfScheduledTaskProblem, ScheduledTaskProblem } from "./scheduled-task-alerts";
 import { expectedIntervalMs, isScheduledTaskOverdue, previousExpectedRun } from "./scheduled-task-overdue";
 import { machineWasSuspendedAt } from "../shared/machine-suspend";
+import { runningOnFlyMachine } from "../fly/fly-machine-runtime";
+import { claimScheduledTaskSlot, manualSlotKey, releaseClaimLeftByEarlierProcess, scheduledSlotKey, scheduledTaskSlotClaimed, whileHoldingScheduledTaskClaim } from "./scheduled-task-claim";
 
 const debugLog = debug(envConfig.logNamespace("cron:scheduled-tasks"));
 debugLog.enabled = true;
@@ -250,6 +252,9 @@ async function persistRunCompletion(taskId: string, run: ScheduledTaskRun): Prom
 
 async function reconcileIncompleteRuns(taskId: string, taskName: string): Promise<void> {
   try {
+    if (await releaseClaimLeftByEarlierProcess(taskId)) {
+      debugLog(`Released the claim on scheduled task "${taskId}" left by this server's previous process`);
+    }
     const completedAt = dateTimeNow().toISO()!;
     const result = await scheduledTaskRun.updateMany(
       {taskId, status: ScheduledTaskRunStatus.RUNNING},
@@ -325,8 +330,8 @@ function detailedErrorMessage(error: any): string {
   return error?.message || `${error}`;
 }
 
-function runtimeEnabled(definition: ScheduledTaskDefinition): boolean {
-  return definition.runtimeEnabled ? definition.runtimeEnabled() : true;
+export function runtimeEnabled(definition: ScheduledTaskDefinition): boolean {
+  return runningOnFlyMachine() && (definition.runtimeEnabled ? definition.runtimeEnabled() : true);
 }
 
 function rssDeltaMessage(rssBefore: number, rssAfter: number): string {
@@ -335,11 +340,28 @@ function rssDeltaMessage(rssBefore: number, rssAfter: number): string {
   return `rss ${humanFileSize(rssBefore)} -> ${humanFileSize(rssAfter)} (${sign}${humanFileSize(Math.abs(deltaBytes))})`;
 }
 
-async function executeTask(registered: RegisteredScheduledTask): Promise<ScheduledTaskRun> {
+async function slotClaimed(registered: RegisteredScheduledTask, slot: string): Promise<boolean> {
+  try {
+    return await claimScheduledTaskSlot(registered.definition.id, slot);
+  } catch (error: any) {
+    debugLog(`Could not claim ${slot} for scheduled task "${registered.definition.id}", running it anyway:`, error?.message || error);
+    return true;
+  }
+}
+
+async function executeTask(registered: RegisteredScheduledTask, slot: string): Promise<ScheduledTaskRun | null> {
   if (taskIsRunning(registered)) {
     debugLog(`Scheduled task "${registered.definition.name}" (${registered.definition.id}) is already running - skipping overlapping trigger`);
     return registered.history.find(run => run.status === ScheduledTaskRunStatus.RUNNING)!;
+  } else if (!await slotClaimed(registered, slot)) {
+    debugLog(`Scheduled task "${registered.definition.name}" (${registered.definition.id}) for ${slot} is already claimed by another server process - skipping`);
+    return null;
+  } else {
+    return whileHoldingScheduledTaskClaim(registered.definition.id, () => runClaimedTask(registered));
   }
+}
+
+async function runClaimedTask(registered: RegisteredScheduledTask): Promise<ScheduledTaskRun> {
   const run: ScheduledTaskRun = {
     startedAt: dateTimeNow().toISO()!,
     completedAt: null,
@@ -391,7 +413,7 @@ export async function registerScheduledTask(definition: ScheduledTaskDefinition)
   const task = cron.createTask(effectiveCronExpression, async () => {
     const current = taskRegistry.get(definition.id);
     if (current) {
-      await executeTask(current);
+      await executeTask(current, scheduledSlotKey(dateTimeNow()));
     }
   }, {timezone: scheduleTimezone});
   const registered: RegisteredScheduledTask = {
@@ -405,7 +427,7 @@ export async function registerScheduledTask(definition: ScheduledTaskDefinition)
     registered.task.start();
   }
   taskRegistry.set(definition.id, registered);
-  debugLog(`Registered scheduled task "${definition.name}" (${definition.id}): enabled=${enabled}, cron="${effectiveCronExpression}", status=${registered.task.getStatus()}`);
+  debugLog(`Registered scheduled task "${definition.name}" (${definition.id}): enabled=${enabled}, cron="${effectiveCronExpression}", status=${registered.task.getStatus()}${runningOnFlyMachine() ? "" : " - not started because this server is not a Fly machine; use Run now to run it here"}`);
 }
 
 function summary(registered: RegisteredScheduledTask): ScheduledTaskSummary {
@@ -461,7 +483,7 @@ export async function setScheduledTaskCronExpression(id: string, cronExpression:
   registered.task = cron.createTask(expression, async () => {
     const current = taskRegistry.get(id);
     if (current) {
-      await executeTask(current);
+      await executeTask(current, scheduledSlotKey(dateTimeNow()));
     }
   }, {timezone: scheduleTimezone});
   if (registered.enabled) {
@@ -486,7 +508,7 @@ export async function triggerScheduledTask(id: string): Promise<ScheduledTaskSum
   if (!registered) {
     return null;
   }
-  executeTask(registered).catch(error => debugLog(`Manually triggered task ${id} failed:`, error?.message || error));
+  executeTask(registered, manualSlotKey(dateTimeNow())).catch(error => debugLog(`Manually triggered task ${id} failed:`, error?.message || error));
   return summary(registered);
 }
 
@@ -523,9 +545,18 @@ async function recoverOverdueTask(registered: RegisteredScheduledTask): Promise<
   if (!overdue || !nextRunAt) {
     return;
   }
+  const missedSlot = previousExpectedRun(registered.definition.cronExpression, nextRunAt);
+  const slot = scheduledSlotKey(missedSlot ? dateTimeFromJsDate(missedSlot) : dateTimeNow());
+  if (await scheduledTaskSlotClaimed(registered.definition.id, slot).catch(() => false)) {
+    debugLog(`"${registered.definition.name}" looks overdue here but another server process already ran ${slot}`);
+  } else {
+    await startOverdueRun(registered, nextRunAt, missedSlot, slot);
+  }
+}
+
+async function startOverdueRun(registered: RegisteredScheduledTask, nextRunAt: Date, missedSlot: Date | null, slot: string): Promise<void> {
   const intervalMarker = String(nextRunAt.getTime());
   const alreadyAlerted = missedAlertWindows.get(registered.definition.id) === intervalMarker;
-  const missedSlot = previousExpectedRun(registered.definition.cronExpression, nextRunAt);
   const missedWhileAsleep = !!missedSlot && machineWasSuspendedAt(missedSlot.getTime());
   if (missedWhileAsleep) {
     debugLog(`"${registered.definition.name}" was due while the machine was asleep; running it now without a missed-run alert`);
@@ -546,7 +577,7 @@ async function recoverOverdueTask(registered: RegisteredScheduledTask): Promise<
     });
   }
   debugLog(`Recovering overdue scheduled task "${registered.definition.name}" (${registered.definition.id})`);
-  await executeTask(registered);
+  await executeTask(registered, slot);
 }
 
 export async function runScheduledTaskWatchdog(): Promise<void> {

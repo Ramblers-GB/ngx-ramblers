@@ -63,6 +63,15 @@ export function releaseMemoryWatchdogRestart(): void {
   debugLog(`watchdog restart hold count ${watchdogRestartHold.count}`);
 }
 
+export async function withMemoryWatchdogRestartHeld<T>(reason: string, work: () => Promise<T>): Promise<T> {
+  holdMemoryWatchdogRestart(reason);
+  try {
+    return await work();
+  } finally {
+    releaseMemoryWatchdogRestart();
+  }
+}
+
 export function memoryWatchdogRestartHeld(): boolean {
   return watchdogRestartHold.count > 0;
 }

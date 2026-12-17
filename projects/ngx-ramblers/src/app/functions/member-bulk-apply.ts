@@ -30,7 +30,7 @@ import { memberFullName } from "./member-names";
 import { createDisplayNameFromMember, createUserName, removeCharactersNotPartOfName, uniqueValueAgainst } from "./member-naming";
 import { asNumber } from "./numbers";
 import { booleanOf } from "./strings";
-import { differentMemberships, sameHeadOfficeRecord, samePerson } from "./head-office-records";
+import { differentMemberships, sameHeadOfficeRecord, samePerson, samePersonMatchKeys } from "./head-office-records";
 import { fromTeamEmailsFeed, ignoredMember, strongestTeamStatus, teamEmailsIgnoredReason } from "./team-emails-membership";
 import { ramblersVolunteerRoleName } from "./volunteer-roles";
 
@@ -151,17 +151,20 @@ export function rowsCombinedForSameMember(ramblersMembers: RamblersMember[], exi
     rowNumber: index + 1,
     memberId: existingMemberMatchFor({ramblersMember: row, contact: null}, existingMembers).member?.id || null
   }));
-  const groups = matched.reduce((result: (typeof matched)[], entry) => {
-    const group = result.find(candidates =>
-      candidates.some(other => samePerson(other.row, entry.row) || (!!entry.memberId && other.memberId === entry.memberId))
-      && candidates.every(other => sameHeadOfficeRecord(other.row, entry.row) || !differentMemberships(other.row, entry.row)));
-    if (group) {
-      group.push(entry);
-    } else {
-      result.push([entry]);
+  const groups: (typeof matched)[] = [];
+  const groupIndexesByKey = new Map<string, Set<number>>();
+  matched.forEach(entry => {
+    const keys = [...samePersonMatchKeys(entry.row), ...(entry.memberId ? [`member:${entry.memberId}`] : [])];
+    const candidateIndexes = uniq(keys.flatMap(key => Array.from(groupIndexesByKey.get(key) ?? []))).sort((first, second) => first - second);
+    const existingIndex = candidateIndexes.find(index =>
+      groups[index].some(other => samePerson(other.row, entry.row) || (!!entry.memberId && other.memberId === entry.memberId))
+      && groups[index].every(other => sameHeadOfficeRecord(other.row, entry.row) || !differentMemberships(other.row, entry.row)));
+    const groupIndex = isUndefined(existingIndex) ? groups.push([entry]) - 1 : existingIndex;
+    if (!isUndefined(existingIndex)) {
+      groups[existingIndex].push(entry);
     }
-    return result;
-  }, []);
+    keys.forEach(key => groupIndexesByKey.set(key, (groupIndexesByKey.get(key) ?? new Set<number>()).add(groupIndex)));
+  });
   return groups.map(group => ({
     ramblersMember: group.length > 1 ? combinedRow(group.map(entry => entry.row)) : group[0].row,
     rowNumbers: group.map(entry => entry.rowNumber)
