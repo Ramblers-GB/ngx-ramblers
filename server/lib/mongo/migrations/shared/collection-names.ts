@@ -10,4 +10,5 @@ export const INBOX_SENDER_RULES_COLLECTION = "inboxSenderRules";
 export const MAIL_CLIENT_CREDENTIALS_COLLECTION = "mailClientCredentials";
 export const MEMBERS_COLLECTION = "members";
 export const MEMBER_UPDATE_AUDIT_COLLECTION = "memberUpdateAudit";
+export const MEMBER_BULK_LOAD_AUDIT_COLLECTION = "memberBulkLoadAudit";
 export const CAMPAIGN_RECIPIENT_EXPORT_COLLECTION = "campaignRecipientExports";

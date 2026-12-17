@@ -21,5 +21,6 @@ const memberUpdateAuditSchema = new mongoose.Schema({
 }, {collection: "memberUpdateAudit"});
 
 memberUpdateAuditSchema.index({memberId: 1});
+memberUpdateAuditSchema.index({uploadSessionId: 1, updateTime: -1});
 
 export const memberUpdateAudit: mongoose.Model<MemberUpdateAudit> = ensureModel<MemberUpdateAudit>("member-update-audit", memberUpdateAuditSchema);

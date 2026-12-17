@@ -109,6 +109,7 @@ import { scheduleWalksManagerSync } from "./cron/walks-manager-sync-job";
 import { scheduleBookingReminders } from "./cron/booking-reminder-job";
 import { scheduleBrevoUnsubscribesSync } from "./cron/brevo-unsubscribes-sync-job";
 import { scheduleTeamEmailsMemberSync } from "./cron/team-emails-member-sync-job";
+import { scheduleMemberLoadHistoryCleanup } from "./cron/member-load-history-cleanup-job";
 import { scheduleBrevoCampaignRelease } from "./cron/brevo-campaign-release-job";
 import { scheduleBrevoSmtpKeepalive } from "./cron/brevo-smtp-keepalive-job";
 import { scheduleInboxTokenHealthCheck } from "./cron/inbox-token-health-check-job";
@@ -453,6 +454,10 @@ async function startServer() {
 
       scheduleTeamEmailsMemberSync().catch(error => {
         debugLog("❌ Failed to schedule Ramblers Team Emails member sync:", error);
+      });
+
+      scheduleMemberLoadHistoryCleanup().catch(error => {
+        debugLog("❌ Failed to schedule member load history clean-up:", error);
       });
 
       scheduleBrevoCampaignRelease().catch(error => {

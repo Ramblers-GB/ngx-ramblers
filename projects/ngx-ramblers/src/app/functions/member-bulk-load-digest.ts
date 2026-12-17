@@ -128,8 +128,8 @@ export function memberBulkLoadDigest(
     created: rows.filter(row => row.memberAction === MemberAction.created).map(row => digestMember(row, members, now)),
     updated: rows.filter(row => row.memberAction === MemberAction.updated).map(row => updatedDigestMember(row, members, now)),
     errors: rows.filter(row => row.memberAction === MemberAction.error).map(row => digestMember(row, members, now)),
-    skippedCount: rows.filter(row => row.memberAction === MemberAction.skipped).length,
-    totalAudits: rows.length,
+    skippedCount: session?.applySummary?.skipped ?? rows.filter(row => row.memberAction === MemberAction.skipped).length,
+    totalAudits: session?.applySummary?.total ?? rows.length,
     problems: (session?.auditLog || []).filter(entry => entry.status === "error").map(entry => entry.message),
     emailsSent: emailSends.emailsSent,
     removed: emailSends.removed

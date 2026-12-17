@@ -33,6 +33,8 @@ import { applyRamblersMember, rowsCombinedForSameMember } from "../../../../proj
 import { memberApplyDates } from "../../../../projects/ngx-ramblers/src/app/functions/member-apply-dates";
 import { pluraliseWithCount } from "../../../../projects/ngx-ramblers/src/app/functions/strings";
 import { mailContextFromParts } from "../../../../projects/ngx-ramblers/src/app/functions/mail-subscription-defaults";
+import { memberBulkLoadApplySummary, memberUpdateAuditWorthKeeping, withoutRepeatedDifferences } from "../../../../projects/ngx-ramblers/src/app/functions/member-load-history";
+import { previousRecordedDifferences } from "./member-load-history";
 
 const debugLog = debug(envConfig.logNamespace("member-bulk-apply"));
 debugLog.enabled = true;
@@ -192,10 +194,14 @@ async function applyClaimedSession(request: MemberBulkApplyRequest, bulkLoad: Me
   const now = dateTimeNowAsValue();
   const failures = await writeMembers(writes, now, updatedBy);
   const writesByIndex = new Map(writes.map(write => [write.index, write]));
-  const audits = outcomes.map((outcome, index) => {
-    const write = writesByIndex.get(index);
-    return auditFor(request.uploadSessionId, outcome, combinedRows[index].rowNumbers, write?.memberId ?? outcome.member.id ?? null, failures.get(index), !!write?.created, now, updatedBy);
-  });
+  const previousDifferences = await previousRecordedDifferences(outcomes.filter(outcome => outcome.memberMatch === MemberAction.found && !!outcome.member.id).map(outcome => outcome.member.id));
+  const audits = outcomes
+    .map((outcome, index) => {
+      const write = writesByIndex.get(index);
+      return auditFor(request.uploadSessionId, outcome, combinedRows[index].rowNumbers, write?.memberId ?? outcome.member.id ?? null, failures.get(index), !!write?.created, now, updatedBy);
+    })
+    .map(audit => withoutRepeatedDifferences(audit, previousDifferences))
+    .filter(audit => memberUpdateAuditWorthKeeping(audit));
   await Promise.all(chunk(audits, WRITE_BATCH_SIZE).map(batch => memberUpdateAudit.insertMany(batch, {ordered: false})));
 
   const combinedCount = snapshotRows.length - combinedRows.length;
@@ -251,7 +257,7 @@ export async function applyMemberBulkLoad(request: MemberBulkApplyRequest, updat
           await memberBulkLoadAudit.updateOne({_id: request.uploadSessionId}, {$unset: {applyStartedAt: ""}}).exec();
           throw error;
         });
-      await memberBulkLoadAudit.updateOne({_id: request.uploadSessionId}, {$set: {appliedAt: dateTimeNowAsValue()}}).exec();
+      await memberBulkLoadAudit.updateOne({_id: request.uploadSessionId}, {$set: {appliedAt: dateTimeNowAsValue(), applySummary: memberBulkLoadApplySummary(result), memberCount: bulkLoad.members?.length ?? 0}}).exec();
       return result;
     } finally {
       activeApply.uploadSessionId = null;

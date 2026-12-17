@@ -53,7 +53,8 @@ export function memberUpdateAuditRows(audits: MemberUpdateAudit[], members: Memb
 export function memberBulkLoadUploadedRows(
   uploadedMembers: RamblersMember[],
   audits: MemberUpdateAudit[],
-  members: Member[]
+  members: Member[],
+  applied = false
 ): MemberBulkLoadUploadedRow[] {
   const membershipNumberByMemberId = (members || []).reduce((acc: Record<string, string>, member) => {
     if (member.id && member.membershipNumber) {
@@ -77,7 +78,7 @@ export function memberBulkLoadUploadedRows(
     const rowNumber = index + 1;
     const audit = auditsByRowNumber[rowNumber]
       || (ramblersMember.membershipNumber ? auditsByMembershipNumber[ramblersMember.membershipNumber] : null);
-    const memberAction: MemberAction | null = audit?.memberAction || null;
+    const memberAction: MemberAction | null = audit?.memberAction || (applied ? MemberAction.skipped : null);
     return {
       ...ramblersMember,
       rowNumber,

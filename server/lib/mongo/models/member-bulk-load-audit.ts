@@ -60,7 +60,18 @@ const MemberBulkLoadAuditSchema = new mongoose.Schema({
   applyStartedAt: {type: Number},
   appliedAt: {type: Number},
   auditLog: [StatusMessageSchema],
-  members: [RamblersMemberSchema]
+  members: [RamblersMemberSchema],
+  memberCount: {type: Number},
+  applySummary: {
+    total: {type: Number},
+    created: {type: Number},
+    updated: {type: Number},
+    skipped: {type: Number},
+    failed: {type: Number}
+  },
+  membersTrimmedAt: {type: Number}
 }, {collection: "memberBulkLoadAudit"});
+
+MemberBulkLoadAuditSchema.index({createdDate: -1});
 
 export const memberBulkLoadAudit: mongoose.Model<MemberBulkLoadAudit> = ensureModel<MemberBulkLoadAudit>("member-bulk-load-audit", MemberBulkLoadAuditSchema);

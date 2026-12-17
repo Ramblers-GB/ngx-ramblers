@@ -3,6 +3,7 @@ import { extendedGroupEvent } from "../models/extended-group-event";
 import { socialEvent } from "../models/social-event";
 import { memberBulkLoadAudit } from "../models/member-bulk-load-audit";
 import { deletedMember } from "../models/deleted-member";
+import { MemberBulkLoadAudit } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
 import { EventField, GroupEventField } from "../../../../projects/ngx-ramblers/src/app/models/walk.model";
 import { CsvZipRequest, RamblersEventType } from "../../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
 import AdmZip from "adm-zip";
@@ -477,16 +478,18 @@ async function calculateSocialStats(fromDate: number, toDate: number): Promise<S
   };
 }
 
+async function membershipSnapshotOnOrBefore(date: number): Promise<Pick<MemberBulkLoadAudit, "members"> | null> {
+  return memberBulkLoadAudit.findOne(
+    {createdDate: {$lte: date}, "members.0": {$exists: true}},
+    {"members.membershipNumber": 1, "members.email": 1}
+  ).sort({createdDate: -1}).lean<Pick<MemberBulkLoadAudit, "members">>().exec();
+}
+
 async function calculateMembershipStats(fromDate: number, toDate: number): Promise<MembershipAGMStats> {
   debugLog(`calculateMembershipStats: fromDate=${dateTimeFromMillis(fromDate).toISO()}, toDate=${dateTimeFromMillis(toDate).toISO()}`);
 
-  const startSnapshot = await memberBulkLoadAudit.findOne({
-    createdDate: {$lte: fromDate}
-  }).sort({createdDate: -1});
-
-  const endSnapshot = await memberBulkLoadAudit.findOne({
-    createdDate: {$lte: toDate}
-  }).sort({createdDate: -1});
+  const startSnapshot = await membershipSnapshotOnOrBefore(fromDate);
+  const endSnapshot = await membershipSnapshotOnOrBefore(toDate);
 
   const startMembers = new Set((startSnapshot?.members || []).map(m => m.membershipNumber || m.email));
   const endMembers = new Set((endSnapshot?.members || []).map(m => m.membershipNumber || m.email));

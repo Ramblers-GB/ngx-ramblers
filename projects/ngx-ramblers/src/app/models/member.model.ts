@@ -385,6 +385,16 @@ export interface MemberBulkLoadAudit extends Auditable {
   memberCount?: number;
   applyStartedAt?: number;
   appliedAt?: number;
+  applySummary?: MemberBulkLoadApplySummary;
+  membersTrimmedAt?: number;
+}
+
+export interface MemberBulkLoadApplySummary {
+  total: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  failed: number;
 }
 
 export interface MemberBulkLoadDateMap {

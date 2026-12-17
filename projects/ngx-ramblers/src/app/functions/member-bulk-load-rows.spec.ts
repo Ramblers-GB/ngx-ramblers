@@ -114,6 +114,12 @@ describe("member bulk load rows", () => {
     expect(rows[1].memberAction).toEqual(MemberAction.updated);
   });
 
+  it("counts a member with no audit as skipped once the load has been saved", () => {
+    const rows = memberBulkLoadUploadedRows([elizabeth], [], [], true);
+
+    expect(rows[0].memberAction).toEqual(MemberAction.skipped);
+  });
+
   it("leaves member action empty when the session has no matching audit", () => {
     const rows = memberBulkLoadUploadedRows([elizabeth], [], []);
 

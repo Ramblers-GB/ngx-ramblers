@@ -57,7 +57,10 @@ export async function queryMemberBulkLoadUploadSessions(req: Request, res: Respo
           source: 1,
           error: 1,
           auditLog: 1,
-          memberCount: {$size: {$ifNull: ["$members", []]}}
+          appliedAt: 1,
+          applySummary: 1,
+          membersTrimmedAt: 1,
+          memberCount: {$ifNull: ["$memberCount", {$size: {$ifNull: ["$members", []]}}]}
         }
       }
     ]);

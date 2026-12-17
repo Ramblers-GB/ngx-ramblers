@@ -1365,7 +1365,7 @@ export class MemberBulkLoadComponent implements OnInit, OnDestroy {
 
   private filterLists() {
     const memberAction = this.filters.memberUpdateAudit.query?.status || null;
-    const uploadedRows = memberBulkLoadUploadedRows(this.uploadSession?.members || [], this.memberUpdateAudits, this.members);
+    const uploadedRows = memberBulkLoadUploadedRows(this.uploadSession?.members || [], this.memberUpdateAudits, this.members, !!this.uploadSession?.appliedAt);
     const uploadedForAction = memberAction
       ? uploadedRows.filter(row => row.memberAction === memberAction)
       : uploadedRows;
