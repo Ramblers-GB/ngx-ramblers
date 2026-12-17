@@ -40,6 +40,28 @@ describe("isScheduledTaskOverdue", () => {
     })).toEqual(false);
   });
 
+  it("is not overdue when a task that has never run was due before the server started tracking it", () => {
+    const previousExpected = nextRunAt.getTime() - dayMs;
+    expect(isScheduledTaskOverdue({
+      cronExpression: "0 3 * * *",
+      nextRunAt,
+      lastCompletedAt: null,
+      nowMs: previousExpected + 17 * 60 * 60 * 1000,
+      trackedSinceMs: previousExpected + 17 * 60 * 60 * 1000 - 60000
+    })).toEqual(false);
+  });
+
+  it("is overdue when a task that has never run misses a slot after the server started tracking it", () => {
+    const previousExpected = nextRunAt.getTime() - dayMs;
+    expect(isScheduledTaskOverdue({
+      cronExpression: "0 3 * * *",
+      nextRunAt,
+      lastCompletedAt: null,
+      nowMs: previousExpected + overdueGraceMs(dayMs) + 1000,
+      trackedSinceMs: previousExpected - 60000
+    })).toEqual(true);
+  });
+
   it("is overdue when the previous slot has passed and there is no completed run", () => {
     const previousExpected = nextRunAt.getTime() - dayMs;
     const nowMs = previousExpected + overdueGraceMs(dayMs) + 1000;

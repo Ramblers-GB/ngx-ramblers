@@ -138,6 +138,7 @@ export function isScheduledTaskOverdue(options: {
   nextRunAt: Date | null;
   lastCompletedAt: string | null;
   nowMs: number;
+  trackedSinceMs?: number;
 }): boolean {
   const intervalMs = expectedIntervalMs(options.cronExpression);
   const previousExpectedRunAt = intervalMs && options.nextRunAt
@@ -149,5 +150,7 @@ export function isScheduledTaskOverdue(options: {
   const lastCompletedMs = lastCompletedMillis(options.lastCompletedAt);
   const lastCompletedCoversSlot = previousExpectedMs !== null && lastCompletedMs !== null
     && lastCompletedMs >= previousExpectedMs - graceMs;
-  return slotHasPassed && !lastCompletedCoversSlot;
+  const neverRunAndSlotBeforeTracking = lastCompletedMs === null && previousExpectedMs !== null
+    && options.trackedSinceMs !== undefined && previousExpectedMs < options.trackedSinceMs;
+  return slotHasPassed && !lastCompletedCoversSlot && !neverRunAndSlotBeforeTracking;
 }

@@ -527,6 +527,8 @@ function ensureCronStarted(registered: RegisteredScheduledTask): boolean {
 
 const minimumOverdueRecoveryIntervalMs = 60 * 60 * 1000;
 
+const processStartedMs = dateTimeNow().toMillis() - Math.round(process.uptime() * 1000);
+
 async function recoverOverdueTask(registered: RegisteredScheduledTask): Promise<void> {
   if (!registered.enabled || taskIsRunning(registered)) {
     return;
@@ -540,7 +542,8 @@ async function recoverOverdueTask(registered: RegisteredScheduledTask): Promise<
     cronExpression: registered.definition.cronExpression,
     nextRunAt,
     lastCompletedAt: lastCompletedAt(registered),
-    nowMs: dateTimeNow().toMillis()
+    nowMs: dateTimeNow().toMillis(),
+    trackedSinceMs: processStartedMs
   });
   if (!overdue || !nextRunAt) {
     return;
