@@ -18,6 +18,13 @@ describe("markersSyncedWithLocation", () => {
     expect(result[2]).toBe(authored);
   });
 
+  it("replaces start and end markers it synced before instead of keeping copies", () => {
+    const venue = {start: {latitude: 51.4, longitude: 0.24, description: "The Village Hall"}} as LocationRowData;
+    const first = markersSyncedWithLocation([], venue);
+    const again = markersSyncedWithLocation(markersSyncedWithLocation(first, venue), venue);
+    expect(again).toEqual(first);
+  });
+
   it("produces only the start marker when there is no end location", () => {
     expect(markersSyncedWithLocation([], {start: location.start} as LocationRowData).map(marker => marker.label)).toEqual(["TR 243 576"]);
     expect(markersSyncedWithLocation([], undefined)).toEqual([]);

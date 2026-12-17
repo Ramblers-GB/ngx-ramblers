@@ -241,22 +241,14 @@ import { MapDefaultsService } from "../../../services/maps/map-defaults.service"
       <div class="row mb-3">
         <div class="col-12">
           @if (showSection(MapEditorSection.PREVIEW)) {
-          @if (previewReady()) {
-            <app-dynamic-content-view-map
-              [row]="row"
-              [refreshKey]="previewVersion"
-              [editing]="true"
-              [showSteps]="showSteps"
-              [clickToPlace]="placeWaypointMode"
-              (mapClick)="addWaypointAt($event)"
-              (mapConfigChange)="onMapViewConfigChange()"/>
-          } @else {
-            <alert type="warning" class="flex-grow-1">
-              <fa-icon [icon]="ALERT_WARNING.icon"/>
-              <strong class="ms-2">Map preview unavailable</strong>
-              <span>{{ EM_DASH_WITH_SPACES }}Add at least one visible route with a GPX upload or a marker to see the map preview</span>
-            </alert>
-          }
+          <app-dynamic-content-view-map
+            [row]="row"
+            [refreshKey]="previewVersion"
+            [editing]="true"
+            [showSteps]="showSteps"
+            [clickToPlace]="placeWaypointMode"
+            (mapClick)="addWaypointAt($event)"
+            (mapConfigChange)="onMapViewConfigChange()"/>
           }
           @if (showSection(MapEditorSection.DISPLAY)) {
           <div class="mt-3">
@@ -434,14 +426,6 @@ export class DynamicContentSiteEditMap implements OnInit, OnDestroy, DoCheck {
       this.previewVersion++;
     }
     this.broadcastService.broadcast(NamedEvent.withData(NamedEventType.MARKDOWN_CONTENT_CHANGED, this.row));
-  }
-
-  previewReady(): boolean {
-    const routes = this.row?.map?.routes || [];
-    const markers = this.row?.map?.markers || [];
-    const hasVisibleRoutes = routes.some(route => route.visible !== false && !!route?.gpxFile?.awsFileName);
-    const hasMarkers = markers.length > 0;
-    return hasVisibleRoutes || hasMarkers;
   }
 
   onMapViewConfigChange() {

@@ -40,10 +40,14 @@ export function pageLocation(pageContent: PageContent | null | undefined): Locat
   return locationRow?.location || (routeRow ? {start: routeRow.routeGuide.start_location, renderingMode: LocationRenderingMode.HIDDEN} : null);
 }
 
+function isLocationMarker(marker: MapMarker): boolean {
+  return !marker.id && LOCATION_KINDS.includes(marker.kind);
+}
+
 export function markersSyncedWithLocation(current: MapMarker[], location: {start?: Partial<LocationDetails> | null; end?: Partial<LocationDetails> | null} | undefined): MapMarker[] {
   return [
     ...locationMarker(location?.start, "Start", RouteWaypointKind.START),
     ...locationMarker(location?.end, "End", RouteWaypointKind.END),
-    ...(current || []).filter(isAuthoredMarker)
+    ...(current || []).filter(marker => !isLocationMarker(marker) && isAuthoredMarker(marker))
   ];
 }

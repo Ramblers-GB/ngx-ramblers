@@ -938,7 +938,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
   private recalculateRouteVisibility() {
     const markers = (this.row.map?.markers || []).filter(m => m.latitude != null && m.longitude != null);
     this.visibleRoutes = this.allRoutes.filter(route => this.routeVisibility.get(route.id) !== false);
-    this.hasVisibleRoutes = this.visibleRoutes.length > 0 || markers.length > 0;
+    this.hasVisibleRoutes = this.editing || this.visibleRoutes.length > 0 || markers.length > 0;
     this.routeCountText = this.stringUtils.pluraliseWithCount(this.visibleRoutes.length, "route");
   }
 
@@ -1091,7 +1091,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
     const markers = this.tracks.length > 1 ? this.markersForGuide(this.row.map?.markers || []) : (this.row.map?.markers || []);
     const markerLayers = this.createStandaloneMarkers(markers);
     const allLayers = [...routeLayers, ...markerLayers];
-    const hasContent = allLayers.length > 0;
+    const hasContent = this.editing || allLayers.length > 0;
 
     if (hasContent) {
       this.suppressViewportHandler = true;
@@ -1504,6 +1504,10 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
   }
 
   get guideEntries(): RouteGuideEntry[] {
+    return this.stepsEditing || this.canFollowRoute ? this.cachedGuideEntries() : [];
+  }
+
+  private cachedGuideEntries(): RouteGuideEntry[] {
     const rowMarkers = this.row?.map?.markers || [];
     if (!this.guideCache || this.guideCache.markers !== rowMarkers || this.guideCache.points !== this.routePoints) {
       const markers = this.tracks.length > 1 && !this.stepsEditing ? this.markersForGuide(rowMarkers) : rowMarkers;
