@@ -154,6 +154,19 @@ describe("member-bulk-apply", () => {
       expect(candidates).toEqual([]);
     });
 
+    it("does not report a yes/no field with no value as changed when Head office says no", () => {
+      const member = {id: "member-1"} as Member;
+      const audit = applyField(contextWith(MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE), "wellbeingWalker", member, {wellbeingWalker: false} as RamblersMember);
+      expect(audit.fieldChanges).toEqual([]);
+      expect(audit.fieldsChanged).toEqual(0);
+    });
+
+    it("still sets a yes/no field with no value when Head office says yes", () => {
+      const member = {id: "member-1"} as Member;
+      applyField(contextWith(MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE), "wellbeingWalker", member, {wellbeingWalker: true} as RamblersMember);
+      expect(member.wellbeingWalker).toBe(true);
+    });
+
     it("queues a notification when a differing local value is kept", () => {
       const candidates: MemberSyncNotificationCandidate[] = [];
       applyField(contextWith(), "email", {id: "member-1", email: "local@example.org"} as Member, {email: "head-office@example.org"} as RamblersMember, candidates);

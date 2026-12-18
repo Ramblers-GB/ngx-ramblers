@@ -52,13 +52,11 @@ export function memberSyncPolicyWithFieldChoice(policy: MemberSyncPolicy, field:
   const rules = {...(policy.rules ?? {})};
   delete overrides[field.fieldName];
   delete rules[field.fieldName];
-  if (choice.key !== ALWAYS_HEAD_OFFICE.key) {
-    if (choice.mode !== MEMBER_SYNC_STANDARD_MODE) {
-      overrides[field.fieldName] = choice.mode;
-    }
-    if (choice.rule && choice.rule !== field.writeDataIf) {
-      rules[field.fieldName] = choice.rule;
-    }
+  if (choice.mode !== MEMBER_SYNC_STANDARD_MODE) {
+    overrides[field.fieldName] = choice.mode;
+  }
+  if (choice.rule && choice.rule !== field.writeDataIf) {
+    rules[field.fieldName] = choice.rule;
   }
   return {...policy, overrides, rules};
 }

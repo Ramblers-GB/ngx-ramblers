@@ -3,8 +3,8 @@ import { FormsModule } from "@angular/forms";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subscription } from "rxjs";
 import { startCase } from "es-toolkit/compat";
-import { AUDIT_FIELDS, AuditField } from "../../../../models/ramblers-insight-hub.model";
-import { MemberSyncFieldChoice, MemberSyncPolicy, normalisedMemberSyncPolicy } from "../../../../models/member-sync-policy.model";
+import { AuditField } from "../../../../models/ramblers-insight-hub.model";
+import { headOfficeSyncableFields, MemberSyncFieldChoice, MemberSyncPolicy, normalisedMemberSyncPolicy } from "../../../../models/member-sync-policy.model";
 import { MEMBER_SYNC_FIELD_CHOICES, memberSyncFieldChoice, memberSyncFieldChoices, memberSyncPolicyWithFieldChoice } from "../../../../functions/member-sync-policy-choices";
 import { MemberSyncPolicyService } from "../../../../services/member/member-sync-policy.service";
 import { Logger, LoggerFactory } from "../../../../services/logger-factory.service";
@@ -87,7 +87,7 @@ export class MemberSyncPolicySettings implements OnInit, OnDestroy {
   }
 
   private refreshRows(): void {
-    this.rows = AUDIT_FIELDS.map(field => {
+    this.rows = headOfficeSyncableFields().map(field => {
       const choice = memberSyncFieldChoice(this.policy, field);
       return {field, fieldLabel: startCase(field.fieldName), choiceKey: choice.key, choiceLabel: choice.label, choices: memberSyncFieldChoices(this.policy, field)};
     });

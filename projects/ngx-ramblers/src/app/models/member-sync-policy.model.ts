@@ -1,6 +1,6 @@
 import { ApiResponse } from "./api-response.model";
 import { WriteDataRule } from "./member.model";
-import { AuditField } from "./ramblers-insight-hub.model";
+import { AUDIT_FIELDS, AuditField } from "./ramblers-insight-hub.model";
 
 export enum MemberSyncPolicyMode {
   USE_LEGACY_RULES = "use-legacy-rules",
@@ -19,7 +19,13 @@ export interface MemberSyncPolicy {
   rules?: Record<string, WriteDataRule>;
 }
 
-export const MEMBER_SYNC_STANDARD_MODE = MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE;
+export const MEMBER_SYNC_STANDARD_MODE = MemberSyncPolicyMode.USE_LEGACY_RULES;
+
+export const FIELDS_WE_CALCULATE: string[] = AUDIT_FIELDS.filter(field => !!field.memberDerivedValue).map(field => field.fieldName);
+
+export function headOfficeSyncableFields(): AuditField[] {
+  return AUDIT_FIELDS.filter(field => !FIELDS_WE_CALCULATE.includes(field.fieldName));
+}
 
 export const DEFAULT_MEMBER_SYNC_POLICY: MemberSyncPolicy = {
   overrides: {}
@@ -38,11 +44,11 @@ export function normalisedMemberSyncPolicy(value: MemberSyncPolicy | null | unde
 }
 
 export function effectiveWriteDataRule(policy: MemberSyncPolicy, field: AuditField): WriteDataRule {
-  return policy?.rules?.[field.fieldName] ?? field.writeDataIf;
+  return FIELDS_WE_CALCULATE.includes(field.fieldName) ? field.writeDataIf : policy?.rules?.[field.fieldName] ?? field.writeDataIf;
 }
 
 export function effectiveSyncMode(policy: MemberSyncPolicy, fieldName: string): MemberSyncPolicyMode {
-  return policy?.overrides?.[fieldName] ?? MEMBER_SYNC_STANDARD_MODE;
+  return FIELDS_WE_CALCULATE.includes(fieldName) ? MemberSyncPolicyMode.USE_LEGACY_RULES : policy?.overrides?.[fieldName] ?? MEMBER_SYNC_STANDARD_MODE;
 }
 
 export interface MemberSyncFieldChoice {

@@ -36,9 +36,16 @@ describe("MemberSyncPolicySettings", () => {
     }, {} as Record<string, string>);
   }
 
-  it("shows every field as Always Head Office value when that is how member data is handled", async () => {
+  it("shows each field's own rule when the site has made no choices, and does not offer fields we work out ourselves", async () => {
     const shown = await shownChoices({overrides: {}});
+    expect(shown["First Name"]).toBe("Our value, unless we don't have a value");
+    expect(shown["Membership Expiry Date"]).toBe("Head Office's value, unless they send nothing");
+    expect(Object.values(shown)).not.toContain("Always Head Office value");
+    expect(Object.keys(shown)).not.toContain("Group Member");
+  });
+
+  it("shows Always Head Office value for a field the site has chosen it for", async () => {
+    const shown = await shownChoices({overrides: {firstName: MemberSyncPolicyMode.ALWAYS_APPLY_HEAD_OFFICE}});
     expect(shown["First Name"]).toBe("Always Head Office value");
-    expect(new Set(Object.values(shown))).toEqual(new Set(["Always Head Office value"]));
   });
 });

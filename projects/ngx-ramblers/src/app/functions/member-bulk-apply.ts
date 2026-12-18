@@ -326,6 +326,7 @@ export function applyAuditField(context: MemberApplyContext, updateAudit: Update
   const newDataValue = expiryField && !rawNewDataValue && clearExpiry ? null : rawNewDataValue;
   const newFormattedValue = formatValue(newDataValue, field, dates);
   const dataDifferent = comparableMemberValue(fieldName, oldFormattedValue) !== comparableMemberValue(fieldName, newFormattedValue);
+  const reportable = dataDifferent && !bothMeanNo(field, oldDataValue, newDataValue);
   const expiryOrRuleUpdate = expiryField && !newDataValue && clearExpiry
     ? !!member.membershipExpiryDate
     : ruleBasedUpdate(field, effectiveWriteDataRule(context.syncPolicy, field), ramblersMember, member, newDataValue, oldDataValue, dataDifferent);
@@ -337,15 +338,17 @@ export function applyAuditField(context: MemberApplyContext, updateAudit: Update
       : expiryOrRuleUpdate;
   if (performMemberUpdate) {
     (member as any)[fieldName] = newDataValue;
+  }
+  if (performMemberUpdate && reportable) {
     updateAudit.fieldsChanged++;
   }
-  if (dataDifferent) {
+  if (reportable) {
     if (!performMemberUpdate) {
       updateAudit.fieldsSkipped++;
     }
     updateAudit.fieldChanges.push({fieldName, from: String(oldFormattedValue), to: String(newFormattedValue), resolution: auditResolutionFor(effectiveMode, performMemberUpdate)});
   }
-  if (member.id && dataDifferent && !performMemberUpdate && !bothMeanNo(field, oldDataValue, newDataValue)) {
+  if (member.id && reportable && !performMemberUpdate) {
     candidates.push({
       memberId: member.id,
       fieldName,
