@@ -1,4 +1,5 @@
 import { ApiResponse, Identifiable } from "./api-response.model";
+import { SendSmtpEmailRequest } from "./mail.model";
 
 export enum MemberSyncNotificationStatus {
   PENDING = "pending",
@@ -63,6 +64,7 @@ export interface MemberSyncNotificationSendResult {
 export interface MemberSyncNotificationGroup {
   memberId: string;
   fullName: string;
+  nameSort: string;
   email: string | null;
   hasEmail: boolean;
   pendingCount: number;
@@ -78,4 +80,32 @@ export enum ReconcileOutcome {
   INSERTED = "inserted",
   UPDATED = "updated",
   SUPERSEDED_AND_INSERTED = "superseded-and-inserted"
+}
+
+export interface MemberSyncNotificationEmailOutcome {
+  request: SendSmtpEmailRequest | null;
+  problem: string | null;
+}
+
+export interface MemberSyncNotificationEmailPreview {
+  memberId: string | null;
+  subject: string | null;
+  toEmail: string | null;
+  toName: string | null;
+  senderEmail: string | null;
+  replyToEmail: string | null;
+  htmlContent: string | null;
+  problem: string | null;
+  fieldCount: number;
+}
+
+export interface MemberSyncNotificationEmailPreviewApiResponse extends ApiResponse {
+  request: any;
+  response?: MemberSyncNotificationEmailPreview;
+}
+
+export enum MemberSyncNotificationSendAction {
+  SEND_SELECTED = "send-selected",
+  SEND_ALL_PENDING = "send-all-pending",
+  RESEND_SELECTED = "resend-selected"
 }

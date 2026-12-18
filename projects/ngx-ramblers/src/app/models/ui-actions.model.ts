@@ -149,6 +149,7 @@ export enum StoredValue {
   EDIT_ROUTE = "edit-route",
   EDIT_SITE = "edit-site",
   EMAIL_LOG_VIEW = "email-log-view",
+  EMAIL_PREVIEW = "email-preview",
   EMAIL_STATE = "email-state",
   EMAIL_TYPE = "email-type",
   END_DATE = "end-date",

@@ -2016,6 +2016,7 @@ export const CAMPAIGN_SEND_PURPOSES: SendPurpose[] = [SendPurpose.CAMPAIGN_SEND,
 export const SEND_PURPOSES_KEEP_PERSONAL_RECIPIENTS: SendPurpose[] = [
   SendPurpose.PASSWORD_RESET,
   SendPurpose.BOOKING,
+  SendPurpose.MEMBER_SYNC_NOTIFICATION,
   SendPurpose.BATCH,
   SendPurpose.CAMPAIGN_SEND,
   SendPurpose.CAMPAIGN_RELEASE,

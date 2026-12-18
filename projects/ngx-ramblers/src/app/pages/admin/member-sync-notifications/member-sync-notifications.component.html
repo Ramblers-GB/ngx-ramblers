@@ -54,29 +54,11 @@
           (rangeChange)="onDateRangeChange($event)"/>
       </div>
       <div class="d-flex gap-2 align-items-center flex-wrap">
-        <div class="btn-group" dropdown [isDisabled]="sending">
-        <button dropdownToggle type="button" class="btn btn-sunrise dropdown-toggle" [disabled]="sending">
-          <fa-icon [icon]="faPaperPlane" class="me-2"/>Send
+        <button type="button" class="btn btn-sunrise" [disabled]="!previewableGroups.length" (click)="openPreview()">
+          <fa-icon [icon]="faEye" class="me-2"/>Preview emails
         </button>
-        <ul *dropdownMenu class="dropdown-menu" role="menu">
-          <li role="menuitem">
-            <button class="dropdown-item" type="button" [disabled]="selectedSendableCount === 0" (click)="sendSelected()">
-              <fa-icon [icon]="faPaperPlane" class="me-2"/>Send to selected ({{ selectedSendableCount }})
-            </button>
-          </li>
-          <li role="menuitem">
-            <button class="dropdown-item" type="button" (click)="sendAllPending()">
-              <fa-icon [icon]="faPaperPlane" class="me-2"/>Send all pending
-            </button>
-          </li>
-          <li class="dropdown-divider"></li>
-          <li role="menuitem">
-            <button class="dropdown-item" type="button" [disabled]="selectedResendableCount === 0" (click)="resendSelected()">
-              <fa-icon [icon]="faPaperPlane" class="me-2"/>Resend to selected ({{ selectedResendableCount }})
-            </button>
-          </li>
-        </ul>
-      </div>
+        <app-button-dropdown label="Send" [icon]="faPaperPlane" buttonClass="btn btn-sunrise"
+                             [items]="sendItems" (itemSelect)="onSendAction($event)"/>
         @if (selectedMemberIds.size > 0) {
           <span class="text-muted">{{ selectedMemberIds.size }} selected</span>
         }
@@ -84,105 +66,99 @@
       </div>
     </div>
   </div>
-  <div class="row">
-    <div class="col-sm-12">
-      <div class="ngx-data-table-card">
-      <table class="ngx-data-table align-middle">
-        <thead>
-          <tr>
-            <th>
-              <input type="checkbox" class="form-check-input" [checked]="allVisibleSelected"
-                     (change)="toggleSelectAll()" [disabled]="!groups.length" title="Select all">
-            </th>
-            <th></th>
-            <th>Member</th>
-            <th>Email</th>
-            <th>Pending fields</th>
-            <th>Total in view</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (group of groups; track group.memberId) {
-            <tr>
-              <td>
-                <input type="checkbox" class="form-check-input" [checked]="isSelected(group.memberId)"
-                       (change)="toggleSelection(group.memberId)">
-              </td>
-              <td>
-                <fa-icon role="button" [icon]="isExpanded(group.memberId) ? faChevronDown : faChevronRight"
-                         (click)="toggleExpand(group.memberId)"/>
-              </td>
-              <td>{{ group.fullName }}</td>
-              <td>
-                @if (group.hasEmail) {
-                  {{ group.email }}
-                } @else {
-                  <span class="text-danger">
-                    <fa-icon [icon]="faTriangleExclamation" class="me-1"/>no email on file
-                  </span>
-                }
-              </td>
-              <td>{{ group.pendingCount }}</td>
-              <td>{{ group.notifications.length }}</td>
-            </tr>
-            @if (isExpanded(group.memberId)) {
-              <tr class="detail-row">
-                <td colspan="6">
-                  <div class="ngx-data-table-card">
-                  <table class="ngx-data-table">
-                    <thead>
-                      <tr>
-                        <th>Field</th>
-                        <th>What we held</th>
-                        <th>What Head Office says</th>
-                        <th>Resolution</th>
-                        <th>Status</th>
-                        <th>First seen</th>
-                        <th>Sent</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (notification of group.notifications; track notification.id) {
-                        <tr>
-                          <td><code>{{ notification.fieldName }}</code></td>
-                          <td>{{ notification.localValue ?? "(not held)" }}</td>
-                          <td>{{ notification.headOfficeValue ?? "(not provided)" }}</td>
-                          <td>{{ resolutionLabel(notification.resolution) }}</td>
-                          <td>{{ notification.status }}</td>
-                          <td>{{ dateUtils.displayDateAndTime(notification.firstSeenAt) }}</td>
-                          <td>
-                            @if (notification.sentAt) {
-                              {{ dateUtils.displayDateAndTime(notification.sentAt) }}
-                            }
-                          </td>
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                  </div>
-                </td>
-              </tr>
-            }
-          } @empty {
-            <tr>
-              <td colspan="6" class="text-muted">No member sync notifications match the current filters.</td>
-            </tr>
-          }
-        </tbody>
-      </table>
-      </div>
-    </div>
-  </div>
-  @if (notifyTarget.showAlert) {
-    <div class="row">
+  @if (previewMemberId) {
+    <div class="row mb-3">
       <div class="col-sm-12">
-        <div class="alert {{notifyTarget.alertClass}}">
-          <fa-icon [icon]="notifyTarget.alert.icon"></fa-icon>
-          @if (notifyTarget.alertTitle) {
-            <strong>{{ notifyTarget.alertTitle }}: </strong>
-          } {{ notifyTarget.alertMessage }}
+        <div class="ngx-data-table-card p-3">
+          <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
+            <button type="button" class="btn btn-sunrise" [disabled]="!hasPreviousPreview || previewLoading" (click)="stepPreview(-1)">
+              <fa-icon [icon]="faChevronLeft" class="me-2"/>Previous
+            </button>
+            <button type="button" class="btn btn-sunrise" [disabled]="!hasNextPreview || previewLoading" (click)="stepPreview(1)">
+              Next<fa-icon [icon]="faChevronRight" class="ms-2"/>
+            </button>
+            @if (previewPosition >= 0) {
+              <span class="text-muted">{{ previewPosition + 1 }} of {{ previewableGroups.length }}</span>
+            }
+            <button type="button" class="btn btn-sunrise ms-auto" (click)="closePreview()">
+              <fa-icon [icon]="faXmark" class="me-2"/>Close preview
+            </button>
+          </div>
+          @if (previewLoading) {
+            <div class="text-muted">Loading preview...</div>
+          } @else if (emailPreview) {
+            @if (emailPreview.problem) {
+              <div class="alert alert-warning d-flex align-items-start">
+                <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
+                <div>
+                  <strong class="d-block">This email would not be sent</strong>
+                  {{ emailPreview.problem }}
+                </div>
+              </div>
+            }
+            <table class="ngx-data-table mb-3">
+              <tbody>
+                <tr><th>To</th><td>{{ emailPreview.toName }} &lt;{{ emailPreview.toEmail ?? "no email on file" }}&gt;</td></tr>
+                <tr><th>From</th><td>{{ emailPreview.senderEmail }}</td></tr>
+                <tr><th>Reply to</th><td>{{ emailPreview.replyToEmail }}</td></tr>
+                <tr><th>Subject</th><td>{{ emailPreview.subject }}</td></tr>
+              </tbody>
+            </table>
+            @if (safePreviewHtml) {
+              <iframe class="email-preview-frame" [srcdoc]="safePreviewHtml" sandbox=""></iframe>
+            }
+          }
         </div>
       </div>
     </div>
   }
+  <div class="row">
+    <div class="col-sm-12">
+      <app-sortable-table [columns]="columns" [rows]="groups" [trackBy]="trackMember"
+                          [defaultSortKey]="sortKey" [defaultSortDirection]="tableSortDirection"
+                          [expandedWhen]="expandedWhen" (sortChange)="onSortChange($event)"
+                          emptyMessage="No member sync notifications match the current filters.">
+        <ng-template appSortableTableHeaderCell="select">
+          <input type="checkbox" class="form-check-input" aria-label="Select all" title="Select all"
+                 [checked]="allVisibleSelected" [disabled]="!groups.length" (change)="toggleSelectAll()">
+        </ng-template>
+        <ng-template appSortableTableCell="select" let-group>
+          <input type="checkbox" class="form-check-input" [attr.aria-label]="'Select ' + group.fullName"
+                 [checked]="isSelected(group.memberId)" (change)="toggleSelection(group.memberId)">
+        </ng-template>
+        <ng-template appSortableTableCell="email" let-group>
+          @if (group.hasEmail) {
+            {{ group.email }}
+          } @else {
+            <span class="text-danger">
+              <fa-icon [icon]="faTriangleExclamation" class="me-1"/>no email on file
+            </span>
+          }
+        </ng-template>
+        <ng-template appSortableTableCell="actions" let-group>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-primary btn-icon" container="body"
+                    [tooltip]="isExpanded(group.memberId) ? 'Hide fields' : 'Show fields'"
+                    [attr.aria-label]="(isExpanded(group.memberId) ? 'Hide fields for ' : 'Show fields for ') + group.fullName"
+                    [attr.aria-expanded]="isExpanded(group.memberId)" (click)="toggleExpand(group.memberId)">
+              <fa-icon [icon]="isExpanded(group.memberId) ? faChevronDown : faChevronRight"/>
+            </button>
+            @if (group.pendingCount > 0) {
+              <button type="button" class="btn btn-primary btn-icon" container="body" tooltip="Preview email"
+                      [attr.aria-label]="'Preview email to ' + group.fullName" (click)="openPreview(group.memberId)">
+                <fa-icon [icon]="faEye"/>
+              </button>
+            }
+          </div>
+        </ng-template>
+        <ng-template appSortableTableExpandedRow let-group>
+          <app-sortable-table [columns]="notificationColumns" [rows]="group.notifications"
+                              [trackBy]="trackNotification" defaultSortKey="fieldName">
+            <ng-template appSortableTableCell="fieldName" let-notification><code>{{ notification.fieldName }}</code></ng-template>
+          </app-sortable-table>
+        </ng-template>
+      </app-sortable-table>
+    </div>
+  </div>
+  <app-alert-target-message class="d-block mt-3" [target]="notifyTarget"/>
 </app-page>

@@ -3,16 +3,21 @@ import { DateTime } from "luxon";
 import { FormsModule } from "@angular/forms";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { DateRange, DateRangeSlider } from "../../../components/date-range-slider/date-range-slider";
-import { BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective } from "ngx-bootstrap/dropdown";
-import { faChevronDown, faChevronRight, faPaperPlane, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { ButtonDropdownComponent } from "../../../modules/common/button-dropdown/button-dropdown";
+import { ButtonDropdownItem, ButtonDropdownItemType } from "../../../models/button-dropdown.model";
+import { faChevronDown, faCircleExclamation, faChevronLeft, faChevronRight, faEye, faPaperPlane, faTriangleExclamation, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { DomSanitizer, SafeHtml } from "@angular/platform-browser";
+import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subscription } from "rxjs";
 import { AlertTarget } from "../../../models/alert-target.model";
 import { Member } from "../../../models/member.model";
 import {
   MemberSyncNotification,
+  MemberSyncNotificationEmailPreview,
   MemberSyncNotificationGroup,
   MemberSyncNotificationResolution,
+  MemberSyncNotificationSendAction,
   MemberSyncNotificationStatus
 } from "../../../models/member-sync-notification.model";
 import { AUDIT_FIELDS } from "../../../models/ramblers-insight-hub.model";
@@ -27,30 +32,47 @@ import { StringUtilsService } from "../../../services/string-utils.service";
 import { StoredValue } from "../../../models/ui-actions.model";
 import { QUERY_DATE, QUERY_ID, QUERY_KEBAB, QUERY_TEXT, QueryParamSpecs, queryEnum, queryList } from "../../../functions/query-params";
 import { enumValues } from "../../../functions/enums";
+import { sortBy } from "../../../functions/arrays";
+import { SortDirection } from "../../../models/sort.model";
+import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
+import { AlertTargetMessageComponent } from "../../../modules/common/alert-panel/alert-target-message";
+import { SortableTableComponent } from "../../../modules/common/sortable-table/sortable-table.component";
+import { SortableTableCellDirective, SortableTableExpandedRowDirective, SortableTableHeaderCellDirective } from "../../../modules/common/sortable-table/sortable-table-cell.directive";
+import { SortableTableColumn, SortableTableSortState } from "../../../modules/common/sortable-table/sortable-table.model";
 import { UiActionsService } from "../../../services/ui-actions.service";
 
 const FILTER_ALL = "all";
 
+enum MemberSyncSortField {
+  MEMBER = "member",
+  EMAIL = "email",
+  PENDING = "pending",
+  TOTAL = "total"
+}
+
 const QUERY_SPECS: QueryParamSpecs = {
+  [StoredValue.SORT]: queryEnum(MemberSyncSortField),
+  [StoredValue.SORT_ORDER]: queryEnum(SortDirection),
   [StoredValue.STATUS]: queryEnum([...enumValues(MemberSyncNotificationStatus).map(String), FILTER_ALL]),
   [StoredValue.FIELD]: queryEnum(AUDIT_FIELDS.map(field => field.fieldName)),
   [StoredValue.SEARCH]: QUERY_TEXT,
   [StoredValue.DATE_RANGE_PRESET]: QUERY_KEBAB,
   [StoredValue.DATE_FROM]: QUERY_DATE,
   [StoredValue.DATE_TO]: QUERY_DATE,
-  [StoredValue.EXPANDED]: queryList(QUERY_ID)
+  [StoredValue.EXPANDED]: queryList(QUERY_ID),
+  [StoredValue.EMAIL_PREVIEW]: QUERY_ID
 };
 
 @Component({
   selector: "app-member-sync-notifications",
-  imports: [PageComponent, FormsModule, FontAwesomeModule, DateRangeSlider, BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective],
+  imports: [PageComponent, FormsModule, FontAwesomeModule, DateRangeSlider, ButtonDropdownComponent, TooltipDirective, AlertTargetMessageComponent, SortableTableComponent, SortableTableCellDirective, SortableTableExpandedRowDirective, SortableTableHeaderCellDirective],
   providers: [FullNamePipe],
   styles: [`
-    tr.detail-row,
-    tr.detail-row:hover
-      background-color: transparent !important
-    tr.detail-row > td
-      padding: 0.5rem 1rem 1rem
+    .email-preview-frame
+      width: 100%
+      min-height: 640px
+      border: 1px solid #dddddd
+      background: white
   `],
   templateUrl: "./member-sync-notifications.component.html"
 })
@@ -64,14 +86,42 @@ export class MemberSyncNotificationsComponent implements OnInit, OnDestroy {
   protected dateUtils = inject(DateUtilsService);
   protected stringUtils = inject(StringUtilsService);
   private uiActions = inject(UiActionsService);
+  private sanitizer = inject(DomSanitizer);
 
   protected readonly faPaperPlane = faPaperPlane;
   protected readonly faChevronRight = faChevronRight;
   protected readonly faChevronDown = faChevronDown;
   protected readonly faTriangleExclamation = faTriangleExclamation;
+  protected readonly faCircleExclamation = faCircleExclamation;
+  protected readonly faEye = faEye;
+  protected readonly faChevronLeft = faChevronLeft;
+  protected readonly faXmark = faXmark;
   protected readonly MemberSyncNotificationStatus = MemberSyncNotificationStatus;
   protected readonly MemberSyncNotificationResolution = MemberSyncNotificationResolution;
   protected readonly fieldNames: string[] = AUDIT_FIELDS.map(field => field.fieldName);
+
+  protected readonly columns: SortableTableColumn<MemberSyncNotificationGroup>[] = [
+    {key: "select", label: "", width: "1%"},
+    {key: MemberSyncSortField.MEMBER, label: "Member", sortKey: "nameSort", cellGetter: group => group.fullName},
+    {key: MemberSyncSortField.EMAIL, label: "Email", sortKey: "email"},
+    {key: MemberSyncSortField.PENDING, label: "Pending fields", sortKey: "pendingCount", cellGetter: group => group.pendingCount},
+    {key: MemberSyncSortField.TOTAL, label: "Total in view", sortKey: "notifications.length", cellGetter: group => group.notifications.length},
+    {key: "actions", label: "Actions"}
+  ];
+  protected readonly notificationColumns: SortableTableColumn<MemberSyncNotification>[] = [
+    {key: "fieldName", label: "Field", sortKey: "fieldName"},
+    {key: "localValue", label: "What we held", sortKey: "localValue", cellGetter: notification => notification.localValue ?? "(not held)"},
+    {key: "headOfficeValue", label: "What Head Office says", sortKey: "headOfficeValue", cellGetter: notification => notification.headOfficeValue ?? "(not provided)"},
+    {key: "resolution", label: "Resolution", sortKey: "resolution", cellGetter: notification => this.resolutionLabel(notification.resolution)},
+    {key: "status", label: "Status", sortKey: "status", cellGetter: notification => notification.status},
+    {key: "firstSeenAt", label: "First seen", sortKey: "firstSeenAt", cellGetter: notification => this.dateUtils.displayDateAndTime(notification.firstSeenAt)},
+    {key: "sentAt", label: "Sent", sortKey: "sentAt", cellGetter: notification => notification.sentAt ? this.dateUtils.displayDateAndTime(notification.sentAt) : ""}
+  ];
+  protected readonly trackMember = (_index: number, group: MemberSyncNotificationGroup) => group.memberId;
+  protected readonly trackNotification = (_index: number, notification: MemberSyncNotification) => notification.id;
+  protected readonly expandedWhen = (group: MemberSyncNotificationGroup) => this.isExpanded(group.memberId);
+  private sortField = MemberSyncSortField.MEMBER;
+  private sortDirection = SortDirection.ASC;
 
   private notify: AlertInstance;
   public notifyTarget: AlertTarget = {};
@@ -91,6 +141,10 @@ export class MemberSyncNotificationsComponent implements OnInit, OnDestroy {
   public datePreset = FILTER_ALL;
   public sending = false;
   private restored = false;
+  public previewMemberId: string | null = null;
+  public emailPreview: MemberSyncNotificationEmailPreview | null = null;
+  public safePreviewHtml: SafeHtml | null = null;
+  public previewLoading = false;
 
   async ngOnInit() {
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
@@ -113,6 +167,9 @@ export class MemberSyncNotificationsComponent implements OnInit, OnDestroy {
       }
       this.applyFilters();
       this.notify.clearBusy();
+      if (this.previewMemberId) {
+        await this.showPreview(this.previewMemberId);
+      }
     } catch (error) {
       this.logger.error("refresh:error", error);
       this.notify.error({title: "Could not load member sync notifications", message: error});
@@ -163,7 +220,29 @@ export class MemberSyncNotificationsComponent implements OnInit, OnDestroy {
     this.syncQueryParams();
   }
 
+  protected get sortKey(): string {
+    return this.columns.find(column => column.key === this.sortField).sortKey;
+  }
+
+  protected get tableSortDirection(): string {
+    return this.sortDirection === SortDirection.DESC ? DESCENDING : ASCENDING;
+  }
+
+  onSortChange(sort: SortableTableSortState) {
+    this.sortField = (this.columns.find(column => column.sortKey === sort.key)?.key ?? MemberSyncSortField.MEMBER) as MemberSyncSortField;
+    this.sortDirection = sort.direction === DESCENDING ? SortDirection.DESC : SortDirection.ASC;
+    this.applyFilters();
+  }
+
   private restoreFromQueryParams() {
+    const sortField = this.uiActions.queryValue(StoredValue.SORT, QUERY_SPECS[StoredValue.SORT]);
+    if (sortField !== null) {
+      this.sortField = sortField as MemberSyncSortField;
+    }
+    const sortDirection = this.uiActions.queryValue(StoredValue.SORT_ORDER, QUERY_SPECS[StoredValue.SORT_ORDER]);
+    if (sortDirection !== null) {
+      this.sortDirection = sortDirection as SortDirection;
+    }
     const status = this.uiActions.queryValue(StoredValue.STATUS, QUERY_SPECS[StoredValue.STATUS]);
     if (status !== null) {
       this.statusFilter = status === FILTER_ALL ? "" : status as MemberSyncNotificationStatus;
@@ -189,18 +268,22 @@ export class MemberSyncNotificationsComponent implements OnInit, OnDestroy {
     if (expanded.length > 0) {
       this.expandedMemberIds = new Set(expanded);
     }
+    this.previewMemberId = this.uiActions.queryValue(StoredValue.EMAIL_PREVIEW, QUERY_SPECS[StoredValue.EMAIL_PREVIEW]);
   }
 
   private syncQueryParams() {
     const customRange = this.datePreset !== FILTER_ALL;
     this.uiActions.updateQueryValues({
+      [StoredValue.SORT]: this.sortField,
+      [StoredValue.SORT_ORDER]: this.sortDirection,
       [StoredValue.STATUS]: this.statusFilter || FILTER_ALL,
       [StoredValue.FIELD]: this.fieldNameFilter || null,
       [StoredValue.SEARCH]: this.nameSearch.trim() || null,
       [StoredValue.DATE_RANGE_PRESET]: customRange ? this.datePreset : null,
       [StoredValue.DATE_FROM]: customRange ? this.millisParam(this.dateFilterRange?.from) : null,
       [StoredValue.DATE_TO]: customRange ? this.millisParam(this.dateFilterRange?.to) : null,
-      [StoredValue.EXPANDED]: Array.from(this.expandedMemberIds)
+      [StoredValue.EXPANDED]: Array.from(this.expandedMemberIds),
+      [StoredValue.EMAIL_PREVIEW]: this.previewMemberId
     }, QUERY_SPECS);
   }
 
@@ -223,6 +306,7 @@ export class MemberSyncNotificationsComponent implements OnInit, OnDestroy {
         return {
           memberId,
           fullName,
+          nameSort: fullName.toLowerCase(),
           email,
           hasEmail: !!email,
           pendingCount: rows.filter(row => row.status === MemberSyncNotificationStatus.PENDING).length,
@@ -230,7 +314,7 @@ export class MemberSyncNotificationsComponent implements OnInit, OnDestroy {
         };
       })
       .filter(group => !search || group.fullName.toLowerCase().includes(search) || (group.email ?? "").toLowerCase().includes(search))
-      .sort((left, right) => left.fullName.localeCompare(right.fullName));
+      .sort(sortBy(`${this.sortDirection === SortDirection.DESC ? "-" : ""}${this.sortKey}`));
   }
 
   toggleExpand(memberId: string) {
@@ -291,6 +375,25 @@ export class MemberSyncNotificationsComponent implements OnInit, OnDestroy {
     return this.resendableSelectedGroups().length;
   }
 
+  get sendItems(): ButtonDropdownItem[] {
+    return [
+      {id: MemberSyncNotificationSendAction.SEND_SELECTED, label: `Send to selected (${this.selectedSendableCount})`, icon: faPaperPlane, disabled: this.sending || this.selectedSendableCount === 0},
+      {id: MemberSyncNotificationSendAction.SEND_ALL_PENDING, label: "Send all pending", icon: faPaperPlane, disabled: this.sending},
+      {id: "send-divider", type: ButtonDropdownItemType.DIVIDER},
+      {id: MemberSyncNotificationSendAction.RESEND_SELECTED, label: `Resend to selected (${this.selectedResendableCount})`, icon: faPaperPlane, disabled: this.sending || this.selectedResendableCount === 0}
+    ];
+  }
+
+  async onSendAction(action: string) {
+    if (action === MemberSyncNotificationSendAction.SEND_SELECTED) {
+      await this.sendSelected();
+    } else if (action === MemberSyncNotificationSendAction.SEND_ALL_PENDING) {
+      await this.sendAllPending();
+    } else if (action === MemberSyncNotificationSendAction.RESEND_SELECTED) {
+      await this.resendSelected();
+    }
+  }
+
   async resendSelected() {
     const memberIds = this.resendableSelectedGroups().map(group => group.memberId);
     if (memberIds.length === 0) {
@@ -333,6 +436,65 @@ export class MemberSyncNotificationsComponent implements OnInit, OnDestroy {
       this.notify.error({title: "Could not send member sync notifications", message: error});
     } finally {
       this.sending = false;
+    }
+  }
+
+  get previewableGroups(): MemberSyncNotificationGroup[] {
+    return this.groups.filter(group => group.pendingCount > 0);
+  }
+
+  get previewPosition(): number {
+    return this.previewableGroups.findIndex(group => group.memberId === this.previewMemberId);
+  }
+
+  get hasPreviousPreview(): boolean {
+    return this.previewPosition > 0;
+  }
+
+  get hasNextPreview(): boolean {
+    return this.previewPosition >= 0 && this.previewPosition < this.previewableGroups.length - 1;
+  }
+
+  async openPreview(memberId?: string) {
+    const target = memberId ?? this.previewableGroups[0]?.memberId ?? null;
+    if (target) {
+      await this.showPreview(target);
+    } else {
+      this.notify.warning({title: "Nothing to preview", message: "No members with a pending notification match the current filters."});
+    }
+  }
+
+  async stepPreview(offset: number) {
+    const target = this.previewableGroups[this.previewPosition + offset];
+    if (target) {
+      await this.showPreview(target.memberId);
+    }
+  }
+
+  closePreview() {
+    this.previewMemberId = null;
+    this.emailPreview = null;
+    this.safePreviewHtml = null;
+    this.syncQueryParams();
+  }
+
+  private async showPreview(memberId: string) {
+    this.previewMemberId = memberId;
+    this.previewLoading = true;
+    this.emailPreview = null;
+    this.safePreviewHtml = null;
+    this.syncQueryParams();
+    try {
+      const preview = await this.memberSyncNotificationService.preview(memberId);
+      if (this.previewMemberId === memberId) {
+        this.emailPreview = preview;
+        this.safePreviewHtml = preview.htmlContent ? this.sanitizer.bypassSecurityTrustHtml(preview.htmlContent) : null;
+      }
+    } catch (error) {
+      this.logger.error("showPreview:error", error);
+      this.notify.error({title: "Could not preview the email", message: error});
+    } finally {
+      this.previewLoading = false;
     }
   }
 

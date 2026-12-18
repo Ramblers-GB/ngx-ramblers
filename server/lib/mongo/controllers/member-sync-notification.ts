@@ -21,7 +21,7 @@ import {
   MemberSyncNotificationStatus,
   ReconcileOutcome
 } from "../../../../projects/ngx-ramblers/src/app/models/member-sync-notification.model";
-import { sendMemberSyncNotificationEmail } from "../../brevo/transactional-mail/send-member-sync-notification-email";
+import { previewMemberSyncNotificationEmail, sendMemberSyncNotificationEmail } from "../../brevo/transactional-mail/send-member-sync-notification-email";
 import { dateTimeNowAsValue } from "../../shared/dates";
 import { assertSendAllowed, SendRefusedError } from "../../brevo/send-permission";
 import { SendPurpose } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
@@ -144,16 +144,27 @@ export async function reconcile(req: Request, res: Response): Promise<void> {
   }
 }
 
-async function sendForMember(memberId: string, sentBy: string, resend: boolean): Promise<"sent" | "skipped-no-email" | "failed" | "none"> {
-  const statuses = resend
+function statusesToSend(resend: boolean): MemberSyncNotificationStatus[] {
+  return resend
     ? [MemberSyncNotificationStatus.PENDING, MemberSyncNotificationStatus.SENT]
     : [MemberSyncNotificationStatus.PENDING];
-  const rows = await memberSyncNotification.find({memberId, status: {$in: statuses}});
+}
+
+async function notificationRowsFor(memberId: string, resend: boolean) {
+  return memberSyncNotification.find({memberId, status: {$in: statusesToSend(resend)}});
+}
+
+async function memberRecordFor(memberId: string): Promise<Member | null> {
+  const memberDoc = await member.findById(memberId).lean();
+  return memberDoc ? toObjectWithId(memberDoc) as unknown as Member : null;
+}
+
+async function sendForMember(memberId: string, sentBy: string, resend: boolean): Promise<"sent" | "skipped-no-email" | "failed" | "none"> {
+  const rows = await notificationRowsFor(memberId, resend);
   if (rows.length === 0) {
     return "none";
   }
-  const memberDoc = await member.findById(memberId).lean();
-  const memberRecord = memberDoc ? toObjectWithId(memberDoc) as unknown as Member : null;
+  const memberRecord = await memberRecordFor(memberId);
   if (!memberRecord?.email) {
     return "skipped-no-email";
   }
@@ -202,5 +213,20 @@ export async function send(req: Request, res: Response): Promise<void> {
     } else {
       res.status(500).json({message: "Member sync notification send failed", error: parseError(error)});
     }
+  }
+}
+
+export async function preview(req: Request, res: Response): Promise<void> {
+  const memberId = req.params.memberId;
+  const resend = req.query.resend === "true";
+  try {
+    const rows = await notificationRowsFor(memberId, resend);
+    const memberRecord = await memberRecordFor(memberId);
+    const notifications: MemberSyncNotification[] = rows.map(row => toObjectWithId(row));
+    const response = await previewMemberSyncNotificationEmail(memberRecord, notifications);
+    res.status(200).json({action: ApiAction.QUERY, response});
+  } catch (error) {
+    debugLog("preview:error", error);
+    res.status(500).json({message: "Member sync notification preview failed", error: parseError(error)});
   }
 }

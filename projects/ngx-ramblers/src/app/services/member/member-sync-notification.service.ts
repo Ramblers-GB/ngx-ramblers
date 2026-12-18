@@ -1,11 +1,13 @@
 import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { NgxLoggerLevel } from "ngx-logger";
-import { Observable, Subject } from "rxjs";
+import { firstValueFrom, Observable, Subject } from "rxjs";
 import { DataQueryOptions } from "../../models/api-request.model";
 import {
   MemberSyncNotification,
   MemberSyncNotificationApiResponse,
+  MemberSyncNotificationEmailPreview,
+  MemberSyncNotificationEmailPreviewApiResponse,
   MemberSyncNotificationReconcileRequest,
   MemberSyncNotificationReconcileResult,
   MemberSyncNotificationSendRequest,
@@ -44,6 +46,11 @@ export class MemberSyncNotificationService {
   async send(request: MemberSyncNotificationSendRequest): Promise<MemberSyncNotificationSendResult> {
     this.logger.info("send:memberIds", request.memberIds.length);
     const apiResponse = await this.http.post<{ response: MemberSyncNotificationSendResult }>(`${this.BASE_URL}/send`, request).toPromise();
+    return apiResponse.response;
+  }
+
+  async preview(memberId: string): Promise<MemberSyncNotificationEmailPreview> {
+    const apiResponse = await firstValueFrom(this.http.get<MemberSyncNotificationEmailPreviewApiResponse>(`${this.BASE_URL}/preview/${encodeURIComponent(memberId)}`));
     return apiResponse.response;
   }
 }

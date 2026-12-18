@@ -220,7 +220,9 @@ export class MemberAdminModalComponent implements OnInit, OnDestroy {
     if (memberId) {
       this.refreshMemberUpdateAuditsForMember(memberId);
       this.refreshMailListAuditsForMember(memberId);
-      this.refreshPendingSyncNotifications(memberId);
+      if (this.allowEdits) {
+        this.refreshPendingSyncNotifications(memberId);
+      }
     } else {
       this.logger.debug("new member with default values", this.member);
     }
