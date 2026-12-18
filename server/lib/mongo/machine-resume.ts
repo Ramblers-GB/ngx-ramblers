@@ -10,6 +10,7 @@ debugLog.enabled = true;
 
 export const MACHINE_RESUME_TICK_MS = 5000;
 export const MACHINE_RESUME_GAP_MS = 120000;
+export const MACHINE_NAP_GAP_MS = 15000;
 
 const resumeState = {
   lastTickAt: dateTimeNowAsValue(),
@@ -19,6 +20,19 @@ const resumeState = {
 
 export function resumedAfter(lastTickAt: number, now: number): boolean {
   return now - lastTickAt > MACHINE_RESUME_GAP_MS;
+}
+
+export function nappedAfter(lastTickAt: number, now: number): boolean {
+  return now - lastTickAt > MACHINE_NAP_GAP_MS;
+}
+
+function noticeNap(gapMs: number): Promise<void> {
+  const resumedAt = dateTimeNowAsValue();
+  resumeState.lastTickAt = resumedAt;
+  recordMachineSuspend({suspendedFrom: resumedAt - gapMs, resumedAt});
+  debugLog("Machine resumed after %ds asleep; restarting scheduled task timers", Math.round(gapMs / 1000));
+  void notifyMachineResumed();
+  return resumeState.reconnecting || Promise.resolve();
 }
 
 function reconnectAfterResume(gapMs: number): Promise<void> {
@@ -48,6 +62,8 @@ function checkForResume(): Promise<void> {
     return Promise.resolve();
   } else if (resumedAfter(resumeState.lastTickAt, now)) {
     return reconnectAfterResume(gap);
+  } else if (nappedAfter(resumeState.lastTickAt, now)) {
+    return noticeNap(gap);
   } else {
     resumeState.lastTickAt = now;
     return resumeState.reconnecting || Promise.resolve();

@@ -512,6 +512,15 @@ export async function triggerScheduledTask(id: string): Promise<ScheduledTaskSum
   return summary(registered);
 }
 
+export function restartScheduledTaskTimers(): number {
+  const running = [...taskRegistry.values()].filter(registered => registered.enabled && registered.task.getStatus() !== "stopped" && registered.task.getStatus() !== "destroyed");
+  running.forEach(registered => {
+    registered.task.stop();
+    registered.task.start();
+  });
+  return running.length;
+}
+
 function ensureCronStarted(registered: RegisteredScheduledTask): boolean {
   if (!registered.enabled) {
     return false;
