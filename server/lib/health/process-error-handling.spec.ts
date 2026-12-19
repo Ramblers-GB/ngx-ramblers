@@ -1,10 +1,14 @@
 import expect from "expect";
 import sinon from "sinon";
 import { afterEach, describe, it } from "mocha";
-import { Request, Response } from "express";
+import bodyParser from "body-parser";
+import express, { Request, Response } from "express";
+import { Server } from "http";
+import { AddressInfo } from "net";
 import * as adminAlerts from "../alerts/admin-alerts";
 import * as siteBaseUrlModule from "../config/site-base-url";
 import {
+  forgetProcessErrorAlerts,
   processErrorDetails,
   processErrorMessage,
   productionRequestErrorHandler,
@@ -47,6 +51,45 @@ describe("process error handling", () => {
     expect(status.calledWith(500)).toEqual(true);
     expect(json.calledOnce).toEqual(true);
     expect(json.firstCall.args[0]).toEqual({error: {message: "The site hit an unexpected error. Try again."}});
+  });
+
+  async function statusFor(body: string, headers: Record<string, string> = {}): Promise<number> {
+    const app = express();
+    app.use(bodyParser.json({limit: "1kb"}));
+    app.use(productionRequestErrorHandler);
+    const server = await new Promise<Server>(resolve => {
+      const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
+    });
+    try {
+      const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/anything`, {method: "POST", body, headers: {"Content-Type": "application/json", ...headers}});
+      await response.text();
+      return response.status;
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
+  }
+
+  it("refuses a request it cannot read without sending an alert", async () => {
+    sandbox.stub(siteBaseUrlModule, "siteBaseUrl").resolves("https://group.example.org.uk");
+    const alert = sandbox.stub(adminAlerts, "notifyAdminIncident").resolves(true);
+    forgetProcessErrorAlerts();
+    expect(await statusFor("[1 2]")).toBe(400);
+    expect(await statusFor("{}", {"Content-Encoding": "unknown"})).toBe(415);
+    expect(alert.called).toBe(false);
+  });
+
+  it("still sends an alert for a request that is too large, and for a refusal from another service", async () => {
+    sandbox.stub(siteBaseUrlModule, "siteBaseUrl").resolves("https://group.example.org.uk");
+    const alert = sandbox.stub(adminAlerts, "notifyAdminIncident").resolves(true);
+    forgetProcessErrorAlerts();
+    expect(await statusFor(JSON.stringify({text: "x".repeat(2000)}))).toBe(500);
+    expect(alert.callCount).toBe(1);
+    forgetProcessErrorAlerts();
+    const status = sandbox.stub().returns({json: sandbox.stub()});
+    productionRequestErrorHandler(Object.assign(new Error("refused"), {status: 400}), {method: "GET", path: "/api/mail"} as Request, {headersSent: false, status} as unknown as Response, sandbox.stub());
+    await new Promise(resolve => setImmediate(resolve));
+    expect(status.calledWith(500)).toBe(true);
+    expect(alert.callCount).toBe(2);
   });
 
   it("delegates a partial response to the Express error handler", () => {

@@ -14,6 +14,8 @@ debugLog.enabled = true;
 
 const ALERT_THROTTLE_MS = 5 * 60 * 1000;
 const REQUEST_ERROR_MESSAGE = "The site hit an unexpected error. Try again.";
+const UNREADABLE_REQUEST_MESSAGE = "The site could not read this request.";
+const UNREADABLE_REQUEST_STATUSES = [400, 415];
 const installed = {value: false};
 const lastAlertAt = {value: 0};
 
@@ -35,6 +37,10 @@ export function processErrorDetails(error: unknown): string {
 
 export function shouldSendProcessErrorAlert(nowMs: number, lastSentAtMs: number, throttleMs: number): boolean {
   return nowMs - lastSentAtMs >= throttleMs;
+}
+
+export function forgetProcessErrorAlerts(): void {
+  lastAlertAt.value = 0;
 }
 
 export async function notifyProcessError(kind: ProcessErrorKind, error: unknown): Promise<boolean> {
@@ -94,16 +100,28 @@ export function installProcessErrorHandlers(): void {
   }
 }
 
+function unreadableRequestStatus(error: unknown): number | null {
+  const {status, expose} = (error ?? {}) as {status?: number; expose?: boolean};
+  return expose === true && UNREADABLE_REQUEST_STATUSES.includes(status) ? status : null;
+}
+
 export function productionRequestErrorHandler(error: unknown, req: Request, res: Response, next: NextFunction): void {
-  debugLog("unhandled request error", req.method, req.path, processErrorDetails(error));
-  void notifyProcessError(ProcessErrorKind.REQUEST, error).catch(alertError => {
-    debugLog("request error alert failed:", processErrorMessage(alertError));
-  });
+  const unreadableStatus = unreadableRequestStatus(error);
+  const status = unreadableStatus ?? 500;
+  const message = unreadableStatus ? UNREADABLE_REQUEST_MESSAGE : REQUEST_ERROR_MESSAGE;
+  if (unreadableStatus) {
+    debugLog("refused a request that could not be read", req.method, req.path, req.ip, processErrorMessage(error));
+  } else {
+    debugLog("unhandled request error", req.method, req.path, processErrorDetails(error));
+    void notifyProcessError(ProcessErrorKind.REQUEST, error).catch(alertError => {
+      debugLog("request error alert failed:", processErrorMessage(alertError));
+    });
+  }
   if (res.headersSent) {
     next(error);
   } else if ((req.path || "").startsWith("/api")) {
-    res.status(500).json({error: {message: REQUEST_ERROR_MESSAGE}});
+    res.status(status).json({error: {message}});
   } else {
-    res.status(500).send(REQUEST_ERROR_MESSAGE);
+    res.status(status).send(message);
   }
 }
