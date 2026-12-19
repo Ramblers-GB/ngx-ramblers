@@ -3,7 +3,8 @@ import {beforeEach, describe, expect, it} from "vitest";
 import {InboxMessageRenderingService} from "./inbox-message-rendering.service";
 import {StringUtilsService} from "../string-utils.service";
 import {UrlService} from "../url.service";
-import {InboxMessage} from "../../models/inbox.model";
+import {contactUsMessageId} from "../../functions/contact-us-delivery";
+import {InboxMessage, InboxMessageDirection} from "../../models/inbox.model";
 
 describe("inbox message rendering", () => {
   beforeEach(() => TestBed.configureTestingModule({providers: [
@@ -25,6 +26,19 @@ describe("inbox message rendering", () => {
     expect(service.messagePreview(message)).toBe("Hello");
     expect(message.bodyHtml).toContain("cid:PHOTO");
     expect(message.attachments).toHaveLength(3);
+  });
+
+  it("leaves the view in browser link out of a Contact Us message saved straight to the inbox, and never hides it on an email that was sent", () => {
+    const service = TestBed.inject(InboxMessageRenderingService);
+    const bodyHtml = `<a href="{{ mirror }}">View this email in your browser</a><p>Hello</p>`;
+    const received = {messageId: contactUsMessageId("1"), direction: InboxMessageDirection.INBOUND, bodyHtml} as InboxMessage;
+    const emailed = {messageId: "<emailed@mail.example.org>", direction: InboxMessageDirection.INBOUND, bodyHtml} as InboxMessage;
+    const sent = {messageId: "sent", direction: InboxMessageDirection.OUTBOUND, bodyHtml} as InboxMessage;
+    service.prepare([received, emailed, sent]);
+    expect(service.renderableBody(received)).toBe("<p>Hello</p>");
+    expect(service.messagePreview(received)).toBe("Hello");
+    expect(service.renderableBody(emailed)).toContain("{{ mirror }}");
+    expect(service.renderableBody(sent)).toContain("{{ mirror }}");
   });
 
   it("previews deferred HTML from body text", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasUnresolvedViewInBrowserLink, neutraliseUnresolvedMergeFieldUrls, pointViewInBrowserLinksAt, viewInBrowserUrlFromDeliveredHtml } from "./email-merge-field-urls";
+import { hasUnresolvedViewInBrowserLink, neutraliseUnresolvedMergeFieldUrls, pointViewInBrowserLinksAt, viewInBrowserUrlFromDeliveredHtml, withoutUnresolvedViewInBrowserLinks } from "./email-merge-field-urls";
 
 describe("neutraliseUnresolvedMergeFieldUrls", () => {
   it("removes a Brevo mirror href so a site base tag cannot resolve it", () => {
@@ -46,6 +46,23 @@ describe("pointViewInBrowserLinksAt", () => {
     expect(hasUnresolvedViewInBrowserLink(`<a href="{{mirror}}">View</a>`)).toBe(true);
     expect(hasUnresolvedViewInBrowserLink(`<a href='#view-in-browser'>View</a>`)).toBe(true);
     expect(hasUnresolvedViewInBrowserLink(`<a href="https://mail.example.org/tr/cl/abc">View</a>`)).toBe(false);
+  });
+});
+
+describe("withoutUnresolvedViewInBrowserLinks", () => {
+  it("removes every leftover mirror link with its wording and keeps the rest of the message", () => {
+    const html = `<a href="{{ mirror }}" style="color: #757575;">View this email in your browser</a><p>Hello</p><a href='#view-in-browser'>View in browser</a>`;
+    expect(withoutUnresolvedViewInBrowserLinks(html)).toEqual("<p>Hello</p>");
+  });
+
+  it("keeps a link the mail service resolved and other links", () => {
+    const html = `<a href="https://mail.example.org/tr/cl/abc">View this email in your browser</a><a href="https://group.example.org.uk/walks">Walks</a>`;
+    expect(withoutUnresolvedViewInBrowserLinks(html)).toEqual(html);
+  });
+
+  it("returns an empty message unchanged", () => {
+    expect(withoutUnresolvedViewInBrowserLinks("")).toEqual("");
+    expect(withoutUnresolvedViewInBrowserLinks(null)).toBeNull();
   });
 });
 

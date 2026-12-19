@@ -16,6 +16,10 @@ export function pointViewInBrowserLinksAt(html: string, url: string | null): str
   }
 }
 
+export function withoutUnresolvedViewInBrowserLinks(html: string): string {
+  return html ? html.replace(new RegExp(VIEW_IN_BROWSER_ANCHOR.source, "gi"), "") : html;
+}
+
 export function viewInBrowserUrlFromDeliveredHtml(sentHtml: string, deliveredHtml: string): string | null {
   const label = (sentHtml || "").match(VIEW_IN_BROWSER_ANCHOR)?.[2]?.trim();
   if (!label || !deliveredHtml) {

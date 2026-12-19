@@ -1,10 +1,31 @@
-import { CommitteeMember, ForwardEmailTarget } from "../models/committee.model";
+import { BuiltInRole, CommitteeMember, ContactUsRouting, ForwardEmailTarget, roleHasBuiltInRole } from "../models/committee.model";
 import { EmailAddress, SendSmtpEmailParams } from "../models/mail.model";
 import { firstAndLastNameFrom, memberFullName } from "./member-names";
 import { normaliseEmail } from "./strings";
 
 export function effectiveContactUsTarget(member: CommitteeMember): ForwardEmailTarget | undefined {
   return member?.contactUsTarget ?? member?.forwardEmailTarget;
+}
+
+const CONTACT_US_MESSAGE_ID_PREFIX = "<contact-us-";
+
+export function contactUsMessageId(uniqueId: string): string {
+  return `${CONTACT_US_MESSAGE_ID_PREFIX}${uniqueId}@ngx-inbox>`;
+}
+
+export function savedStraightToInbox(messageId: string): boolean {
+  return (messageId ?? "").startsWith(CONTACT_US_MESSAGE_ID_PREFIX);
+}
+
+export function contactUsGoesStraightToInbox(member: CommitteeMember, routing: ContactUsRouting): boolean {
+  const roleEmailTarget = member?.forwardEmailTarget
+    ?? (roleHasBuiltInRole(member, BuiltInRole.CONTACT_US) ? ForwardEmailTarget.CATCHALL : ForwardEmailTarget.MEMBER_EMAIL);
+  const forwardsToInbox = roleEmailTarget === ForwardEmailTarget.CUSTOM && routing.customAddressConnected;
+  const reachesNobody = roleEmailTarget === ForwardEmailTarget.NONE || (roleEmailTarget === ForwardEmailTarget.MEMBER_EMAIL && !member?.memberId);
+  const roleEmailStaysInInbox = roleEmailTarget === ForwardEmailTarget.CATCHALL || forwardsToInbox || (reachesNobody && routing.roleEmailOnSiteDomain);
+  const target = member?.contactUsTarget ?? (forwardsToInbox ? ForwardEmailTarget.ROLE_EMAIL : roleEmailTarget);
+  const sentToRoleEmail = target === ForwardEmailTarget.ROLE_EMAIL || (target === ForwardEmailTarget.MEMBER_EMAIL && !member?.memberId);
+  return target === ForwardEmailTarget.CATCHALL || (sentToRoleEmail && roleEmailStaysInInbox);
 }
 
 export function withContactUsRecipientMergeFields(params: SendSmtpEmailParams, to: EmailAddress[]): SendSmtpEmailParams {

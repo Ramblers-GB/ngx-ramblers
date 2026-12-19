@@ -71,7 +71,7 @@
     </div>
     <div class="col-sm-2 mb-2 d-flex align-items-end">
       <app-badge-button fullWidth
-                        [disabled]="notifyTarget.busy || !imageSource?.trim()"
+                        [disabled]="notifyTarget.busy || !imageSourceLoadable()"
                         [icon]="faFile"
                         caption="Load"
                         (click)="loadPastedImageSource()"/>

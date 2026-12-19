@@ -507,6 +507,11 @@ export class ImageCropperAndResizerComponent implements OnInit, AfterViewInit, O
       this.imageSource = image.src;
     }
 
+    imageSourceLoadable(): boolean {
+        const imageSource = this.imageSource?.trim();
+        return !!imageSource && imageSource !== this.originalFile?.name;
+    }
+
     async loadPastedImageSource() {
         const imageSource = this.normalisedImageSource(this.imageSource);
         this.logger.info("loadPastedImageSource:imageSource:", imageSource);

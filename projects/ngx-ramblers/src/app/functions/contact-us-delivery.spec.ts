@@ -1,7 +1,8 @@
-import { CommitteeMember, ForwardEmailTarget, RoleType } from "../models/committee.model";
+import { BuiltInRole, CommitteeMember, ForwardEmailTarget, RoleType } from "../models/committee.model";
 import { SendSmtpEmailParams } from "../models/mail.model";
 import {
   contactUsDeliveryProblem,
+  contactUsGoesStraightToInbox,
   effectiveContactUsTarget,
   resolveContactUsRecipientAddresses,
   withContactUsRecipientMergeFields
@@ -20,6 +21,39 @@ function role(partial: Partial<CommitteeMember>): CommitteeMember {
 }
 
 describe("contact-us-delivery", () => {
+  it("goes straight to the inbox only when the role's own email goes there too", () => {
+    const straight = (contactUsTarget: ForwardEmailTarget | undefined, forwardEmailTarget: ForwardEmailTarget | undefined, partial: Partial<CommitteeMember> = {}) =>
+      contactUsGoesStraightToInbox(role({contactUsTarget, forwardEmailTarget, memberId: "member-1", ...partial}), {customAddressConnected: false, roleEmailOnSiteDomain: true});
+    expect(straight(ForwardEmailTarget.ROLE_EMAIL, ForwardEmailTarget.CATCHALL)).toBe(true);
+    expect(straight(undefined, ForwardEmailTarget.CATCHALL)).toBe(true);
+    expect(straight(ForwardEmailTarget.CATCHALL, ForwardEmailTarget.MEMBER_EMAIL)).toBe(true);
+    expect(straight(undefined, undefined, {builtInRoleMappings: [BuiltInRole.CONTACT_US]})).toBe(true);
+    expect(straight(ForwardEmailTarget.ROLE_EMAIL, ForwardEmailTarget.MEMBER_EMAIL)).toBe(false);
+    expect(straight(ForwardEmailTarget.ROLE_EMAIL, ForwardEmailTarget.CUSTOM)).toBe(false);
+    expect(straight(ForwardEmailTarget.MEMBER_EMAIL, ForwardEmailTarget.CATCHALL)).toBe(false);
+    expect(straight(undefined, undefined)).toBe(false);
+  });
+
+  it("goes straight to the inbox when the role's custom address is a mailbox connected to it", () => {
+    const straight = (contactUsTarget: ForwardEmailTarget | undefined, customAddressConnected: boolean) =>
+      contactUsGoesStraightToInbox(role({contactUsTarget, forwardEmailTarget: ForwardEmailTarget.CUSTOM, memberId: "member-1"}), {customAddressConnected, roleEmailOnSiteDomain: true});
+    expect(straight(undefined, true)).toBe(true);
+    expect(straight(ForwardEmailTarget.ROLE_EMAIL, true)).toBe(true);
+    expect(straight(undefined, false)).toBe(false);
+    expect(straight(ForwardEmailTarget.MEMBER_EMAIL, true)).toBe(false);
+  });
+
+  it("is saved to the inbox when the role's email would reach nobody, unless its address is hosted elsewhere", () => {
+    const straight = (partial: Partial<CommitteeMember>, roleEmailOnSiteDomain = true) =>
+      contactUsGoesStraightToInbox(role(partial), {customAddressConnected: false, roleEmailOnSiteDomain});
+    const notForwarded = {contactUsTarget: ForwardEmailTarget.ROLE_EMAIL, forwardEmailTarget: ForwardEmailTarget.NONE, memberId: "member-1"};
+    expect(straight(notForwarded)).toBe(true);
+    expect(straight(notForwarded, false)).toBe(false);
+    expect(straight({forwardEmailTarget: ForwardEmailTarget.MEMBER_EMAIL})).toBe(true);
+    expect(straight({forwardEmailTarget: ForwardEmailTarget.MEMBER_EMAIL}, false)).toBe(false);
+    expect(straight({forwardEmailTarget: ForwardEmailTarget.NONE})).toBe(false);
+  });
+
   it("prefers contactUsTarget over forwardEmailTarget", () => {
     expect(effectiveContactUsTarget(role({
       contactUsTarget: ForwardEmailTarget.MULTIPLE,

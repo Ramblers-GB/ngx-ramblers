@@ -4,7 +4,8 @@ import { randomUUID } from "crypto";
 import { Brevo } from "@getbrevo/brevo";
 import { sendTransactionalMail } from "../brevo/transactional-mail/send-transactional-mail";
 import { ramblersAccountMergeFields } from "../../../projects/ngx-ramblers/src/app/models/ramblers-legal.model";
-import { withContactUsRecipientMergeFields } from "../../../projects/ngx-ramblers/src/app/functions/contact-us-delivery";
+import { contactUsGoesStraightToInbox, contactUsMessageId, withContactUsRecipientMergeFields } from "../../../projects/ngx-ramblers/src/app/functions/contact-us-delivery";
+import { withoutUnresolvedViewInBrowserLinks } from "../../../projects/ngx-ramblers/src/app/functions/email-merge-field-urls";
 import { performTemplateSubstitution } from "../brevo/common/messages";
 import * as config from "../mongo/controllers/config";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
@@ -31,6 +32,7 @@ import {
   connectionIdentifier,
   defaultTenantSlug
 } from "../inbox/inbox-aliases";
+import { addressBelongsToDomain, siteMailDomain } from "../cloudflare/cloudflare-config";
 import { ensureCloudflareIngressConnection } from "../cloudflare/cloudflare-ingress-connection";
 import { storeInboundMessage } from "../inbox/inbox-message-import";
 import {
@@ -175,13 +177,6 @@ function roleForContactRequest(
   return byType || fromOriginal || fromResolved || null;
 }
 
-function deliversViaSiteInbox(role: CommitteeMember, connectedEmails: Set<string>): boolean {
-  const target = effectiveTarget(role, connectedEmails);
-  return target === ForwardEmailTarget.ROLE_EMAIL
-    || target === ForwardEmailTarget.CATCHALL
-    || target == null;
-}
-
 function externalSmtpRecipients(
   resolvedTo: EmailAddress[],
   role: CommitteeMember | null
@@ -300,14 +295,14 @@ async function storeContactUsInInbox(
       name: role.description || role.contactUsLabel || role.fullName || role.type,
       email: role.email
     };
-    const bodyHtml = await brandedContactUsHtml(emailRequest);
+    const bodyHtml = withoutUnresolvedViewInBrowserLinks(await brandedContactUsHtml(emailRequest));
     const bodyText = bodyHtml ? htmlToPlainText(bodyHtml) : "";
     const now = dateTimeNow().toMillis();
     const message: InboxMessage = {
       threadId: "",
       mailboxConnectionId: connectionId,
       direction: InboxMessageDirection.INBOUND,
-      messageId: `<contact-us-${randomUUID()}@ngx-inbox>`,
+      messageId: contactUsMessageId(randomUUID()),
       inReplyTo: null,
       references: [],
       from: visitor,
@@ -359,7 +354,10 @@ export async function sendContactUsTransactionalMail(req: Request, res: Response
         emailRequest.params.accountMergeFields = ramblersAccountMergeFields();
       }
       const role = requestedRecipients.length > 0 ? requestedRole : fallbackRole;
-      const inboxEligible = role && deliversViaSiteInbox(role, connectedEmails);
+      const inboxEligible = role && contactUsGoesStraightToInbox(role, {
+        customAddressConnected: forwardsToConnectedInbox(role, connectedEmails),
+        roleEmailOnSiteDomain: addressBelongsToDomain(role.email, await siteMailDomain())
+      });
       const storedToInbox = inboxEligible ? await storeContactUsInInbox(emailRequest, role) : false;
       const externalTo = externalSmtpRecipients(emailRequest.to, role);
       if (storedToInbox && externalTo.length === 0) {

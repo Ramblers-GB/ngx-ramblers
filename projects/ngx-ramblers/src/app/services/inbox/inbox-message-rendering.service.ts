@@ -1,5 +1,7 @@
 import { inject, Injectable } from "@angular/core";
 import { InboxMessage, InboxAttachment } from "../../models/inbox.model";
+import { savedStraightToInbox } from "../../functions/contact-us-delivery";
+import { withoutUnresolvedViewInBrowserLinks } from "../../functions/email-merge-field-urls";
 import { StringUtilsService } from "../string-utils.service";
 import { UrlService } from "../url.service";
 @Injectable()
@@ -23,7 +25,7 @@ export class InboxMessageRenderingService {
     return this.messagePreviewById.get(message.messageId) ?? this.buildMessagePreview(message);
   }
   private buildMessagePreview(message: InboxMessage): string {
-    const raw = !message.bodyHtmlDeferred && message.bodyHtml?.trim() ? message.bodyHtml : (message.bodyText ?? "");
+    const raw = !message.bodyHtmlDeferred && message.bodyHtml?.trim() ? this.displayedHtml(message) : (message.bodyText ?? "");
     const cleaned = this.stringUtils.htmlToPlainText(raw)
       .replace(/[^{}]*\{[^{}]*:[^{}]*\}/g, " ");
     return cleaned.replace(/\s+/g, " ").trim().slice(0, 500);
@@ -31,9 +33,12 @@ export class InboxMessageRenderingService {
   renderableBody(message: InboxMessage): string {
     return this.renderableBodyById.get(message.messageId) ?? this.buildRenderableBody(message);
   }
+  private displayedHtml(message: InboxMessage): string {
+    return savedStraightToInbox(message.messageId) ? withoutUnresolvedViewInBrowserLinks(message.bodyHtml) : message.bodyHtml;
+  }
   private buildRenderableBody(message: InboxMessage): string {
     if (message.bodyHtml) {
-      return this.resolveInlineImages(message.bodyHtml, message.attachments);
+      return this.resolveInlineImages(this.displayedHtml(message), message.attachments);
     }
     else {
       if (message.bodyText) {

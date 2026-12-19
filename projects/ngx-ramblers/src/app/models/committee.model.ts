@@ -304,6 +304,11 @@ export interface InboxRoleRecipient {
   notify: boolean;
 }
 
+export interface ContactUsRouting {
+  customAddressConnected: boolean;
+  roleEmailOnSiteDomain: boolean;
+}
+
 export interface CommitteeMember {
   description: string;
   email: string;
