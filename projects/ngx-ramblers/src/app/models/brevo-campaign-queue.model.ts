@@ -4,6 +4,7 @@ export interface NgxBrevoCampaignRecord {
   campaignId: number;
   name: string;
   createdAt: number;
+  cancelledAt?: number;
 }
 
 export interface BrevoCampaignSender {

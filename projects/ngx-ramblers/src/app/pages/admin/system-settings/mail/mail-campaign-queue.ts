@@ -1,11 +1,13 @@
 import { Component, inject, Input, OnInit } from "@angular/core";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faBan, faPlay, faRefresh, faSpinner } from "@fortawesome/free-solid-svg-icons";
+import { TooltipDirective } from "ngx-bootstrap/tooltip";
+import { faBan, faCircleCheck, faCircleExclamation, faPlay, faRefresh, faSpinner } from "@fortawesome/free-solid-svg-icons";
 import {
   BrevoCampaignProgress,
   BrevoCampaignQueueSummary,
   BrevoCompletedCampaignRow
 } from "../../../../models/brevo-campaign-queue.model";
+import { CampaignCancelConfirmComponent } from "./campaign-cancel-confirm";
 import { MailService } from "../../../../services/mail/mail.service";
 import { SortableTableComponent } from "../../../../modules/common/sortable-table/sortable-table.component";
 import { SortableTableCellDirective } from "../../../../modules/common/sortable-table/sortable-table-cell.directive";
@@ -14,7 +16,7 @@ import { DESCENDING } from "../../../../models/table-filtering.model";
 
 @Component({
   selector: "app-mail-campaign-queue",
-  imports: [FontAwesomeModule, SortableTableComponent, SortableTableCellDirective],
+  imports: [CampaignCancelConfirmComponent, FontAwesomeModule, SortableTableComponent, SortableTableCellDirective, TooltipDirective],
   template: `
     <div [class.thumbnail-heading-frame]="!embedded" [class.border-top]="embedded" [class.pt-3]="embedded">
       @if (!embedded) {
@@ -27,7 +29,13 @@ import { DESCENDING } from "../../../../models/table-filtering.model";
         <fa-icon [icon]="busy ? faSpinner : faRefresh" [animation]="busy ? 'spin' : null"/> Refresh
       </button>
       @if (error) {
-        <div class="alert alert-danger">{{ error }}</div>
+        <div class="alert alert-danger d-flex align-items-start">
+          <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
+          <div>
+            <strong class="d-block">{{ errorTitle }}</strong>
+            {{ error }}
+          </div>
+        </div>
       }
       @if (summary) {
         <div class="row mb-3">
@@ -36,9 +44,16 @@ import { DESCENDING } from "../../../../models/table-filtering.model";
           <div class="col-md-4"><strong>Campaigns pending</strong><div>{{ summary.pendingCampaigns.length }}</div></div>
         </div>
         @if (summary.pendingCampaigns.length === 0) {
-          <div class="alert alert-success">No campaigns currently have recipients held by Brevo.</div>
+          <div class="alert alert-success d-flex align-items-start">
+            <fa-icon [icon]="faCircleCheck" class="me-2 mt-1"/>
+            <div>
+              <strong class="d-block">Nothing is waiting</strong>
+              No campaigns currently have recipients held by Brevo.
+            </div>
+          </div>
         } @else {
           <h5>Pending Remainders</h5>
+          <app-campaign-cancel-confirm [campaign]="cancelling" [busy]="busy" (confirmed)="cancel($event)" (dismissed)="cancelling = null"/>
           <app-sortable-table [columns]="pendingColumns" [rows]="summary.pendingCampaigns" defaultSortKey="subject"
                               [trackBy]="trackCampaign">
             <ng-template appSortableTableCell="subject" let-campaign>
@@ -46,12 +61,10 @@ import { DESCENDING } from "../../../../models/table-filtering.model";
             </ng-template>
             <ng-template appSortableTableCell="actions" let-campaign>
               <div class="d-flex gap-2">
-                <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="release(campaign)">
-                  <fa-icon [icon]="faPlay"/> Release now
-                </button>
-                <button type="button" class="btn btn-danger btn-sm" [disabled]="busy" (click)="cancel(campaign)">
-                  <fa-icon [icon]="faBan"/> Cancel remainder
-                </button>
+                <button type="button" class="btn btn-primary btn-icon" [disabled]="busy" tooltip="Release now"
+                        container="body" aria-label="Release now" (click)="release(campaign)"><fa-icon [icon]="faPlay"/></button>
+                <button type="button" class="btn btn-danger btn-icon" [disabled]="busy" tooltip="Cancel remainder"
+                        container="body" aria-label="Cancel remainder" (click)="cancelling = campaign"><fa-icon [icon]="faBan"/></button>
               </div>
             </ng-template>
           </app-sortable-table>
@@ -91,10 +104,14 @@ export class MailCampaignQueueComponent implements OnInit {
   ];
   protected busy = false;
   protected error: string | null = null;
+  protected errorTitle = "";
+  protected cancelling: BrevoCampaignProgress | null = null;
   protected readonly faRefresh = faRefresh;
   protected readonly faSpinner = faSpinner;
   protected readonly faPlay = faPlay;
   protected readonly faBan = faBan;
+  protected readonly faCircleCheck = faCircleCheck;
+  protected readonly faCircleExclamation = faCircleExclamation;
 
   ngOnInit(): void {
     void this.refresh();
@@ -106,7 +123,7 @@ export class MailCampaignQueueComponent implements OnInit {
     try {
       this.applySummary(await this.mailService.campaignQueueSummary());
     } catch (error: any) {
-      this.error = this.errorMessage(error, "Unable to load campaign queue");
+      this.showError("The campaign queue could not be loaded", error);
     }
     this.busy = false;
   }
@@ -117,7 +134,7 @@ export class MailCampaignQueueComponent implements OnInit {
       this.applySummary(await this.mailService.releaseCampaign(campaign.id));
       this.error = null;
     } catch (error: any) {
-      this.error = this.errorMessage(error, "Unable to release campaign");
+      this.showError("The campaign was not released", error);
     }
     this.busy = false;
   }
@@ -128,8 +145,9 @@ export class MailCampaignQueueComponent implements OnInit {
       this.applySummary(await this.mailService.cancelCampaign(campaign.id));
       this.error = null;
     } catch (error: any) {
-      this.error = this.errorMessage(error, "Unable to cancel campaign remainder");
+      this.showError("The remainder was not cancelled", error);
     }
+    this.cancelling = null;
     this.busy = false;
   }
 
@@ -142,11 +160,16 @@ export class MailCampaignQueueComponent implements OnInit {
     return value !== null ? `${value}` : "No daily send limit on this Brevo plan";
   }
 
-  private errorMessage(error: any, fallback: string): string {
+  private showError(title: string, error: any): void {
+    this.errorTitle = title;
+    this.error = this.errorMessage(error);
+  }
+
+  private errorMessage(error: any): string {
     return error?.error?.error?.message
       || error?.error?.error?.body?.message
       || error?.error?.message
       || error?.message
-      || fallback;
+      || "Try again in a few minutes.";
   }
 }

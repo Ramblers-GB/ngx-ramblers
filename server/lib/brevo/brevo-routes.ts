@@ -108,8 +108,8 @@ router.get("/campaigns/:campaignId/content", authConfig.authenticate(), campaign
 router.get("/campaigns/:campaignId/stats", authConfig.authenticate(), campaignStats);
 router.get("/campaigns/:campaignId/recipients", authConfig.authenticate(), campaignRecipients);
 router.get("/campaign/queue", authConfig.authenticate(), queueSummaryRoute);
-router.post("/campaign/:campaignId/release", authConfig.authenticate(), releaseCampaignRoute);
-router.post("/campaign/:campaignId/cancel", authConfig.authenticate(), cancelCampaignRoute);
+router.post("/campaign/:campaignId/release", authConfig.authenticate(), authConfig.requireMemberAdmin, releaseCampaignRoute);
+router.post("/campaign/:campaignId/cancel", authConfig.authenticate(), authConfig.requireMemberAdmin, cancelCampaignRoute);
 router.get("/segments", authConfig.authenticate(), querySegments);
 router.post("/templates", authConfig.authenticate(), queryTemplates);
 router.post("/templates/diff", authConfig.authenticate(), templateDiff);

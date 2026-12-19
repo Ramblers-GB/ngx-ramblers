@@ -5,7 +5,8 @@ import { NgxBrevoCampaignRecord } from "../../../../projects/ngx-ramblers/src/ap
 const ngxBrevoCampaignSchema = new mongoose.Schema({
   campaignId: {type: Number, required: true, unique: true, index: true},
   name: {type: String, default: ""},
-  createdAt: {type: Number, required: true}
+  createdAt: {type: Number, required: true},
+  cancelledAt: {type: Number}
 }, {collection: "ngxBrevoCampaigns"});
 
 export const ngxBrevoCampaign: mongoose.Model<NgxBrevoCampaignRecord> = ensureModel<NgxBrevoCampaignRecord>("ngx-brevo-campaign", ngxBrevoCampaignSchema);

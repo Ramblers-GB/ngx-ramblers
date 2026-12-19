@@ -57,6 +57,8 @@ import { SortableTableAlignment, SortableTableColumn, SortableTableSortState } f
 import { ASCENDING, DESCENDING } from "../../../../models/table-filtering.model";
 import { encodedQueryParams, QUERY_TEXT, QueryParamSpecs, queryEnum, queryValueFrom } from "../../../../functions/query-params";
 import { CAMPAIGN_QUERY_SPECS } from "./campaign-detail";
+import { CampaignCancelConfirmComponent } from "./campaign-cancel-confirm";
+
 enum CampaignSortField {
   SUBJECT = "subject",
   SENT = "sent",
@@ -86,7 +88,7 @@ const QUERY_SPECS: QueryParamSpecs = {
 
 @Component({
   selector: "app-mail-reports",
-  imports: [DateRangeSlider, DraggableModalComponent, EmailPreviewComponent, FontAwesomeModule, FormsModule, PageComponent, RouterLink, SectionToggle, SortableTableComponent, SortableTableCellDirective, TooltipDirective],
+  imports: [CampaignCancelConfirmComponent, DateRangeSlider, DraggableModalComponent, EmailPreviewComponent, FontAwesomeModule, FormsModule, PageComponent, RouterLink, SectionToggle, SortableTableComponent, SortableTableCellDirective, TooltipDirective],
   template: `
     <app-page autoTitle>
       <p>Brevo campaign and transactional email statistics.</p>
@@ -122,7 +124,7 @@ const QUERY_SPECS: QueryParamSpecs = {
         <div class="alert alert-danger d-flex align-items-start">
           <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
           <div>
-            <strong>Mail reports could not be loaded</strong>
+            <strong>{{ errorTitle }}</strong>
             <div>{{ error }}</div>
           </div>
         </div>
@@ -146,6 +148,7 @@ const QUERY_SPECS: QueryParamSpecs = {
 
           @if (summary.pendingCampaigns.length > 0) {
             <h5 class="mt-4">Pending Remainders</h5>
+            <app-campaign-cancel-confirm [campaign]="cancelling" [busy]="busy" (confirmed)="cancel($event)" (dismissed)="cancelling = null"/>
             <app-sortable-table
               [columns]="pendingCampaignColumns"
               [rows]="pendingCampaignRows"
@@ -159,12 +162,10 @@ const QUERY_SPECS: QueryParamSpecs = {
               <ng-template appSortableTableCell="status" let-campaign>{{ campaign.status }}</ng-template>
               <ng-template appSortableTableCell="actions" let-campaign>
                 <div class="d-flex gap-2">
-                  <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="release(campaign)">
-                    <fa-icon [icon]="faPlay"/> Release now
-                  </button>
-                  <button type="button" class="btn btn-danger btn-sm" [disabled]="busy" (click)="cancel(campaign)">
-                    <fa-icon [icon]="faBan"/> Cancel remainder
-                  </button>
+                  <button type="button" class="btn btn-primary btn-icon" [disabled]="busy" tooltip="Release now"
+                        container="body" aria-label="Release now" (click)="release(campaign)"><fa-icon [icon]="faPlay"/></button>
+                  <button type="button" class="btn btn-danger btn-icon" [disabled]="busy" tooltip="Cancel remainder"
+                        container="body" aria-label="Cancel remainder" (click)="cancelling = campaign"><fa-icon [icon]="faBan"/></button>
                 </div>
               </ng-template>
             </app-sortable-table>
@@ -411,7 +412,13 @@ const QUERY_SPECS: QueryParamSpecs = {
           @if (emailPreview?.loading) {
             <div class="text-muted"><fa-icon [icon]="faSpinner" [animation]="'spin'"/> Loading email content…</div>
           } @else if (emailPreview?.error) {
-            <div class="alert alert-warning mb-0">{{ emailPreview.error }}</div>
+            <div class="alert alert-warning d-flex align-items-start mb-0">
+              <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
+              <div>
+                <strong class="d-block">This email could not be shown</strong>
+                {{ emailPreview.error }}
+              </div>
+            </div>
           } @else if (emailPreview?.content?.body) {
             <app-email-preview [html]="emailPreview.content.body"/>
           } @else {
@@ -606,6 +613,7 @@ export class MailReportsComponent implements OnInit, OnDestroy {
   private rangeChangeSubject = new Subject<{startDate: string; endDate: string}>();
   private transactionalEmailLoad = {id: 0};
   private campaignQueueSummary: BrevoCampaignQueueSummary | null = null;
+  protected cancelling: BrevoCampaignProgress | null = null;
   private campaignSearchTerm = "";
   protected pendingCampaignRows: MailReportCampaignRow[] = [];
   protected completedCampaignRows: MailReportCampaignRow[] = [];
@@ -631,6 +639,7 @@ export class MailReportsComponent implements OnInit, OnDestroy {
   } | null = null;
   protected busy = false;
   protected error: string | null = null;
+  protected errorTitle = "";
   protected readonly AdminPath = AdminPath;
   protected readonly StoredValue = StoredValue;
   protected dateRangeLabel = "";
@@ -1213,7 +1222,7 @@ export class MailReportsComponent implements OnInit, OnDestroy {
     try {
       this.summary = await this.mailService.campaignQueueSummary(startDate, endDate);
     } catch (error: any) {
-      this.error = this.errorMessage(error, "Unable to load campaign reports");
+      this.showError("Mail reports could not be loaded", error, "Unable to load campaign reports");
     }
     this.busy = false;
   }
@@ -1235,7 +1244,7 @@ export class MailReportsComponent implements OnInit, OnDestroy {
       this.logger.warn("Failed to load transactional stats", error);
       this.transactionalStats = null;
       this.applyTransactionalEmailList([]);
-      this.error = this.errorMessage(error, "Unable to load transactional email statistics");
+      this.showError("Mail reports could not be loaded", error, "Unable to load transactional email statistics");
     }
     this.busy = false;
   }
@@ -1260,10 +1269,15 @@ export class MailReportsComponent implements OnInit, OnDestroy {
       this.logger.warn("Failed to load transactional emails", error);
       if (loadId === this.transactionalEmailLoad.id) {
         this.applyTransactionalEmailList([]);
-        this.error = this.errorMessage(error, "Unable to load transactional recipients");
+        this.showError("Mail reports could not be loaded", error, "Unable to load transactional recipients");
         this.loadingTransactionalEmails = false;
       }
     }
+  }
+
+  private showError(title: string, error: any, fallback: string): void {
+    this.errorTitle = title;
+    this.error = this.errorMessage(error, fallback);
   }
 
   protected async release(campaign: BrevoCampaignProgress): Promise<void> {
@@ -1272,7 +1286,7 @@ export class MailReportsComponent implements OnInit, OnDestroy {
       this.summary = await this.mailService.releaseCampaign(campaign.id);
       this.error = null;
     } catch (error: any) {
-      this.error = this.errorMessage(error, "Unable to release campaign");
+      this.showError("The campaign was not released", error, "Unable to release campaign");
     }
     this.busy = false;
   }
@@ -1283,8 +1297,9 @@ export class MailReportsComponent implements OnInit, OnDestroy {
       this.summary = await this.mailService.cancelCampaign(campaign.id);
       this.error = null;
     } catch (error: any) {
-      this.error = this.errorMessage(error, "Unable to cancel campaign remainder");
+      this.showError("The remainder was not cancelled", error, "Unable to cancel campaign remainder");
     }
+    this.cancelling = null;
     this.busy = false;
   }
 

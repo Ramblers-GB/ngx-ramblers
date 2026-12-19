@@ -16,7 +16,8 @@ import {
   BrevoCampaignAggregateStats,
   BrevoCampaignProgress,
   BrevoCampaignQueueSummary,
-  NGX_BREVO_CAMPAIGN_TAG
+  NGX_BREVO_CAMPAIGN_TAG,
+  NgxBrevoCampaignRecord
 } from "../../../../projects/ngx-ramblers/src/app/models/brevo-campaign-queue.model";
 import { Account, SendPurpose } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { assertSendAllowed, recordRefusal, sendAllowed } from "../send-permission";
@@ -27,7 +28,6 @@ type CampaignItem = Brevo.GetEmailCampaignsResponse.Campaigns.Item;
 
 const debugLog = debug(envConfig.logNamespace("brevo:campaign-queue"));
 debugLog.enabled = true;
-const brevoCancellationStatus = Brevo.UpdateCampaignStatus.Status.Cancel;
 
 export function campaignDateTimeFilter(startDate: string, endDate: string, now: DateTime = dateTimeNow()): { startDate: string; endDate: string } {
   const start = dateTimeFromIso(startDate).startOf("day").toUTC();
@@ -88,9 +88,18 @@ export function isNgxCampaign(campaign: CampaignItem): boolean {
   return campaign.tag === NGX_BREVO_CAMPAIGN_TAG;
 }
 
-async function ngxCampaignIdSet(): Promise<Set<number>> {
-  const records = await ngxBrevoCampaign.find().select("campaignId").lean();
-  return new Set(records.map(record => record.campaignId));
+export function pendingNgxCampaigns(suspendedCampaigns: CampaignItem[], records: NgxBrevoCampaignRecord[]): BrevoCampaignProgress[] {
+  const trackedIds = new Set(records.map(record => record.campaignId));
+  const cancelledIds = new Set(records.filter(record => record.cancelledAt).map(record => record.campaignId));
+  return suspendedCampaigns
+    .filter(campaign => isNgxCampaign(campaign) || trackedIds.has(campaign.id))
+    .filter(campaign => !cancelledIds.has(campaign.id))
+    .map(campaignProgress)
+    .filter(campaign => campaign.remaining > 0);
+}
+
+async function ngxCampaignRecords(): Promise<NgxBrevoCampaignRecord[]> {
+  return ngxBrevoCampaign.find().select("campaignId name createdAt cancelledAt").lean<NgxBrevoCampaignRecord[]>();
 }
 
 export function brevoRemainingDailyAllowance(account: Account): number | null {
@@ -108,19 +117,17 @@ export async function campaignQueueSummary(startDate?: string, endDate?: string)
   ]);
   const suspendedCampaigns = pendingResponse?.campaigns ?? [];
   const sentCampaigns = completedResponse?.campaigns ?? [];
-  const ngxCampaignIds = await ngxCampaignIdSet();
+  const campaignRecords = await ngxCampaignRecords();
+  const ngxCampaignIds = new Set(campaignRecords.map(record => record.campaignId));
   const isNgx = (campaign: CampaignItem): boolean => isNgxCampaign(campaign) || ngxCampaignIds.has(campaign.id);
   debugLog(`campaignQueueSummary: Brevo returned ${suspendedCampaigns.length} suspended and ${pluraliseWithCount(sentCampaigns.length, "sent classic campaign")}; matching on NGX tag "${NGX_BREVO_CAMPAIGN_TAG}" or ${pluraliseWithCount(ngxCampaignIds.size, "tracked campaign id")}`);
   debugLog("campaignQueueSummary: suspended campaigns:", suspendedCampaigns.map(campaign =>
     ({id: campaign.id, name: campaign.name, status: campaign.status, tag: campaign.tag, remaining: campaign.statistics?.remaining, ngx: isNgx(campaign)})));
-  const pendingCampaigns = suspendedCampaigns
-    .filter(isNgx)
-    .map(campaignProgress)
-    .filter(campaign => campaign.remaining > 0);
+  const pendingCampaigns = pendingNgxCampaigns(suspendedCampaigns, campaignRecords);
   const completedCampaigns = sentCampaigns
     .filter(isNgx)
     .map(campaignProgress);
-  debugLog(`campaignQueueSummary: ${pendingCampaigns.length} pending and ${pluraliseWithCount(completedCampaigns.length, "completed campaign")} after NGX match and remaining>0 filters`);
+  debugLog(`campaignQueueSummary: ${pendingCampaigns.length} pending and ${pluraliseWithCount(completedCampaigns.length, "completed campaign")} after NGX match, cancelled and remaining>0 filters`);
   const account = await fetchBrevoAccount();
   const remainingAllowanceToday = account ? brevoRemainingDailyAllowance(account) : null;
   return {
@@ -148,10 +155,16 @@ export async function releaseCampaign(campaignId: number): Promise<void> {
 
 export async function cancelCampaign(campaignId: number): Promise<void> {
   const summary = await campaignQueueSummary();
-  if (!summary.pendingCampaigns.some(campaign => campaign.id === campaignId)) {
+  const campaign = summary.pendingCampaigns.find(pending => pending.id === campaignId);
+  if (!campaign) {
     throw new Error("Campaign is not in the NGX pending queue");
   }
-  await updateCampaignStatus(campaignId, brevoCancellationStatus);
+  const cancelledAt = dateTimeNow().toMillis();
+  await ngxBrevoCampaign.updateOne(
+    {campaignId},
+    {$set: {cancelledAt}, $setOnInsert: {name: campaign.name ?? "", createdAt: cancelledAt}},
+    {upsert: true});
+  debugLog("Cancelled remainder of Brevo campaign:", campaignId, "remaining:", campaign.remaining);
 }
 
 export async function releasePendingCampaigns(): Promise<void> {

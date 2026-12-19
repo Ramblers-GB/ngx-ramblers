@@ -1,7 +1,7 @@
 import expect from "expect";
 import { describe, it } from "mocha";
 import { Brevo } from "@getbrevo/brevo";
-import { campaignProgress, isNgxCampaign, brevoRemainingDailyAllowance, campaignDateTimeFilter } from "./campaign-queue";
+import { campaignProgress, isNgxCampaign, pendingNgxCampaigns, brevoRemainingDailyAllowance, campaignDateTimeFilter } from "./campaign-queue";
 import { Account } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { NGX_BREVO_CAMPAIGN_TAG } from "../../../../projects/ngx-ramblers/src/app/models/brevo-campaign-queue.model";
 import { clampDateRange } from "../common/date-range";
@@ -22,6 +22,22 @@ describe("campaign queue", () => {
   it("only identifies campaigns created for the NGX release queue", () => {
     expect(isNgxCampaign(ngxCampaign)).toEqual(true);
     expect(isNgxCampaign({...ngxCampaign, tag: "another-system"} as Brevo.GetEmailCampaignsResponse.Campaigns.Item)).toEqual(false);
+  });
+
+  it("leaves a cancelled campaign out of the pending queue so it is never released", () => {
+    const untagged = {...ngxCampaign, tag: ""} as Brevo.GetEmailCampaignsResponse.Campaigns.Item;
+    const held = [{...untagged, id: 201}, {...untagged, id: 202}, {...untagged, id: 203}, {...ngxCampaign, id: 204}, {...ngxCampaign, id: 205}];
+    const records = [
+      {campaignId: 201, name: "Superseded notice", createdAt: 1},
+      {campaignId: 202, name: "Superseded notice", createdAt: 1, cancelledAt: 2},
+      {campaignId: 205, name: "Superseded notice", createdAt: 1, cancelledAt: 2}
+    ];
+    expect(pendingNgxCampaigns(held, records).map(campaign => campaign.id)).toEqual([201, 204]);
+  });
+
+  it("leaves out campaigns with no recipients remaining", () => {
+    const finished = {...ngxCampaign, statistics: {...ngxCampaign.statistics, remaining: 0}} as Brevo.GetEmailCampaignsResponse.Campaigns.Item;
+    expect(pendingNgxCampaigns([finished], [])).toEqual([]);
   });
 
   it("maps held and delivery progress from Brevo campaign statistics", () => {
