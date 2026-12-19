@@ -31,13 +31,24 @@ describe("sendCalendarReply", () => {
     "END:VCALENDAR"
   ].join("\r\n");
 
+  it("refuses someone who only has the folder, so nothing goes out from an inbox they can't read", async () => {
+    sandbox.stub(inboxThread, "findOne").returns({lean: async () => ({id: "0123456789abcdef01234567", roleType: "secretary", folder: InboxThreadFolder.INBOX, userFolderId: "meetings"})} as any);
+    sandbox.stub(access, "inboxAccessForMember").resolves({assignedRoleTypes: ["treasurer"], roleTypes: ["treasurer"], sharedFolderIds: ["meetings"], junkAllowed: false, junkHiddenRoleTypes: []});
+    const smtpSend = sandbox.stub(smtp, "relayRawMime");
+    const gmailSend = sandbox.stub(gmail, "sendRfc822");
+    const status = sandbox.stub().returnsThis();
+    await sendCalendarReply({params: {id: "0123456789abcdef01234567"}, query: {}, body: {messageId: "<invite@example.com>", status: CalendarRsvpStatus.ACCEPTED}, user: {memberId: "member-2"}} as any, {json: sandbox.spy(), status} as any);
+    expect(status.calledWith(403)).toBe(true);
+    expect(smtpSend.called || gmailSend.called).toBe(false);
+  });
+
   it("sends a Direct to inbox RSVP through SMTP when no Gmail mailbox is connected", async () => {
     sandbox.stub(inboxThread, "findOne").returns({lean: async () => ({
       id: "0123456789abcdef01234567",
       roleType: "secretary",
       folder: InboxThreadFolder.INBOX
     })} as any);
-    sandbox.stub(access, "inboxAccessForMember").resolves({assignedRoleTypes: ["secretary"], roleTypes: ["secretary"], junkAllowed: false, junkHiddenRoleTypes: []});
+    sandbox.stub(access, "inboxAccessForMember").resolves({assignedRoleTypes: ["secretary"], roleTypes: ["secretary"], sharedFolderIds: [], junkAllowed: false, junkHiddenRoleTypes: []});
     sandbox.stub(inboxMessage, "findOne").returns({lean: async () => ({
       threadId: "0123456789abcdef01234567",
       messageId: "<invite@example.com>",

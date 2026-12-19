@@ -18,6 +18,12 @@ const inboxJunkSweep = new Schema({
   previousUnread: {type: Boolean, default: false}
 }, {_id: false});
 
+const inboxMovedFrom = new Schema({
+  memberId: {type: String, required: true},
+  userFolderId: {type: String, default: null},
+  movedAt: {type: Number, required: true}
+}, {_id: false});
+
 const inboxThreadSchema = new mongoose.Schema({
   tenantSlug: {type: String, required: true, index: true},
   roleType: {type: String, required: true, index: true},
@@ -37,7 +43,8 @@ const inboxThreadSchema = new mongoose.Schema({
   unread: {type: Boolean, default: true, index: true},
   readByMemberIds: {type: [String], default: [], index: true},
   conversationKey: {type: String, default: null, index: true},
-  junkSweep: {type: inboxJunkSweep, default: null}
+  junkSweep: {type: inboxJunkSweep, default: null},
+  movedFrom: {type: inboxMovedFrom, default: null}
 }, {collection: "inboxThreads"});
 
 inboxThreadSchema.index({tenantSlug: 1, slug: 1, lastSeenAt: -1});

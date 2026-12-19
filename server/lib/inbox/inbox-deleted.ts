@@ -1,5 +1,5 @@
 import { inboxThreadId } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
-import { InboxDeletedIdentity, InboxMessage, InboxThread, InboxThreadFolder, INBOX_DELETED_RETENTION_DAYS } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { InboxDeletedIdentity, InboxMessage, InboxThread, InboxThreadFolder, InboxThreadMovedFrom, INBOX_DELETED_RETENTION_DAYS } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { inboxDeletedIdentity as inboxDeletedIdentityModel } from "../mongo/models/inbox-deleted-identity";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
@@ -10,7 +10,7 @@ function uniqueStrings(values: (string | null | undefined)[]): string[] {
   return values.filter((value): value is string => !!value).reduce<string[]>((unique, value) => unique.includes(value) ? unique : unique.concat(value), []);
 }
 
-export async function recordThreadDeletion(thread: InboxThread, messages: InboxMessage[], threadId = thread.id ?? ""): Promise<void> {
+export async function recordThreadDeletion(thread: InboxThread, messages: InboxMessage[], threadId = thread.id ?? "", movedFrom: InboxThreadMovedFrom | null = null): Promise<void> {
   const now = dateTimeNow().toMillis();
   const resolvedThreadId = threadId || (thread as unknown as {_id?: {toString(): string}})._id?.toString() || "";
   await inboxDeletedIdentityModel.create({
@@ -23,7 +23,7 @@ export async function recordThreadDeletion(thread: InboxThread, messages: InboxM
   } satisfies Omit<InboxDeletedIdentity, "id">);
   await inboxThreadModel.updateOne(
     {_id: resolvedThreadId, tenantSlug: thread.tenantSlug},
-    {$set: {folder: InboxThreadFolder.DELETED, deletedAt: now}, $unset: {userFolderId: 1}}
+    {$set: {folder: InboxThreadFolder.DELETED, deletedAt: now, movedFrom}, $unset: {userFolderId: 1}}
   );
 }
 
@@ -48,10 +48,10 @@ export async function moveUserFolderThreadsToDeleted(userFolderId: string, tenan
   }));
 }
 
-export async function restoreDeletedThread(threadId: string, tenantSlug: string = defaultTenantSlug()): Promise<void> {
+export async function restoreDeletedThread(threadId: string, tenantSlug: string = defaultTenantSlug(), userFolderId: string | null = null): Promise<void> {
   await inboxThreadModel.updateOne(
     {_id: threadId, tenantSlug, folder: InboxThreadFolder.DELETED},
-    {$set: {folder: InboxThreadFolder.INBOX, unread: true, readByMemberIds: []}, $unset: {deletedAt: 1, userFolderId: 1}}
+    {$set: {folder: InboxThreadFolder.INBOX, unread: true, readByMemberIds: [], userFolderId}, $unset: {deletedAt: 1, movedFrom: 1}}
   );
   await inboxDeletedIdentityModel.deleteMany({tenantSlug, threadId});
 }

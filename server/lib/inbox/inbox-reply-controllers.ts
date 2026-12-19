@@ -13,6 +13,7 @@ import * as config from "../mongo/controllers/config";
 import { requestMember } from "./inbox-access";
 import { assignedMembersByMemberId, derivedAliasesForConnection, internalEmailsForConnection, connectionIdentifier as connectionId } from "./inbox-aliases";
 import { accessibleThread, aliasForThread, connectionForAlias, connectionForMessage, hydrateMessage, hydrateReplyTo, resolveThreadConnection } from "./inbox-thread-context";
+import { sharedFolderReplyRole } from "./inbox-reply-role";
 import { buildQuotedForwardHtml, buildQuotedReplyHtml, buildReplyHeaders, composeReplyAddress } from "./inbox-message-import";
 
 const messageType = "inbox";
@@ -53,7 +54,10 @@ export async function composeInboxReply(req: Request, res: Response): Promise<vo
             .filter(Boolean)
             .map(address => normaliseEmail(address.email));
           const receivedOnAddress = threadRoleAddresses.find(address => inboundRecipientEmails.includes(address)) ?? null;
-          const reply = buildComposeResponse(messageForReply, replyTo, threadId, aliasId, connectionId(sourceConnection), thread.roleType, otherRoleCc, composeRequest?.forward === true, receivedOnAddress ?? alias?.roleEmail);
+          const ownReply = await sharedFolderReplyRole(thread, currentMemberId ?? null, Array.from(rolesByType.values()));
+          const senderRoleType = ownReply ? ownReply.role?.type ?? null : thread.roleType;
+          const senderRoleEmail = ownReply ? ownReply.role?.email ?? null : receivedOnAddress ?? alias?.roleEmail;
+          const reply = buildComposeResponse(messageForReply, replyTo, threadId, aliasId, connectionId(sourceConnection), senderRoleType, otherRoleCc, composeRequest?.forward === true, senderRoleEmail);
           debugLog(`compose-reply: thread ${req.params.id} externalAddress=${JSON.stringify(thread.externalAddress)} reply.to=${JSON.stringify(reply.to)} message.from=${JSON.stringify(messageForReply.from)} message.replyTo=${JSON.stringify(messageForReply.replyTo)} messageId=${composeRequest?.messageId ?? "latest"}`);
           res.json({request: {messageType}, response: reply});
         } else {

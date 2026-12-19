@@ -227,6 +227,7 @@ export const INBOX_RESERVED_MAILBOX_NAMES: string[] = ["inbox", "sent", "drafts"
 export interface InboxFolderRequester {
   folderRoleTypes: string[];
   readableRoleTypes: string[];
+  sharedFolderIds: string[];
 }
 
 export interface InboxFolderTreeNode {
@@ -373,6 +374,7 @@ export interface InboxAliasConfig extends Identifiable {
 export interface InboxMemberAccess {
   assignedRoleTypes: string[];
   roleTypes: string[];
+  sharedFolderIds: string[];
   junkAllowed: boolean;
   junkHiddenRoleTypes: string[];
 }
@@ -593,6 +595,13 @@ export interface InboxThread extends Identifiable {
   lastOutboundAt?: number;
   sentMessageId?: string;
   junkSweep?: InboxJunkSweepRecord | null;
+  movedFrom?: InboxThreadMovedFrom | null;
+}
+
+export interface InboxThreadMovedFrom {
+  memberId: string;
+  userFolderId: string | null;
+  movedAt: number;
 }
 
 export interface InboxJunkSweepRecord {

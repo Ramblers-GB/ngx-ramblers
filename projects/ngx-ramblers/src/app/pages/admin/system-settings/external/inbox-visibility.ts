@@ -2,7 +2,7 @@ import { Component, inject, Input, OnInit } from "@angular/core";
 import { CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faCopy, faPaste, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { faCircleExclamation, faCopy, faPaste } from "@fortawesome/free-solid-svg-icons";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { NgxLoggerLevel } from "ngx-logger";
 import { CommitteeMember, RoleType } from "../../../../models/committee.model";
@@ -130,7 +130,12 @@ import { AlertTargetMessageComponent } from "../../../../modules/common/alert-pa
           Each <strong>row</strong> is a mail folder; each <strong>column</strong> is a role that could see it.
         }
         @if (folders.length) {
-          A mail folder's row covers the folders inside it. The emails in a folder are still seen only by people who can read the inbox they came to.
+          A mail folder's row covers the folders inside it.
+          @if (showInboxes) {
+            Everyone whose role is ticked can read all the emails in the folder, but not the rest of the inbox they came to. With <strong>All role-holders</strong> ticked, each email is seen only by people who can read the inbox it came to.
+          } @else {
+            Each email is seen only by people who hold the role it came to.
+          }
         }
       </p>
       <div class="ngx-data-table-card">
@@ -164,13 +169,30 @@ import { AlertTargetMessageComponent } from "../../../../modules/common/alert-pa
                         <span class="d-block text-muted small fw-normal">{{ note }}</span>
                       }
                     </span>
+                    @if (stillSharedFolders(row); as shared) {
+                      <div class="alert alert-warning d-flex align-items-start unreadable-mail">
+                        <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
+                        <div>
+                          <strong class="d-block">Some folders are still shared</strong>
+                          @for (line of shared; track line) {
+                            <div>{{ line }}</div>
+                          }
+                          <div>To stop that, untick them on those folders' rows too.</div>
+                        </div>
+                      </div>
+                    }
                     @if (unreadableMail(row); as hidden) {
-                      <div class="alert alert-warning unreadable-mail">
-                        <fa-icon [icon]="faTriangleExclamation"/>
-                        <strong class="ms-1">Some emails can't be read</strong>
-                        @for (line of hidden; track line) {
-                          <div>{{ line }}</div>
-                        }
+                      <div class="alert alert-warning d-flex align-items-start unreadable-mail">
+                        <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
+                        <div>
+                          <strong class="d-block">Some emails can't be read</strong>
+                          @for (line of hidden; track line) {
+                            <div>{{ line }}</div>
+                          }
+                          @if (showInboxes) {
+                            <div>To share every email, untick All role-holders and tick the roles instead.</div>
+                          }
+                        </div>
                       </div>
                     }
                     <div class="row-actions">
@@ -221,10 +243,11 @@ export class InboxVisibilityComponent implements OnInit {
   @Input() showFolders = false;
   protected readonly faCopy = faCopy;
   protected readonly faPaste = faPaste;
-  protected readonly faTriangleExclamation = faTriangleExclamation;
+  protected readonly faCircleExclamation = faCircleExclamation;
   protected notifyTarget: AlertTarget = {};
   private notify: AlertInstance = this.notifierService.createAlertInstance(this.notifyTarget);
   folders: InboxUserFolderView[] = [];
+  private nestedFolders = new Map<string, InboxUserFolderView[]>();
   private mailByFolder = new Map<string, InboxRoleCount[]>();
   copied: CopiedInboxVisibility | null = null;
 
@@ -327,6 +350,27 @@ export class InboxVisibilityComponent implements OnInit {
     return lines.length > 0 ? lines : null;
   }
 
+  stillSharedFolders(row: InboxVisibilityRow): string[] | null {
+    const saved = this.roles.find(role => role.type === row.ownRoleType);
+    const removed = !row.folder && saved && this.drafts.inbox(row.ownRoleType)
+      ? this.readerRoles().filter(reader => this.canRead({...row, visibleToAll: saved.inboxVisibleToAllRoles !== false, roleTypes: saved.inboxVisibleToRoleTypes ?? []}, reader) && !this.canRead(row, reader))
+      : [];
+    const lines = removed
+      .map(reader => ({reader, folders: this.folders.filter(folder => this.folderShares(folder, reader.type, row.ownRoleType)).map(folder => folder.name)}))
+      .filter(item => item.folders.length > 0)
+      .map(item => `${this.roleLabel(item.reader)} can still read this inbox's emails in ${item.folders.join(", ")}.`);
+    return lines.length > 0 ? lines : null;
+  }
+
+  private folderShares(folder: InboxUserFolderView, readerType: string, ownerType: string): boolean {
+    const draft = this.drafts.folder(folder.id);
+    const roleTypes = draft
+      ? [draft.visibleToAll ? [] : draft.roleTypes]
+      : [folder, ...(this.nestedFolders.get(folder.id) ?? [])].map(item => inboxFolderRoleTypes(item));
+    const holdsMail = (this.mailByFolder.get(folder.id) ?? []).some(owner => owner.roleType === ownerType && owner.count > 0);
+    return roleTypes.some(types => types.includes(readerType) && (holdsMail || types.includes(ownerType)));
+  }
+
   private rolesWithDrafts(): CommitteeMember[] {
     return this.roles.map(role => ({...role, ...this.drafts.inbox(role.type)}));
   }
@@ -388,6 +432,7 @@ export class InboxVisibilityComponent implements OnInit {
   private async loadFolders(): Promise<void> {
     const folders = (await this.inboxService.listFolders(true)).folders;
     this.folders = folders.filter(folder => !folder.parentId).sort(compareInboxFolderNames);
+    this.nestedFolders = new Map(this.folders.map(folder => [folder.id, folders.filter(item => inboxFolderDescendantIds(folder.id, folders).includes(item.id))]));
     const counts = await this.inboxService.folderRoleCounts();
     this.mailByFolder = new Map(this.folders.map(folder => [folder.id, this.mailWithin([folder.id, ...inboxFolderDescendantIds(folder.id, folders)], counts)]));
   }

@@ -13,9 +13,9 @@ describe("inbox folder controllers", () => {
   const sandbox = sinon.createSandbox();
   afterEach(() => sandbox.restore());
 
-  function member(folderRoleTypes: string[], readableRoleTypes: string[] = folderRoleTypes, unreadableFolderIds: string[] = []): void {
+  function member(folderRoleTypes: string[], readableRoleTypes: string[] = folderRoleTypes, unreadableFolderIds: string[] = [], sharedFolderIds: string[] = []): void {
     sandbox.stub(access, "permittedInboxRoleTypes").resolves(readableRoleTypes);
-    sandbox.stub(access, "inboxFolderRequester").resolves({folderRoleTypes, readableRoleTypes});
+    sandbox.stub(access, "inboxFolderRequester").resolves({folderRoleTypes, readableRoleTypes, sharedFolderIds});
     sandbox.stub(inboxThread, "distinct").resolves(unreadableFolderIds);
   }
 
@@ -99,6 +99,34 @@ describe("inbox folder controllers", () => {
     await moveInboxFolder({params: {id: "walks"}, body: {parentId: "archive"}} as any, response as any);
     expect(response.status.calledWith(403)).toBe(true);
     expect(update.called || updateMany.called).toBe(false);
+  });
+
+  it("refuses to move a folder into a shared one when that would share emails the member cannot read", async () => {
+    member(["webmaster"], ["webmaster"], ["walks"]);
+    sandbox.stub(inboxFolder, "find").returns({lean: async () => [
+      {_id: "walks", name: "Walks", sortIndex: 0, parentId: null},
+      {_id: "archive", name: "Archive", sortIndex: 1, parentId: null, roleType: "webmaster"}
+    ]} as any);
+    const update = sandbox.stub(inboxFolder, "updateOne");
+    const updateMany = sandbox.stub(inboxFolder, "updateMany");
+    const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};
+    await moveInboxFolder({params: {id: "walks"}, body: {parentId: "archive"}} as any, response as any);
+    expect(response.status.calledWith(403)).toBe(true);
+    expect(response.json.firstCall.args[0].error).toBe("This folder holds emails you can't read, so it can't be moved");
+    expect(update.called || updateMany.called).toBe(false);
+  });
+
+  it("counts every unread email in a folder shared with the member, and only readable ones elsewhere", async () => {
+    member(["webmaster"], ["webmaster"], [], ["shared"]);
+    const count = sandbox.stub(counts, "conversationCount").resolves(1);
+    sandbox.stub(inboxFolder, "find").returns({sort: () => ({lean: async () => [
+      {_id: "shared", name: "Shared", sortIndex: 0, roleType: "webmaster"},
+      {_id: "open", name: "Open", sortIndex: 1, roleType: null}
+    ]})} as any);
+    await listInboxFolders({user: {memberId: "member-1"}} as any, {json: sandbox.spy(), status: sandbox.stub().returnsThis()} as any);
+    expect(count.firstCall.args[0].roleType).toBeUndefined();
+    expect(count.secondCall.args[0].roleType).toEqual({$in: ["webmaster"]});
+    expect((inboxThread.distinct as sinon.SinonStub).firstCall.args[1].userFolderId).toEqual({$in: ["open"]});
   });
 
   it("refuses to rename a folder, or file emails in one, that the member cannot see", async () => {
@@ -185,15 +213,36 @@ describe("inbox folder controllers", () => {
   it("files conversations into a folder and leaves junk and sent alone", async () => {
     member(["webmaster"]);
     sandbox.stub(inboxFolder, "findOne").returns({lean: async () => ({_id: "folder-1", name: "Walks"})} as any);
-    const updateMany = sandbox.stub(inboxThread, "updateMany").resolves({matchedCount: 1, modifiedCount: 1});
+    sandbox.stub(inboxThread, "find").returns({select: () => ({lean: async () => [{_id: "thread-1"}]})} as any);
+    const updateMany = sandbox.stub(inboxThread, "updateMany").resolves({matchedCount: 1, modifiedCount: 1} as any);
     const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};
     await moveThreadsToUserFolder({
       body: {threadIds: ["thread-1"], userFolderId: "folder-1"}
     } as any, response as any);
     expect(updateMany.firstCall.args[0]._id).toEqual({$in: ["thread-1"]});
     expect(updateMany.firstCall.args[0].folder).toEqual({$nin: foldersExcludedFromInboxList()});
-    expect(updateMany.firstCall.args[1]).toEqual({$set: {userFolderId: "folder-1"}});
+    expect(updateMany.firstCall.args[1]).toEqual({$set: {userFolderId: "folder-1", movedFrom: null}});
     expect(response.json.firstCall.args[0].response).toEqual({matched: 1, modified: 1});
+  });
+
+  it("remembers who moved each conversation and from where, so only they can put it back", async () => {
+    member(["treasurer"], ["treasurer"], [], ["paths"]);
+    sandbox.stub(inboxFolder, "findOne").returns({lean: async () => ({_id: "paths", name: "Paths", roleType: "footpaths", sharedRoleTypes: ["treasurer"]})} as any);
+    const find = sandbox.stub(inboxThread, "find").returns({select: () => ({lean: async () => [{_id: "thread-1", userFolderId: "paths"}, {_id: "thread-2"}]})} as any);
+    const updateMany = sandbox.stub(inboxThread, "updateMany").resolves({matchedCount: 1, modifiedCount: 1} as any);
+    const move = async (userFolderId: string | null) => {
+      const response = {json: sandbox.spy(), status: sandbox.stub().returnsThis()};
+      await moveThreadsToUserFolder({user: {memberId: "member-1"}, body: {threadIds: ["thread-1", "thread-2"], userFolderId}} as any, response as any);
+      return response.json.firstCall.args[0].response;
+    };
+    expect(await move(null)).toEqual({matched: 2, modified: 2});
+    expect(updateMany.firstCall.args[0]._id).toEqual({$in: ["thread-1"]});
+    expect(updateMany.firstCall.args[1]).toMatchObject({$set: {movedFrom: {memberId: "member-1", userFolderId: "paths"}}, $unset: {userFolderId: 1}});
+    expect(updateMany.secondCall.args[1]).toMatchObject({$set: {movedFrom: {memberId: "member-1", userFolderId: null}}});
+    const undoConditions = () => (find.lastCall.args[0] as any).$and[0].$or.filter((condition: any) => condition["movedFrom.memberId"]);
+    expect(undoConditions()).toEqual([]);
+    await move("paths");
+    expect(undoConditions()).toEqual([{"movedFrom.memberId": "member-1", "movedFrom.userFolderId": "paths", "movedFrom.movedAt": {$gte: expect.any(Number)}}]);
   });
 
   it("returns filed conversations to the inbox when a folder and its subfolders are deleted", async () => {

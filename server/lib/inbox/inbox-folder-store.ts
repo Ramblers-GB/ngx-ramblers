@@ -35,8 +35,14 @@ export function requireVisibleFolderTree(rootFolderId: string, folders: InboxFol
   }
 }
 
-export async function folderIdsWithUnreadableMail(tenantSlug: string, readableRoleTypes: string[], folderIds: string[]): Promise<string[]> {
-  return inboxThreadModel.distinct("userFolderId", {tenantSlug, userFolderId: {$in: folderIds}, roleType: {$nin: readableRoleTypes}});
+export async function folderIdsWithUnreadableMail(tenantSlug: string, {readableRoleTypes, sharedFolderIds}: InboxFolderRequester, folderIds: string[]): Promise<string[]> {
+  return inboxThreadModel.distinct("userFolderId", {tenantSlug, userFolderId: {$in: folderIds.filter(id => !sharedFolderIds.includes(id))}, roleType: {$nin: readableRoleTypes}});
+}
+
+export async function requireReadableMail(tenantSlug: string, requester: InboxFolderRequester, folderIds: string[], action: string): Promise<void> {
+  if ((await folderIdsWithUnreadableMail(tenantSlug, requester, folderIds)).length > 0) {
+    throw new InboxFolderTreeNotPermittedError("emails you can't read", action);
+  }
 }
 
 export async function tenantFolderNodes(tenantSlug: string): Promise<InboxFolderAccessNode[]> {
@@ -48,9 +54,7 @@ export async function deleteFolderTree(tenantSlug: string, rootFolderId: string,
   const folderIds = folderTreeIds(rootFolderId, folders);
   if (requester) {
     requireVisibleFolderTree(rootFolderId, folders, requester.folderRoleTypes, "deleted");
-    if ((await folderIdsWithUnreadableMail(tenantSlug, requester.readableRoleTypes, folderIds)).length > 0) {
-      throw new InboxFolderTreeNotPermittedError("emails you can't read", "deleted");
-    }
+    await requireReadableMail(tenantSlug, requester, folderIds, "deleted");
   }
   await folderIds.reduce<Promise<void>>(async (previous, id) => {
     await previous;

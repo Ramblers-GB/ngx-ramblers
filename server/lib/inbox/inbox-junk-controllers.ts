@@ -14,7 +14,7 @@ import {
   InboxThread,
   InboxThreadFolder
 } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
-import { permittedInboxRoleTypes, requestingMemberId, requireJunkReader } from "./inbox-access";
+import { inboxFolderRequester, readableThreadsFilter, requestingMemberId, requireJunkReader } from "./inbox-access";
 import { defaultTenantSlug, siteInternalDomains, siteInternalEmails } from "./inbox-aliases";
 import { rememberSenderDecision, senderRuleRefusal, senderRuleValue } from "./inbox-junk-filter";
 import { junkSweepTargets, previewJunkSweep, runJunkSweep, undoJunkSweep } from "./inbox-junk-sweep";
@@ -43,11 +43,11 @@ export async function markThreadsJunk(req: Request, res: Response): Promise<void
     } else if (!scope) {
       res.status(400).json({request: {messageType}, error: "Choose whether to remember the sender's address or their whole domain"});
     } else if (await requireJunkReader(req, res)) {
-      const allowedRoleTypes = await permittedInboxRoleTypes(req);
+      const {readableRoleTypes, sharedFolderIds} = await inboxFolderRequester(req);
       const filter = {
         _id: {$in: threadIds},
         tenantSlug: defaultTenantSlug(),
-        roleType: {$in: allowedRoleTypes},
+        ...readableThreadsFilter(readableRoleTypes, sharedFolderIds),
         folder: {$nin: [InboxThreadFolder.JUNK, InboxThreadFolder.DELETED, InboxThreadFolder.SENT, InboxThreadFolder.DRAFTS]}
       };
       const threads = await inboxThreadModel.find(filter).lean() as InboxThread[];

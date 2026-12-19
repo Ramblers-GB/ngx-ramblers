@@ -11,6 +11,7 @@ import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message
 import { InboxMailboxConnection, InboxMessage, InboxMessageDirection, InboxNewMessageEvent, InboxReaderProvider, InboxSenderDecision, InboxSenderRuleScope, InboxThread, InboxThreadFolder, InboxThreadMessagesResponse, isInboxGeneralRoleType } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { markMessagesRead, markMessagesUnread, removeSpamLabel, trashMessage } from "./gmail-inbox-reader";
 import { recordThreadDeletion, restoreDeletedThread } from "./inbox-deleted";
+import { movedFromFolder, threadDeletedByMember } from "./inbox-thread-undo";
 import { broadcast } from "../websockets/websocket-broadcaster";
 import { MessageType } from "../../../projects/ngx-ramblers/src/app/models/websocket.model";
 import { inboxAccessForMember, requestMember, requireJunkManagement, requestingMemberId } from "./inbox-access";
@@ -156,7 +157,7 @@ export async function deleteInboxThread(req: Request, res: Response): Promise<vo
         res.json({ request: { messageType }, response: { deletedCount: 1 } });
       }
       else {
-        await recordThreadDeletion(thread, storedMessages, threadId);
+        await recordThreadDeletion(thread, storedMessages, threadId, movedFromFolder(req, thread.userFolderId ?? null));
         res.json({ request: { messageType }, response: { deletedCount: 1 } });
       }
     }
@@ -168,11 +169,12 @@ export async function deleteInboxThread(req: Request, res: Response): Promise<vo
 }
 export async function restoreInboxThread(req: Request, res: Response): Promise<void> {
   try {
-    const thread = await accessibleThread(req, res, req.params.id);
+    const undoing = await threadDeletedByMember(req, req.params.id);
+    const thread = undoing ?? await accessibleThread(req, res, req.params.id);
     if (thread) {
       const restored = thread.folder === InboxThreadFolder.DELETED;
       if (restored) {
-        await restoreDeletedThread(inboxThreadId(thread));
+        await restoreDeletedThread(inboxThreadId(thread), defaultTenantSlug(), undoing?.movedFrom.userFolderId ?? null);
       }
       res.json({ request: { messageType }, response: { restored, roleType: thread.roleType } });
     }

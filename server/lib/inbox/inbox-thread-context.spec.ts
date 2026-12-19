@@ -1,10 +1,29 @@
 import expect from "expect";
 import sinon from "sinon";
 import {afterEach, describe, it} from "mocha";
-import {threadCorrespondent} from "./inbox-thread-context";
+import {readableThread, threadCorrespondent} from "./inbox-thread-context";
 import * as aliases from "./inbox-aliases";
 import {inboxThread} from "../mongo/models/inbox-thread";
-import {InboxMailboxConnection, InboxMessage, InboxMessageDirection} from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import {InboxMailboxConnection, InboxMessage, InboxMessageDirection, InboxThread, InboxThreadFolder} from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+
+describe("reading an email in a shared folder", () => {
+  const access = {assignedRoleTypes: ["secretary"], roleTypes: ["secretary"], sharedFolderIds: ["paths"], junkAllowed: false, junkHiddenRoleTypes: []};
+  const readable = (thread: Partial<InboxThread>): boolean => {
+    const res = {status: () => ({json: () => null})} as any;
+    return !!readableThread(access, {roleType: "chair", folder: InboxThreadFolder.INBOX, ...thread} as InboxThread, res, "thread-1");
+  };
+
+  it("is allowed for a folder shared with them, and nothing else from that inbox", () => {
+    expect(readable({userFolderId: "paths"})).toBe(true);
+    expect(readable({userFolderId: "accounts"})).toBe(false);
+    expect(readable({userFolderId: null})).toBe(false);
+  });
+
+  it("stops once the email is in Junk or Deleted", () => {
+    expect(readable({userFolderId: "paths", folder: InboxThreadFolder.JUNK})).toBe(false);
+    expect(readable({userFolderId: "paths", folder: InboxThreadFolder.DELETED})).toBe(false);
+  });
+});
 
 describe("inbox correspondent display", () => {
   const sandbox = sinon.createSandbox();

@@ -7,9 +7,12 @@ import * as config from "../mongo/controllers/config";
 import * as systemConfiguration from "../config/system-config";
 import { inboxMailboxConnection } from "../mongo/models/inbox-mailbox-connection";
 import { inboxMessage } from "../mongo/models/inbox-message";
+import { inboxFolder } from "../mongo/models/inbox-folder";
 import { inboxThread } from "../mongo/models/inbox-thread";
 import * as aliases from "./inbox-aliases";
-import { readableReplyRoleType, withStoredReplyHeaders } from "./inbox-reply-role";
+import { inboxAccessForMember } from "./inbox-access";
+import { InboxPrivacyMode, InboxThread } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { readableReplyRoleType, sharedFolderReplyRole, withStoredReplyHeaders } from "./inbox-reply-role";
 
 describe("which role a reply can be sent from", () => {
   const sandbox = sinon.createSandbox();
@@ -26,6 +29,8 @@ describe("which role a reply can be sent from", () => {
     sandbox.stub(systemConfiguration, "systemConfig").resolves({} as any);
     sandbox.stub(aliases, "collaborativeRoleTypes").resolves([]);
     sandbox.stub(inboxMailboxConnection, "find").returns({select: () => ({lean: async () => []})} as any);
+    sandbox.stub(inboxFolder, "find").returns({select: () => ({lean: async () => [{_id: "shared"}]})} as any);
+    sandbox.stub(inboxFolder, "findOne").returns({select: () => ({lean: async () => ({roleType: "footpaths", sharedRoleTypes: ["treasurer"]})})} as any);
     sandbox.stub(inboxThread, "findOne").returns({lean: async () => ({roleType: "footpaths"})} as any);
   });
 
@@ -38,6 +43,29 @@ describe("which role a reply can be sent from", () => {
   it("is nothing for someone who can't read that inbox", async () => {
     expect(await readableReplyRoleType(threadId, "other-id")).toBeNull();
     expect(await readableReplyRoleType(threadId, null)).toBeNull();
+  });
+
+  it("is the person's own role, never the inbox's, when they only have the folder", async () => {
+    const thread = {roleType: "footpaths", userFolderId: "shared"} as InboxThread;
+    (inboxThread.findOne as sinon.SinonStub).returns({lean: async () => thread} as any);
+    expect(await readableReplyRoleType(threadId, "other-id")).toBeNull();
+    expect((await sharedFolderReplyRole(thread, "other-id", roles)).role.type).toBe("treasurer");
+    expect(await sharedFolderReplyRole(thread, "reader-id", roles)).toBeNull();
+  });
+
+  it("is the role the folder is shared with, when the person holds more than one", async () => {
+    const thread = {roleType: "footpaths", userFolderId: "shared"} as InboxThread;
+    const social = {type: "social", memberId: "other-id", email: "social@group.example.org.uk", inboxVisibleToAllRoles: false} as CommitteeMember;
+    const bothRoles = [social, ...roles];
+    (config.queryKey as unknown as sinon.SinonStub).callsFake(async (key: ConfigKey) => ({value: key === ConfigKey.COMMITTEE ? {roles: bothRoles} : {}}));
+    expect((await sharedFolderReplyRole(thread, "other-id", bothRoles)).role.type).toBe("treasurer");
+  });
+
+  it("finds folders shared with the person's roles, and none when every inbox is private", async () => {
+    expect((await inboxAccessForMember({memberId: "other-id"})).sharedFolderIds).toEqual(["shared"]);
+    expect((inboxFolder.find as sinon.SinonStub).firstCall.args[0].$or).toEqual([{roleType: {$in: ["treasurer"]}}, {sharedRoleTypes: {$in: ["treasurer"]}}]);
+    (systemConfiguration.systemConfig as sinon.SinonStub).resolves({inbox: {privacyMode: InboxPrivacyMode.PRIVATE}} as any);
+    expect((await inboxAccessForMember({memberId: "other-id"})).sharedFolderIds).toEqual([]);
   });
 
   it("answers the stored email, whatever headers were supplied", async () => {

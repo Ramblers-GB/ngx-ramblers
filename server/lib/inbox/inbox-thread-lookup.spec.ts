@@ -1,7 +1,7 @@
 import expect from "expect";
 import { afterEach, describe, it } from "mocha";
 import sinon from "sinon";
-import { InboxThread, InboxThreadFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { foldersExcludedFromInboxList, InboxThread, InboxThreadFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { inboxThread as threads } from "../mongo/models/inbox-thread";
 import { inboxThreadByIdOrSlug } from "./inbox-thread-lookup";
 
@@ -34,6 +34,12 @@ describe("inbox thread lookup", () => {
     const find = sandbox.stub(threads, "findOne").returns({sort: () => ({lean: async () => null})} as any);
     await inboxThreadByIdOrSlug("default", "same-subject", ["support"], ["chairman"]);
     expect(find.firstCall.args[0]).toEqual({tenantSlug: "default", $or: [{roleType: {$in: ["support"]}}, {folder: InboxThreadFolder.JUNK, roleType: {$nin: ["chairman"]}}], slug: "same-subject"});
+  });
+
+  it("finds a conversation by its address in a folder shared with the member", async () => {
+    const find = sandbox.stub(threads, "findOne").returns({sort: () => ({lean: async () => null})} as any);
+    await inboxThreadByIdOrSlug("default", "same-subject", ["support"], null, null, ["paths"]);
+    expect(find.firstCall.args[0]).toEqual({tenantSlug: "default", $or: [{roleType: {$in: ["support"]}}, {userFolderId: {$in: ["paths"]}, folder: {$nin: foldersExcludedFromInboxList()}}], slug: "same-subject"});
   });
 
   it("keeps unique ID lookup independent of duplicate subject slugs", async () => {

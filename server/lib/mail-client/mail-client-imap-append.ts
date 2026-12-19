@@ -183,16 +183,25 @@ export function discardsDraft(mailbox: MailClientMailbox, move: boolean, thread:
   return move && mailbox.folder === InboxThreadFolder.DELETED && !mailbox.userFolderId && draftOnlyThread(thread, threadMessages);
 }
 
+function leavesTheRole(role: CommitteeMember, mailbox: MailClientMailbox, thread: Pick<InboxThread, "roleType"> | null): boolean {
+  return Boolean(thread) && thread.roleType !== role.type && !mailbox.userFolderId;
+}
+
 export async function copyMailClientMessage(role: CommitteeMember, mailbox: MailClientMailbox, message: InboxMessage, move = false): Promise<MailClientAppendResult> {
-  const thread = move && message.threadId ? await inboxThreadModel.findById(message.threadId).lean() as InboxThread | null : null;
-  const threadMessages = thread ? await inboxMessageModel.find({threadId: message.threadId}).select("direction").lean() as InboxMessage[] : [];
+  const thread = message.threadId ? await inboxThreadModel.findById(message.threadId).lean() as InboxThread | null : null;
+  const threadMessages = move && thread ? await inboxMessageModel.find({threadId: message.threadId}).select("direction").lean() as InboxMessage[] : [];
   if (discardsDraft(mailbox, move, thread, threadMessages)) {
     await permanentlyDeleteThread(message.threadId);
     const state = await mailboxUidState(role, mailbox);
     return {uidValidity: state.uidValidity, uid: null};
   } else {
     await fileThreadInMailbox(message.threadId, mailbox);
-    return appendResult(role, mailbox, message.messageId, message.id);
+    if (leavesTheRole(role, mailbox, thread)) {
+      const state = await mailboxUidState(role, mailbox);
+      return {uidValidity: state.uidValidity, uid: null};
+    } else {
+      return appendResult(role, mailbox, message.messageId, message.id);
+    }
   }
 }
 
@@ -211,7 +220,9 @@ export async function fileThreadInMailbox(threadId: string, mailbox: MailClientM
     await restoreDeletedThread(threadId);
     if (mailbox.userFolderId) {
       await inboxThreadModel.updateOne({_id: threadId}, {$set: {userFolderId: mailbox.userFolderId, folder: InboxThreadFolder.INBOX}});
-    } else if (mailbox.folder && mailbox.folder !== InboxThreadFolder.INBOX) {
+    } else if (mailbox.folder === InboxThreadFolder.INBOX) {
+      await inboxThreadModel.updateOne({_id: threadId, userFolderId: {$ne: null}}, {$unset: {userFolderId: 1}});
+    } else if (mailbox.folder) {
       await inboxThreadModel.updateOne({_id: threadId}, {$set: {folder: mailbox.folder}, $unset: {userFolderId: 1}});
     }
   }

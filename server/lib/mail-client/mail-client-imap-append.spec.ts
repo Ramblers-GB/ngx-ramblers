@@ -145,7 +145,7 @@ describe("mail application saved copies", () => {
   it("files a copy into Deleted on the existing conversation", async () => {
     const source = {id: "source-message", _id: "source-message", threadId: "source-thread", messageId, direction: InboxMessageDirection.INBOUND, attachments: [{filename: "notes.pdf", s3Key: "inbox-attachments/notes.pdf"}]} as unknown as InboxMessage;
     const destination = {name: "Deleted", folder: InboxThreadFolder.DELETED, userFolderId: null};
-    (inboxThread.findById as sinon.SinonStub).returns({lean: async () => ({tenantSlug: "example", messageIds: [messageId]})} as any);
+    (inboxThread.findById as sinon.SinonStub).returns({lean: async () => ({tenantSlug: "example", roleType: "chair", messageIds: [messageId]})} as any);
     const record = sandbox.stub(deleted, "recordThreadDeletion").resolves();
     const threadCreate = sandbox.stub(inboxThread, "create");
     const messageFind = sandbox.stub(inboxMessage, "find").returns({lean: async () => [source]} as any);
@@ -173,10 +173,25 @@ describe("mail application saved copies", () => {
     expect(record.called).toBe(false);
   });
 
+  it("moves another role's email out of a shared folder without expecting it in the person's own mailbox", async () => {
+    const shared = {id: "shared-message", threadId: "shared-thread", messageId, direction: InboxMessageDirection.INBOUND, attachments: []} as unknown as InboxMessage;
+    (inboxThread.findById as sinon.SinonStub).returns({lean: async () => ({roleType: "footpaths", userFolderId: "folder-1", folder: InboxThreadFolder.INBOX})} as any);
+    sandbox.stub(inboxMessage, "find").returns({select: () => ({lean: async () => [{direction: InboxMessageDirection.INBOUND}]}), lean: async () => [shared]} as any);
+    const uid = sandbox.stub(mailboxQueries, "mailboxMessageUid").resolves(null);
+    const record = sandbox.stub(deleted, "recordThreadDeletion").resolves();
+    sandbox.stub(deleted, "restoreDeletedThread").resolves();
+    const update = sandbox.stub(inboxThread, "updateOne").resolves({} as any);
+    expect(await copyMailClientMessage(role, {name: "Deleted", folder: InboxThreadFolder.DELETED, userFolderId: null}, shared, true)).toEqual({uidValidity: 4, uid: null});
+    expect(record.calledOnce).toBe(true);
+    expect(await copyMailClientMessage(role, {name: "INBOX", folder: InboxThreadFolder.INBOX, userFolderId: null}, shared, true)).toEqual({uidValidity: 4, uid: null});
+    expect(update.firstCall.args[1]).toEqual({$unset: {userFolderId: 1}});
+    expect(uid.called).toBe(false);
+  });
+
   it("keeps a draft copied rather than moved to Deleted", async () => {
     const draft = {id: "draft-message", _id: "draft-message", threadId: "draft-thread", messageId, direction: InboxMessageDirection.OUTBOUND, attachments: []} as unknown as InboxMessage;
     const destination = {name: "Deleted", folder: InboxThreadFolder.DELETED, userFolderId: null};
-    (inboxThread.findById as sinon.SinonStub).returns({lean: async () => ({folder: InboxThreadFolder.DRAFTS}), select: () => ({lean: async () => ({folder: InboxThreadFolder.DRAFTS})})} as any);
+    (inboxThread.findById as sinon.SinonStub).returns({lean: async () => ({folder: InboxThreadFolder.DRAFTS, roleType: "chair"}), select: () => ({lean: async () => ({folder: InboxThreadFolder.DRAFTS})})} as any);
     const find = sandbox.stub(inboxMessage, "find").returns({lean: async () => []} as any);
     sandbox.stub(mailboxQueries, "mailboxMessageUid").resolves(7);
     const discard = sandbox.stub(deleted, "permanentlyDeleteThread").resolves();

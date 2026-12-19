@@ -9,7 +9,7 @@ import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
 import { InboxMessage, InboxThread, foldersExcludedFromInboxList, foldersExcludedFromLiveMatch, InboxThreadFolder, InboxThreadListResponse, InboxUnreadCountsResponse, InboxUserFolderQuery, InboxViewScope } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { MemberCookie } from "../../../projects/ngx-ramblers/src/app/models/member.model";
-import { assignedInboxRoleTypesForMember, inboxAccessForMember, permittedInboxRoleTypes, requestMember, requestingMemberId, visibleJunkCondition } from "./inbox-access";
+import { assignedInboxRoleTypesForMember, inboxAccessForMember, permittedInboxRoleTypes, readableThreadsFilter, requestMember, requestingMemberId, visibleJunkCondition } from "./inbox-access";
 import { defaultTenantSlug } from "./inbox-aliases";
 import { sentFolderFilter, sentMessageFilter, sentMessageRows, threadObjectIds } from "./inbox-sent";
 import { inboxAddressSearch, inboxThreadId } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
@@ -71,10 +71,7 @@ export async function listInboxThreads(req: Request, res: Response): Promise<voi
       }
     }
     else {
-      const [allowedRoleTypes, assignedRoleTypes] = await Promise.all([
-        permittedInboxRoleTypes(req),
-        assignedInboxRoleTypesForMember(requestMember(req))
-      ]);
+      const {roleTypes: allowedRoleTypes, assignedRoleTypes, sharedFolderIds} = await inboxAccessForMember(requestMember(req));
       const roleType = req.query.roleType;
       if (isString(roleType) && !allowedRoleTypes.includes(roleType)) {
         res.status(403).json({ request: { messageType }, error: "You do not have access to this role mailbox" });
@@ -83,6 +80,9 @@ export async function listInboxThreads(req: Request, res: Response): Promise<voi
         const scopeRoleTypes = req.query.scope === InboxViewScope.ASSIGNED_ROLES
           ? assignedRoleTypes.filter(assignedRoleType => allowedRoleTypes.includes(assignedRoleType))
           : allowedRoleTypes;
+        const readableFilter = isString(roleType)
+          ? { roleType }
+          : readableThreadsFilter(scopeRoleTypes, req.query.scope === InboxViewScope.ASSIGNED_ROLES ? [] : sharedFolderIds);
         const memberId = requestingMemberId(req);
         if (req.query.folder === InboxThreadFolder.SENT) {
           const sentSearchTermRaw = isString(req.query.search) ? req.query.search.trim() : "";
@@ -98,7 +98,7 @@ export async function listInboxThreads(req: Request, res: Response): Promise<voi
           const sentFilter: Record<string, unknown> = {
             tenantSlug: defaultTenantSlug(),
             _id: { $in: threadObjectIds(sentThreadIds) },
-            roleType: isString(roleType) ? roleType : { $in: scopeRoleTypes },
+            ...readableFilter,
             folder: sentFolderFilter()
           };
           const sentThreads = await inboxThreadModel.find(sentFilter).select("unread").lean();
@@ -120,7 +120,7 @@ export async function listInboxThreads(req: Request, res: Response): Promise<voi
           const userFolderId = isString(req.query.userFolderId) ? req.query.userFolderId : null;
           const roleScopeFilter: Record<string, unknown> = {
             tenantSlug: defaultTenantSlug(),
-            roleType: isString(roleType) ? roleType : { $in: scopeRoleTypes },
+            ...readableFilter,
             ...threadListLocation(req.query.folder === InboxThreadFolder.DELETED, userFolderId, isString(req.query.search) && inboxAddressSearch(req.query.search) !== null)
           };
           const scopeFilter = await threadSearchFilter(roleScopeFilter, req.query.search);

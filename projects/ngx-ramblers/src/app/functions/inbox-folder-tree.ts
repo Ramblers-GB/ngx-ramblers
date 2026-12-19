@@ -98,7 +98,11 @@ export function inboxFolderAccessFor(roleTypes: string[], currentRoleType: strin
   return {roleType, sharedRoleTypes: chosen.filter(item => item !== roleType)};
 }
 
+export function inboxFolderSharedWithRoles(folder: InboxFolderAccess, roleTypes: string[]): boolean {
+  return inboxFolderRoleTypes(folder).some(roleType => roleTypes.includes(roleType));
+}
+
 export function inboxFolderVisibleToRoles(folder: InboxFolderAccess, roleTypes: string[]): boolean {
   const folderRoleTypes = inboxFolderRoleTypes(folder);
-  return roleTypes.length > 0 && (folderRoleTypes.length === 0 || folderRoleTypes.some(roleType => roleTypes.includes(roleType)));
+  return roleTypes.length > 0 && (folderRoleTypes.length === 0 || inboxFolderSharedWithRoles(folder, roleTypes));
 }

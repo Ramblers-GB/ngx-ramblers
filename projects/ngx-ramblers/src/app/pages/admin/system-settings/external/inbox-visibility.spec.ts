@@ -61,16 +61,32 @@ describe("who can see each inbox and mail folder", () => {
     expect(inboxService.listFolders).toHaveBeenCalledWith(true);
   });
 
-  it("warns as soon as a folder is shared with someone who can't read its emails, and stops once they can", async () => {
+  it("warns when a folder open to all role-holders has emails some can't read, and stops once roles are ticked instead", async () => {
     inboxService.folderRoleCounts.mockResolvedValue([{folderId: "paths", roleType: "chair", count: 4}, {folderId: "archive", roleType: "chair", count: 150}]);
-    const component = await componentWith([folder({roleType: "chair"}), folder({id: "archive", name: "Archive", parentId: "paths", roleType: "chair"})]);
+    const component = await componentWith([folder(), folder({id: "archive", name: "Archive", parentId: "paths"})]);
     component.roles = [role("chair", {memberId: "alex", fullName: "Alex Reed", inboxVisibleToAllRoles: false}), role("secretary", {memberId: "sam", fullName: "Sam Field", inboxVisibleToAllRoles: false})];
     const row = () => component.folderRow(component.folders[0]);
-    expect(component.unreadableMail(row())).toBeNull();
-    component.toggleReader(row(), component.roles[1], ticked(true));
     expect(component.unreadableMail(row())).toEqual(["Sam Field can't read 154 of 154. They belong to chair."]);
-    component.toggleReader(component.inboxRow(component.roles[0]), component.roles[1], ticked(true));
+    component.nextAllState(row(), ticked(false));
+    component.toggleReader(row(), component.roles[0], ticked(true));
+    component.toggleReader(row(), component.roles[1], ticked(true));
     expect(component.unreadableMail(row())).toBeNull();
+  });
+
+  it("names the folders still shared with a role that has just lost the inbox, until they are unticked too", async () => {
+    inboxService.folderRoleCounts.mockResolvedValue([{folderId: "lanes", roleType: "chair", count: 2}]);
+    const component = await componentWith([
+      folder({roleType: "chair", sharedRoleTypes: ["secretary"]}),
+      folder({id: "lanes", name: "Lanes", roleType: "secretary"}),
+      folder({id: "events", name: "Events", roleType: "secretary"})
+    ]);
+    const owner = role("chair", {inboxVisibleToAllRoles: false, inboxVisibleToRoleTypes: ["secretary"]});
+    component.roles = [owner, secretary];
+    expect(component.stillSharedFolders(component.inboxRow(owner))).toBeNull();
+    component.toggleReader(component.inboxRow(owner), secretary, ticked(false));
+    expect(component.stillSharedFolders(component.inboxRow(owner))).toEqual(["secretary can still read this inbox's emails in Lanes, Paths."]);
+    component.toggleReader(component.folderRow(component.folders.find(item => item.id === "paths")), secretary, ticked(false));
+    expect(component.stillSharedFolders(component.inboxRow(owner))).toEqual(["secretary can still read this inbox's emails in Lanes."]);
   });
 
   it("shares a folder with more than one role", async () => {

@@ -7,8 +7,9 @@ import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.
 import * as config from "../mongo/controllers/config";
 import { collaborativeRoleTypes, defaultTenantSlug } from "./inbox-aliases";
 import { inboxMailboxConnection as inboxMailboxConnectionModel } from "../mongo/models/inbox-mailbox-connection";
-import { InboxFolderAccess, InboxFolderRequester, inboxGeneralRoleTypeFor, InboxMailboxConnection, InboxMemberAccess, InboxPrivacyMode, InboxReaderProvider } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { foldersExcludedFromInboxList, InboxFolderAccess, InboxFolderRequester, inboxGeneralRoleTypeFor, InboxMailboxConnection, InboxMemberAccess, InboxPrivacyMode, InboxReaderProvider, InboxThread, InboxUserFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { systemConfig } from "../config/system-config";
+import { inboxFolder as inboxFolderModel } from "../mongo/models/inbox-folder";
 
 type AuthedRequest = Request & { user?: Partial<MemberCookie> };
 
@@ -54,7 +55,37 @@ export async function permittedInboxRoleTypes(req: Request): Promise<string[]> {
 
 export async function inboxFolderRequester(req: Request): Promise<InboxFolderRequester> {
   const access = await inboxAccessForMember(requestMember(req));
-  return {folderRoleTypes: access.assignedRoleTypes, readableRoleTypes: access.roleTypes};
+  return {folderRoleTypes: access.assignedRoleTypes, readableRoleTypes: access.roleTypes, sharedFolderIds: access.sharedFolderIds};
+}
+
+async function foldersSharedWith(roleTypes: string[]): Promise<string[]> {
+  const folders = await inboxFolderModel.find({
+    tenantSlug: defaultTenantSlug(),
+    $or: [{roleType: {$in: roleTypes}}, {sharedRoleTypes: {$in: roleTypes}}]
+  }).select("_id").lean() as unknown as InboxUserFolder[];
+  return folders.map(folder => String(folder["_id"]));
+}
+
+export function threadInSharedFolder(access: InboxMemberAccess, thread: InboxThread): boolean {
+  return Boolean(thread.userFolderId)
+    && access.sharedFolderIds.includes(String(thread.userFolderId))
+    && !foldersExcludedFromInboxList().includes(thread.folder);
+}
+
+export function folderOnlyReader(access: InboxMemberAccess, thread: InboxThread): boolean {
+  return !access.roleTypes.includes(thread.roleType) && threadInSharedFolder(access, thread);
+}
+
+export function readableThreadConditions(roleTypes: string[], sharedFolderIds: string[]): Record<string, unknown>[] {
+  return [
+    {roleType: {$in: roleTypes}},
+    ...(sharedFolderIds.length > 0 ? [{userFolderId: {$in: sharedFolderIds}, folder: {$nin: foldersExcludedFromInboxList()}}] : [])
+  ];
+}
+
+export function readableThreadsFilter(roleTypes: string[], sharedFolderIds: string[]): Record<string, unknown> {
+  const conditions = readableThreadConditions(roleTypes, sharedFolderIds);
+  return conditions.length === 1 ? conditions[0] : {$and: [{$or: conditions}]};
 }
 
 export async function startingFolderAccess(roleType: string | null): Promise<InboxFolderAccess> {
@@ -133,9 +164,9 @@ export async function inboxAccessForMember(authenticatedMember: Partial<MemberCo
   const privacyMode = configValue?.inbox?.privacyMode ?? InboxPrivacyMode.CONFIGURABLE;
   const junkHiddenRoleTypes = (roleTypes: string[]): string[] => privateRoleTypes(roles).filter(roleType => !roleTypes.includes(roleType));
   if (privacyMode === InboxPrivacyMode.PRIVATE) {
-    return {assignedRoleTypes, roleTypes: assignedRoleTypes, junkAllowed: false, junkHiddenRoleTypes: junkHiddenRoleTypes(assignedRoleTypes)};
+    return {assignedRoleTypes, roleTypes: assignedRoleTypes, sharedFolderIds: [], junkAllowed: false, junkHiddenRoleTypes: junkHiddenRoleTypes(assignedRoleTypes)};
   } else if (assignedRoleTypes.length === 0) {
-    return {assignedRoleTypes, roleTypes: [], junkAllowed: false, junkHiddenRoleTypes: junkHiddenRoleTypes([])};
+    return {assignedRoleTypes, roleTypes: [], sharedFolderIds: [], junkAllowed: false, junkHiddenRoleTypes: junkHiddenRoleTypes([])};
   } else {
     const junkAllowed = specialVisibilityGrants(configValue?.inbox?.specialVisibility?.junk, assignedRoleTypes);
     const otherGranted = specialVisibilityGrants(configValue?.inbox?.specialVisibility?.other, assignedRoleTypes);
@@ -143,7 +174,7 @@ export async function inboxAccessForMember(authenticatedMember: Partial<MemberCo
     const collaborativeVisible = collaborative.filter(roleType => !restrictedRoleTypes.has(roleType));
     const accessibleRoleTypes = [...new Set([...readableRoleTypesFor(authenticatedMember.memberId, roles, privacyMode), ...collaborativeVisible])];
     const roleTypes = otherGranted ? [...new Set([...accessibleRoleTypes, ...generalRoleTypes])] : accessibleRoleTypes;
-    return {assignedRoleTypes, roleTypes, junkAllowed, junkHiddenRoleTypes: junkHiddenRoleTypes(roleTypes)};
+    return {assignedRoleTypes, roleTypes, sharedFolderIds: await foldersSharedWith(assignedRoleTypes), junkAllowed, junkHiddenRoleTypes: junkHiddenRoleTypes(roleTypes)};
   }
 }
 

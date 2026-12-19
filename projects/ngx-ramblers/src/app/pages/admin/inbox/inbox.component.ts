@@ -15,7 +15,7 @@ import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faArrowDownWideShort, faArrowLeft, faArrowUpWideShort, faBan, faBars, faBell, faBellSlash, faChevronDown, faChevronLeft, faChevronRight, faCircleCheck, faCircleExclamation, faCompress, faEnvelope, faEnvelopeOpen, faExpand, faFileImport, faFilter, faFolder, faGripLines, faIdBadge, faInbox, faLayerGroup, faListCheck, faPaperPlane, faPenToSquare, faFileLines, faPlus, faReply, faReplyAll, faRotateRight, faSearch, faShare, faSliders, faSpinner, faTableColumns, faTableList, faTrash, faTriangleExclamation, faUndo, faUpDownLeftRight, faUser, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { AdminSettingsPath, AdminPath } from "../../../models/admin-route-paths.model";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
-import { isArray, isString, isUndefined, uniq, uniqBy, values } from "es-toolkit/compat";
+import { isArray, isString, isUndefined, sumBy, uniq, uniqBy, values } from "es-toolkit/compat";
 import { SectionToggle } from "../../../shared/components/section-toggle";
 import { SectionToggleTab } from "../../../models/section-toggle.model";
 import { Logger, LoggerFactory } from "../../../services/logger-factory.service";
@@ -2074,11 +2074,15 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
     const previous = this.lastMove?.previous ?? [];
     this.busy = true;
     try {
-      await Promise.all(uniq(previous.map(item => item.userFolderId)).map(userFolderId =>
+      const results = await Promise.all(uniq(previous.map(item => item.userFolderId)).map(userFolderId =>
         this.inboxService.moveThreadsToFolder(previous.filter(item => item.userFolderId === userFolderId).map(item => item.threadId), userFolderId)));
+      const notPutBack = previous.length - sumBy(results, result => result.matched);
       this.showLastMove(null);
       this.clearThreadSelection();
       await this.refresh(false);
+      if (notPutBack > 0) {
+        throw new Error(`${this.stringUtils.pluraliseWithCount(notPutBack, "conversation")} could not be put back`);
+      }
       this.notify.success({title: "Inbox", message: `${this.stringUtils.pluraliseWithCount(previous.length, "conversation")} put back`});
     } catch (error) {
       this.notify.error({title: "Undo move", message: (error as Error).message});

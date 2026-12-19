@@ -7,16 +7,19 @@ import * as imports from "./inbox-message-import";
 import {inboxThread} from "../mongo/models/inbox-thread";
 import {inboxMessage} from "../mongo/models/inbox-message";
 import {listInboxThreads, readInboxUnreadCounts} from "./inbox-thread-list-controllers";
-import {InboxMessageDirection, InboxThreadFolder, InboxUserFolderQuery} from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import {foldersExcludedFromInboxList, InboxMessageDirection, InboxThreadFolder, InboxUserFolderQuery, InboxViewScope} from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 
 describe("inbox read controllers", () => {
   const sandbox = sinon.createSandbox();
   afterEach(() => sandbox.restore());
 
+  function reader(sharedFolderIds: string[] = []): void {
+    sandbox.stub(access, "inboxAccessForMember").resolves({assignedRoleTypes: ["general"], roleTypes: ["general"], sharedFolderIds, junkAllowed: false, junkHiddenRoleTypes: []});
+  }
+
   it("repeatedly lists the same messages without repairing their filing or read state", async () => {
     const thread = {_id: "thread-1", roleType: "general", folder: InboxThreadFolder.INBOX, lastDirection: InboxMessageDirection.INBOUND, unread: true, readByMemberIds: []};
-    sandbox.stub(access, "permittedInboxRoleTypes").resolves(["general"]);
-    sandbox.stub(access, "assignedInboxRoleTypesForMember").resolves(["general"]);
+    reader();
     sandbox.stub(counts, "conversationCount").resolves(1);
     sandbox.stub(inboxThread, "find").returns({sort: () => ({skip: () => ({limit: () => ({lean: async () => [thread]})})})} as any);
     sandbox.stub(inboxMessage, "aggregate").resolves([{_id: "thread-1", from: {email: "chair@group.example.org.uk"}, to: [{email: "alex@example.com"}]}]);
@@ -37,8 +40,7 @@ describe("inbox read controllers", () => {
   it("lists sent mail newest first, reading whole conversations only for the page shown", async () => {
     const stored = ["one", "two", "three"].map((subject, index) => ({_id: `${index + 1}`.repeat(24), roleType: "general", subject, slug: subject, unread: false}));
     const messages = stored.map((thread, index) => ({threadId: thread._id, messageId: `<${thread.subject}>`, subject: thread.subject, from: {email: "chair@group.example.org.uk"}, to: [{email: "alex@example.com"}], sentAt: index + 1}));
-    sandbox.stub(access, "permittedInboxRoleTypes").resolves(["general"]);
-    sandbox.stub(access, "assignedInboxRoleTypesForMember").resolves(["general"]);
+    reader();
     sandbox.stub(inboxMessage, "find").returns({select: () => ({lean: async () => messages})} as any);
     const find = sandbox.stub(inboxThread, "find").callsFake(((filter: any) => {
       const matching = stored.filter(thread => filter._id.$in.map(String).includes(thread._id));
@@ -67,8 +69,7 @@ describe("inbox read controllers", () => {
   });
 
   it("lists the inbox without conversations that are filed in a user folder", async () => {
-    sandbox.stub(access, "permittedInboxRoleTypes").resolves(["general"]);
-    sandbox.stub(access, "assignedInboxRoleTypesForMember").resolves(["general"]);
+    reader();
     sandbox.stub(counts, "conversationCount").resolves(0);
     const find = sandbox.stub(inboxThread, "find").returns({sort: () => ({skip: () => ({limit: () => ({lean: async () => []})})})} as any);
     sandbox.stub(inboxMessage, "aggregate").resolves([]);
@@ -78,8 +79,7 @@ describe("inbox read controllers", () => {
   });
 
   it("lists a user folder by id", async () => {
-    sandbox.stub(access, "permittedInboxRoleTypes").resolves(["general"]);
-    sandbox.stub(access, "assignedInboxRoleTypesForMember").resolves(["general"]);
+    reader();
     sandbox.stub(counts, "conversationCount").resolves(0);
     const find = sandbox.stub(inboxThread, "find").returns({sort: () => ({skip: () => ({limit: () => ({lean: async () => []})})})} as any);
     sandbox.stub(inboxMessage, "aggregate").resolves([]);
@@ -88,9 +88,22 @@ describe("inbox read controllers", () => {
     expect(find.firstCall.args[0].userFolderId).toBe("folder-1");
   });
 
+  it("lists every email in a folder shared with the member, but not when they ask for one inbox or their own inboxes", async () => {
+    reader(["folder-1"]);
+    sandbox.stub(counts, "conversationCount").resolves(0);
+    const find = sandbox.stub(inboxThread, "find").returns({sort: () => ({skip: () => ({limit: () => ({lean: async () => []})})})} as any);
+    sandbox.stub(inboxMessage, "aggregate").resolves([]);
+    const filterFor = async (query: object): Promise<any> => {
+      await listInboxThreads({query: {userFolderId: "folder-1", ...query}, user: {memberId: "member-1"}} as any, {json: sandbox.spy(), status: sandbox.stub().returnsThis()} as any);
+      return find.lastCall.args[0];
+    };
+    expect((await filterFor({unreadOnly: "true"})).$and).toEqual([{$or: [{roleType: {$in: ["general"]}}, {userFolderId: {$in: ["folder-1"]}, folder: {$nin: foldersExcludedFromInboxList()}}]}]);
+    expect(await filterFor({roleType: "general"})).toMatchObject({roleType: "general"});
+    expect(await filterFor({scope: InboxViewScope.ASSIGNED_ROLES})).toMatchObject({roleType: {$in: ["general"]}});
+  });
+
   it("lists conversations from every user folder", async () => {
-    sandbox.stub(access, "permittedInboxRoleTypes").resolves(["general"]);
-    sandbox.stub(access, "assignedInboxRoleTypesForMember").resolves(["general"]);
+    reader();
     sandbox.stub(counts, "conversationCount").resolves(0);
     const find = sandbox.stub(inboxThread, "find").returns({sort: () => ({skip: () => ({limit: () => ({lean: async () => []})})})} as any);
     sandbox.stub(inboxMessage, "aggregate").resolves([]);

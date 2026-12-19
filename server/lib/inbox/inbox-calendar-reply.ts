@@ -30,7 +30,7 @@ import {
   parseIcsCalendar
 } from "../../../projects/ngx-ramblers/src/app/functions/ics-calendar";
 import { defaultTenantSlug, derivedAliasForRoleType } from "./inbox-aliases";
-import { requestMember } from "./inbox-access";
+import { folderOnlyReader, inboxAccessForMember, requestMember } from "./inbox-access";
 import { accessibleThread } from "./inbox-thread-context";
 import { sendRfc822 } from "./gmail-inbox-reader";
 import { relayRawMime } from "../brevo/smtp-relay";
@@ -171,7 +171,9 @@ export async function sendCalendarReply(req: Request, res: Response): Promise<vo
     const status = replyStatusFrom((req.body as InboxCalendarReplyRequest)?.status);
     const messageId = (req.body as InboxCalendarReplyRequest)?.messageId;
     const thread = await accessibleThread(req, res, req.params.id);
-    if (thread && !status) {
+    if (thread && folderOnlyReader(await inboxAccessForMember(requestMember(req)), thread)) {
+      res.status(403).json({request: {messageType}, error: "Only people who can read the inbox this invitation came to can answer it"});
+    } else if (thread && !status) {
       res.status(400).json({request: {messageType}, error: "Choose Accept, Tentative or Decline"});
     } else if (thread && !messageId) {
       res.status(400).json({request: {messageType}, error: "No message was specified"});

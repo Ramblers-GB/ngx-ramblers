@@ -4,6 +4,7 @@ import sinon from "sinon";
 import { Request, Response } from "express";
 import { InboxAliasConfig, InboxMailboxConnection, InboxMessage, InboxMessageDirection, InboxReaderProvider, InboxThread } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { inboxMessage as messages } from "../mongo/models/inbox-message";
+import * as replyRole from "./inbox-reply-role";
 import * as context from "./inbox-thread-context";
 import * as aliases from "./inbox-aliases";
 import * as imports from "./inbox-message-import";
@@ -19,6 +20,7 @@ describe("composeInboxReply", () => {
   const alias = {id: "support", roleType: "support", roleEmail: recipient.email, tenantSlug: "default", mailboxConnectionId: connection.id} as InboxAliasConfig;
 
   beforeEach(() => {
+    sandbox.stub(replyRole, "sharedFolderReplyRole").resolves(null);
     sandbox.stub(context, "accessibleThread").resolves(thread);
     sandbox.stub(context, "aliasForThread").resolves(alias);
     sandbox.stub(context, "connectionForAlias").resolves(connection);
@@ -65,6 +67,11 @@ describe("composeInboxReply", () => {
     expect(reply.threadId).toBe(thread.id);
     expect(reply.senderRoleEmail).toBe(recipient.email);
     expect(reply.inReplyTo).toBe("<message-1@example.com>");
+  });
+
+  it("replies from the person's own address when they only have the folder", async () => {
+    (replyRole.sharedFolderReplyRole as sinon.SinonStub).resolves({role: {type: "treasurer", email: "treasurer@group.example.org.uk"}});
+    expect(await compose()).toMatchObject({senderRoleType: "treasurer", senderRoleEmail: "treasurer@group.example.org.uk"});
   });
 
   it("honours contact-form Reply-To independently of the visible sender", async () => {

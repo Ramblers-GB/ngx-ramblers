@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import debug from "debug";
-import { difference, isArray, isEqual, isString, sortBy, values } from "es-toolkit/compat";
+import { difference, groupBy, isArray, isEqual, isString, sortBy, sumBy, toPairs, values } from "es-toolkit/compat";
 import { createErrorDebugLog } from "../shared/error-debug-log";
 import { envConfig } from "../env-config/env-config";
 import { errorResponse } from "../shared/error-response";
@@ -9,17 +9,19 @@ import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
 import {
   foldersExcludedFromInboxList,
   InboxFolderDeleteContents,
+  InboxThread,
   InboxThreadMoveRequest,
   InboxUserFolder,
   InboxUserFoldersResponse,
   InboxUserFolderView
 } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
-import { inboxFolderSlug, inboxFolderMovedToTrash, uniqueInboxFolderSlug } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
+import { inboxFolderSlug, inboxFolderMovedToTrash, inboxThreadId, uniqueInboxFolderSlug } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
 import { inboxFolderAccessFor, inboxFolderDescendantIds, inboxFolderRoleTypes, inboxFolderVisibleToRoles } from "../../../projects/ngx-ramblers/src/app/functions/inbox-folder-tree";
-import { committeeRoleTypes, inboxConfigurationAdministrator, inboxFolderRequester, permittedInboxRoleTypes, requestingMemberId, requireInboxConfigurationAdministrator, startingFolderAccess } from "./inbox-access";
+import { committeeRoleTypes, inboxConfigurationAdministrator, inboxFolderRequester, permittedInboxRoleTypes, readableThreadConditions, requestingMemberId, requireInboxConfigurationAdministrator, startingFolderAccess } from "./inbox-access";
 import { defaultTenantSlug } from "./inbox-aliases";
+import { movedFromFolder, undoMoveConditions, visibleFolder } from "./inbox-thread-undo";
 import { conversationCount, unreadConditionForMember } from "./inbox-unread-counts";
-import { deleteFolderTree, folderIdsWithUnreadableMail, folderTreeIds, folderTreeNodes, folderTreeVisibleToRoles, InboxFolderTreeNotPermittedError, requireVisibleFolderTree } from "./inbox-folder-store";
+import { deleteFolderTree, folderIdsWithUnreadableMail, folderTreeIds, folderTreeNodes, folderTreeVisibleToRoles, InboxFolderTreeNotPermittedError, requireReadableMail, requireVisibleFolderTree } from "./inbox-folder-store";
 
 const messageType = "inbox";
 const debugLog = debug(envConfig.logNamespace(messageType));
@@ -56,14 +58,6 @@ function folderChangeFailed(error: unknown, action: string, res: Response): void
   }
 }
 
-async function visibleFolder(req: Request, id: string): Promise<InboxUserFolder | null> {
-  const [requester, folder] = await Promise.all([
-    inboxFolderRequester(req),
-    inboxFolderModel.findOne({_id: id, tenantSlug: defaultTenantSlug()}).lean() as Promise<InboxUserFolder | null>
-  ]);
-  return folder && inboxFolderVisibleToRoles(folder, requester.folderRoleTypes) ? folder : null;
-}
-
 async function uniqueFolderSlugForTenant(tenantSlug: string, name: string, excludeId?: string): Promise<string> {
   const folders = await inboxFolderModel.find({tenantSlug}).select("slug name").lean() as InboxUserFolder[];
   const taken = folders
@@ -74,20 +68,22 @@ async function uniqueFolderSlugForTenant(tenantSlug: string, name: string, exclu
 
 export async function listInboxFolders(req: Request, res: Response): Promise<void> {
   try {
-    const {folderRoleTypes, readableRoleTypes} = await inboxFolderRequester(req);
+    const requester = await inboxFolderRequester(req);
+    const {folderRoleTypes, readableRoleTypes, sharedFolderIds} = requester;
     const allFolders = req.query?.allFolders === "true" && inboxConfigurationAdministrator(req);
     const stored = await inboxFolderModel.find({tenantSlug: defaultTenantSlug()}).sort({sortIndex: 1, name: 1}).lean() as InboxUserFolder[];
     const nodes = folderTreeNodes(stored);
     const folders = stored
       .filter(folder => !inboxFolderMovedToTrash(folder.name) && (allFolders || inboxFolderVisibleToRoles(folder, folderRoleTypes)));
-    const unreadableFolderIds = await folderIdsWithUnreadableMail(defaultTenantSlug(), readableRoleTypes, nodes.map(node => node.id));
+    const unreadableFolderIds = await folderIdsWithUnreadableMail(defaultTenantSlug(), requester, nodes.map(node => node.id));
     const memberId = requestingMemberId(req);
     const views = await Promise.all(folders.map(async folder => {
-      const unreadCount = readableRoleTypes.length === 0
+      const shared = sharedFolderIds.includes(folderId(folder));
+      const unreadCount = readableRoleTypes.length === 0 && !shared
         ? 0
         : await conversationCount({
           tenantSlug: defaultTenantSlug(),
-          roleType: {$in: readableRoleTypes},
+          ...(shared ? {} : {roleType: {$in: readableRoleTypes}}),
           folder: {$nin: foldersExcludedFromInboxList()},
           userFolderId: folderId(folder),
           ...unreadConditionForMember(memberId)
@@ -176,7 +172,8 @@ export async function renameInboxFolder(req: Request, res: Response): Promise<vo
 export async function moveInboxFolder(req: Request, res: Response): Promise<void> {
   try {
     const tenantSlug = defaultTenantSlug();
-    const {folderRoleTypes} = await inboxFolderRequester(req);
+    const requester = await inboxFolderRequester(req);
+    const {folderRoleTypes} = requester;
     const parentId = isString(req.body?.parentId) && req.body.parentId ? req.body.parentId : null;
     const stored = (await inboxFolderModel.find({tenantSlug}).lean() as InboxUserFolder[]).map(folder => ({...folder, id: folderId(folder)}));
     const folder = stored.find(item => item.id === req.params.id);
@@ -190,6 +187,9 @@ export async function moveInboxFolder(req: Request, res: Response): Promise<void
       res.status(400).json({request: {messageType}, error: "A folder cannot be moved inside itself"});
     } else {
       requireVisibleFolderTree(folder.id, folderTreeNodes(stored), folderRoleTypes, "moved");
+      if (parent?.roleType) {
+        await requireReadableMail(tenantSlug, requester, [folder.id, ...descendantIds], "moved");
+      }
       await inboxFolderModel.updateOne({_id: folder.id, tenantSlug}, {$set: {parentId}});
       if (parent?.roleType) {
         await inboxFolderModel.updateMany({_id: {$in: [folder.id, ...descendantIds]}, tenantSlug}, {$set: inboxFolderAccessFor(inboxFolderRoleTypes(parent), parent.roleType)});
@@ -261,7 +261,7 @@ export async function deleteInboxFolder(req: Request, res: Response): Promise<vo
 
 export async function moveThreadsToUserFolder(req: Request, res: Response): Promise<void> {
   try {
-    const allowedRoleTypes = await permittedInboxRoleTypes(req);
+    const {readableRoleTypes, sharedFolderIds} = await inboxFolderRequester(req);
     const body = req.body as InboxThreadMoveRequest;
     const threadIds = (body?.threadIds ?? []).filter(id => isString(id) && id);
     const userFolderId = body?.userFolderId ?? null;
@@ -273,16 +273,19 @@ export async function moveThreadsToUserFolder(req: Request, res: Response): Prom
       const filter = {
         _id: {$in: threadIds},
         tenantSlug: defaultTenantSlug(),
-        roleType: {$in: allowedRoleTypes},
+        $and: [{$or: [...readableThreadConditions(readableRoleTypes, sharedFolderIds), ...undoMoveConditions(req, userFolderId)]}],
         folder: {$nin: foldersExcludedFromInboxList()}
       };
-      const update = userFolderId
-        ? {$set: {userFolderId}}
-        : {$unset: {userFolderId: 1}};
-      const result = await inboxThreadModel.updateMany(filter, update);
+      const matching = await inboxThreadModel.find(filter).select("userFolderId").lean() as InboxThread[];
+      const results = await Promise.all(toPairs(groupBy(matching, thread => thread.userFolderId ?? "")).map(([fromFolderId, threads]) => {
+        const movedFrom = movedFromFolder(req, fromFolderId || null);
+        return inboxThreadModel.updateMany(
+          {...filter, _id: {$in: threads.map(inboxThreadId)}},
+          userFolderId ? {$set: {userFolderId, movedFrom}} : {$set: {movedFrom}, $unset: {userFolderId: 1}});
+      }));
       res.json({
         request: {messageType},
-        response: {matched: result.matchedCount, modified: result.modifiedCount}
+        response: {matched: sumBy(results, result => result.matchedCount), modified: sumBy(results, result => result.modifiedCount)}
       });
     }
   } catch (error) {

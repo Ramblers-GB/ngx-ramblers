@@ -10,15 +10,24 @@ describe("who can read emails", () => {
     {type: "footpaths", description: "Footpaths", memberId: null, inboxVisibleToAllRoles: false, inboxVisibleToRoleTypes: ["secretary"], inboxRecipients: [{memberId: "jo", email: null, notify: true}]}
   ] as CommitteeMember[];
   const sharedWithBoth = {roleType: "secretary", sharedRoleTypes: ["chair"]};
+  const openToAll = {roleType: null, sharedRoleTypes: []};
   const mail = [{roleType: "chair", count: 154}];
 
-  it("names the person who sees the folder but not its emails", () => {
-    expect(inboxUnreadableMail(sharedWithBoth, mail, roles, InboxPrivacyMode.CONFIGURABLE)).toEqual([{names: ["Sam Field"], count: 154, ownerRoleTypes: ["chair"]}]);
+  it("lets everyone a folder is shared with read its emails", () => {
+    expect(inboxUnreadableMail(sharedWithBoth, mail, roles, InboxPrivacyMode.CONFIGURABLE)).toEqual([]);
+  });
+
+  it("still names people who can't read them when every inbox is private", () => {
+    expect(inboxUnreadableMail(sharedWithBoth, mail, roles, InboxPrivacyMode.PRIVATE).flatMap(item => item.names)).toEqual(["Sam Field"]);
+  });
+
+  it("names people who see a folder open to all role-holders but not its emails", () => {
+    expect(inboxUnreadableMail(openToAll, mail, roles, InboxPrivacyMode.CONFIGURABLE)).toEqual([{names: ["Sam Field", "Someone who receives Footpaths emails"], count: 154, ownerRoleTypes: ["chair"]}]);
   });
 
   it("has nothing to say once the inbox is shared with them", () => {
     const shared = roles.map(role => role.type === "chair" ? {...role, inboxVisibleToRoleTypes: ["secretary"]} : role);
-    expect(inboxUnreadableMail(sharedWithBoth, mail, shared, InboxPrivacyMode.CONFIGURABLE)).toEqual([]);
+    expect(inboxUnreadableMail({roleType: "footpaths", sharedRoleTypes: []}, mail, shared, InboxPrivacyMode.CONFIGURABLE)).toEqual([]);
   });
 
   it("includes people who only receive a role's emails", () => {
@@ -32,7 +41,7 @@ describe("who can read emails", () => {
   it("leaves out someone who can read an inbox but was not given its folder", () => {
     const readers = [...roles, {type: "treasurer", description: "Treasurer", fullName: "Pat Lane", memberId: "pat", inboxVisibleToAllRoles: false}]
       .map(role => role.type === "secretary" ? {...role, inboxVisibleToRoleTypes: ["treasurer"]} : role) as CommitteeMember[];
-    expect(inboxUnreadableMail(sharedWithBoth, mail, readers, InboxPrivacyMode.CONFIGURABLE).flatMap(item => item.names)).toEqual(["Sam Field"]);
+    expect(inboxUnreadableMail(sharedWithBoth, mail, readers, InboxPrivacyMode.PRIVATE).flatMap(item => item.names)).toEqual(["Sam Field"]);
   });
 
   it("starts a folder with the same people as the inbox it is for", () => {

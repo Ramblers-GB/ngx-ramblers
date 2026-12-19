@@ -169,7 +169,7 @@ describe("moving conversations to a folder", () => {
 
   it("says exactly where conversations went, and puts each one back where it was on Undo", async () => {
     const instance = menuFor(null);
-    const moveThreadsToFolder = vi.fn().mockResolvedValue(null);
+    const moveThreadsToFolder = vi.fn().mockImplementation(async (ids: string[]) => ({matched: ids.length, modified: ids.length}));
     Object.assign(instance, {
       threads: [{id: "thread-1", userFolderId: "drafts"}, {id: "thread-2"}],
       selectedActionIds: () => ["thread-1", "thread-2"],
@@ -185,6 +185,13 @@ describe("moving conversations to a folder", () => {
     await instance.undoLastMove();
     expect(moveThreadsToFolder.mock.calls).toEqual([[["thread-1"], "drafts"], [["thread-2"], null]]);
     expect(instance.lastMove).toBeNull();
+    expect(instance.notify.error).not.toHaveBeenCalled();
+    await instance.moveSelectedToUserFolder("2026");
+    instance.notify.success.mockClear();
+    moveThreadsToFolder.mockResolvedValue({matched: 0, modified: 0});
+    await instance.undoLastMove();
+    expect(instance.notify.success).not.toHaveBeenCalled();
+    expect(instance.notify.error).toHaveBeenCalledWith({title: "Undo move", message: "2 conversations could not be put back"});
     instance.selectedActionIds = () => ["thread-1", "thread-not-loaded"];
     await instance.moveSelectedToUserFolder(null);
     expect(instance.lastMove).toMatchObject({destination: "Inbox", folder: null, previous: []});

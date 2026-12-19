@@ -1,7 +1,7 @@
 import { groupBy, sumBy, uniq, values } from "es-toolkit/compat";
 import { CommitteeMember, roleNotificationRecipients, roleRecipientMemberIds, RoleType } from "../models/committee.model";
 import { InboxFolderAccess, InboxPerson, InboxPrivacyMode, InboxRoleCount, InboxUnreadableMail } from "../models/inbox.model";
-import { inboxFolderAccessFor, inboxFolderVisibleToRoles } from "./inbox-folder-tree";
+import { inboxFolderAccessFor, inboxFolderSharedWithRoles, inboxFolderVisibleToRoles } from "./inbox-folder-tree";
 
 const NAMES_SHOWN = 3;
 
@@ -52,7 +52,9 @@ export function inboxNamesSummary(names: string[]): string {
 export function inboxUnreadableMail(access: InboxFolderAccess, owners: InboxRoleCount[], roles: CommitteeMember[], privacyMode: InboxPrivacyMode): InboxUnreadableMail[] {
   const known = owners.filter(owner => owner.count > 0 && (roles ?? []).some(role => role.type === owner.roleType));
   const people = inboxPeople(roles)
-    .filter(person => inboxFolderVisibleToRoles(access, assignedRoleTypesFor(person.memberId, roles)))
+    .map(person => ({...person, assigned: assignedRoleTypesFor(person.memberId, roles)}))
+    .filter(person => inboxFolderVisibleToRoles(access, person.assigned))
+    .filter(person => privacyMode === InboxPrivacyMode.PRIVATE || !inboxFolderSharedWithRoles(access, person.assigned))
     .map(person => ({name: person.name, readable: readableRoleTypesFor(person.memberId, roles, privacyMode)}))
     .map(person => ({name: person.name, hidden: known.filter(owner => !person.readable.includes(owner.roleType))}))
     .filter(person => person.hidden.length > 0);

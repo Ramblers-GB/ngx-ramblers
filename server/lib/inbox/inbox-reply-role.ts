@@ -1,10 +1,13 @@
 import { isString, omit } from "es-toolkit/compat";
-import { InboxMessage, InboxThread, InboxThreadFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
+import { InboxMessage, InboxThread, InboxThreadFolder, InboxUserFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { isInboxThreadMongoId } from "../../../projects/ngx-ramblers/src/app/functions/inbox-thread";
 import { BatchTransactionalSendRequest } from "../../../projects/ngx-ramblers/src/app/models/email-composer.model";
+import { CommitteeMember } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
+import { inboxFolderRoleTypes } from "../../../projects/ngx-ramblers/src/app/functions/inbox-folder-tree";
+import { inboxFolder as inboxFolderModel } from "../mongo/models/inbox-folder";
 import { inboxMessage as inboxMessageModel } from "../mongo/models/inbox-message";
 import { inboxThread as inboxThreadModel } from "../mongo/models/inbox-thread";
-import { inboxAccessForMember, junkThreadVisible } from "./inbox-access";
+import { folderOnlyReader, inboxAccessForMember, junkThreadVisible } from "./inbox-access";
 import { defaultTenantSlug } from "./inbox-aliases";
 import { buildReplyHeaders } from "./inbox-message-import";
 
@@ -23,6 +26,17 @@ export async function withStoredReplyHeaders(request: BatchTransactionalSendRequ
     } else {
       return omit(request, ["inboxReplyContext"]) as BatchTransactionalSendRequest;
     }
+  }
+}
+
+export async function sharedFolderReplyRole(thread: InboxThread, memberId: string | null, roles: CommitteeMember[]): Promise<{role: CommitteeMember | null} | null> {
+  const access = await inboxAccessForMember({memberId});
+  if (folderOnlyReader(access, thread)) {
+    const folder = await inboxFolderModel.findOne({_id: thread.userFolderId, tenantSlug: defaultTenantSlug()}).select("roleType sharedRoleTypes").lean() as InboxUserFolder | null;
+    const ownRoles = roles.filter(role => access.assignedRoleTypes.includes(role.type) && Boolean(role.email));
+    return {role: ownRoles.find(role => inboxFolderRoleTypes(folder).includes(role.type)) ?? ownRoles[0] ?? null};
+  } else {
+    return null;
   }
 }
 
