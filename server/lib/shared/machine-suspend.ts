@@ -5,7 +5,7 @@ import { MachineResumeListener, MachineSuspendWindow } from "./machine-suspend.m
 const debugLog = debug(envConfig.logNamespace("machine-suspend"));
 debugLog.enabled = true;
 
-const MAXIMUM_REMEMBERED_WINDOWS = 20;
+const REMEMBERED_FOR_MS = 24 * 60 * 60 * 1000;
 
 const suspendState = {
   windows: [] as MachineSuspendWindow[],
@@ -13,7 +13,7 @@ const suspendState = {
 };
 
 export function recordMachineSuspend(window: MachineSuspendWindow): void {
-  suspendState.windows = [...suspendState.windows, window].slice(-MAXIMUM_REMEMBERED_WINDOWS);
+  suspendState.windows = [...suspendState.windows.filter(earlier => earlier.resumedAt >= window.suspendedFrom - REMEMBERED_FOR_MS), window];
 }
 
 export function machineWasSuspendedAt(timestamp: number): boolean {
