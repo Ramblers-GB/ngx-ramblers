@@ -54,8 +54,13 @@ const QUERY_SPECS: QueryParamSpecs = {
             [queryParamKey]="StoredValue.MAIL_CLIENT_APP" (selectedTabChange)="selectApp($event)"/>
         <ol class="ps-4 mt-3">
           <li class="mb-4">
-            <h3 class="h6">Create an application password</h3>
-            <p>Create one password and use it in your email app, rather than your website password. Use that same password on every device.</p>
+            @if (hasStoredPasswords() && !applicationPassword()) {
+              <h3 class="h6">Find your application password</h3>
+              <p>Use it in your email app, rather than your website password. The same password works on every device.</p>
+            } @else {
+              <h3 class="h6">Create an application password</h3>
+              <p>Create one password and use it in your email app, rather than your website password. Use that same password on every device.</p>
+            }
             <ng-content/>
           </li>
           <li class="mb-4">

@@ -76,6 +76,15 @@ const QUERY_SPECS: QueryParamSpecs = {
                   <fa-icon [icon]="faPlus" class="me-2"/>Create application password
                 </button>
               </div>
+            } @else if (!createdSecret()) {
+              <div class="alert alert-warning d-flex align-items-start">
+                <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
+                <div>
+                  <strong>You already have an application password</strong>
+                  <div>Use the copy you kept when you created it. The website cannot show it again.</div>
+                  <div>If you no longer have it, revoke it with the bin icon under <strong>Your application password</strong> at the bottom of this page. The <strong>Create application password</strong> button then appears here. Put the new password into every mail app you use.</div>
+                </div>
+              </div>
             }
           </app-mail-client-setup>
           <h3 class="h6">Your application password</h3>
