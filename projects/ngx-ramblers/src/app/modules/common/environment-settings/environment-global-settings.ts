@@ -247,8 +247,8 @@ import { flyAppMetricsUrl, flyAppUrl } from "../../../functions/fly-app-url";
         <div class="col-md-6 mb-2">
           <label class="form-label" for="atlasDefaultCluster">Default cluster for new sites</label>
           <input id="atlasDefaultCluster" type="text" class="form-control" [(ngModel)]="config.atlas.defaultCluster" name="atlasDefaultCluster"
-                 placeholder="e.g. ngx-ramblers-nonprod.abc123" autocomplete="off">
-          <small class="form-text text-muted">Host prefix without .mongodb.net. Registration uses this instead of the content template's cluster.</small>
+                 readonly>
+          <small class="form-text text-muted">Change this on the MongoDB Atlas page, which checks that new sites can use the cluster.</small>
         </div>
       </div>
       <small class="form-text text-muted">Used to create each new site's database user, with read and write access to that site's database only. Create the key in Atlas with Project Owner (or Project Cluster Manager plus Project Database Access Admin). Create clusters and see occupancy on

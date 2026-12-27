@@ -165,14 +165,14 @@ async function mongoLoginWorks(cluster: string, user: CreatedEnvironmentMongoUse
     .catch(() => false);
 }
 
-export async function waitForMongoLogin(cluster: string, user: CreatedEnvironmentMongoUser, database: string, onWaiting: (attempt: number) => void, retryMs = LOGIN_RETRY_MS, attempt = 1): Promise<void> {
+export async function waitForMongoLogin(cluster: string, user: CreatedEnvironmentMongoUser, database: string, onWaiting: (attempt: number) => void, retryMs = LOGIN_RETRY_MS, attempt = 1, attempts = LOGIN_ATTEMPTS): Promise<void> {
   if (await mongoLoginWorks(cluster, user, database)) {
     onWaiting(0);
-  } else if (attempt >= LOGIN_ATTEMPTS) {
-    throw new Error(`MongoDB Atlas had not activated the database user ${user.username} after ${Math.round(LOGIN_ATTEMPTS * retryMs / 60000)} minutes. Retry in a few minutes.`);
+  } else if (attempt >= attempts) {
+    throw new Error(`MongoDB Atlas had not activated the database user ${user.username} after ${Math.round(attempts * retryMs / 60000)} minutes. Retry in a few minutes.`);
   } else {
     onWaiting(attempt);
     await new Promise(resolve => setTimeout(resolve, retryMs));
-    await waitForMongoLogin(cluster, user, database, onWaiting, retryMs, attempt + 1);
+    await waitForMongoLogin(cluster, user, database, onWaiting, retryMs, attempt + 1, attempts);
   }
 }

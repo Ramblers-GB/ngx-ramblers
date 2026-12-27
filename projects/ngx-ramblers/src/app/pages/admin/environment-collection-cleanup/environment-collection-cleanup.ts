@@ -213,7 +213,7 @@ export class EnvironmentCollectionCleanupComponent implements OnInit {
     this.loading = true;
     try {
       const response = await this.environmentSetupService.mongoClusters();
-      this.clusters = response.clusters || [];
+      this.clusters = (response.clusters || []).filter(cluster => cluster.environments.length > 0);
       const requestedCluster = queryValueFrom(this.activatedRoute.snapshot.queryParamMap, StoredValue.COLLECTION_CLEANUP_CLUSTER, queryEnum(this.clusters.map(cluster => cluster.cluster)));
       const defaultCluster = requestedCluster || response.defaultCluster;
       this.selectedCluster = this.clusters.find(cluster => cluster.cluster === defaultCluster) || this.clusters[0] || null;

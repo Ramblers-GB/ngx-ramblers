@@ -73,8 +73,6 @@ export interface MongoDbConfig {
 
 export interface MongoClusterInfo {
   cluster: string;
-  username: string;
-  password: string;
   databases: string[];
   environments: string[];
 }
@@ -902,6 +900,7 @@ export interface DeployEnvironmentConfig {
 
 export enum SetupStep {
   VALIDATE_INPUTS = "validate-inputs",
+  CREATE_DATABASE_LOGIN = "create-database-login",
   QUERY_RAMBLERS_API = "query-ramblers-api",
   CREATE_AWS_RESOURCES = "create-aws-resources",
   COPY_STANDARD_ASSETS = "copy-standard-assets",

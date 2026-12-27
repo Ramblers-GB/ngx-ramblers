@@ -38,6 +38,7 @@ export enum AtlasClusterState {
   CREATING = "CREATING",
   UPDATING = "UPDATING",
   REPAIRING = "REPAIRING",
+  PAUSED = "PAUSED",
   DELETING = "DELETING",
   DELETED = "DELETED",
   UNKNOWN = "UNKNOWN"
@@ -322,13 +323,21 @@ export interface AtlasClusterCreateRequest {
   name: string;
   tier: AtlasClusterTier;
   region: AwsRegion;
-  setAsDefault: boolean;
   allowAllNetworkAccess: boolean;
 }
 
 export interface AtlasClusterDeleteRequest {
   projectId: string;
   name: string;
+}
+
+export interface AtlasClusterResumeRequest {
+  projectId: string;
+  name: string;
+}
+
+export function clusterCanBeResumed(cluster: AtlasClusterRow): boolean {
+  return cluster.stateName === AtlasClusterState.PAUSED && cluster.inProvisioningProject && !!cluster.projectId;
 }
 
 export function clusterCanBeDeleted(cluster: AtlasClusterRow, provisioningProjectId: string): boolean {
@@ -412,6 +421,15 @@ export function clusterCapacity(instanceSize: AtlasClusterTier, collections: num
     return {canAdd: false, headline: `This cluster already has ${collections} collections. Free Atlas clusters stop at ${ATLAS_M0_MAX_COLLECTIONS}. Create another cluster before adding a site.`};
   } else {
     return {canAdd: true, headline: `${collections} collections on this cluster.`};
+  }
+}
+
+export function newSiteRoom(cluster: Pick<AtlasClusterRow, "name" | "stateName" | "instanceSize">, collections: number, indexes: number, databases: number, newEnvironmentCollections: number, newEnvironmentIndexes: number): Pick<AtlasClusterRow, "canAddEnvironment" | "limitHeadline"> {
+  if (cluster.stateName === AtlasClusterState.PAUSED) {
+    return {canAddEnvironment: false, limitHeadline: `Atlas has paused ${cluster.name}. Resume it before adding a site.`};
+  } else {
+    const capacity = clusterCapacity(cluster.instanceSize, collections, indexes, databases, newEnvironmentCollections, newEnvironmentIndexes);
+    return {canAddEnvironment: capacity.canAdd, limitHeadline: capacity.headline};
   }
 }
 

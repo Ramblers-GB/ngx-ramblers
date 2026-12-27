@@ -6,12 +6,15 @@ import {
   atlasClusterView,
   createAtlasCluster,
   deleteAtlasCluster,
+  resumeAtlasCluster,
   saveAtlasProvisioning
 } from "./atlas-clusters";
 import { AtlasClusterCreateRequest, AtlasClusterTier } from "../../../projects/ngx-ramblers/src/app/models/atlas-cluster.model";
 import { AtlasConfig, AwsRegion } from "../../../projects/ngx-ramblers/src/app/models/environment-config.model";
 import { EmptyCollectionCandidate } from "../../../projects/ngx-ramblers/src/app/models/environment-collection-cleanup.model";
+import { configuredEnvironments } from "../environments/environments-config";
 import { emptyCollectionCleanupPreview, removeEmptyCollections } from "./collection-cleanup";
+import { assertClusterAcceptsNewSiteLogins } from "./site-database-login";
 import { deleteGhostDatabase, deleteLeftoverLogin } from "./atlas-ghost-databases";
 
 const errorDebugLog = createErrorDebugLog("atlas-clusters-controllers");
@@ -34,7 +37,6 @@ export async function createAtlasClusterRequest(req: Request, res: Response): Pr
       separateProject: body.separateProject === true,
       tier: body.tier || AtlasClusterTier.M0,
       region: body.region || AwsRegion.EU_WEST_2,
-      setAsDefault: body.setAsDefault === true,
       allowAllNetworkAccess: body.allowAllNetworkAccess !== false
     };
     const result = await createAtlasCluster(request);
@@ -51,6 +53,15 @@ export async function deleteAtlasClusterRequest(req: Request, res: Response): Pr
   } catch (error) {
     errorDebugLog("deleteAtlasCluster:", error?.message || error);
     res.status(400).json({error: error?.message || "Could not delete the cluster"});
+  }
+}
+
+export async function resumeAtlasClusterRequest(req: Request, res: Response): Promise<void> {
+  try {
+    res.json(await resumeAtlasCluster({projectId: req.params.projectId, name: req.params.name}));
+  } catch (error) {
+    errorDebugLog("resumeAtlasCluster:", error?.message || error);
+    res.status(400).json({error: error?.message || "Could not resume the cluster"});
   }
 }
 
@@ -72,6 +83,11 @@ export async function saveAtlasProvisioningRequest(req: Request, res: Response):
     }
     if (req.body?.defaultCluster !== undefined) {
       patch.defaultCluster = req.body.defaultCluster;
+    }
+    const saved = (await configuredEnvironments()).atlas;
+    const onlyProjectChanged = patch.projectId !== undefined && patch.projectId !== (saved?.projectId || "") && patch.defaultCluster === saved?.defaultCluster;
+    if (patch.defaultCluster && !onlyProjectChanged) {
+      await assertClusterAcceptsNewSiteLogins(patch.defaultCluster, patch.projectId);
     }
     const atlas = await saveAtlasProvisioning(patch);
     res.json({atlas});

@@ -3,6 +3,9 @@ import sinon from "sinon";
 import {afterEach, beforeEach, describe, it} from "mocha";
 import * as environmentsConfig from "../../environments/environments-config";
 import * as registrationStore from "../../site-registration/registration-store";
+import * as atlasClusters from "../../environment-setup/atlas-clusters";
+import {UnmanagedClusterError} from "../../environment-setup/atlas-admin-api.model";
+import {MongoClient} from "mongodb";
 import {destroyEnvironment, validatedDatabaseForDestroy} from "./destroy";
 
 describe("environment destruction", () => {
@@ -25,6 +28,21 @@ describe("environment destruction", () => {
     expect(result.steps.filter(step => !step.success)).toEqual([]);
     expect(removeEnvironment.calledOnceWith("destroy-spec")).toBe(true);
     expect(deleteRegistrations.calledOnceWith("destroy-spec")).toBe(true);
+  });
+
+  it("removes the environment when its cluster is unmanaged, but keeps it when Atlas cannot be read", async () => {
+    const sandbox = sandboxState.sandbox;
+    const removeEnvironment = sandbox.stub(environmentsConfig, "removeEnvironmentFromDatabase").resolves(true);
+    sandbox.stub(registrationStore, "deleteRegistrationsForEnvironment").resolves(0);
+    sandbox.stub(MongoClient, "connect").resolves({db: () => ({dropDatabase: async () => true}), close: async () => null} as never);
+    const access = sandbox.stub(atlasClusters, "atlasAccessForCluster").rejects(new Error("MongoDB Atlas could not be read"));
+    const config = {name: "destroy-spec", appName: "ngx-ramblers-destroy-spec", skipFly: true, skipS3: true, database: "destroy-spec",
+      mongoUri: "mongodb+srv://ngx_destroy_spec_db_user:secret@elsewhere.abc123.mongodb.net/destroy-spec"};
+    expect((await destroyEnvironment(config)).success).toBe(false);
+    expect(removeEnvironment.called).toBe(false);
+    access.rejects(new UnmanagedClusterError("not managed"));
+    expect((await destroyEnvironment(config)).success).toBe(true);
+    expect(removeEnvironment.calledOnceWith("destroy-spec")).toBe(true);
   });
 
   it("allows only the exact database named by the environment connection", () => {

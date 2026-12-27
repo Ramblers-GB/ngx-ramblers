@@ -6,7 +6,7 @@ import { EnvironmentSiteLinksComponent } from "../../../modules/common/environme
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faCircleExclamation, faExternalLinkAlt, faFloppyDisk, faGlobe, faKey, faLayerGroup, faArrowsRotate, faPlus, faSpinner, faStar, faTrash, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faCircleExclamation, faExternalLinkAlt, faFloppyDisk, faGlobe, faKey, faLayerGroup, faArrowsRotate, faPlay, faPlus, faSpinner, faStar, faTrash, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
 import { NgxLoggerLevel } from "ngx-logger";
@@ -23,6 +23,7 @@ import {
   AtlasGhostDatabase,
   cleanupNeedsTypedConfirmation,
   cleanupSelectionSummary,
+  clusterCanBeResumed,
   ghostCleanupItem,
   loginsCleanupItem,
   AtlasLeftoverLogin,
@@ -161,6 +162,8 @@ const ENVIRONMENT_SETUP_QUERY_SPECS: QueryParamSpecs = {
       display: inline-block
       color: var(--ramblers-colour-sunrise, #f9b104)
       cursor: default
+    .row-action-resume:not(:disabled):hover, .row-action-resume:not(:disabled):focus-visible
+      color: var(--bs-success)
     .row-action-delete:not(:disabled):hover, .row-action-delete:not(:disabled):focus-visible
       color: var(--bs-danger)
     .cluster-fullness
@@ -176,7 +179,7 @@ const ENVIRONMENT_SETUP_QUERY_SPECS: QueryParamSpecs = {
       flex-shrink: 0
     .cluster-fullness .progress
       height: 6px
-    .row > .atlas-delete-confirmation
+    .row > .atlas-delete-confirmation, .row > .atlas-resume-refused
       width: auto
       margin-left: calc(var(--bs-gutter-x) * .5)
       margin-right: calc(var(--bs-gutter-x) * .5)
@@ -256,7 +259,7 @@ const ENVIRONMENT_SETUP_QUERY_SPECS: QueryParamSpecs = {
           <fa-icon [icon]="faCircleExclamation" class="me-2 mt-1"/>
           <div>
             <strong>New group registration will fail</strong>
-            <div>{{ view.registrationBlockReason }} New sites currently go to <code>{{ view.registrationCluster }}</code>. Create a cluster in Clusters and set it as the default.</div>
+            <div>The default cluster, {{ clusterDisplayName(view.registrationCluster) }}, {{ registrationClusterPaused() ? "is paused." : "has no room for another site." }}</div>
           </div>
         </div>
       }
@@ -298,6 +301,15 @@ const ENVIRONMENT_SETUP_QUERY_SPECS: QueryParamSpecs = {
             </div>
           </div>
         }
+        @if (resumeRefused) {
+          <div class="alert alert-warning mb-3 atlas-resume-refused">
+            <fa-icon [icon]="faCircleExclamation" class="me-1"/>
+            <strong>{{ resumeRefused.name }} is still paused</strong>
+            <div class="mt-1">{{ resumeRefusedMessage }}</div>
+            <div class="mt-1">Atlas may only allow a free cluster to be resumed from its own site. Open the cluster in Atlas, resume it there, then refresh this page.</div>
+            <app-console-access-links class="d-inline-flex mt-2" [links]="clusterConsoleLinks(resumeRefused)" [showEmpty]="false"/>
+          </div>
+        }
         @if (deleteTarget) {
           <div class="alert alert-warning mb-3 atlas-delete-confirmation">
             <fa-icon [icon]="faCircleExclamation" class="me-1"/>
@@ -337,6 +349,9 @@ const ENVIRONMENT_SETUP_QUERY_SPECS: QueryParamSpecs = {
             <div class="atlas-cluster-name">{{ row.name }}</div>
             @if (!row.inProvisioningProject) {
               <div><span class="badge-cloudy">External project</span></div>
+            }
+            @if (row.stateName === AtlasClusterState.PAUSED) {
+              <div><span class="badge-cloudy" tooltip="Atlas pauses a free cluster after a long spell without use.">Paused</span></div>
             }
             <div class="d-flex align-items-center flex-wrap gap-2 mt-2">
               @if (clusterConsoleLinks(row).length) {
@@ -381,9 +396,9 @@ const ENVIRONMENT_SETUP_QUERY_SPECS: QueryParamSpecs = {
             @let fullness = clusterFullness(row);
             <div class="cluster-fullness" [tooltip]="row.limitHeadline">
               <div class="cluster-fullness-label">
-                <span [class.text-danger]="!row.canAddEnvironment">{{ fullness.collections.label }}</span>
+                <span [class.text-danger]="clusterFull(row)">{{ fullness.collections.label }}</span>
                 <span class="fw-bold">{{ fullness.collections.percent }}%</span>
-                @if (!row.canAddEnvironment) {
+                @if (clusterFull(row)) {
                   <fa-icon [icon]="faCircleExclamation" class="text-danger"/>
                 }
               </div>
@@ -429,6 +444,9 @@ const ENVIRONMENT_SETUP_QUERY_SPECS: QueryParamSpecs = {
             </div>
           </ng-template>
           <ng-template [appSortableTableCell]="'actions'" let-row>
+            @if (clusterCanBeResumed(row)) {
+              <button type="button" class="row-action-icon row-action-resume me-1" tooltip="Resume this paused cluster" aria-label="Resume this paused cluster" [disabled]="!!resumingHost" (click)="resumeCluster(row)"><fa-icon [icon]="resumingHost === row.host ? faSpinner : faPlay" [animation]="resumingHost === row.host ? 'spin' : undefined"/></button>
+            }
             @if (row.isDefault) {
               <span class="row-action-icon row-action-default-selected" tooltip="Default for new sites" aria-label="Default for new sites"><fa-icon [icon]="faStar"/></span>
             } @else if (row.host) {
@@ -480,10 +498,6 @@ const ENVIRONMENT_SETUP_QUERY_SPECS: QueryParamSpecs = {
         <div class="form-check ms-4 mt-2">
           <input class="form-check-input" type="checkbox" id="separate-project" name="separateProject" [(ngModel)]="createRequest.separateProject">
           <label class="form-check-label" for="separate-project">Create in a separate Atlas project (Organisation Project Creator required)</label>
-        </div>
-        <div class="form-check ms-4 mt-2">
-          <input class="form-check-input" type="checkbox" id="set-as-default" name="setAsDefault" [(ngModel)]="createRequest.setAsDefault">
-          <label class="form-check-label" for="set-as-default">Set as the default cluster for new sites once Atlas gives us a hostname</label>
         </div>
         <div class="form-check ms-4 mt-2">
           <input class="form-check-input" type="checkbox" id="allow-network" name="allowAllNetworkAccess" [(ngModel)]="createRequest.allowAllNetworkAccess">
@@ -665,6 +679,11 @@ export class EnvironmentAtlasComponent implements OnInit, OnDestroy {
   protected readonly faStar = faStar;
   protected readonly faArrowsRotate = faArrowsRotate;
   protected readonly faXmark = faXmark;
+  protected readonly faPlay = faPlay;
+  protected readonly clusterCanBeResumed = clusterCanBeResumed;
+  resumingHost: string | null = null;
+  resumeRefused: AtlasClusterRow | null = null;
+  resumeRefusedMessage = "";
   deleteTarget: AtlasClusterRow | null = null;
   cleanupSelection: AtlasCleanupItem[] = [];
   cleanupConfirmation = "";
@@ -703,7 +722,6 @@ export class EnvironmentAtlasComponent implements OnInit, OnDestroy {
     tier: AtlasClusterTier.FLEX,
     region: AwsRegion.EU_WEST_1,
     separateProject: false,
-    setAsDefault: true,
     allowAllNetworkAccess: true
   };
 
@@ -721,6 +739,14 @@ export class EnvironmentAtlasComponent implements OnInit, OnDestroy {
     {key: AtlasEnvironmentSortField.DATABASE, label: "Database", sortKey: AtlasEnvironmentSortField.DATABASE},
     {key: AtlasEnvironmentSortField.COLLECTIONS, label: "Usage", sortKey: AtlasEnvironmentSortField.COLLECTIONS, align: SortableTableAlignment.RIGHT, cellClass: "text-nowrap", filterText: row => row.error || `${row.collections} collections, ${row.indexes} indexes`, filterSuggestions: false}
   ];
+
+  registrationClusterPaused(): boolean {
+    return this.view?.clusters.some(cluster => cluster.host === this.view.registrationCluster && cluster.stateName === AtlasClusterState.PAUSED) || false;
+  }
+
+  clusterFull(cluster: AtlasClusterRow): boolean {
+    return !cluster.canAddEnvironment && cluster.stateName !== AtlasClusterState.PAUSED;
+  }
 
   ngOnInit() {
     this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
@@ -801,7 +827,7 @@ export class EnvironmentAtlasComponent implements OnInit, OnDestroy {
     this.syncDefaultClusterSelect();
   }
 
-  async saveProvisioning() {
+  async saveProvisioning(): Promise<boolean> {
     this.saving = true;
     try {
       const saved = await this.environmentSetupService.saveAtlasProvisioning({
@@ -813,8 +839,10 @@ export class EnvironmentAtlasComponent implements OnInit, OnDestroy {
       this.syncDefaultClusterSelect();
       this.notify.success({title: "Saved", message: "Atlas project and default cluster have been saved."});
       await this.load();
+      return true;
     } catch (error) {
       this.notify.error({title: "Could not save", message: error?.error?.error || error?.message || "Save failed"});
+      return false;
     } finally {
       this.saving = false;
     }
@@ -840,13 +868,17 @@ export class EnvironmentAtlasComponent implements OnInit, OnDestroy {
   }
 
   private clusterInfoFromHost(host: string, environments: string[] = []): MongoClusterInfo {
-    return {cluster: host, username: "", password: "", databases: [], environments};
+    return {cluster: host, databases: [], environments};
   }
 
   async setDefaultCluster(host: string) {
     this.defaultCluster = host;
     this.syncDefaultClusterSelect();
-    await this.saveProvisioning();
+    this.notify.warning({title: "Checking the cluster", message: "NGX is creating a trial login to make sure new sites can use it. This can take up to a minute."});
+    if (!await this.saveProvisioning()) {
+      this.defaultCluster = this.view?.defaultCluster || "";
+      this.syncDefaultClusterSelect();
+    }
   }
 
   clustersNeedingAttention(): AtlasClusterRow[] {
@@ -983,6 +1015,23 @@ export class EnvironmentAtlasComponent implements OnInit, OnDestroy {
       this.notify.error({title: "Could not delete cluster", message: error?.error?.error || error?.message || "Delete failed"});
     } finally {
       this.deleting = false;
+    }
+  }
+
+  async resumeCluster(row: AtlasClusterRow) {
+    this.resumingHost = row.host;
+    this.resumeRefused = null;
+    this.resumeRefusedMessage = "";
+    try {
+      const result = await this.environmentSetupService.resumeAtlasCluster({projectId: row.projectId, name: row.name});
+      this.notify.success({title: `Resume ${row.name}`, message: result.message});
+      await this.load();
+    } catch (error) {
+      this.resumeRefused = row;
+      this.resumeRefusedMessage = error?.error?.error || error?.message || "Resume failed";
+      setTimeout(() => this.host.nativeElement.querySelector(".atlas-resume-refused")?.scrollIntoView({behavior: "smooth", block: "start"}));
+    } finally {
+      this.resumingHost = null;
     }
   }
 

@@ -18,8 +18,10 @@ import {
 } from "../database-initialiser";
 import { adminConfigFromEnvironment, awsConfigForBucket, bannerPictureStoreFor, copyStandardAssets, STANDARD_ASSETS, validateAwsAdminCredentials } from "../aws-setup";
 import { seedDefaultLogoBanner } from "../../mongo/migrations/shared/seed-default-banner";
+import { managedAtlasClusters } from "../atlas-clusters";
 import { createEnvironment, listSessions, sessionStatus, validateSetupRequest } from "../environment-setup-service";
-import { EnvironmentSetupRequest, EnvironmentStatusCheck, HostnameHealth, HostnameOrigin, RamblersAreaLookup, RamblersGroupLookup } from "../../../../projects/ngx-ramblers/src/app/models/environment-setup.model";
+import { setupFinished } from "../site-database-login";
+import { EnvironmentSetupRequest, EnvironmentStatusCheck, HostnameHealth, HostnameOrigin, MongoClusterInfo, RamblersAreaLookup, RamblersGroupLookup } from "../../../../projects/ngx-ramblers/src/app/models/environment-setup.model";
 import { configuredEnvironments, findEnvironmentFromDatabase } from "../../environments/environments-config";
 import { registrationSettings } from "../../site-registration/registration-store";
 import { extendedGroupEvent } from "../../mongo/models/extended-group-event";
@@ -595,7 +597,7 @@ export async function mongoClusters(req: Request, res: Response) {
     const environmentsConfig = await configuredEnvironments();
     const environments = environmentsConfig.environments || [];
     const settings = await registrationSettings();
-    const clusterMap = new Map<string, { cluster: string; username: string; password: string; databases: string[]; environments: string[] }>();
+    const clusterMap = new Map<string, MongoClusterInfo>();
 
     environments.forEach(env => {
       const cluster = env.mongo?.cluster;
@@ -609,14 +611,19 @@ export async function mongoClusters(req: Request, res: Response) {
         } else {
           clusterMap.set(cluster, {
             cluster,
-            username: env.mongo?.username || "",
-            password: env.mongo?.password || "",
             databases: env.mongo?.db ? [env.mongo.db] : [],
             environments: [env.environment]
           });
         }
       }
     });
+
+    const managed = await managedAtlasClusters().catch(error => {
+      errorDebugLog("Could not list Atlas clusters:", error?.message || error);
+      return [];
+    });
+    managed.filter(cluster => cluster.host && !clusterMap.has(cluster.host))
+      .forEach(cluster => clusterMap.set(cluster.host, {cluster: cluster.host, databases: [], environments: []}));
 
     const clusters = Array.from(clusterMap.values()).map(cluster => ({...cluster, databases: cluster.databases.sort(), environments: cluster.environments.sort()}));
     const template = environments.find(environment => environment.environment === settings.sourceEnvironmentName);
@@ -659,6 +666,7 @@ export async function resumeEnvironmentRequest(req: Request, res: Response) {
       }, progress => debugLog(`Resume: ${progress.step} - ${progress.status}`)
     );
 
+    setupFinished(environmentName);
     debugLog("Resume completed successfully for:", environmentName);
     res.json({
       success: true,

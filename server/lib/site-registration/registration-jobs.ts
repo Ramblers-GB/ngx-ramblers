@@ -17,8 +17,9 @@ import { config } from "../mongo/models/config";
 import { ensureCollectionIndexesInDatabase } from "../mongo/utils/collection-indexes";
 import { createEnvironment } from "../environment-setup/environment-setup-service";
 import { environmentDetails } from "../environment-setup/environment-details";
-import { createEnvironmentMongoUser, ensureEnvironmentMongoUser, environmentDatabaseUserName, platformAtlasAccess, waitForMongoLogin } from "../environment-setup/mongo-database-user";
+import { environmentDatabaseUserName } from "../environment-setup/mongo-database-user";
 import { assertClusterHasCapacityForNewEnvironment, registrationMongoCluster } from "../environment-setup/atlas-clusters";
+import { provisionSiteDatabaseLogin } from "../environment-setup/site-database-login";
 import { configuredEnvironments } from "../environments/environments-config";
 import { resumeEnvironment } from "../cli";
 import { connectToEnvironmentMongo, EnvironmentMongoConnection, loadEnvironmentContext } from "../environment-setup/environment-context";
@@ -146,7 +147,6 @@ async function provisionRegistration(registration: StoredSiteRegistration): Prom
   const database = prefixedEnvironmentResourceName(name, 38);
   const environments = await configuredEnvironments();
   const cluster = registrationMongoCluster(environments, details.serviceConfigs.mongodb.cluster);
-  await assertClusterHasCapacityForNewEnvironment(cluster);
   const existing = await findEnvironmentFromDatabase(name);
   if (existing && existing.name !== name) {
     throw new Error("An environment already exists for this group. Please contact the platform administrator.");
@@ -163,18 +163,18 @@ async function provisionRegistration(registration: StoredSiteRegistration): Prom
     } finally {
       await connection.client.close();
     }
+  } else {
+    await assertClusterHasCapacityForNewEnvironment(cluster);
   }
-  const atlas = await platformAtlasAccess();
-  const reportMongo = mongoUser => attempt => {
-    void pushProgress(registration, "MongoDB", attempt ? SetupStepStatus.Running : SetupStepStatus.Completed,
-      attempt ? `Waiting for MongoDB Atlas to activate the database user ${mongoUser.username} (check ${attempt})` : `Database user ${mongoUser.username} is ready`);
-  };
-  const mongoUser = existing
-    ? await ensureEnvironmentMongoUser(atlas, existing.mongo?.db || database, name, existing.mongo?.password)
-    : await createEnvironmentMongoUser(atlas, database, name);
-  const mongoDatabase = existing?.mongo?.db || database;
-  const mongoCluster = existing?.mongo?.cluster || cluster;
-  await waitForMongoLogin(mongoCluster, mongoUser, mongoDatabase, reportMongo(mongoUser));
+  const mongoUser = await provisionSiteDatabaseLogin({
+    cluster: existing?.mongo?.cluster || cluster,
+    database: existing?.mongo?.db || database,
+    environmentName: name,
+    existingSite: !!existing,
+    storedPassword: existing?.mongo?.password
+  }, (message, ready) => {
+    void pushProgress(registration, "MongoDB", ready ? SetupStepStatus.Completed : SetupStepStatus.Running, message);
+  });
   const request = {
     ...defaults,
     ramblersInfo: {areaCode: registration.group.area_code, areaName: area?.name || registration.group.area_code,

@@ -76,6 +76,13 @@ describe("migration MongoDB target provisioning", () => {
     });
   });
 
+  it("asks for a paused target to be resumed without creating credentials", async () => {
+    const limitHeadline = "Atlas has paused group-sites. Resume it before adding a site.";
+    (atlasClusters.atlasClusterView as sinon.SinonStub).resolves({atlasReachable: true, clusters: [{...target, stateName: AtlasClusterState.PAUSED, canAddEnvironment: false, limitHeadline}]});
+    await expect(provisionMigrationMongoTarget({environment: "hillside", cluster: target.host})).rejects.toThrow(limitHeadline);
+    expect((mongoDatabaseUser.ensureScopedMongoUser as sinon.SinonStub).called).toBe(false);
+  });
+
   it("prevents the credential response from being cached", async () => {
     const response = {setHeader: sandbox.stub(), status: sandbox.stub().returnsThis(), json: sandbox.stub()};
     await provisionMigrationMongoTargetRequest({body: {environment: "hillside", cluster: target.host}} as Request, response as unknown as Response);

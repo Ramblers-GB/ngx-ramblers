@@ -19,6 +19,7 @@ import * as osMapsProvision from "../os-maps/provision-os-maps-key";
 import * as environmentDetailsModule from "../environment-setup/environment-details";
 import * as mongoDatabaseUser from "../environment-setup/mongo-database-user";
 import * as ghostDatabases from "../environment-setup/atlas-ghost-databases";
+import * as environmentCommands from "../cli/commands/environment";
 import * as atlasClusters from "../environment-setup/atlas-clusters";
 import * as systemConfigModule from "../config/system-config";
 import { approveRegistration, runRegistrationJobs, submitRegistration } from "./registration-jobs";
@@ -183,7 +184,9 @@ sandboxState.sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
       environments: []
     } as any);
     sandboxState.sandbox.stub(mongoDatabaseUser, "waitForMongoLogin").resolves();
-    sandboxState.sandbox.stub(mongoDatabaseUser, "createEnvironmentMongoUser").resolves({username: "ngx_example_ramblers_db_user", password: "generated-password"});
+    const clusterAtlas = {projectId: "cluster-project", publicKey: "public", privateKey: "private"};
+    const clusterAccess = sandboxState.sandbox.stub(atlasClusters, "atlasAccessForCluster").resolves(clusterAtlas);
+    const createMongoUser = sandboxState.sandbox.stub(mongoDatabaseUser, "createEnvironmentMongoUser").resolves({username: "ngx_example_ramblers_db_user", password: "generated-password"});
     sandboxState.sandbox.stub(registrationLogos, "applyRamblersDirectoryLogo").resolves(null);
     sandboxState.sandbox.stub(osMapsProvision, "ensureOsMapsApiKey").resolves({apiKey: "os-key", message: "OS Maps API key already configured"});
     sandboxState.sandbox.stub(environmentsConfig, "setEnvironmentEstateDeploy").resolves();
@@ -213,6 +216,8 @@ sandboxState.sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
     await runRegistrationJobs();
     expect(state.registration.state).toBe(RegistrationState.REVIEW);
     expect(state.registration.provisionedAt).not.toBe(null);
+    expect(clusterAccess.firstCall.args[0]).toBe("ngx-ramblers-nonprod.abc123");
+    expect(createMongoUser.firstCall.args[0]).toEqual(clusterAtlas);
     expect(createEnvironment.firstCall.args[0].ramblersInfo.groupCode).toBe("AB01");
     expect(createEnvironment.firstCall.args[0].serviceConfigs.ramblers.apiKey).toBe("api-key");
     expect(createEnvironment.firstCall.args[0].serviceConfigs.osMaps).toEqual({apiKey: ""});
@@ -237,7 +242,7 @@ sandboxState.sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
     expect(sendEmail.thirdCall.args[3].actionUrl).toContain("/admin/set-password/");
   });
 
-  it("does not change the Atlas user when the existing site belongs to another group", async () => {
+  function stubRetryOfExistingSite(existingGroupCode: string) {
     const environmentName = "example-ramblers";
     const state = {registration: {
       id: "registration-retry", group, environmentName, state: RegistrationState.QUEUED,
@@ -249,18 +254,23 @@ sandboxState.sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
     sandbox.stub(registrationStore, "registrationSettings").resolves(settings);
     sandbox.stub(groupsApi, "fetchRamblersGroupsFromApi").resolves([group]);
     sandbox.stub(environmentDetailsModule, "environmentDetails").resolves(createEmptySetupRequest() as any);
-    sandbox.stub(systemConfigModule, "systemConfig").resolves({} as any);
-    sandbox.stub(environmentsConfig, "configuredEnvironments").resolves({environments: []} as any);
-    sandbox.stub(atlasClusters, "assertClusterHasCapacityForNewEnvironment").resolves();
-    sandbox.stub(environmentsConfig, "findEnvironmentFromDatabase").resolves({name: environmentName} as any);
-    const atlasAccess = sandbox.stub(mongoDatabaseUser, "platformAtlasAccess");
+    sandbox.stub(systemConfigModule, "systemConfig").resolves({national: {walksManager: {apiKey: "api-key"}}} as any);
+    sandbox.stub(environmentsConfig, "configuredEnvironments").resolves({environments: [], atlas: {defaultCluster: "paused-default.abc123"}} as any);
+    const capacityCheck = sandbox.stub(atlasClusters, "assertClusterHasCapacityForNewEnvironment").rejects(new Error("Atlas has paused paused-default. Resume it before adding a site."));
+    const findEnvironment = sandbox.stub(environmentsConfig, "findEnvironmentFromDatabase").resolves({name: environmentName, mongo: {cluster: "existing-site.def456", db: "existing-database", password: "stored-password"}} as any);
+    const atlasAccess = sandbox.stub(atlasClusters, "atlasAccessForCluster");
     const ensureMongoUser = sandbox.stub(mongoDatabaseUser, "ensureEnvironmentMongoUser");
     sandbox.stub(environmentContext, "loadEnvironmentContext").resolves({envConfigData: {environment: environmentName}} as any);
     const close = sandbox.stub().resolves();
     sandbox.stub(environmentContext, "connectToEnvironmentMongo").resolves({
-      db: {collection: () => ({findOne: sandbox.stub().resolves({value: {group: {groupCode: "CD02"}}})})},
+      db: {collection: () => ({findOne: sandbox.stub().resolves({value: {group: {groupCode: existingGroupCode}}}), updateOne: sandbox.stub().resolves()})},
       client: {close}
     } as any);
+    return {state, atlasAccess, ensureMongoUser, close, capacityCheck, findEnvironment};
+  }
+
+  it("does not change the Atlas user when the existing site belongs to another group", async () => {
+    const {state, atlasAccess, ensureMongoUser, close} = stubRetryOfExistingSite("CD02");
 
     await runRegistrationJobs();
 
@@ -269,6 +279,36 @@ sandboxState.sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
     expect(atlasAccess.called).toBe(false);
     expect(ensureMongoUser.called).toBe(false);
     expect(close.calledOnce).toBe(true);
+  });
+
+  it("retries a registration on the cluster its site already uses, even when the default cluster is paused", async () => {
+    const {state, atlasAccess, ensureMongoUser, capacityCheck} = stubRetryOfExistingSite("AB01");
+    ensureMongoUser.resolves({username: "ngx_example_ramblers_db_user", password: "stored-password"});
+    const waitForLogin = sandboxState.sandbox.stub(mongoDatabaseUser, "waitForMongoLogin").resolves();
+    const resume = sandboxState.sandbox.stub(environmentCommands, "resumeEnvironment").rejects(new Error("stopped once the site was being resumed"));
+    sandboxState.sandbox.stub(MongoClient.prototype, "connect").resolves();
+    sandboxState.sandbox.stub(MongoClient.prototype, "close").resolves();
+    sandboxState.sandbox.stub(MongoClient.prototype, "db").returns({collection: () => ({updateOne: sandboxState.sandbox.stub().resolves()})} as any);
+
+    await runRegistrationJobs();
+
+    expect(state.registration.error).not.toContain("paused");
+    expect(capacityCheck.called).toBe(false);
+    expect(atlasAccess.firstCall.args[0]).toBe("existing-site.def456");
+    expect(ensureMongoUser.firstCall.args.slice(1)).toEqual(["existing-database", "example-ramblers", "stored-password"]);
+    expect(waitForLogin.firstCall.args[0]).toBe("existing-site.def456");
+    expect(resume.firstCall.args[0]).toBe("example-ramblers");
+  });
+
+  it("refuses a new site before creating anything when the default cluster is paused", async () => {
+    const {state, atlasAccess, findEnvironment} = stubRetryOfExistingSite("AB01");
+    findEnvironment.resolves(null);
+
+    await runRegistrationJobs();
+
+    expect(state.registration.state).toBe(RegistrationState.FAILED);
+    expect(state.registration.error).toContain("Atlas has paused paused-default");
+    expect(atlasAccess.called).toBe(false);
   });
 
   it("imports a generic Full registration and saves its editable Migration Settings config before review", async () => {

@@ -15,8 +15,10 @@ import {
 import { envConfig } from "../../env-config/env-config";
 import { configuredEnvironments, findEnvironmentFromDatabase, removeEnvironmentFromDatabase } from "../../environments/environments-config";
 import { deleteRegistrationsForEnvironment } from "../../site-registration/registration-store";
-import { deleteEnvironmentMongoUser, environmentDatabaseUserName, platformAtlasAccess } from "../../environment-setup/mongo-database-user";
-import { extractUsernameFromUri } from "../../shared/mongodb-uri";
+import { deleteEnvironmentMongoUser, environmentDatabaseUserName } from "../../environment-setup/mongo-database-user";
+import { extractClusterFromUri, extractUsernameFromUri } from "../../shared/mongodb-uri";
+import { UnmanagedClusterError } from "../../environment-setup/atlas-admin-api.model";
+import { atlasAccessForCluster } from "../../environment-setup/atlas-clusters";
 import { loadSecretsForEnvironment, secretsPath } from "../../shared/secrets";
 import { runCommand } from "../../fly/fly-commands";
 import { adminConfigFromEnvironment, generateBucketName, generateIamUserName, generatePolicyName } from "../../environment-setup/aws-setup";
@@ -243,9 +245,13 @@ export async function destroyEnvironment(config: DestroyConfig, onProgress?: Pro
   const databaseUser = config.mongoUri ? extractUsernameFromUri(config.mongoUri) : null;
   if (!config.skipDatabase && databaseUser && databaseUser === environmentDatabaseUserName(config.name)) {
     try {
-      report("Database user", true, await deleteEnvironmentMongoUser(await platformAtlasAccess(), databaseUser));
+      report("Database user", true, await deleteEnvironmentMongoUser(await atlasAccessForCluster(extractClusterFromUri(config.mongoUri)), databaseUser));
     } catch (error) {
-      report("Database user", false, `Failed to delete ${databaseUser}: ${error.message}`);
+      if (error instanceof UnmanagedClusterError) {
+        report("Database user", true, `${databaseUser} was kept, because its cluster is not in an Atlas project this platform manages. Remove it by hand under Database Access in Atlas.`, true);
+      } else {
+        report("Database user", false, `Failed to delete ${databaseUser}: ${error.message}`);
+      }
     }
   } else if (databaseUser && !config.skipDatabase) {
     report("Database user", true, `${databaseUser} is not one this platform created for ${config.name}, so it was kept`, true);

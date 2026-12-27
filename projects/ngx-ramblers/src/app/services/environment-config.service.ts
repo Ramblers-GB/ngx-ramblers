@@ -35,7 +35,7 @@ export class EnvironmentConfigService {
     this.subject.next(this.cachedConfig);
   }
 
-  private async queryConfig(): Promise<EnvironmentsConfig> {
+  async queryConfig(): Promise<EnvironmentsConfig> {
     const environmentsConfig = await this.config.queryConfig<EnvironmentsConfig>(ConfigKey.ENVIRONMENTS, null);
     if (environmentsConfig && environmentsConfig.environments && environmentsConfig.environments.length > 0) {
       this.logger.info("Using environments config with", environmentsConfig.environments.length, "environments");

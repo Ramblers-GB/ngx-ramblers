@@ -1,3 +1,5 @@
+import { AtlasClusterRow } from "../../../projects/ngx-ramblers/src/app/models/atlas-cluster.model";
+
 export enum AtlasApiVersion {
   DEFAULT = "2023-01-01",
   CLUSTERS = "2023-02-01",
@@ -57,6 +59,22 @@ export interface AtlasResponse<T> {
   body: T | null;
 }
 
+export class UnmanagedClusterError extends Error {
+}
+
+export interface ManagedClusterList {
+  clusters: AtlasClusterRow[];
+  unreadableProjects: number;
+}
+
+export interface SiteDatabaseLoginRequest {
+  cluster: string;
+  database: string;
+  environmentName: string;
+  existingSite?: boolean;
+  storedPassword?: string;
+}
+
 export interface AtlasError {
   errorCode?: string;
   detail?: string;
@@ -73,6 +91,7 @@ export interface AtlasClusterDescription {
   groupId?: string;
   name?: string;
   stateName?: string;
+  paused?: boolean;
   connectionStrings?: {standardSrv?: string};
   replicationSpecs?: {regionConfigs?: {electableSpecs?: {instanceSize?: string}; providerName?: string; backingProviderName?: string; regionName?: string}[]}[];
 }

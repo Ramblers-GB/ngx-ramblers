@@ -34,6 +34,7 @@ router.get("/atlas-clusters", controllers.requireSetupAccess, atlasClusters.list
 router.get("/s3-inventory", controllers.requireSetupAccess, awsS3Inventory.listAwsS3Inventory);
 router.post("/atlas-clusters", controllers.requireSetupAccess, atlasClusters.createAtlasClusterRequest);
 router.delete("/atlas-clusters/:projectId/:name", controllers.requireSetupAccess, atlasClusters.deleteAtlasClusterRequest);
+router.post("/atlas-clusters/:projectId/:name/resume", controllers.requireSetupAccess, atlasClusters.resumeAtlasClusterRequest);
 router.post("/atlas-ghost-databases/delete", controllers.requireSetupAccess, atlasClusters.deleteGhostDatabaseRequest);
 router.post("/atlas-leftover-logins/delete", controllers.requireSetupAccess, atlasClusters.deleteLeftoverLoginRequest);
 router.post("/atlas-network-access", controllers.requireSetupAccess, atlasClusters.allowAtlasNetworkAccessRequest);

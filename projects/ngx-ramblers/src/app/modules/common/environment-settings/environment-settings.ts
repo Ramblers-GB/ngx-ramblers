@@ -182,9 +182,15 @@ export class EnvironmentSettings implements OnInit, OnDestroy {
       .sort(sortBy("environment"));
   }
 
-  saveConfigFromForm(): Promise<void> {
+  async saveConfigFromForm(): Promise<void> {
     this.configError = "";
     this.saving = true;
+    const savedAtlas = await this.environmentConfigService.queryConfig().then(saved => saved.atlas).catch(() => this.editableConfig.atlas);
+    this.editableConfig.atlas = {
+      ...this.editableConfig.atlas,
+      defaultCluster: savedAtlas?.defaultCluster,
+      managedProjects: savedAtlas?.managedProjects
+    };
     const config: EnvironmentsConfig = {
       ...this.editableConfig,
       environments: this.propagateJitsiSecrets(

@@ -3,7 +3,7 @@ import sinon from "sinon";
 import { afterEach, describe, it } from "mocha";
 import { AtlasAlertStatus, AtlasClusterTier, clusterAcceptsMigratedSite, connectionsNearLimit, clusterCanBeDeleted, clusterCapacity, clusterFullness, ClusterFullnessLevel, flexMonthlyDollars, nextSharedSitesClusterName } from "../../../projects/ngx-ramblers/src/app/models/atlas-cluster.model";
 import { AwsRegion } from "../../../projects/ngx-ramblers/src/app/models/environment-config.model";
-import { atlasAccessForClusterHost, atlasAccessInProject, atlasClusterCreateBody, atlasFlexClusterCreateBody, clusterHostFromSrv, connectionsFromMeasurements, inBatches, recentClusterAlerts, usageFromDatabaseStats, createAtlasCluster, deleteAtlasCluster, loadFromMeasurements, processesForCluster, registrationMongoCluster } from "./atlas-clusters";
+import { assertClusterHasCapacityForNewEnvironment, atlasClusterView, atlasAccessForClusterHost, atlasAccessInProject, atlasClusterCreateBody, atlasFlexClusterCreateBody, clusterHostFromSrv, connectionsFromMeasurements, inBatches, recentClusterAlerts, usageFromDatabaseStats, createAtlasCluster, deleteAtlasCluster, loadFromMeasurements, processesForCluster, registrationMongoCluster, resumeAtlasCluster, atlasAccessForCluster } from "./atlas-clusters";
 import * as environmentsConfig from "../environments/environments-config";
 import * as registrationStore from "../site-registration/registration-store";
 import * as mongoDatabaseUser from "./mongo-database-user";
@@ -62,7 +62,7 @@ sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
         "GET /accessList": {status: 200, body: {results: []}}
       });
 
-      const result = await createAtlasCluster({name: "group-sites", tier, region: AwsRegion.EU_WEST_1, setAsDefault: false, allowAllNetworkAccess: false});
+      const result = await createAtlasCluster({name: "group-sites", tier, region: AwsRegion.EU_WEST_1, allowAllNetworkAccess: false});
 
       const created = authorisedCall(fetchStub, "POST", "/clusters");
       expect(created.headers).toMatchObject({Accept: "application/vnd.atlas.2023-02-01+json", "Content-Type": "application/json"});
@@ -94,7 +94,7 @@ sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
       "GET /accessList": {status: 200, body: {results: []}}
     });
 
-    const result = await createAtlasCluster({name: "group-sites-flex", tier: AtlasClusterTier.FLEX, region: AwsRegion.EU_WEST_1, setAsDefault: false, allowAllNetworkAccess: false});
+    const result = await createAtlasCluster({name: "group-sites-flex", tier: AtlasClusterTier.FLEX, region: AwsRegion.EU_WEST_1, allowAllNetworkAccess: false});
 
     const created = authorisedCall(fetchStub, "POST", "/flexClusters");
     expect((created.headers as Record<string, string>).Accept).toBe("application/vnd.atlas.2024-11-13+json");
@@ -106,7 +106,7 @@ sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
 
   it("refuses a Flex cluster in London", async () => {
     stubAtlas({});
-    await expect(createAtlasCluster({name: "group-sites-flex", tier: AtlasClusterTier.FLEX, region: AwsRegion.EU_WEST_2, setAsDefault: false, allowAllNetworkAccess: false}))
+    await expect(createAtlasCluster({name: "group-sites-flex", tier: AtlasClusterTier.FLEX, region: AwsRegion.EU_WEST_2, allowAllNetworkAccess: false}))
       .rejects.toThrow("Atlas does not offer Flex in AWS London");
   });
 
@@ -195,6 +195,100 @@ sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
 
     await expect(deleteAtlasCluster({projectId: "project-1", name: "ngx-shared-sites-09"})).rejects.toThrow("cannot be read");
     expect(fetchStub.getCalls().some(call => (call.args[1] as RequestInit)?.method === "DELETE")).toBe(false);
+  });
+
+  const freeCluster = {
+    name: "ngx-shared-sites-08",
+    stateName: "IDLE",
+    paused: false,
+    connectionStrings: {standardSrv: "mongodb+srv://ngx-shared-sites-08.uvw456.mongodb.net"},
+    replicationSpecs: [{regionConfigs: [{electableSpecs: {instanceSize: "M0"}, regionName: "EU_WEST_1"}]}]
+  };
+
+  function stubDefaultCluster(cluster: object) {
+    stubAtlas({
+      "GET /clusters": {status: 200, body: {results: [cluster]}},
+      "GET /flexClusters": {status: 200, body: {results: []}},
+      "GET /accessList": {status: 200, body: {results: []}}
+    });
+    (environmentsConfig.configuredEnvironments as sinon.SinonStub).resolves({environments: [], atlas: {defaultCluster: "ngx-shared-sites-08.uvw456"}} as never);
+  }
+
+  it("shows a cluster Atlas has paused as paused, though Atlas still calls it idle, and blocks new sites on it", async () => {
+    stubDefaultCluster({...freeCluster, paused: true});
+
+    const view = await atlasClusterView();
+
+    expect(view.clusters[0]).toMatchObject({stateName: "PAUSED", canAddEnvironment: false});
+    expect(clusterAcceptsMigratedSite(view.clusters[0], "project-1")).toBe(false);
+    expect(view.registrationBlocked).toBe(true);
+    expect(view.registrationBlockReason).toContain("paused ngx-shared-sites-08");
+    await expect(assertClusterHasCapacityForNewEnvironment("ngx-shared-sites-08.uvw456")).rejects.toThrow("Atlas has paused ngx-shared-sites-08. Resume it before adding a site.");
+  });
+
+  function stubOtherProjectCluster(paused: boolean, resumeResponse?: {status: number; body: unknown}) {
+    const otherProject = "https://cloud.mongodb.com/api/atlas/v2/groups/project-8";
+    const fetchStub = stubAtlas({
+      "GET /clusters": {status: 200, body: {results: []}},
+      "GET /flexClusters": {status: 200, body: {results: []}},
+      [`GET ${otherProject}/clusters`]: {status: 200, body: {results: [{...freeCluster, groupId: "project-8", paused}]}},
+      [`GET ${otherProject}/flexClusters`]: {status: 200, body: {results: []}},
+      ...(resumeResponse ? {[`PATCH ${otherProject}/clusters/ngx-shared-sites-08`]: resumeResponse} : {})
+    });
+    (environmentsConfig.configuredEnvironments as sinon.SinonStub).resolves({environments: [], atlas: {managedProjects: [{projectId: "project-8"}]}} as never);
+    return fetchStub;
+  }
+
+  function resumeCalls(fetchStub: sinon.SinonStub): RequestInit[] {
+    return fetchStub.getCalls().map(call => call.args[1] as RequestInit).filter(init => init?.method === "PATCH" && !!(init.headers as Record<string, string>).Authorization);
+  }
+
+  it("asks Atlas to resume a paused cluster in the project the cluster belongs to", async () => {
+    const fetchStub = stubOtherProjectCluster(true, {status: 200, body: {}});
+
+    const result = await resumeAtlasCluster({projectId: "project-8", name: "ngx-shared-sites-08"});
+
+    expect(resumeCalls(fetchStub).map(init => JSON.parse(init.body as string))).toEqual([{paused: false}]);
+    expect(result.message).toContain("accepted the request to resume ngx-shared-sites-08");
+  });
+
+  it("passes on Atlas's reason when it will not resume the cluster", async () => {
+    stubOtherProjectCluster(true, {status: 400, body: {errorCode: "NOT_ALLOWED", detail: "Free clusters cannot be changed."}});
+
+    await expect(resumeAtlasCluster({projectId: "project-8", name: "ngx-shared-sites-08"})).rejects.toThrow("MongoDB Atlas would not resume the cluster (400 NOT_ALLOWED): Free clusters cannot be changed.");
+  });
+
+  it("does not send a resume request for a running or unknown cluster", async () => {
+    const fetchStub = stubOtherProjectCluster(false);
+
+    expect((await resumeAtlasCluster({projectId: "project-8", name: "ngx-shared-sites-08"})).message).toContain("is not paused");
+    await expect(resumeAtlasCluster({projectId: "project-1", name: "ngx-shared-sites-08"})).rejects.toThrow("Atlas did not list cluster ngx-shared-sites-08");
+    expect(resumeCalls(fetchStub)).toEqual([]);
+  });
+
+  it("uses the project a cluster belongs to for its database logins", async () => {
+    stubOtherProjectCluster(false);
+
+    expect((await atlasAccessForCluster("ngx-shared-sites-08.uvw456")).projectId).toBe("project-8");
+  });
+
+  it("says Atlas could not be read, not that the cluster is unmanaged, when a project does not answer", async () => {
+    stubAtlas({
+      "GET /clusters": {status: 503, body: {}},
+      "GET /flexClusters": {status: 503, body: {}}
+    });
+
+    await expect(atlasAccessForCluster("ngx-shared-sites-08.uvw456")).rejects.toThrow("MongoDB Atlas could not be read");
+  });
+
+  it("allows a new site on the same cluster once it is running", async () => {
+    stubDefaultCluster(freeCluster);
+
+    const view = await atlasClusterView();
+
+    expect(view.clusters[0]).toMatchObject({stateName: "IDLE", canAddEnvironment: true});
+    expect(view.registrationBlocked).toBe(false);
+    await expect(assertClusterHasCapacityForNewEnvironment("ngx-shared-sites-08.uvw456")).resolves.toBeUndefined();
   });
 
   it("offers a migration target only in the main project, where sites already are, or on a new ngx-shared-sites cluster", () => {

@@ -1,6 +1,6 @@
 import debug from "debug";
 import { Document, MongoClient, MongoClientOptions } from "mongodb";
-import { chunk, groupBy, isNumber, uniqBy, values } from "es-toolkit/compat";
+import { chunk, groupBy, isNumber, partition, uniqBy, values } from "es-toolkit/compat";
 import { dateTimeNowAsValue } from "../shared/dates";
 import { envConfig } from "../env-config/env-config";
 import * as configController from "../mongo/controllers/config";
@@ -11,6 +11,7 @@ import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.
 import {
   AtlasClusterCreateRequest,
   AtlasClusterDeleteRequest,
+  AtlasClusterResumeRequest,
   ATLAS_ALERT_HISTORY_DAYS,
   AtlasAlertStatus,
   AtlasClusterAlert,
@@ -29,7 +30,7 @@ import {
   NEW_ENVIRONMENT_COLLECTION_HEADROOM,
   NEW_ENVIRONMENT_INDEX_HEADROOM,
   atlasTierFromInstanceSize,
-  clusterCapacity,
+  newSiteRoom,
   isSharedTier,
   SiteDatabaseState,
   siteDatabaseWarning
@@ -61,7 +62,9 @@ import {
   AtlasMeasurements,
   AtlasProcess,
   AtlasProcessList,
-  AtlasResponse
+  AtlasResponse,
+  ManagedClusterList,
+  UnmanagedClusterError
 } from "./atlas-admin-api.model";
 import { atlasProjectForCluster, matchManagedProjectAccess } from "./atlas-projects";
 import { platformAtlasAccess } from "./mongo-database-user";
@@ -117,9 +120,11 @@ export function atlasClusterCreateBody(name: string, tier: AtlasClusterTier, reg
   };
 }
 
-function atlasStateFrom(stateName: string | undefined): AtlasClusterState {
+function atlasStateFrom(stateName: string | undefined, paused: boolean | undefined): AtlasClusterState {
   const state = (stateName || "").toUpperCase();
-  if (state === AtlasClusterState.IDLE) {
+  if (state === AtlasClusterState.IDLE && paused) {
+    return AtlasClusterState.PAUSED;
+  } else if (state === AtlasClusterState.IDLE) {
     return AtlasClusterState.IDLE;
   } else if (state === AtlasClusterState.CREATING) {
     return AtlasClusterState.CREATING;
@@ -231,7 +236,7 @@ function rollupClusters(
         host,
         instanceSize: instanceSizeFrom(cluster),
         region: regionFrom(cluster),
-        stateName: atlasStateFrom(cluster.stateName),
+        stateName: atlasStateFrom(cluster.stateName, cluster.paused),
         inProvisioningProject: true,
         isDefault: host === defaultCluster,
         environmentCount: 0,
@@ -276,14 +281,12 @@ function rollupClusters(
     }
   });
   return Array.from(byHost.values()).map(cluster => {
-    const capacity = clusterCapacity(cluster.instanceSize, cluster.collectionCount, cluster.indexCount, cluster.databaseCount, templateCollections, templateIndexes);
     const clusterRows = rows.filter(row => row.cluster === cluster.host).sort((left, right) => left.environment.localeCompare(right.environment));
     return {
       ...cluster,
       environmentNames: clusterRows.map(row => row.environment).join(", "),
       sites: clusterRows.map(row => ({environment: row.environment, url: row.siteUrl, warning: siteDatabaseWarning(row.liveDatabase, row.cluster)})),
-      canAddEnvironment: capacity.canAdd,
-      limitHeadline: capacity.headline
+      ...newSiteRoom(cluster, cluster.collectionCount, cluster.indexCount, cluster.databaseCount, templateCollections, templateIndexes)
     };
   }).sort((left, right) => left.host.localeCompare(right.host));
 }
@@ -417,30 +420,54 @@ export function atlasAccessInProject(atlas: AtlasApiAccess, projectId: string | 
 export function atlasAccessForClusterHost(atlas: AtlasApiAccess, clusters: Pick<AtlasClusterRow, "host" | "projectId">[], host: string): AtlasApiAccess {
   const cluster = clusters.find(candidate => candidate.host === host);
   if (!cluster?.projectId) {
-    throw new Error(`Cluster ${host} is not in any MongoDB Atlas project this platform manages, so its database users cannot be changed from here.`);
+    throw new UnmanagedClusterError(`Cluster ${host} is not in any MongoDB Atlas project this platform manages, so its database users cannot be changed from here.`);
   } else {
     return atlasAccessInProject(atlas, cluster.projectId);
   }
 }
 
 export async function atlasAccessForCluster(host: string): Promise<AtlasApiAccess> {
-  return atlasAccessForClusterHost(await platformAtlasAccess(), await managedAtlasClusters(), host);
+  const atlas = await platformAtlasAccess();
+  if (!atlas.projectId || !atlas.publicKey || !atlas.privateKey) {
+    return atlas;
+  } else {
+    const cluster = await managedClusterFor(host);
+    return atlasAccessForClusterHost(atlas, cluster ? [cluster] : [], host);
+  }
+}
+
+export async function managedClusterFor(host: string, provisioningProjectId?: string): Promise<AtlasClusterRow | null> {
+  const managed = await managedClusterList(provisioningProjectId);
+  const cluster = managed.clusters.find(candidate => candidate.host === host && !!candidate.projectId) || null;
+  if (!cluster && managed.unreadableProjects > 0) {
+    throw new Error(`MongoDB Atlas could not be read, so NGX cannot tell which project cluster ${host} belongs to. Try again in a few minutes.`);
+  } else {
+    return cluster;
+  }
 }
 
 export async function managedAtlasClusters(): Promise<AtlasClusterRow[]> {
+  return (await managedClusterList()).clusters;
+}
+
+async function managedClusterList(provisioningProjectId?: string): Promise<ManagedClusterList> {
   const config = await configuredEnvironments();
-  const atlas = await platformAtlasAccess();
+  const atlas = atlasAccessInProject(await platformAtlasAccess(), provisioningProjectId);
   if (!atlas.projectId || !atlas.publicKey || !atlas.privateKey) {
-    return [];
+    return {clusters: [], unreadableProjects: 0};
   } else {
     const projectIds = Array.from(new Set([atlas.projectId, ...(config.atlas?.managedProjects || []).map(project => project.projectId)]));
     const responses = await Promise.all(projectIds.map(id => projectClusters({...atlas, projectId: id})));
-    const described = responses.filter(response => response.status < 300).flatMap(response => response.body?.results || []);
+    const [readable, unreadable] = partition(responses, response => response.status < 300);
+    const described = readable.flatMap(response => response.body?.results || []);
     const rows = (config.environments || []).map(environment => ({
       environment: environment.environment, siteUrl: "", cluster: environment.mongo?.cluster || "", database: environment.mongo?.db || "",
       username: "", collections: null, indexes: null, dataSizeBytes: null, error: null
     }));
-    return rollupClusters(described, rows, config.atlas?.defaultCluster || "", NEW_ENVIRONMENT_COLLECTION_HEADROOM, NEW_ENVIRONMENT_INDEX_HEADROOM);
+    return {
+      clusters: rollupClusters(described, rows, config.atlas?.defaultCluster || "", NEW_ENVIRONMENT_COLLECTION_HEADROOM, NEW_ENVIRONMENT_INDEX_HEADROOM),
+      unreadableProjects: unreadable.length
+    };
   }
 }
 
@@ -481,8 +508,7 @@ export function withGhostDatabases(cluster: AtlasClusterRow, ghosts: AtlasGhostD
   } else {
     const collectionCount = cluster.collectionCount + ghostDatabases.reduce((total, ghost) => total + (ghost.collections || 0), 0);
     const databaseCount = cluster.databaseCount + ghostDatabases.length;
-    const capacity = clusterCapacity(cluster.instanceSize, collectionCount, cluster.indexCount, databaseCount, templateCollections, templateIndexes);
-    return {...cluster, ghostDatabases, collectionCount, databaseCount, canAddEnvironment: capacity.canAdd, limitHeadline: capacity.headline};
+    return {...cluster, ghostDatabases, collectionCount, databaseCount, ...newSiteRoom(cluster, collectionCount, cluster.indexCount, databaseCount, templateCollections, templateIndexes)};
   }
 }
 
@@ -568,6 +594,8 @@ export async function assertClusterHasCapacityForNewEnvironment(cluster: string)
   const row = view.clusters.find(candidate => candidate.host === cluster);
   if (!cluster) {
     throw new Error("No MongoDB cluster is set for new sites. Open Environment management → MongoDB Atlas, create a cluster, and set it as the default for new sites.");
+  } else if (row?.stateName === AtlasClusterState.PAUSED) {
+    throw new Error(row.limitHeadline);
   } else if (row && !row.canAddEnvironment) {
     throw new Error(`${row.limitHeadline} Open Environment management → MongoDB Atlas and create a cluster for new sites.`);
   } else if (!row) {
@@ -633,13 +661,10 @@ export async function createAtlasCluster(request: AtlasClusterCreateRequest): Pr
         await allowAllAtlasNetworkAccess(targetAtlas);
       }
       const host = clusterHostFromSrv(created.body?.connectionStrings?.standardSrv || "");
-      if (request.setAsDefault && host) {
-        await saveAtlasProvisioning({defaultCluster: host});
-      }
       const view = await atlasClusterView();
       const cluster = view.clusters.find(candidate => candidate.name === name || candidate.host === host) || null;
       const waiting = created.body?.stateName && created.body.stateName !== AtlasClusterState.IDLE
-        ? " Atlas is still building it; refresh this page until the state is idle, then set it as the default for new sites if you have not already."
+        ? " Atlas is still building it; refresh this page until the state is idle, then set it as the default if new sites should go on it."
         : "";
       return {cluster, message: `Cluster ${name} has been requested.${waiting}`};
     }
@@ -683,6 +708,23 @@ export async function deleteAtlasCluster(request: AtlasClusterDeleteRequest): Pr
       throw atlasFailure("delete the cluster", deleted.status, deleted.body);
     } else {
       return {message: `Cluster ${cluster.name} is being deleted. It disappears from this page once Atlas has finished.`};
+    }
+  }
+}
+
+export async function resumeAtlasCluster(request: AtlasClusterResumeRequest): Promise<{message: string}> {
+  const cluster = (await managedAtlasClusters()).find(candidate => candidate.name === request?.name && candidate.projectId === request?.projectId) || null;
+  if (!cluster) {
+    throw new Error(`Atlas did not list cluster ${request?.name || ""}, so it was not resumed. Refresh this page and try again.`);
+  } else if (cluster.stateName !== AtlasClusterState.PAUSED) {
+    return {message: `Cluster ${cluster.name} is not paused.`};
+  } else {
+    const atlas = atlasAccessInProject(await platformAtlasAccess(), cluster.projectId);
+    const resumed = await atlasRequest<AtlasError>(atlas, "PATCH", `/groups/${cluster.projectId}/clusters/${encodeURIComponent(cluster.name)}`, {paused: false}, AtlasApiVersion.CLUSTERS);
+    if (resumed.status >= 300) {
+      throw atlasFailure("resume the cluster", resumed.status, resumed.body);
+    } else {
+      return {message: `Atlas has accepted the request to resume ${cluster.name}. It can take a few minutes. Refresh this page until it is no longer marked as paused.`};
     }
   }
 }

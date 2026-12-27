@@ -551,11 +551,12 @@ const QUERY_SPECS: QueryParamSpecs = {
                                   @if (selectedCluster) {
                                     <div class="row mb-2">
                                       <div class="col-md-8">
-                                        <small class="text-muted">Existing databases on this cluster: {{ selectedCluster.databases.join(', ') }}</small>
+                                        <small class="text-muted">Existing databases on this cluster: {{ selectedCluster.databases.join(', ') || 'none' }}</small>
                                       </div>
                                     </div>
                                   }
                                 }
+                                <small class="form-text text-muted d-block mb-2">Leave the username and password blank and NGX creates a login for this site's database.</small>
                                 <app-mongo-uri-input (parsedUri)="onMongoUriParsed($event)"/>
                                 <div class="row">
                                   <div class="col-md-4">
@@ -587,7 +588,7 @@ const QUERY_SPECS: QueryParamSpecs = {
                                   </div>
                                   <div class="col-md-4 d-flex align-items-end">
                                     <button class="btn btn-quiet" (click)="validateMongodb()"
-                                            [disabled]="mongoValidating">
+                                            [disabled]="mongoValidating || databaseLoginCreated()">
                                       @if (mongoValidating) {
                                         <fa-icon [icon]="faSpinner" animation="spin"></fa-icon>
                                       }
@@ -600,6 +601,17 @@ const QUERY_SPECS: QueryParamSpecs = {
                                     }
                                   </div>
                                 </div>
+                                @if (databaseLoginIncomplete()) {
+                                  <div class="row mt-2">
+                                    <div class="col-12">
+                                      <div class="alert alert-warning mb-0">
+                                        <fa-icon [icon]="faExclamationTriangle"></fa-icon>
+                                        <strong class="ms-2">Database login incomplete</strong>
+                                        <div>Enter both a username and a password, or leave both blank.</div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                }
                                 @if (mongoErrorMessage) {
                                   <div class="row mt-2">
                                     <div class="col-12">
@@ -1356,8 +1368,8 @@ export class EnvironmentSetupComponent implements OnInit, OnDestroy {
     this.mongoErrorMessage = null;
     if (cluster) {
       this.request.serviceConfigs.mongodb.cluster = cluster.cluster;
-      this.request.serviceConfigs.mongodb.username = cluster.username;
-      this.request.serviceConfigs.mongodb.password = cluster.password;
+      this.request.serviceConfigs.mongodb.username = "";
+      this.request.serviceConfigs.mongodb.password = "";
     }
   }
 
@@ -1510,8 +1522,8 @@ export class EnvironmentSetupComponent implements OnInit, OnDestroy {
       this.request.ramblersInfo.groupCode = details.ramblersInfo.groupCode;
       this.request.ramblersInfo.groupName = details.ramblersInfo.groupName;
       this.request.serviceConfigs.mongodb.cluster = details.serviceConfigs.mongodb.cluster;
-      this.request.serviceConfigs.mongodb.username = details.serviceConfigs.mongodb.username;
-      this.request.serviceConfigs.mongodb.password = details.serviceConfigs.mongodb.password;
+      this.request.serviceConfigs.mongodb.username = "";
+      this.request.serviceConfigs.mongodb.password = "";
       this.request.serviceConfigs.aws.region = details.serviceConfigs.aws.region;
       this.request.serviceConfigs.brevo.apiKey = "";
       this.request.serviceConfigs.googleMaps.apiKey = details.serviceConfigs.googleMaps.apiKey;
@@ -1691,9 +1703,6 @@ export class EnvironmentSetupComponent implements OnInit, OnDestroy {
     } else if (this.environmentDefaults?.mongodb?.cluster) {
       this.request.serviceConfigs.mongodb.cluster = this.environmentDefaults.mongodb.cluster;
     }
-    if (!this.environmentDefaults?.atlasDefaultCluster && this.environmentDefaults?.mongodb?.username) {
-      this.request.serviceConfigs.mongodb.username = this.environmentDefaults.mongodb.username;
-    }
     if (this.environmentDefaults?.aws?.region) {
       this.request.serviceConfigs.aws.region = this.environmentDefaults.aws.region;
     }
@@ -1765,10 +1774,19 @@ export class EnvironmentSetupComponent implements OnInit, OnDestroy {
     }
   }
 
+  databaseLoginCreated(): boolean {
+    return !this.request.serviceConfigs.mongodb.username && !this.request.serviceConfigs.mongodb.password;
+  }
+
+  databaseLoginIncomplete(): boolean {
+    const {username, password} = this.request.serviceConfigs.mongodb;
+    return !!username !== !!password;
+  }
+
   private hasServicesConfigured(): boolean {
     return !!this.request.environmentBasics.environmentName &&
       !!this.request.serviceConfigs.mongodb.cluster &&
-      !!this.request.serviceConfigs.mongodb.password;
+      !this.databaseLoginIncomplete();
   }
 
   private hasAdminConfigured(): boolean {

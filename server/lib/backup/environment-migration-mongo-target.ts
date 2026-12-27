@@ -23,6 +23,8 @@ export async function provisionMigrationMongoTarget(request: EnvironmentMigratio
     const target = view.clusters.find(cluster => cluster.host === request.cluster && cluster.inProvisioningProject);
     if (!view.atlasReachable || !target) {
       throw new Error("Choose a target cluster in the configured Atlas project.");
+    } else if (target.stateName === AtlasClusterState.PAUSED) {
+      throw new Error(target.limitHeadline);
     } else if (target.stateName !== AtlasClusterState.IDLE) {
       throw new Error("Wait until the target Atlas cluster is idle before creating a database user.");
     } else if (!target.canAddEnvironment) {

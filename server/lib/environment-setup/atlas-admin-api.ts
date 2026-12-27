@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "crypto";
 import { AtlasApiAccess, AtlasApiVersion, AtlasResponse } from "./atlas-admin-api.model";
 
 const ATLAS_API = "https://cloud.mongodb.com/api/atlas/v2";
+const ATLAS_REQUEST_TIMEOUT_MS = 30000;
 
 function md5(value: string): string {
   return createHash("md5").update(value).digest("hex");
@@ -28,10 +29,10 @@ export async function atlasRequest<T>(atlas: AtlasApiAccess, method: string, pat
   const url = `${ATLAS_API}${path}`;
   const mediaType = `application/vnd.atlas.${version}+json`;
   const init = {method, headers: {Accept: mediaType, "Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined};
-  const challenge = await fetch(url, init);
+  const challenge = await fetch(url, {...init, signal: AbortSignal.timeout(ATLAS_REQUEST_TIMEOUT_MS)});
   const authenticateHeader = challenge.headers.get("www-authenticate") || "";
   const response = challenge.status === 401 && authenticateHeader.startsWith("Digest")
-    ? await fetch(url, {...init, headers: {...init.headers, Authorization: atlasDigestAuthorisation(authenticateHeader, method, new URL(url).pathname, atlas, randomBytes(8).toString("hex"))}})
+    ? await fetch(url, {...init, signal: AbortSignal.timeout(ATLAS_REQUEST_TIMEOUT_MS), headers: {...init.headers, Authorization: atlasDigestAuthorisation(authenticateHeader, method, new URL(url).pathname, atlas, randomBytes(8).toString("hex"))}})
     : challenge;
   const text = await response.text();
   return {status: response.status, body: text ? JSON.parse(text) : null};

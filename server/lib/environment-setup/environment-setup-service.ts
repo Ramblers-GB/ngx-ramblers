@@ -58,11 +58,13 @@ import { deployToFlyio as deployToFlyioCommand } from "../cli/commands/fly";
 import { DeployOutputCallback } from "../cli/cli.model";
 import { addCustomDomainForEnvironment, setupSubdomainForEnvironment } from "../cli/commands/subdomain";
 import { configuredEnvironments } from "../environments/environments-config";
+import { MongoConfig } from "../../../projects/ngx-ramblers/src/app/models/environment-config.model";
 import { baseDomainFrom } from "./environment-context";
 import { registerBrevoSender } from "../brevo/senders/create-sender";
 import { configuredChromeVersion } from "../shared/chrome-version";
 import { flySecretsForEnvironment } from "../shared/secrets";
 import { assertClusterHasCapacityForNewEnvironment } from "./atlas-clusters";
+import { assertSiteDatabaseLoginCanBeCreated, loginOfUnfinishedSetup, provisionSiteDatabaseLogin, setupFinished, setupStarted } from "./site-database-login";
 
 const debugLog = debug(envConfig.logNamespace("environment-setup:service"));
 debugLog.enabled = true;
@@ -168,6 +170,27 @@ function buildSecretsConfig(
   };
 }
 
+function needsDatabaseLogin(request: EnvironmentSetupRequest): boolean {
+  return !request.serviceConfigs.mongodb.username && !request.serviceConfigs.mongodb.password;
+}
+
+function unfinishedSetupLogin(request: EnvironmentSetupRequest): Promise<MongoConfig | null> {
+  const {cluster, database} = request.serviceConfigs.mongodb;
+  return loginOfUnfinishedSetup(request.environmentBasics.environmentName, cluster, database);
+}
+
+async function validateDatabaseLogin(request: EnvironmentSetupRequest): Promise<ValidationResult> {
+  if (needsDatabaseLogin(request) && await unfinishedSetupLogin(request)) {
+    return {valid: true, message: "NGX will reuse the login it created for this unfinished setup"};
+  } else if (needsDatabaseLogin(request)) {
+    return assertSiteDatabaseLoginCanBeCreated(request.serviceConfigs.mongodb.cluster, request.environmentBasics.environmentName)
+      .then(() => ({valid: true, message: "NGX will create a login for this site's database"}))
+      .catch(error => ({valid: false, message: error?.message || String(error)}));
+  } else {
+    return validateMongoConnection({uri: buildMongoUri(request), database: request.serviceConfigs.mongodb.database});
+  }
+}
+
 export async function validateSetupRequest(request: EnvironmentSetupRequest): Promise<ValidationResult[]> {
   const results: ValidationResult[] = [];
 
@@ -189,11 +212,7 @@ export async function validateSetupRequest(request: EnvironmentSetupRequest): Pr
     });
   }
 
-  const mongoUri = buildMongoUri(request);
-  const mongoValidation = await validateMongoConnection({
-    uri: mongoUri,
-    database: request.serviceConfigs.mongodb.database
-  });
+  const mongoValidation = await validateDatabaseLogin(request);
   results.push({
     valid: mongoValidation.valid,
     message: `MongoDB: ${mongoValidation.message}`
@@ -352,6 +371,22 @@ export async function createEnvironment(
       throw new Error(`Validation failed: ${errorMessage}`);
     }
     reportProgress(SetupStep.VALIDATE_INPUTS, SetupStepStatus.Completed, "All validations passed");
+    if (needsDatabaseLogin(request)) {
+      const mongodb = request.serviceConfigs.mongodb;
+      reportProgress(SetupStep.CREATE_DATABASE_LOGIN, SetupStepStatus.Running, "Creating a login for this site's database");
+      const unfinished = await unfinishedSetupLogin(request);
+      const login = await provisionSiteDatabaseLogin({
+        cluster: mongodb.cluster,
+        database: mongodb.database,
+        environmentName: request.environmentBasics.environmentName,
+        existingSite: !!unfinished,
+        storedPassword: unfinished?.password
+      },
+        (message, ready) => reportProgress(SetupStep.CREATE_DATABASE_LOGIN, ready ? SetupStepStatus.Completed : SetupStepStatus.Running, message));
+      mongodb.username = login.username;
+      mongodb.password = login.password;
+      setupStarted(request.environmentBasics.environmentName);
+    }
     const ramblersApiKey = await resolvedRamblersApiKey(request.serviceConfigs.ramblers.apiKey);
     const resolvedRequest: EnvironmentSetupRequest = {
       ...request,
@@ -617,6 +652,7 @@ export async function createEnvironment(
       reportProgress(SetupStep.AUTHENTICATE_BREVO_DOMAIN, SetupStepStatus.Completed, "Skipped Brevo domain authentication");
     }
 
+    setupFinished(request.environmentBasics.environmentName);
     session.status = SetupStepStatus.Completed;
     session.completedAt = dateTimeNowAsValue();
 

@@ -508,7 +508,7 @@ export class EnvironmentMigrationComponent implements OnInit {
   private targetClustersFrom(view: AtlasClusterView): MongoClusterInfo[] {
     return view.clusters
       .filter(cluster => clusterAcceptsMigratedSite(cluster, view.projectId))
-      .map(cluster => ({cluster: cluster.host, username: "", password: "", databases: [], environments: cluster.environmentNames ? cluster.environmentNames.split(", ") : []}));
+      .map(cluster => ({cluster: cluster.host, databases: [], environments: cluster.environmentNames ? cluster.environmentNames.split(", ") : []}));
   }
 
   targetClusterOptions(): MongoClusterInfo[] {
@@ -518,7 +518,7 @@ export class EnvironmentMigrationComponent implements OnInit {
     if (this.targetClusterOptionsSource !== this.targetClusters || this.targetClusterOptionsKey !== key) {
       const options = this.targetClusters.filter(cluster => cluster.cluster !== sourceCluster);
       this.targetClusterOptionsCache = current && !options.some(option => option.cluster === current)
-        ? [...options, {cluster: current, username: "", password: "", databases: [], environments: []}]
+        ? [...options, {cluster: current, databases: [], environments: []}]
         : options;
       this.targetClusterOptionsSource = this.targetClusters;
       this.targetClusterOptionsKey = key;
