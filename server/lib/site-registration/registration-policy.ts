@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "crypto";
 import { isString, values } from "es-toolkit/compat";
 import { SetupProgress, SetupStepStatus } from "../../../projects/ngx-ramblers/src/app/models/environment-setup.model";
 import {
-  RegistrationDraft, RegistrationPlan, RegistrationSettings, RegistrationState, RegistrationStep,
+  RegistrationDraft, RegistrationPage, RegistrationPlan, RegistrationSettings, RegistrationState, RegistrationStep,
   SiteRegistration, StoredSiteRegistration
 } from "../../../projects/ngx-ramblers/src/app/models/site-registration.model";
 import { approvalCode, approvalEmailAddresses, validRegistrationEmail as sharedValidRegistrationEmail, registrationSettingsProblem as sharedRegistrationSettingsProblem, validRegistrationSettings as sharedValidRegistrationSettings } from "../../../projects/ngx-ramblers/src/app/functions/registration-settings";
@@ -45,6 +45,24 @@ export function assertRegistrationDraft(draft: RegistrationDraft): void {
   if (!values(RegistrationPlan).includes(draft.plan) || !values(RegistrationStep).includes(draft.currentStep)) {
     throw new Error("Choose a valid plan and registration step.");
   }
+}
+
+export function registrationPagesWithChoices(saved: RegistrationPage[], chosen: RegistrationPage[]): RegistrationPage[] {
+  const savedByPath = new Map(saved.map(page => [page.path, page]));
+  const chosenByPath = new Map(chosen.map(page => [page.path, page]));
+  const orderedPaths = [...new Set([...chosenByPath.keys(), ...savedByPath.keys()])].filter(path => savedByPath.has(path));
+  return orderedPaths.map(path => {
+    const page = savedByPath.get(path);
+    const choice = chosenByPath.get(path);
+    const title = isString(choice?.title) ? choice.title.trim() : "";
+    return choice ? {...page, selected: choice.selected === true, title: title || page.title} : page;
+  });
+}
+
+export function registrationChosenPages(pages: RegistrationPage[]): RegistrationPage[] {
+  return pages
+    .map(page => pages.some(child => child.selected && child.path.startsWith(`${page.path}/`)) ? {...page, selected: true} : page)
+    .filter(page => page.selected || !page.url);
 }
 
 export const PUBLIC_REGISTRATION_FAILURE_MESSAGE = "Preparing the review site did not complete. The platform administrator will look into this and be in touch.";
