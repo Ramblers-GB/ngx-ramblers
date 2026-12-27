@@ -162,7 +162,7 @@ async function buildSearchIndex(): Promise<SearchIndex> {
       pageContent.find({}).select("path rows migrationTemplate").skip(skip).limit(size).maxTimeMS(INDEX_QUERY_MAX_TIME_MS).lean().exec() as Promise<PageContent[]>),
     loadInBatches<ExtendedGroupEvent>("events load", EVENT_INDEX_LIMIT, (skip, size) =>
       extendedGroupEvent.find(LOCAL_ACTIVE_FILTER)
-        .select("id groupEvent.title groupEvent.description groupEvent.additional_details groupEvent.url groupEvent.item_type groupEvent.status groupEvent.location groupEvent.start_location groupEvent.start_date_time fields.contactDetails.displayName")
+        .select("id groupEvent.title groupEvent.description groupEvent.additional_details groupEvent.url groupEvent.item_type groupEvent.status groupEvent.location groupEvent.start_location groupEvent.start_date_time fields.contactDetails.displayName fields.inputSource source events.eventType events.date")
         .skip(skip).limit(size).maxTimeMS(INDEX_QUERY_MAX_TIME_MS).lean().exec() as Promise<ExtendedGroupEvent[]>),
     timed("system-config load", () => systemConfig()),
     timed("album captions load", () => contentMetadata.find({})

@@ -103,6 +103,7 @@ import { volunteerManagementRoutes } from "./volunteers/volunteer-management-rou
 import { migrationRunner } from "./mongo/migrations/migrations-runner";
 import { resolveClientPath } from "./shared/path-utils";
 import { serveIndexHtml } from "./shared/serve-index-html";
+import { noIndexWhenHidden } from "./seo/search-engine-visibility";
 import { Environment } from "../../projects/ngx-ramblers/src/app/models/environment.model";
 import { mapRouteRoutes } from "./map-routes/map-route-routes";
 import { spatialFeaturesController } from "./map-routes/spatial-features-controller";
@@ -199,6 +200,7 @@ async function scheduleInboxBackgroundWork(): Promise<void> {
 
 app.get("/.well-known/acme-challenge/:token", serveMailClientAcmeChallenge);
 app.use(reconnectDatabaseAfterResume);
+app.use(noIndexWhenHidden);
 app.use(compression());
 app.set("trust proxy", 1);
 app.use(strictTransportSecurity);

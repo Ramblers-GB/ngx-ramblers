@@ -12,11 +12,12 @@ import {
   OpenGraphType,
   PageSeoDescriptor
 } from "../../../projects/ngx-ramblers/src/app/models/content-export.model";
-import { EventSource, ExtendedGroupEvent } from "../../../projects/ngx-ramblers/src/app/models/group-event.model";
+import { ExtendedGroupEvent } from "../../../projects/ngx-ramblers/src/app/models/group-event.model";
 import { DocumentField, EventField, GroupEventField } from "../../../projects/ngx-ramblers/src/app/models/walk.model";
 import { values } from "es-toolkit/compat";
 import { StoredValue } from "../../../projects/ngx-ramblers/src/app/models/ui-actions.model";
 import { renderMarkdownToHtml } from "../shared/markdown-renderer";
+import { slugPatternFor } from "../shared/slug-matching";
 import { siteBaseUrl } from "../config/site-base-url";
 import {
   absolutiseMarkdownLinks,
@@ -25,7 +26,7 @@ import {
   publicMarkdownFromRows,
   titleFromPath
 } from "./content-export-renderer";
-import { eventShouldNoindex } from "../seo/public-event-indexability";
+import { eventIsPublic, eventShouldNoindex } from "../seo/public-event-indexability";
 import {
   eventHasIndexablePublicSlug,
   eventListRootsFrom,
@@ -172,10 +173,6 @@ export async function contentForId(req: Request, res: Response): Promise<void> {
   }
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 const EVENT_SEO_SELECT = [
   GroupEventField.TITLE,
   GroupEventField.DESCRIPTION,
@@ -191,26 +188,22 @@ const EVENT_SEO_SELECT = [
   GroupEventField.WALK_LEADER_NAME,
   GroupEventField.EVENT_ORGANISER_NAME,
   GroupEventField.DATE_CREATED,
-  EventField.CONTACT_DETAILS_DISPLAY_NAME
+  EventField.CONTACT_DETAILS_DISPLAY_NAME,
+  EventField.INPUT_SOURCE,
+  DocumentField.SOURCE,
+  "events.eventType",
+  "events.date"
 ].join(" ");
 
-async function eventForSlug(slug: string): Promise<ExtendedGroupEvent> {
-  const activeFilter = {
-    $or: [
-      {[DocumentField.SOURCE]: {$ne: EventSource.LOCAL}},
-      {[DocumentField.SOURCE]: EventSource.LOCAL, [GroupEventField.STATUS]: {$ne: "deleted"}}
-    ]
-  };
-  const bySlug = await extendedGroupEvent.findOne({
-    ...activeFilter,
-    [GroupEventField.URL]: {$regex: `/${escapeRegExp(slug)}$`}
-  }).select(EVENT_SEO_SELECT).lean().exec() as ExtendedGroupEvent;
-  if (bySlug) {
-    return bySlug;
-  } else if (isValidObjectId(slug)) {
-    return await extendedGroupEvent.findById(slug).select(EVENT_SEO_SELECT).lean().exec() as ExtendedGroupEvent;
+export async function publicEventForSlug(slug: string): Promise<ExtendedGroupEvent> {
+  const matching = await extendedGroupEvent.find({
+    [GroupEventField.URL]: {$regex: slugPatternFor(slug)}
+  }).select(EVENT_SEO_SELECT).lean().exec() as ExtendedGroupEvent[];
+  if (matching.length === 0 && isValidObjectId(slug)) {
+    const byId = await extendedGroupEvent.findById(slug).select(EVENT_SEO_SELECT).lean().exec() as ExtendedGroupEvent;
+    return eventIsPublic(byId) ? byId : null;
   } else {
-    return null;
+    return matching.find(eventIsPublic) || null;
   }
 }
 
@@ -262,7 +255,7 @@ export async function pageSeoDescriptorForPath(rawPath: string): Promise<PageSeo
       if (!slugCandidate) {
         return missingPageSeoDescriptor();
       } else {
-        const event = await eventForSlug(slugCandidate);
+        const event = await publicEventForSlug(slugCandidate);
         if (event?.groupEvent?.title) {
           const redirectTo = eventRedirectTarget(path, event, config?.group);
           if (redirectTo) {

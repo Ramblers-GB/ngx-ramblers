@@ -39,6 +39,7 @@ import { SystemGoogleAnalyticsSettings } from "./google-analytics/system-google-
 import { SystemVideoMeetingsSettings } from "./video-meetings/system-video-meetings-settings";
 import { SystemPhotoDropBoxSettings } from "./photo-drop-box/system-photo-drop-box-settings";
 import { SystemGoogleSearchConsoleSettings } from "./google-search-console/system-google-search-console-settings";
+import { SystemSearchEnginesSettings } from "./search-engines/system-search-engines-settings";
 import { SystemOsMapsSettings } from "./os-maps/system-os-maps-settings";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faFacebook, faInstagram, faLinkedin, faMeetup, faTwitter, faYoutube } from "@fortawesome/free-brands-svg-icons";
@@ -400,6 +401,7 @@ const QUERY_SPECS: QueryParamSpecs = {
                         <app-system-recaptcha-settings [config]="config"/>
                         <app-system-google-analytics-settings [config]="config"/>
                         <app-system-google-search-console-settings [config]="config"/>
+                        <app-system-search-engines-settings [config]="config"/>
                     }
                   </div>
                 </tab>
@@ -466,7 +468,7 @@ const QUERY_SPECS: QueryParamSpecs = {
           </div>
         </div>
       </app-page>`,
-  imports: [PageComponent, TabsetComponent, TabDirective, FormsModule, LinksEditComponent, ImageSettings, ColourSelectorComponent, InstagramSettings, FlickrSettings, SystemRecaptchaSettingsComponent, SystemGoogleAnalyticsSettings, SystemGoogleSearchConsoleSettings, SystemOsMapsSettings, SystemGoogleMapsSettingsComponent, FontAwesomeModule, AreaAndGroupSettingsComponent, ImageSettings, ImageCollectionSettingsComponent, RamblersSettings, InstagramSettings, SystemMeetupSettingsComponent, RamblersSettings, GlobalStyles, SystemAreaMapSyncComponent, SectionToggle, SystemCloudflareSettingsComponent, SystemCloudflareWebAnalyticsSettings, CloudflareWebAnalyticsDashboard, FooterLinkSetting, SocialFeedStyleSelectComponent, SalesforceSettings, MemberSyncPolicySettings, ScheduledTasksComponent, SystemLogsSettingsComponent, SystemMemorySettingsComponent, IntegrationWorkerQueueComponent, MemberBulkLoadAuditSettingsComponent, FormSaveActionsComponent, SystemSocialPublishingSettings, VolunteerSettings, VolunteerRoleCategories, SystemVideoMeetingsSettings, SystemPhotoDropBoxSettings, ReleaseNoteUpdateSettings]
+  imports: [PageComponent, TabsetComponent, TabDirective, FormsModule, LinksEditComponent, ImageSettings, ColourSelectorComponent, InstagramSettings, FlickrSettings, SystemRecaptchaSettingsComponent, SystemGoogleAnalyticsSettings, SystemGoogleSearchConsoleSettings, SystemSearchEnginesSettings, SystemOsMapsSettings, SystemGoogleMapsSettingsComponent, FontAwesomeModule, AreaAndGroupSettingsComponent, ImageSettings, ImageCollectionSettingsComponent, RamblersSettings, InstagramSettings, SystemMeetupSettingsComponent, RamblersSettings, GlobalStyles, SystemAreaMapSyncComponent, SectionToggle, SystemCloudflareSettingsComponent, SystemCloudflareWebAnalyticsSettings, CloudflareWebAnalyticsDashboard, FooterLinkSetting, SocialFeedStyleSelectComponent, SalesforceSettings, MemberSyncPolicySettings, ScheduledTasksComponent, SystemLogsSettingsComponent, SystemMemorySettingsComponent, IntegrationWorkerQueueComponent, MemberBulkLoadAuditSettingsComponent, FormSaveActionsComponent, SystemSocialPublishingSettings, VolunteerSettings, VolunteerRoleCategories, SystemVideoMeetingsSettings, SystemPhotoDropBoxSettings, ReleaseNoteUpdateSettings]
 })
 export class SystemSettingsComponent implements OnInit, OnDestroy {
 

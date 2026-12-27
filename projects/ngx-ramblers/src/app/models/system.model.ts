@@ -473,6 +473,7 @@ export interface SystemConfig {
   googleAnalytics: GoogleAnalyticsConfig
   cloudflareWebAnalytics: CloudflareWebAnalyticsConfig
   googleSearchConsole: GoogleSearchConsoleConfig
+  searchEngines?: SearchEnginesConfig
   googleInbox?: GoogleInboxConfig
   inbox?: InboxSettingsConfig
   inboxPush?: InboxPushConfig
@@ -592,6 +593,10 @@ export interface CloudflareWebAnalyticsConfig {
   enabled: boolean;
   siteToken: string;
   siteTag: string;
+}
+
+export interface SearchEnginesConfig {
+  hidden?: boolean;
 }
 
 export interface GoogleSearchConsoleConfig {
