@@ -5,8 +5,10 @@ import { dateTimeNowAsValue } from "../shared/dates";
 import { fetchRamblersGroupsFromApi } from "../ramblers/list-groups";
 import { findEnvironmentFromDatabase } from "../environments/environments-config";
 import { ensureRegistrationIndexes, recordRegistrationHistory, registrations, registrationSettings } from "./registration-store";
-import { assertRegistrationDraft, assertRegistrationEditable, normalisedRegistrationEmail, registrationEmailAllowed, registrationToken, registrationTokenHash, validRegistrationEmail } from "./registration-policy";
+import { assertRegistrationDraft, assertRegistrationEditable, normalisedRegistrationEmail, registrationEmailAllowed, registrationPagesWithChoices, registrationToken, registrationTokenHash, validRegistrationEmail } from "./registration-policy";
 import { sendRegistrationEmail } from "../brevo/transactional-mail/send-site-registration-email";
+import { registrationPrefillWebsite } from "./registration-content";
+import { proposedRegistrationNavigation } from "../../../projects/ngx-ramblers/src/app/functions/registration-page-tree";
 import { HttpError } from "../shared/http-error";
 import { stripTrailingSlash } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 
@@ -65,7 +67,7 @@ async function createRegistration(request: RegistrationStartRequest, confirmedBy
   } else {
     const initial: StoredSiteRegistration = {
       id: randomUUID(), group, email, plan: request.plan, currentStep: confirmedByAdmin && request.plan === RegistrationPlan.LITE ? RegistrationStep.REVIEW : confirmedByAdmin ? RegistrationStep.CONTENT : RegistrationStep.EMAIL,
-      website: group.url || group.external_url || "", pages: [], proposedNavigation: [], state: confirmedByAdmin ? RegistrationState.DRAFT : RegistrationState.AWAITING_EMAIL,
+      website: registrationPrefillWebsite(group), pages: [], proposedNavigation: [], state: confirmedByAdmin ? RegistrationState.DRAFT : RegistrationState.AWAITING_EMAIL,
       verifiedAt: confirmedByAdmin ? now : null, createdAt: now, updatedAt: now,
       environmentName: group.group_code.toLowerCase(), siteUrl: null, flavour: RegistrationSiteFlavour.GENERIC,
       progress: [], error: null, resumeTokenHash: registrationTokenHash(resumeToken),
@@ -155,8 +157,8 @@ export async function saveRegistrationDraft(token: string, draft: RegistrationDr
   if (!isString(draft.website) || !isArray(draft.pages) || draft.pages.length > 200) {
     throw new Error("Invalid content selection.");
   }
-  const pages = saved.pages.map(page => ({...page, selected: true}));
-  const proposedNavigation = saved.proposedNavigation;
+  const pages = registrationPagesWithChoices(saved.pages, draft.pages);
+  const proposedNavigation = proposedRegistrationNavigation(pages);
   await registrations().updateOne({id: saved.id, state: RegistrationState.DRAFT}, {$set: {
     plan: draft.plan, currentStep: draft.currentStep, website: draft.website.trim(),
     pages: saved.website === draft.website.trim() ? pages : [],

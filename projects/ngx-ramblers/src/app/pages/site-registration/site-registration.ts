@@ -95,7 +95,7 @@ const QUERY_SPECS: QueryParamSpecs = {
                   </div>
                   <div class="form-check mb-3">
                     <input id="registration-plan-full" class="form-check-input" type="radio" name="plan" [value]="Plan.FULL" [(ngModel)]="plan" (ngModelChange)="planChanged($event)" [disabled]="!planEditable()"/>
-                    <label class="form-check-label" for="registration-plan-full"><strong>Full</strong> includes every discovered page and photo from the group's current website. Walks come from Walks Manager, not from the old site. <a routerLink="/how-to/group-registration/full" target="_blank" rel="noopener noreferrer">Choosing pages for a Full site</a></label>
+                    <label class="form-check-label" for="registration-plan-full"><strong>Full</strong> includes the pages you choose from the group's current website, with their photos. Walks come from Walks Manager, not from the old site. <a routerLink="/how-to/group-registration/full" target="_blank" rel="noopener noreferrer">Choosing pages for a Full site</a></label>
                   </div>
                   <p class="mb-0"><a routerLink="/how-to/group-registration/after-submission" target="_blank" rel="noopener noreferrer">What happens after you confirm</a></p>
                 }

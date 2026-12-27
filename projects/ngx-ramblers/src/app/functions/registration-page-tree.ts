@@ -93,15 +93,25 @@ function pageMatchesRole(page: RegistrationPage, role: {path: RegistrationNavbar
 
 export function standardiseRegistrationPageNames(pages: RegistrationPage[]): RegistrationPage[] {
   return NAVBAR_ROLES.reduce((current, role) => {
-    const titled = current.map(page => page.path === role.path ? {...page, title: role.title} : page);
+    const titled = current.map(page => page.path === role.path && !page.suggestedTitle
+      ? {...page, title: role.title, sourceTitle: page.sourceTitle || page.title, suggestedTitle: role.title}
+      : page);
     const match = titled.find(page => !page.parentPath && page.path !== role.path && pageMatchesRole(page, role));
-    return match ? renameRegistrationPage(titled, match.path, role.path, role.title) : titled;
+    if (!match) {
+      return titled;
+    } else if (titled.some(page => page.path === role.path)) {
+      const used = new Set(titled.map(page => page.path));
+      const nestedPath = unusedRegistrationPath(used, `${role.path}/${match.path}`);
+      return withSubtreeMoved(titled, match.path, nestedPath);
+    } else {
+      return renameRegistrationPage(titled, match.path, role.path, role.title);
+    }
   }, pages);
 }
 
 export function insertRegistrationFeaturePages(pages: RegistrationPage[], hasWalks: boolean, hasSocialEvents: boolean): RegistrationPage[] {
-  const about = {url: "", path: RegistrationNavbarPath.ABOUT_US, title: RegistrationNavbarTitle.ABOUT_US, type: RegistrationPageType.TEXT, selected: true, parentPath: null as string, proposed: true};
-  const contact = {url: "", path: RegistrationNavbarPath.CONTACT_US, title: RegistrationNavbarTitle.CONTACT_US, type: RegistrationPageType.CONTACT, selected: true, parentPath: null as string, proposed: true};
+  const about = {url: "", path: RegistrationNavbarPath.ABOUT_US, title: RegistrationNavbarTitle.ABOUT_US, suggestedTitle: RegistrationNavbarTitle.ABOUT_US, type: RegistrationPageType.TEXT, selected: true, parentPath: null as string, proposed: true};
+  const contact = {url: "", path: RegistrationNavbarPath.CONTACT_US, title: RegistrationNavbarTitle.CONTACT_US, suggestedTitle: RegistrationNavbarTitle.CONTACT_US, type: RegistrationPageType.CONTACT, selected: true, parentPath: null as string, proposed: true};
   const walks = {url: "", path: RegistrationNavbarPath.WALKS, title: RegistrationNavbarTitle.WALKS, type: RegistrationPageType.INDEX, selected: true, parentPath: null as string, proposed: true};
   const events = {url: "", path: RegistrationNavbarPath.EVENTS, title: RegistrationNavbarTitle.EVENTS, type: RegistrationPageType.INDEX, selected: true, parentPath: null as string, proposed: true};
   const admin = {url: "", path: RegistrationNavbarPath.ADMIN, title: RegistrationNavbarTitle.ADMIN, type: RegistrationPageType.INDEX, selected: true, parentPath: null as string, proposed: true};
@@ -185,7 +195,7 @@ export function constrainRegistrationNavbar(pages: RegistrationPage[]): Registra
     return ordered;
   } else {
     const information = roots.find(page => page.path === RegistrationNavbarPath.INFORMATION) || {
-      url: overflowRoots[0]?.url || coreRoots[0].url, path: RegistrationNavbarPath.INFORMATION, title: RegistrationNavbarTitle.INFORMATION,
+      url: overflowRoots[0]?.url || coreRoots[0].url, path: RegistrationNavbarPath.INFORMATION, title: RegistrationNavbarTitle.INFORMATION, suggestedTitle: RegistrationNavbarTitle.INFORMATION,
       type: RegistrationPageType.INDEX, selected: true, parentPath: null, proposed: true
     };
     const keptCore = coreRoots.filter(page => page.path !== information.path);

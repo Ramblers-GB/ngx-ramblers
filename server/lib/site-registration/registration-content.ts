@@ -29,6 +29,7 @@ import { Link } from "../../../projects/ngx-ramblers/src/app/models/page.model";
 import { isEventGalleryListingUrl, isGalleryPaginationPath, isQueryAlbumListingUrl } from "../migration/event-gallery";
 import { layoutImage } from "../migration/image-filter";
 import { withoutLeadingNavigationMarkdown } from "../migration/content-root";
+import { registrationChosenPages } from "./registration-policy";
 
 export { proposedRegistrationNavigation };
 
@@ -212,6 +213,11 @@ export function ramblersHostedDirectoryUrl(website: string): string | null {
   } else {
     return null;
   }
+}
+
+export function registrationPrefillWebsite(group: {url?: string; external_url?: string}): string {
+  const ownWebsite = group.external_url && !/^(https?:\/\/)?([^/]+\.)?ramblers\.org\.uk(\/|$)/i.test(group.external_url.trim()) ? group.external_url : null;
+  return ownWebsite || group.url || group.external_url || "";
 }
 
 function ramblersCanonicalUrl(document: Document, base: URL): URL {
@@ -753,7 +759,7 @@ function imagePathWithoutLeadingSlash(imageUrl: string): string {
 }
 
 export function registrationMigrationConfig(registration: StoredSiteRegistration, requireSourceFidelity = true): SiteMigrationConfig {
-  const selected = registration.pages.map(page => ({...page, selected: true}));
+  const selected = registrationChosenPages(registration.pages);
   const orphans = selected.filter(page => page.parentPath && !selected.some(parent => parent.path === page.parentPath));
   if (!selected.length) {
     throw new Error("No pages are chosen yet. Go back to Choose content and click Find pages.");

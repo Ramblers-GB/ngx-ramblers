@@ -207,6 +207,20 @@ describe("site registration content discovery", () => {
     expect(pages.find(page => page.path === "social")?.title).toBe("Events");
   });
 
+  it("gives every page its own address when the old menu has both About and About Us", () => {
+    const pages = assembleRegistrationPages(discoverRegistrationPages(`<nav><a href="/about.html">About</a><a href="/about/about-us.html">About Us</a></nav>`, "https://group.example").pages);
+    const paths = pages.map(page => page.path);
+    expect(paths).toContain("about-us");
+    expect(paths).toContain("about-us/about");
+    expect(new Set(paths).size).toBe(paths.length);
+  });
+
+  it("keeps a title chosen for a navbar section when the pages are arranged again", () => {
+    const arranged = assembleRegistrationPages(discoverRegistrationPages(`<nav><a href="/about">About the club</a></nav>`, "https://group.example").pages);
+    const renamed = arranged.map(page => page.path === "about-us" ? {...page, title: "Who we are"} : page);
+    expect(assembleRegistrationPages(renamed).find(page => page.path === "about-us")?.title).toBe("Who we are");
+  });
+
   it("lifts About Us and Contact Us out of Information onto the navbar", () => {
     const pages = assembleRegistrationPages([
       {url: "https://group.example/", path: "home", title: "Ramblers New Forest Group", type: RegistrationPageType.TEXT, selected: true, parentPath: null, proposed: false},
@@ -360,6 +374,12 @@ describe("registration header buttons", () => {
 });
 
 describe("site registration migration config", () => {
+  it("imports only the pages that are ticked", () => {
+    const pages = registration().pages.map(page => page.path === "about-us" ? {...page, selected: false} : page);
+    const config = registrationMigrationConfig({...registration(), pages});
+    expect(config.parentPages.some(page => page.pathPrefix === "about-us")).toBe(false);
+  });
+
   it("uses the existing migration modes and includes every discovered source page", () => {
     const config = registrationMigrationConfig(registration());
     expect(config.uploadTos3).toBe(false);

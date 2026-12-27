@@ -42,7 +42,7 @@ import { syncWalksManagerData } from "../walks/walks-manager-sync";
 import { walksManagerSyncModelsFor } from "../walks/walks-manager-sync-models";
 import { walksManagerSyncEnabled } from "../../../projects/ngx-ramblers/src/app/functions/walks/walks-manager-sync-config";
 import { buildMongoUri } from "../shared/mongodb-uri";
-import { registrationToken } from "./registration-policy";
+import { registrationChosenPages, registrationToken } from "./registration-policy";
 import { fetchRamblersGroupsFromApi } from "../ramblers/list-groups";
 import * as registrationLogos from "./registration-logos";
 import { ensureOsMapsApiKey } from "../os-maps/provision-os-maps-key";
@@ -357,7 +357,7 @@ async function importRegistration(savedRegistration: StoredSiteRegistration): Pr
   const settings = await registrationSettings();
   const photoTemplates = await registrationPhotoTemplates();
   const migration = registrationMigrationConfig(savedRegistration, settings.sourceFidelityValidationEnabled);
-  const registration = {...savedRegistration, migrationConfig: migration};
+  const registration = {...savedRegistration, pages: registrationChosenPages(savedRegistration.pages || []), migrationConfig: migration};
   await registrations().updateOne({id: registration.id, leaseOwner: workerId}, {$set: {migrationConfig: migration}});
   const context = await loadEnvironmentContext(registration.environmentName);
   const migrationConnection = await connectToEnvironmentMongo(context.envConfigData);

@@ -23,7 +23,7 @@ import * as environmentCommands from "../cli/commands/environment";
 import * as atlasClusters from "../environment-setup/atlas-clusters";
 import * as systemConfigModule from "../config/system-config";
 import { approveRegistration, runRegistrationJobs, submitRegistration } from "./registration-jobs";
-import { confirmRegistration, startRegistration, startRegistrationAsAdmin } from "./registration-service";
+import { confirmRegistration, startRegistration, saveRegistrationDraft, startRegistrationAsAdmin } from "./registration-service";
 import { registrationMigrationConfig } from "./registration-content";
 import { createEmptySetupRequest } from "../../../projects/ngx-ramblers/src/app/models/environment-setup.model";
 import { MongoClient } from "mongodb";
@@ -152,6 +152,48 @@ sandboxState.sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
     await startRegistrationAsAdmin({areaCode: "AB", groupCode: "AB01", email: "", plan: RegistrationPlan.FULL}, "administrator@example.com");
 
     expect(state.registration.website).toBe("https://www.ramblers.org.uk/go-walking/ramblers-groups/hillside-district-group");
+  });
+
+  it("prefills the group's own website in preference to its Ramblers directory page", async () => {
+    const ownSite = {
+      ...group,
+      url: "https://www.ramblers.org.uk/go-walking/ramblers-groups/hillside-district-group",
+      external_url: "https://group.example"
+    };
+    const state: {registration: StoredSiteRegistration | null} = {registration: null};
+    sandboxState.sandbox.stub(registrationStore, "registrations").returns(inMemoryRegistrations(state));
+    sandboxState.sandbox.stub(registrationStore, "registrationSettings").resolves(settings);
+    sandboxState.sandbox.stub(registrationStore, "ensureRegistrationIndexes").resolves();
+    sandboxState.sandbox.stub(groupsApi, "fetchRamblersGroupsFromApi").resolves([ownSite] as any);
+    sandboxState.sandbox.stub(registrationEmail, "sendRegistrationEmail").resolves();
+    sandboxState.sandbox.stub(environmentsConfig, "findEnvironmentFromDatabase").resolves(null);
+
+    await startRegistrationAsAdmin({areaCode: "AB", groupCode: "AB01", email: "", plan: RegistrationPlan.FULL}, "administrator@example.com");
+
+    expect(state.registration.website).toBe("https://group.example");
+  });
+
+  it("saves ticks, titles and order without accepting new pages or addresses", async () => {
+    const page = (path: string) => ({url: `https://group.example/${path}`, path, title: path, type: "text", selected: true, parentPath: null, proposed: false});
+    const state = {registration: null as StoredSiteRegistration};
+    sandboxState.sandbox.stub(registrationStore, "registrations").returns(inMemoryRegistrations(state));
+    sandboxState.sandbox.stub(registrationStore, "registrationSettings").resolves(settings);
+    sandboxState.sandbox.stub(registrationStore, "ensureRegistrationIndexes").resolves();
+    sandboxState.sandbox.stub(groupsApi, "fetchRamblersGroupsFromApi").resolves([group] as any);
+    sandboxState.sandbox.stub(environmentsConfig, "findEnvironmentFromDatabase").resolves(null);
+    const {resumeToken} = await startRegistrationAsAdmin({areaCode: "AB", groupCode: "AB01", email: "", plan: RegistrationPlan.FULL}, "administrator@example.com");
+    state.registration.pages = [page("history"), page("news")] as any;
+
+    await saveRegistrationDraft(resumeToken, {
+      plan: RegistrationPlan.FULL, currentStep: RegistrationStep.REVIEW, website: state.registration.website,
+      pages: [{...page("news"), title: "Latest news", url: "https://elsewhere.example"}, {...page("history"), selected: false}, page("extra")]
+    } as any);
+
+    expect(state.registration.pages.map(item => [item.path, item.title, item.selected, item.url])).toEqual([
+      ["news", "Latest news", true, "https://group.example/news"],
+      ["history", "history", false, "https://group.example/history"]
+    ]);
+    expect(state.registration.proposedNavigation.map(item => item.path)).toEqual(["news"]);
   });
 
   it("takes a Lite registration from approved email through confirmation, review and invitation", async () => {
