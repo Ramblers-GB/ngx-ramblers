@@ -1,7 +1,7 @@
 import { dateTimeNowAsValue } from "../../shared/dates";
 import { validateViewAsPermissionChanges } from "../../auth/view-as-permission";
 import debug from "debug";
-import { pick, isString } from "es-toolkit/compat";
+import { isString, omit, pick } from "es-toolkit/compat";
 import { Request, Response } from "express";
 import { booleanOf } from "../../shared/string-utils";
 import { envConfig } from "../../env-config/env-config";
@@ -9,7 +9,7 @@ import { member } from "../models/member";
 import * as crudController from "./crud-controller";
 import * as transforms from "./transforms";
 import * as authConfig from "../../auth/auth-config";
-import { DeleteDocumentsRequest, Member } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
+import { DeleteDocumentsRequest, Member, MemberCookie } from "../../../../projects/ngx-ramblers/src/app/models/member.model";
 import { ApiAction } from "../../../../projects/ngx-ramblers/src/app/models/api-response.model";
 import { pluraliseWithCount } from "../../shared/string-utils";
 import { auditSubscriptionChanges } from "./member-subscription-audit";
@@ -66,7 +66,25 @@ async function teamEmailsLocksSendingPermissions(snapshotWrite: boolean): Promis
 }
 
 const controller = crudController.create<Member>(member);
-export const findById = controller.findById;
+
+export async function findById(req: Request, res: Response): Promise<void> {
+  const id = req.params.id;
+  if ((req.user as MemberCookie)?.memberId === id) {
+    try {
+      const ownRecord = await member.findById(id).select("+emailSignatures").lean().exec();
+      if (ownRecord) {
+        res.status(200).json({action: ApiAction.QUERY, response: transforms.toObjectWithId(ownRecord)});
+      } else {
+        res.status(404).json({message: "Member not found", request: id});
+      }
+    } catch (error) {
+      debugLog("findById: own member record query failed:", error);
+      res.status(500).json({message: "Member query failed", request: id, error: transforms.parseError(error)});
+    }
+  } else {
+    await controller.findById(req, res);
+  }
+}
 
 export async function all(req: Request, res: Response): Promise<void> {
   const query = req.query as {limit?: string | string[]};
@@ -99,8 +117,12 @@ export async function deleteAll(req: Request, res: Response) {
   }
 }
 
+export function withoutEmailSignatures(member: Member): Member {
+  return omit(member, ["emailSignatures"]) as Member;
+}
+
 export async function createOrUpdateAll(req: Request, res: Response) {
-  const members: Member[] = req.body;
+  const members: Member[] = req.body.map(withoutEmailSignatures);
   const message = `Create or update of ${pluraliseWithCount(members.length, "member")}`;
   try {
     const priorMembers = await priorMembersById(members);
@@ -163,7 +185,7 @@ function uploadSessionIdFrom(req: Request): string | null {
 }
 
 export async function update(req: Request, res: Response) {
-  const requested: Member = normaliseConsentFields(await updateHashValue({...req.body, id: req.params.id}));
+  const requested: Member = normaliseConsentFields(await updateHashValue({...withoutEmailSignatures(req.body), id: req.params.id}));
   try {
     const priorMembers = await priorMembersById([requested]);
     const updatedRequest: Member = withStoredIgnoredReason(requested, priorMembers.get(requested.id));

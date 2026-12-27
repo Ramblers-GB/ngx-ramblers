@@ -2782,7 +2782,8 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
         this.canReadJunk = junkAccess.canReadJunk;
         this.junkUnreadCount = junkAccess.junkUnreadCount;
       }
-      if (!this.mailboxViewInitialised) {
+      const firstLoad = !this.mailboxViewInitialised;
+      if (firstLoad) {
         this.applyMailboxViewFromUrl();
         this.junkSweepId = this.queryValue(StoredValue.JUNK_SWEEP);
         this.applyReadFilterFromUrl();
@@ -2791,6 +2792,9 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
       }
       void this.loadDrafts();
       await this.loadUserFolders();
+      if (firstLoad) {
+        await this.applyMailboxViewForLinkedThread(requestId);
+      }
       if (requestId === this.refreshRequestId) {
       this.normaliseMailboxViewAfterFoldersLoad();
       if (this.viewingDrafts) {
@@ -3053,6 +3057,23 @@ export class InboxComponent implements OnInit, AfterViewInit, OnDestroy {
         } else if (param.startsWith(MAILBOX_VIEW_FOLDER_QUERY_PREFIX)) {
           this.selectedMailboxView = `${INBOX_USER_FOLDER_VIEW_PREFIX}${param.slice(MAILBOX_VIEW_FOLDER_QUERY_PREFIX.length)}`;
         }
+      }
+    }
+  }
+
+  private async applyMailboxViewForLinkedThread(requestId: number): Promise<void> {
+    const requestedSlug = this.queryValue(StoredValue.THREAD);
+    if (requestedSlug && !this.queryValue(StoredValue.MAILBOX_VIEW) && !this.searching) {
+      try {
+        const response = await this.inboxService.getThread(requestedSlug);
+        const linked = response?.thread;
+        const linkedFolder = linked?.folder ?? InboxThreadFolder.INBOX;
+        if (requestId === this.refreshRequestId && linked?.userFolderId && linkedFolder === InboxThreadFolder.INBOX && !this.threadBelongsToCurrentView(linked)) {
+          this.selectedMailboxView = this.viewForThread(linked);
+          this.expandSelectedUserFolder();
+        }
+      } catch (error) {
+        this.logger.error("Failed to find the folder of the linked conversation:", error);
       }
     }
   }

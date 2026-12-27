@@ -264,6 +264,7 @@ describe("composer reply recipients", () => {
     state.bccRecipients = [{email: "previous-bcc@example.com"}];
     Object.assign(instance, {
       session: {state, inboxReplyContext: null},
+      sender: {loggedInMemberRecord: null},
       recipients: {replyCcSuggestion: [], recipientAddressModeTouched: false, syncRecipientAddressMode: vi.fn()},
       logger: {info: vi.fn()},
       htmlToReplyMarkdown: vi.fn(() => "Quoted message"),

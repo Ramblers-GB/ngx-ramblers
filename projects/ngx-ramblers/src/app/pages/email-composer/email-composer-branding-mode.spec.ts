@@ -21,6 +21,7 @@ describe("composer branding mode", () => {
       rememberBranding: true,
       stepperActiveTab: EmailComposerStepKey.RECIPIENTS,
       goToStepKey: vi.fn(),
+      sender: {loggedInMemberRecord: null},
       fragmentEditor: {ensureUnbrandedMessage: vi.fn()},
       recipients: {recipientsPanelExpanded: false, ensureSelectedListIsOnTo: vi.fn(), syncRecipientAddressMode: vi.fn(), clearRecipientSelection: vi.fn()},
       recipientResolution: {committeeOnlyAudience: () => false},

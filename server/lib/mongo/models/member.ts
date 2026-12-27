@@ -101,6 +101,12 @@ export const memberSchema = new mongoose.Schema({
     favouriteKeys: {type: [String], default: []},
     hiddenKeys: {type: [String], default: []}
   }, {_id: false})},
+  emailSignatures: {type: [new mongoose.Schema({
+    id: {type: String},
+    name: {type: String},
+    markdown: {type: String},
+    addToNewEmails: {type: Boolean}
+  }, {_id: false})], default: undefined, select: false},
   profileSettingsConfirmedAt: {type: Number},
   profileSettingsConfirmedBy: {type: String},
   walkChangeNotifications: {type: Boolean},

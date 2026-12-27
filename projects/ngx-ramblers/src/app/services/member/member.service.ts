@@ -10,6 +10,8 @@ import { MailchimpSubscription } from "../../models/mailchimp.model";
 import {
   DeleteDocumentsRequest,
   Member,
+  EmailSignature,
+  MemberEmailSignatures,
   MemberRoutePreferences,
   RoutePreferenceChange,
   MemberApiResponse,
@@ -124,6 +126,10 @@ export class MemberService {
 
   changeRoutePreference(change: RoutePreferenceChange): Promise<MemberRoutePreferences> {
     return firstValueFrom(this.http.patch<MemberRoutePreferences>(`${this.BASE_URL}/route-preferences`, change));
+  }
+
+  changeEmailSignatures(signatures: EmailSignature[]): Promise<MemberEmailSignatures> {
+    return firstValueFrom(this.http.put<MemberEmailSignatures>(`${this.BASE_URL}/email-signatures`, {signatures}));
   }
 
   deletionNotifications(): Observable<DeletionResponseApiResponse> {

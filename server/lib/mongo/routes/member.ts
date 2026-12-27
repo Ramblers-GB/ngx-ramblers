@@ -6,10 +6,12 @@ import * as member from "../controllers/member";
 import { applyPostSendActionsToMembers, bulkDeleteMembersCascade } from "../controllers/member-bulk-delete";
 import { WorkflowAction } from "../../../../projects/ngx-ramblers/src/app/models/mail.model";
 import { changeMemberRoutePreference, readMemberRoutePreferences } from "../controllers/member-route-preferences";
+import { changeMemberEmailSignatures } from "../controllers/member-email-signature";
 const router = express.Router();
 
 router.get("/route-preferences", authConfig.authenticate(), readMemberRoutePreferences);
 router.patch("/route-preferences", authConfig.authenticate(), changeMemberRoutePreference);
+router.put("/email-signatures", authConfig.authenticate(), changeMemberEmailSignatures);
 
 router.post("", authConfig.authenticate(), member.create);
 router.get("/find-one", authConfig.authenticate(), member.findOne);

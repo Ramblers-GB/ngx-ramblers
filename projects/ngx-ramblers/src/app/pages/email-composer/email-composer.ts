@@ -170,15 +170,21 @@ import {
   faTrash,
   faTriangleExclamation,
   faUsers,
-  faXmark
+  faXmark,
+  faSignature,
+  faCopy,
+  faFloppyDisk
 } from "@fortawesome/free-solid-svg-icons";
+import { markdownWithChosenSignature, markdownWithSignature, signatureForNewEmails, signaturesSavedAs, withSignatureForNewEmails } from "../../functions/email-composer-signature";
+import { generateUid } from "../../functions/numbers";
+import { ThumbnailHeadingFrameComponent } from "../../modules/common/thumbnail-heading-frame/thumbnail-heading-frame";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { Step, StepList, StepPanel, StepPanels, Stepper, StepperModule } from "primeng/stepper";
 import { Logger, LoggerFactory } from "../../services/logger-factory.service";
 import { NotifierService } from "../../services/notifier.service";
 import { ComposerLeaveCheck } from "../../guards/composer-leave-guard";
 import { PageComponent } from "../../page/page.component";
-import { Member } from "../../models/member.model";
+import { EmailSignature, Member } from "../../models/member.model";
 import { siteMemberLabel } from "../../functions/site-membership";
 import {
   appendUniqueRecipients,
@@ -372,6 +378,7 @@ export function openedDirectly(queryParams: ParamMap, pathParams: ParamMap): boo
   ],
   imports: [
     EmailComposerSendDetailsComponent,
+    ThumbnailHeadingFrameComponent,
     EmailComposerDraftingComponent,
     EmailComposerDocumentComponent,
     EmailComposerProgrammeComponent,
@@ -1233,10 +1240,66 @@ export function openedDirectly(queryParams: ParamMap, pathParams: ParamMap): boo
                           <fa-icon [icon]="documentImporting ? faSpinner : faFile" [spin]="documentImporting" class="me-1"/>
                           {{ documentImporting ? "Importing…" : "Word or PDF" }}
                         </button>
+                        @if (state.brandingMode === BrandingMode.UNBRANDED) {
+                          <app-button-dropdown compact plain label="Signature" [icon]="faSignature"
+                                               buttonClass="toolbar-text-toggle"
+                                               [items]="signatureMenuItems()"
+                                               (itemSelect)="onSignatureMenu($event)"/>
+                        }
                       </span>
                     </app-tiptap-markdown-editor>
                     <input #documentFileInput type="file" class="d-none"
                            [accept]="documentImportAccept" (change)="onDocumentSelected($event)">
+                    @if (signatureEditing && state.brandingMode === BrandingMode.UNBRANDED) {
+                      <app-thumbnail-heading-frame heading="Signatures" class="mt-2">
+                        <div class="d-flex flex-wrap gap-2 align-items-end mb-2">
+                          <div class="flex-grow-1">
+                            <label class="form-label small mb-1" for="signature-select">Signature</label>
+                            <select id="signature-select" class="form-select form-select-sm"
+                                    [ngModel]="selectedSignatureId" (ngModelChange)="selectedSignatureId = $event">
+                              @for (signature of signatures; track signature.id) {
+                                <option [ngValue]="signature.id">{{ signature.name }}</option>
+                              }
+                            </select>
+                          </div>
+                          <button type="button" class="btn btn-quiet btn-sm" (click)="newSignature()">
+                            <fa-icon [icon]="faPlus" class="me-1"/>New signature
+                          </button>
+                        </div>
+                        @if (selectedSignature(); as signature) {
+                          <div class="mb-2">
+                            <label class="form-label small mb-1" for="signature-name">Name</label>
+                            <input id="signature-name" type="text" class="form-control form-control-sm"
+                                   [ngModel]="signature.name" (ngModelChange)="changeSelectedSignature({name: $event})">
+                          </div>
+                          <div class="form-check mb-2">
+                            <input id="signature-add-to-new-emails" class="form-check-input" type="checkbox"
+                                   [ngModel]="signature.addToNewEmails" (ngModelChange)="setSignatureForNewEmails($event)">
+                            <label class="form-check-label" for="signature-add-to-new-emails">Add to your new emails and replies</label>
+                          </div>
+                          <app-tiptap-markdown-editor [value]="signature.markdown"
+                                                      (valueChange)="changeSelectedSignature({markdown: $event})"
+                                                      placeholder="Your signature…"/>
+                        }
+                        <div class="d-flex flex-wrap gap-2 mt-2">
+                          <button type="button" class="btn btn-primary btn-sm" [disabled]="signatureSaving" (click)="saveSignatures()">
+                            <fa-icon [icon]="signatureSaving ? faSpinner : faFloppyDisk" [spin]="signatureSaving" class="me-1"/>Save signatures
+                          </button>
+                          <button type="button" class="btn btn-quiet btn-sm" [disabled]="signatureSaving || !selectedSignature()" (click)="saveSignatureAs()">
+                            <fa-icon [icon]="faCopy" class="me-1"/>Save as
+                          </button>
+                          <button type="button" class="btn btn-quiet btn-sm" [disabled]="!selectedSignature()?.markdown?.trim()" (click)="addSignatureToThisEmail(selectedSignature())">
+                            <fa-icon [icon]="faPlus" class="me-1"/>Add to this email
+                          </button>
+                          <button type="button" class="btn btn-quiet btn-sm" [disabled]="!selectedSignature()" (click)="deleteSelectedSignature()">
+                            <fa-icon [icon]="faTrash" class="me-1"/>Delete
+                          </button>
+                          <button type="button" class="btn btn-quiet btn-sm" (click)="signatureEditing = false">
+                            <fa-icon [icon]="faXmark" class="me-1"/>Close
+                          </button>
+                        </div>
+                      </app-thumbnail-heading-frame>
+                    }
                   }
                   @case (ComposerFragmentKind.SIGNOFF) {
                     <app-tiptap-markdown-editor [value]="state.signoffTextMarkdown"
@@ -1618,6 +1681,16 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
   protected readonly faEnvelope = faEnvelope;
   protected readonly faPaperPlane = faPaperPlane;
   protected readonly faXmark = faXmark;
+  protected readonly faSignature = faSignature;
+  protected readonly faCopy = faCopy;
+  protected readonly faFloppyDisk = faFloppyDisk;
+  protected signatureEditing = false;
+  protected signatures: EmailSignature[] = [];
+  protected selectedSignatureId: string | null = null;
+  private static readonly MANAGE_SIGNATURES = "manage-signatures";
+  protected signatureSaving = false;
+  private replyQuotedMarkdown: string | null = null;
+  private signatureOffered = false;
   protected readonly faExpand = faExpand;
   protected readonly faCompress = faCompress;
   protected readonly faFolderOpen = faFolderOpen;
@@ -1754,6 +1827,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       this.changeDetector.markForCheck();
     }));
     await identityAndSalesforceConfig;
+    this.addSignatureToNewMessage();
     const membersReady = this.loadMembersForComposer();
     if (this.openingInboxReply()) {
       void membersReady;
@@ -1994,6 +2068,10 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     const key = draftId ? `draft:${draftId}` : copyOfId ? `copy-of:${copyOfId}` : null;
     if (!(key === this.routeCompositionKey)) {
       this.routeCompositionKey = key;
+      if (key) {
+        this.signatureOffered = true;
+        this.replyQuotedMarkdown = null;
+      }
       if (draftId) {
         this.pendingDraftLoad = true;
         await this.loadDraft(draftId);
@@ -2281,6 +2359,128 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     this.pendingForwardedHeaderLines = [];
   }
 
+  private savedSignatures(): EmailSignature[] {
+    return this.sender.loggedInMemberRecord?.emailSignatures ?? [];
+  }
+
+  private savedSignatureForNewEmails(): string {
+    return signatureForNewEmails(this.savedSignatures())?.markdown ?? "";
+  }
+
+  protected signatureMenuItems(): ButtonDropdownItem[] {
+    const saved = this.savedSignatures().filter(signature => !!signature.markdown?.trim());
+    return [
+      ...saved.map(signature => ({id: signature.id, label: signature.name, icon: faSignature})),
+      {id: "signature-divider", type: ButtonDropdownItemType.DIVIDER, hidden: saved.length === 0},
+      {id: EmailComposer.MANAGE_SIGNATURES, label: "Manage signatures", icon: faPenToSquare}
+    ];
+  }
+
+  protected onSignatureMenu(id: string): void {
+    if (id === EmailComposer.MANAGE_SIGNATURES) {
+      this.openSignatureEditing();
+    } else {
+      this.addSignatureToThisEmail(this.savedSignatures().find(signature => signature.id === id) ?? null);
+    }
+  }
+
+  private openSignatureEditing(): void {
+    this.signatures = cloneDeep(this.savedSignatures());
+    this.selectedSignatureId = (signatureForNewEmails(this.signatures) ?? this.signatures[0])?.id ?? null;
+    if (this.signatures.length === 0) {
+      this.newSignature();
+    }
+    this.signatureEditing = true;
+  }
+
+  protected selectedSignature(): EmailSignature | null {
+    return this.signatures.find(signature => signature.id === this.selectedSignatureId) ?? null;
+  }
+
+  protected newSignature(): void {
+    const signature: EmailSignature = {
+      id: generateUid(),
+      name: `Signature ${this.signatures.length + 1}`,
+      markdown: "",
+      addToNewEmails: this.signatures.length === 0
+    };
+    this.signatures = [...this.signatures, signature];
+    this.selectedSignatureId = signature.id;
+  }
+
+  protected changeSelectedSignature(changes: Partial<EmailSignature>): void {
+    this.signatures = this.signatures.map(signature => signature.id === this.selectedSignatureId ? {...signature, ...changes} : signature);
+  }
+
+  protected setSignatureForNewEmails(addToNewEmails: boolean): void {
+    this.signatures = withSignatureForNewEmails(this.signatures, this.selectedSignatureId, addToNewEmails);
+  }
+
+  protected deleteSelectedSignature(): void {
+    this.signatures = this.signatures.filter(signature => signature.id !== this.selectedSignatureId);
+    this.selectedSignatureId = this.signatures[0]?.id ?? null;
+  }
+
+  protected async saveSignatures(): Promise<void> {
+    this.signatureSaving = true;
+    try {
+      const saved = await this.memberService.changeEmailSignatures(this.signatures);
+      if (this.sender.loggedInMemberRecord) {
+        this.sender.loggedInMemberRecord.emailSignatures = saved.signatures;
+      }
+      this.session.notify.success({title: "Signatures", message: "Your signatures are saved"});
+    } catch (error) {
+      this.session.notify.error({title: "Signatures", message: this.session.errorMessage(error)});
+    } finally {
+      this.signatureSaving = false;
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  protected async saveSignatureAs(): Promise<void> {
+    const newId = generateUid();
+    this.signatures = signaturesSavedAs(this.signatures, this.savedSignatures(), this.selectedSignatureId, newId);
+    this.selectedSignatureId = newId;
+    await this.saveSignatures();
+  }
+
+  protected addSignatureToThisEmail(signature: EmailSignature | null): void {
+    if (signature?.markdown?.trim()) {
+      this.replaceIntroMarkdown(markdownWithChosenSignature(this.session.state.introMarkdown ?? "", signature.markdown, this.savedSignatures(), this.replyQuotedMarkdown));
+    }
+  }
+
+  private addSignatureToNewMessage(): void {
+    const ready = this.session.state.brandingMode === BrandingMode.UNBRANDED
+      && !!this.sender.loggedInMemberRecord
+      && !this.signatureOffered
+      && !this.pendingDraftLoad
+      && !this.session.currentDraftId
+      && (!!this.session.inboxReplyContext || !this.openingInboxReply());
+    if (ready) {
+      this.signatureOffered = true;
+      const body = this.session.state.introMarkdown ?? "";
+      if (this.savedSignatureForNewEmails() && (this.session.inboxReplyContext || !body.trim())) {
+        this.replaceIntroMarkdown(markdownWithSignature(body, this.savedSignatureForNewEmails(), this.replyQuotedMarkdown));
+      }
+    }
+  }
+
+  private removeUntouchedSignature(): void {
+    const signature = this.savedSignatureForNewEmails().trim();
+    if (signature && (this.session.state.introMarkdown ?? "").trim() === signature) {
+      this.replaceIntroMarkdown("");
+      this.signatureOffered = false;
+    }
+  }
+
+  private replaceIntroMarkdown(markdown: string): void {
+    this.session.state.introMarkdown = markdown;
+    this.introEditorRef?.syncValue(markdown);
+    this.session.contentChanged.next();
+    this.changeDetector.markForCheck();
+  }
+
   protected onIntroMarkdownChange(value: string): void {
     this.session.state.introMarkdown = value ?? "";
     this.session.contentChanged.next();
@@ -2395,6 +2595,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     }
     if (mode === BrandingMode.UNBRANDED) {
       this.fragmentEditor.ensureUnbrandedMessage(this.session.state);
+      this.addSignatureToNewMessage();
       const templateSubject = this.session.state.notificationConfig?.subject?.text;
       if (templateSubject && this.session.state.subject?.trim() === templateSubject.trim()) {
         this.session.state.subject = "";
@@ -2408,8 +2609,13 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       if (this.stepperActiveTab === EmailComposerStepKey.EVENTS) {
         this.goToStepKey(EmailComposerStepKey.COMPOSE);
       }
-    } else if (!this.session.state.notificationConfig) {
-      this.autoSelectNotificationConfig();
+    } else {
+      if (previousMode === BrandingMode.UNBRANDED) {
+        this.removeUntouchedSignature();
+      }
+      if (!this.session.state.notificationConfig) {
+        this.autoSelectNotificationConfig();
+      }
     }
     if (previousMode !== mode) {
       this.recipients.syncRecipientAddressMode();
@@ -2601,6 +2807,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     this.recipients.applyForcedMemberSelection();
     this.applyInboxReplyHandoffIfAny(queryParams);
     this.applyVideoMeetingInviteHandoffIfAny();
+    this.addSignatureToNewMessage();
   }
 
   private applyInboxReplyHandoffIfAny(queryParams: ParamMap): void {
@@ -2731,10 +2938,12 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     const existingBody = this.session.state.introMarkdown ?? "";
     const quotedMarkdown = this.htmlToReplyMarkdown(reply.quotedHtml);
     const alreadyHasQuote = !!this.session.inboxReplyContext && this.session.inboxReplyContext.inboxMessageId === reply.inboxMessageId;
-    if (!alreadyHasQuote) {
-      const keepExistingBody = !rebuiltFromRoute && existingBody.length > 0;
-      this.session.state.introMarkdown = keepExistingBody ? existingBody : placeholder + quotedMarkdown;
+    const keepExistingBody = alreadyHasQuote || (!rebuiltFromRoute && existingBody.length > 0);
+    if (!keepExistingBody) {
+      this.session.state.introMarkdown = placeholder + quotedMarkdown;
     }
+    this.signatureOffered = keepExistingBody;
+    this.replyQuotedMarkdown = quotedMarkdown;
     this.session.inboxReplyContext = {
       threadId: reply.threadId,
       aliasId: reply.aliasId,
@@ -2749,6 +2958,7 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       ...this.session.inboxReplyContext,
       externalRecipients: this.session.state.externalRecipients
     }));
+    this.addSignatureToNewMessage();
     if (this.introEditorRef) {
       this.introEditorRef.syncValue(this.session.state.introMarkdown ?? "");
       queueMicrotask(() => this.introEditorRef?.focusAtStart());
@@ -4411,6 +4621,8 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
     this.templateContentError = null;
     this.lastTemplateContentTemplateName = null;
     this.session.inboxReplyContext = null;
+    this.replyQuotedMarkdown = null;
+    this.signatureOffered = false;
     this.drafting.resetForNewComposition();
     this.fragmentEditor.expandedFragmentIds.clear();
     this.recipients.narrowMembersExpanded = true;

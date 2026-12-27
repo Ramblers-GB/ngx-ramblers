@@ -117,3 +117,30 @@ describe("Sent item links", () => {
     }));
   });
 });
+
+describe("links to a conversation that has been moved", () => {
+  function linkedInbox(thread: object): any {
+    const instance = inbox();
+    instance.route.snapshot.queryParams = {[StoredValue.THREAD]: "thread-1"};
+    instance.selectedMailboxView = InboxViewScope.ALL_ACCESSIBLE;
+    instance.userFolders = [{id: "folder-1", name: "Maps"}];
+    instance.expandSelectedUserFolder = vi.fn();
+    instance.inboxService.getThread.mockResolvedValue({thread, messages: []});
+    return instance;
+  }
+
+  it("opens the folder it has been filed in", async () => {
+    const instance = linkedInbox({id: "thread-1", folder: InboxThreadFolder.INBOX, userFolderId: "folder-1"});
+    await instance.applyMailboxViewForLinkedThread();
+    expect(instance.expandSelectedUserFolder).toHaveBeenCalled();
+    expect(instance.selectedMailboxView).not.toEqual(InboxViewScope.ALL_ACCESSIBLE);
+  });
+
+  it.each([InboxThreadFolder.DELETED, InboxThreadFolder.JUNK])("leaves a conversation in %s to be opened by the list", async folder => {
+    const instance = linkedInbox({id: "thread-1", folder, userFolderId: "folder-1"});
+    await instance.applyMailboxViewForLinkedThread();
+    expect(instance.selectedMailboxView).toEqual(InboxViewScope.ALL_ACCESSIBLE);
+    const opened = await instance.threadRequestedInUrl();
+    expect(opened.id).toEqual("thread-1");
+  });
+});

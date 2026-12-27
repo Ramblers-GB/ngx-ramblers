@@ -20,6 +20,21 @@ export enum RoutePreferenceAction {
   UNFAVOURITE = "unfavourite"
 }
 
+export const EMAIL_SIGNATURE_MAX_LENGTH = 5000;
+export const EMAIL_SIGNATURE_NAME_MAX_LENGTH = 100;
+export const EMAIL_SIGNATURES_MAX = 20;
+
+export interface EmailSignature {
+  id: string;
+  name: string;
+  markdown: string;
+  addToNewEmails: boolean;
+}
+
+export interface MemberEmailSignatures {
+  signatures: EmailSignature[];
+}
+
 export interface MemberRoutePreferences {
   favouriteKeys: string[];
   hiddenKeys: string[];
@@ -201,6 +216,7 @@ export interface Member extends HasEmailFirstAndLastName, MemberPrivileges, Audi
   mailchimpSegmentIds?: MailchimpSegmentIds;
   profileSettingsConfirmed?: boolean;
   routePreferences?: MemberRoutePreferences | null;
+  emailSignatures?: EmailSignature[] | null;
   profileSettingsConfirmedAt?: number;
   profileSettingsConfirmedBy?: string;
   jointWith?: string;
