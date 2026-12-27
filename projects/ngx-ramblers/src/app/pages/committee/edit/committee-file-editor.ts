@@ -219,9 +219,11 @@ export class CommitteeFileEditor implements OnInit, OnDestroy {
     this.uploader = this.fileUploadService.createUploaderFor("committeeFiles");
     this.subscriptions.push(this.uploader.response.subscribe((response: string | HttpErrorResponse) => {
       const awsFileUploadResponseData: AwsFileUploadResponseData = this.fileUploadService.handleSingleResponseDataItem(response, this.notify, this.logger);
-      this.committeeFile.fileNameData = awsFileUploadResponseData.fileNameData;
-      this.committeeFile.fileNameData.title = this.existingTitle;
-      this.notify.success({title: "File uploaded", message: this.committeeFile.fileNameData.originalFileName});
+      if (awsFileUploadResponseData?.fileNameData) {
+        this.committeeFile.fileNameData = awsFileUploadResponseData.fileNameData;
+        this.committeeFile.fileNameData.title = this.existingTitle;
+        this.notify.success({title: "File uploaded", message: this.committeeFile.fileNameData.originalFileName});
+      }
     }));
   }
 
@@ -368,6 +370,7 @@ export class CommitteeFileEditor implements OnInit, OnDestroy {
   }
 
   fileDropped($event: File[]) {
-    this.logger.debug("fileDropped:", $event);
+    this.existingTitle = this.committeeFile?.fileNameData?.title;
+    this.onFileSelect($event);
   }
 }

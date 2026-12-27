@@ -63,7 +63,7 @@ function uploadFile(req: Request, res: Response) {
         awsFileUploadResponse.responses.push(fileUploadResponseData);
         return response;
       }
-    });
+    }).finally(() => fs.promises.unlink(uploadedFile.path).catch(error => debugLog("temporary file cleanup failed:", uploadedFile.path, error.message)));
   })).then((response: Awaited<AwsUploadErrorResponse | AwsInfo>[]) => {
     debugLog("Upload of", uploadedFiles.length, "complete:success:", awsFileUploadResponse.responses.length, "errors:", awsFileUploadResponse.errors.length, "response:", response, "returning awsFileUploadResponse:", awsFileUploadResponse);
     res.json(awsFileUploadResponse);

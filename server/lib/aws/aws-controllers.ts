@@ -31,6 +31,7 @@ import { contentTypeFrom } from "./aws-utils";
 import { dateTimeFromJsDate, dateTimeNow } from "../shared/dates";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
+import { abortSignalForResponse, streamToResponse } from "./s3-object-stream";
 import { extractedSerenityReportDirectory } from "./serenity-report-archive";
 
 const logObject = false;
@@ -59,7 +60,7 @@ const s3Config = createLazyGetter<AWSConfig>(() => {
   return config;
 });
 
-const s3 = createLazyGetter<S3>(() => new AWS.S3(s3Config()));
+const s3 = createLazyGetter<S3>(() => new AWS.S3({...s3Config(), requestHandler: {httpsAgent: {maxSockets: 200}}}));
 
 export function queryAWSConfig(): AWSConfig {
   return s3Config();
@@ -123,7 +124,7 @@ export async function objectData(req: Request, res: Response) {
   const getObjectCommand = new GetObjectCommand(options);
   try {
     debugLog("getting object command using options", options);
-    const s3Item: any = await s3().send(getObjectCommand);
+    const s3Item: any = await s3().send(getObjectCommand, {abortSignal: abortSignalForResponse(res)});
     if (logObject) {
       debugLog("got object", s3Item);
     }
@@ -135,17 +136,18 @@ export async function objectData(req: Request, res: Response) {
     if (disposition) {
       headers["Content-Disposition"] = disposition;
     }
-    res.writeHead(200, headers);
-    s3Item.Body.pipe(res);
+    await streamToResponse(s3Item.Body, res, headers);
     debugLog("returned object command using options", options);
   } catch (err) {
     debugLog("failed getting object command using options", options, err);
-    if (err.name === "NoSuchKey") {
+    if (res.headersSent || res.destroyed) {
+      res.destroy();
+    } else if (err.name === "NoSuchKey") {
       res.status(404).send({ error: "Object not found", key: options.Key });
     } else {
-    res.status(500).send(err);
+      res.status(500).send(err);
+    }
   }
-}
 }
 
 export async function reportObject(req: Request, res: Response) {
@@ -210,7 +212,7 @@ export interface S3ClientAndBucket {
   bucket: string;
 }
 
-function s3Target(override?: S3ClientAndBucket): S3ClientAndBucket {
+export function s3Target(override?: S3ClientAndBucket): S3ClientAndBucket {
   if (override) {
     return override;
   } else {

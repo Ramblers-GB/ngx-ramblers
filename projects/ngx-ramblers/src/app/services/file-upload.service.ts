@@ -17,7 +17,8 @@ import { StringUtilsService } from "./string-utils.service";
 import { AlertMessage } from "../models/alert-target.model";
 import { EmailAttachment } from "../models/mail.model";
 import { RootFolder } from "../models/system.model";
-import { firstValueFrom } from "rxjs";
+import { firstValueFrom, Subject } from "rxjs";
+import { ChunkedUploadService } from "./chunked-upload.service";
 
 @Injectable({
   providedIn: "root"
@@ -31,6 +32,7 @@ export class FileUploadService {
   private stringUtils = inject(StringUtilsService);
   private fileUtilsService = inject(FileUtilsService);
   private urlService = inject(UrlService);
+  private chunkedUploadService = inject(ChunkedUploadService);
   private URL_TO_FILE_URL = "api/aws/url-to-file";
 
   createUploaderFor(rootFolder: string, autoUpload?: boolean): FileUploader {
@@ -75,7 +77,7 @@ export class FileUploadService {
         this.logger.info("onCompleteAll: retrying failed items once:", failed.length);
         secondPassDone = true;
         failed.forEach(item => {
-          if ((attempts.get(item) || 0) < 2) {
+          if ((attempts.get(item) || 0) < 2 && !this.sendsInChunks(item)) {
             const token = this.authService.authToken();
             this.setAuthorizationHeader("onCompleteAll", item, token);
             item.upload();
@@ -83,7 +85,61 @@ export class FileUploadService {
         });
       }
     };
+    this.sendLargeFilesInChunks(uploader, rootFolder);
     return uploader;
+  }
+
+  onUploadFailure(uploader: FileUploader, failed: () => void): void {
+    const existing = uploader.onErrorItem;
+    uploader.onErrorItem = (item, response, status, headers) => {
+      existing(item, response, status, headers);
+      failed();
+    };
+    const existingSuccess = uploader.onSuccessItem;
+    uploader.onSuccessItem = (item, response, status, headers) => {
+      existingSuccess(item, response, status, headers);
+      if (!this.parsedUploadResponse(response)?.responses?.length) {
+        failed();
+      }
+    };
+  }
+
+  private sendsInChunks(item: FileItem): boolean {
+    return !!this.authService.authToken() && this.chunkedUploadService.needsChunks(item.file.name, item._file.size);
+  }
+
+  private sendLargeFilesInChunks(uploader: FileUploader, rootFolder: string): void {
+    const sendWhole = uploader["_xhrTransport"].bind(uploader);
+    uploader["_xhrTransport"] = (item: FileItem) => this.sendsInChunks(item) ? this.sendInChunks(uploader, item, rootFolder) : sendWhole(item);
+  }
+
+  private async sendInChunks(uploader: FileUploader, item: FileItem, rootFolder: string): Promise<void> {
+    const cancelled = new Subject<void>();
+    const progress = {cancelled: false};
+    item._xhr = {abort: () => {
+      progress.cancelled = true;
+      cancelled.next();
+    }} as XMLHttpRequest;
+    uploader["_onBeforeUploadItem"](item);
+    try {
+      const response = JSON.stringify(await this.chunkedUploadService.upload(rootFolder, item._file, item.file.name, cancelled,
+        percent => uploader["_onProgressItem"](item, percent)));
+      uploader.response.emit(response);
+      uploader["_onSuccessItem"](item, response, 200, {});
+      uploader._onCompleteItem(item, response, 200, {});
+    } catch (error) {
+      if (progress.cancelled) {
+        uploader["_onCancelItem"](item, "", 0, {});
+        uploader._onCompleteItem(item, "", 0, {});
+      } else {
+        const response = JSON.stringify({responses: [], errors: [], error: this.chunkedUploadService.failureMessage(error)});
+        const status = error instanceof HttpErrorResponse ? error.status : 0;
+        this.logger.error("chunked upload failed", error);
+        uploader.response.emit(response);
+        uploader["_onErrorItem"](item, response, status, {});
+        uploader._onCompleteItem(item, response, status, {});
+      }
+    }
   }
 
   async uploadEmailAttachment(file: Blob, fileName: string): Promise<EmailAttachment | null> {
@@ -213,15 +269,27 @@ export class FileUploadService {
       });
       return {responses: [], errors: []} as any;
     } else {
-      try {
-        return JSON.parse(response);
-      } catch (parseError) {
+      const parsed = this.parsedUploadResponse(response);
+      if (parsed?.error || !parsed?.responses) {
         this.throwOrNotifyError({
           title: "Upload failed",
-          message: "The server returned an unexpected response, so the upload could not be completed. The image may be too large - please try a smaller image or a different file."
+          message: parsed?.error || (response
+            ? "The server returned an unexpected response, so the upload could not be completed. Please try again in a few minutes."
+            : "The connection was lost before the upload finished. Please check your internet connection and try again.")
         }, logger, notify);
-        return {responses: [], errors: []} as any;
+        return {responses: [], errors: []};
+      } else {
+        return parsed;
       }
+    }
+  }
+
+  private parsedUploadResponse(response: string): AwsFileUploadResponse & {error?: string} | null {
+    try {
+      return JSON.parse(response);
+    } catch (parseError) {
+      this.logger.debug("upload response was not JSON", parseError);
+      return null;
     }
   }
 

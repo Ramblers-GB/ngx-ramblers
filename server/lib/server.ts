@@ -393,6 +393,7 @@ async function startServer() {
     startMemoryWatchdog();
 
     server.timeout = 600000;
+    server.requestTimeout = 3600000;
     server.keepAliveTimeout = 610000;
     server.headersTimeout = 620000;
     debugLog(`⏱️ Server timeouts configured: timeout=${friendlyDuration(server.timeout)}, keepAliveTimeout=${friendlyDuration(server.keepAliveTimeout)}, headersTimeout=${friendlyDuration(server.headersTimeout)}`);

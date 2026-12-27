@@ -40,6 +40,7 @@ import { configuredEnvironments } from "../environments/environments-config";
 import { RootFolder } from "../../../projects/ngx-ramblers/src/app/models/system.model";
 import { systemConfig } from "../config/system-config";
 import { BannerPictureStore } from "./banner-picture.model";
+import { ensureUnfinishedUploadsAreRemoved } from "./bucket-lifecycle";
 import { copyS3ObjectToBucket, findRamblersDirectoryLogo } from "../site-registration/registration-logos";
 
 const debugLog = debug(envConfig.logNamespace("environment-setup:aws-setup"));
@@ -330,6 +331,8 @@ export async function createS3Bucket(
   } else {
     await configureBucket(s3Client, bucketName);
   }
+  await ensureUnfinishedUploadsAreRemoved(s3Client, bucketName)
+    .catch(error => debugLog("Could not add the unfinished uploads rule to bucket:", bucketName, error.message));
 }
 
 export async function getAwsAccountId(adminConfig: AwsAdminConfig): Promise<string> {
@@ -630,6 +633,11 @@ export function adminConfigFromEnvironment(): AwsAdminConfig | null {
   }
 
   return { accessKeyId, secretAccessKey, region };
+}
+
+export function platformAdminConfigFromEnvironment(): AwsAdminConfig | null {
+  const platformKey = process.env[Environment.SETUP_AWS_ACCESS_KEY_ID] || serverEnvValue(Environment.SETUP_AWS_ACCESS_KEY_ID);
+  return platformKey ? adminConfigFromEnvironment() : null;
 }
 
 export function generateAwsCredentialsResult(

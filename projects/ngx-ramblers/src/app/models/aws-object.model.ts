@@ -92,6 +92,37 @@ export interface AwsFileUploadResponse {
   errors: AwsUploadErrorResponse[];
 }
 
+export const CHUNKED_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+export const CHUNKED_UPLOAD_MAX_PARTS = 10000;
+export const CHUNKED_UPLOAD_MAX_FILE_BYTES = CHUNKED_UPLOAD_CHUNK_BYTES * CHUNKED_UPLOAD_MAX_PARTS;
+
+export interface ChunkedUploadStartRequest {
+  rootFolder: string;
+  fileName: string;
+  size: number;
+}
+
+export interface ChunkedUploadTarget {
+  rootFolder: string;
+  awsFileName: string;
+  uploadId: string;
+}
+
+export interface ChunkedUploadStart extends ChunkedUploadTarget {
+  chunkBytes: number;
+}
+
+export interface ChunkedUploadPart {
+  partNumber: number;
+  etag: string;
+}
+
+export interface ChunkedUploadCompleteRequest extends ChunkedUploadTarget {
+  fileName: string;
+  size: number;
+  parts: ChunkedUploadPart[];
+}
+
 export interface AwsUploadErrorResponse {
   responseData: {
     RequestId: string;

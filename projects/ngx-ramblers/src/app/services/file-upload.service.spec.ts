@@ -37,6 +37,28 @@ describe("FileUploadService email attachments", () => {
     expect(attachment).toEqual({name: "Example.pdf", sizeBytes: 1234, url: "https://group.example.org.uk/api/aws/s3/email-attachments/example.pdf"});
   });
 
+  it.each([
+    ["storage refuses the file", {responses: [], errors: [{message: "refused"}]}, 1],
+    ["the file is stored", upload, 0]
+  ])("reports a failure only when it should: %s", (_name, body, expected) => {
+    TestBed.configureTestingModule({
+      imports: [LoggerTestingModule],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        ...[UrlService, AuthService, CommonDataService, DateUtilsService, StringUtilsService, FileUtilsService].map(provide => ({provide, useValue: {}}))
+      ]
+    });
+    const service = TestBed.inject(FileUploadService);
+    const uploader = service.createUploaderFor("site-content", false);
+    const failures: string[] = [];
+    service.onUploadFailure(uploader, () => failures.push("failed"));
+    uploader.onSuccessItem(null, JSON.stringify(body), 200, {});
+    expect(failures).toHaveLength(expected);
+    uploader.onErrorItem(null, "", 502, {});
+    expect(failures).toHaveLength(expected + 1);
+  });
+
   it("maps every uploaded file in a multi-file response", () => {
     TestBed.configureTestingModule({
       imports: [LoggerTestingModule],

@@ -102,15 +102,20 @@ export async function restrictPublicUploadToAlbums(req: Request, res: Response, 
   }
 }
 
-export function uploadedFileRejections(files: UploadedFile[]): string[] {
+export function uploadedFileRejections(files: Pick<UploadedFile, "originalname" | "size">[]): string[] {
   return (files || []).map(file => dropBoxFileRejection(file.originalname, file.size)).filter(Boolean);
+}
+
+export async function uploadedFileRejectionsForFolder(rootFolder: string, files: Pick<UploadedFile, "originalname" | "size">[]): Promise<string[]> {
+  const albumName = albumNameFromUploadFolder(rootFolder);
+  return !!albumName && isPhotoDropBoxAlbumName(await systemConfig(), albumName) ? uploadedFileRejections(files) : [];
 }
 
 export async function rejectBlockedContributionUploads(req: Request, res: Response, next: NextFunction): Promise<void> {
   const files = (req.files || []) as UploadedFile[];
-  const albumName = albumNameFromUploadFolder(req.query["root-folder"]?.toString() || "");
-  const checked = !req.user || (!!albumName && isPhotoDropBoxAlbumName(await systemConfig(), albumName));
-  const rejections = checked ? uploadedFileRejections(files) : [];
+  const rejections = req.user
+    ? await uploadedFileRejectionsForFolder(req.query["root-folder"]?.toString() || "", files)
+    : uploadedFileRejections(files);
   if (rejections.length > 0) {
     files.forEach(file => fs.promises.unlink(file.path).catch(() => undefined));
     debugLog("rejecting contribution upload:", rejections);

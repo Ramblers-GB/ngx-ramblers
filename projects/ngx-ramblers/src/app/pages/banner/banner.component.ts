@@ -384,6 +384,7 @@ export class BannerComponent implements OnInit, OnDestroy {
     this.refreshCachedData();
     this.refreshData();
     this.uploader = this.fileUploadService.createUploaderFor(RootFolder.bannerPhotos, false);
+    this.fileUploadService.onUploadFailure(this.uploader, () => this.saving = false);
     this.uploader.response.subscribe(async (response: string | HttpErrorResponse) => {
         const awsFileUploadResponse: AwsFileUploadResponse = this.fileUploadService.handleAwsFileUploadResponse(response, this.notify, this.logger);
         this.logger.info("received awsFileUploadResponse:", awsFileUploadResponse);

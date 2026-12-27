@@ -205,6 +205,10 @@ export class ImageCropperAndResizerComponent implements OnInit, AfterViewInit, O
         this.notify = this.notifierService.createAlertInstance(this.notifyTarget);
         const rootFolder = this.rootFolder || RootFolder.siteContent;
         this.uploader = this.fileUploadService.createUploaderFor(rootFolder, false);
+        this.fileUploadService.onUploadFailure(this.uploader, () => {
+            this.action = null;
+            this.updateActionDisabled();
+        });
         this.subscriptions.push(this.uploader.response.subscribe((response: string | HttpErrorResponse) => {
             const awsFileUploadResponseData: AwsFileUploadResponseData = this.fileUploadService.handleSingleResponseDataItem(response, this.notify, this.logger);
             this.fileNameData = awsFileUploadResponseData?.fileNameData;
