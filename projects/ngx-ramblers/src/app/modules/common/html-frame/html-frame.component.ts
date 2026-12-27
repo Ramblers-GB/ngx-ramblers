@@ -45,6 +45,7 @@ export class HtmlFrameComponent implements OnDestroy {
   private focusOwner: Element | null = null;
   private frameKeyListener: ((event: KeyboardEvent) => void) | null = null;
   private boundKeyDocument: Document | null = null;
+  private parseWatch: number | null = null;
 
   @Input() set html(value: string) {
     this.renderHtml(value ?? "");
@@ -77,6 +78,26 @@ export class HtmlFrameComponent implements OnDestroy {
       this.clearObjectUrl();
       this.objectUrl = this.objectUrlFor(this.wrap(pointViewInBrowserLinksAt(next, this.viewInBrowserAddress)));
       this.url = this.sanitizer.bypassSecurityTrustResourceUrl(this.objectUrl);
+      this.sizeOnceParsed(this.objectUrl);
+    }
+  }
+
+  private sizeOnceParsed(address: string, attemptsLeft = 100): void {
+    this.stopParseWatch();
+    this.parseWatch = window.setTimeout(() => {
+      const doc = this.frame?.nativeElement?.contentDocument;
+      if (doc?.URL === address && doc.readyState !== "loading") {
+        this.resize();
+      } else if (attemptsLeft > 0) {
+        this.sizeOnceParsed(address, attemptsLeft - 1);
+      }
+    }, 100);
+  }
+
+  private stopParseWatch(): void {
+    if (this.parseWatch !== null) {
+      window.clearTimeout(this.parseWatch);
+      this.parseWatch = null;
     }
   }
 
@@ -177,6 +198,7 @@ export class HtmlFrameComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.stopParseWatch();
     this.unbindFrameKeys();
     this.clearObservers();
     this.clearObjectUrl();

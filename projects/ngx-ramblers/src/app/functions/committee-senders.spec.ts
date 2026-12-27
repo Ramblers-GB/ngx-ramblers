@@ -23,12 +23,22 @@ describe("committeeSendingRoles", () => {
   });
 
   it("adds the role being replied from, and keeps the member's own roles to change to", () => {
-    expect(committeeSendingRoles(roles, "alex-id", "footpaths").map(role => role.type)).toEqual(["footpaths", "paths-officer"]);
+    expect(committeeSendingRoles(roles, "alex-id", "footpaths").map(role => role.type)).toEqual(["paths-officer", "footpaths"]);
   });
 
-  it("offers a role to a member who is one of its inbox recipients", () => {
+  it("offers a deputy the role whose inbox they receive, after their own", () => {
     const withRecipient = {...shared, inboxRecipients: [{memberId: "alex-id", email: null, notify: false}]};
-    expect(committeeSendingRoles([withRecipient], "alex-id")).toEqual([withRecipient]);
+    expect(committeeSendingRoles([withRecipient, own], "alex-id").map(role => role.type)).toEqual(["paths-officer", "footpaths"]);
+  });
+
+  it("offers Contact Us only when replying from it", () => {
+    const contactUs = {...shared, type: "contact-us", inboxRecipients: [{memberId: "alex-id", email: null, notify: true}]};
+    expect(committeeSendingRoles([contactUs, own], "alex-id").map(role => role.type)).toEqual(["paths-officer"]);
+    expect(committeeSendingRoles([contactUs, own], "alex-id", "contact-us").map(role => role.type)).toEqual(["paths-officer", "contact-us"]);
+  });
+
+  it("leaves out a role marked vacant", () => {
+    expect(committeeSendingRoles([{...own, vacant: true}], "alex-id")).toEqual([]);
   });
 
   it("offers nothing to someone not logged in, or from a role without an address", () => {

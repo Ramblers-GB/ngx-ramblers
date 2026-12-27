@@ -75,3 +75,28 @@ describe("email frame View in browser link", () => {
     component.ngOnDestroy();
   });
 });
+
+describe("email frame height", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("sizes the frame once the message is readable, without waiting for its pictures to arrive", () => {
+    vi.useFakeTimers();
+    const component = htmlFrame();
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    vi.spyOn(component, "objectUrlFor").mockReturnValue("blob:https://group.example.org.uk/1");
+    const resize = vi.spyOn(component, "resize").mockImplementation(() => undefined);
+    const frameDocument = {URL: "about:blank", readyState: "complete"};
+    component.frame = {nativeElement: {contentDocument: frameDocument}};
+    component.html = "<p>Hello</p>";
+    vi.advanceTimersByTime(100);
+    expect(resize).not.toHaveBeenCalled();
+    frameDocument.URL = "blob:https://group.example.org.uk/1";
+    frameDocument.readyState = "interactive";
+    vi.advanceTimersByTime(100);
+    expect(resize).toHaveBeenCalledTimes(1);
+    component.ngOnDestroy();
+  });
+});
