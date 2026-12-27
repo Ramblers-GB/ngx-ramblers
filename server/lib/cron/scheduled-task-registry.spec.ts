@@ -6,7 +6,7 @@ import { DateTime } from "luxon";
 import { ScheduledTasksConfiguration } from "../../../projects/ngx-ramblers/src/app/models/scheduled-task.model";
 import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { ScheduledTaskDefinition } from "./scheduled-task-registry.model";
-import { carryForwardConfiguration, cronScheduleDescription, runtimeEnabled } from "./scheduled-task-registry";
+import { carryForwardConfiguration, createScheduledCronTask, cronScheduleDescription, runtimeEnabled } from "./scheduled-task-registry";
 
 function partInZone(date: Date, type: string): string {
   return new Intl.DateTimeFormat("en-GB", {
@@ -72,6 +72,34 @@ describe("scheduled task timezone", () => {
         task.destroy();
       }
     });
+  });
+});
+
+describe("a scheduled task whose timer fires late", () => {
+  const sandbox = sinon.createSandbox();
+  afterEach(() => sandbox.restore());
+
+  async function runsAfterSleeping(sleptMs: number): Promise<number> {
+    const startedAt = DateTime.fromISO("2026-06-15T10:14:00Z").toMillis();
+    const clock = sandbox.useFakeTimers({now: startedAt}) as sinon.SinonFakeTimers & {tickAsync(ms: number): Promise<number>};
+    const run = sandbox.stub().resolves();
+    const task = createScheduledCronTask("15 * * * *", run);
+    try {
+      task.start();
+      clock.setSystemTime(startedAt + sleptMs);
+      await clock.tickAsync(61 * 1000);
+      return run.callCount;
+    } finally {
+      task.destroy();
+    }
+  }
+
+  it("still runs after the server slept for a few seconds", async () => {
+    expect(await runsAfterSleeping(4000)).toEqual(1);
+  });
+
+  it("leaves a run more than ten minutes late to the overdue check", async () => {
+    expect(await runsAfterSleeping(11 * 60 * 1000)).toEqual(0);
   });
 });
 

@@ -1,4 +1,5 @@
 import * as cron from "node-cron";
+import { DateTime } from "luxon";
 import { friendlyDuration } from "../../../projects/ngx-ramblers/src/app/functions/durations";
 import { pluraliseWithCount } from "../shared/string-utils";
 import debug from "debug";
@@ -29,6 +30,7 @@ debugLog.enabled = true;
 
 const taskRegistry = new Map<string, RegisteredScheduledTask>();
 const scheduleTimezone = "Europe/London";
+const lateStartToleranceMs = 10 * 60 * 1000;
 const maximumHistoryEntries = 20;
 const missedAlertWindows = new Map<string, string>();
 const watchdogIntervalMs = 10 * 60 * 1000;
@@ -401,6 +403,20 @@ async function runClaimedTask(registered: RegisteredScheduledTask): Promise<Sche
   return run;
 }
 
+export function createScheduledCronTask(cronExpression: string, run: (dueAt: DateTime) => Promise<void>): cron.ScheduledTask {
+  return cron.createTask(cronExpression, context => run(dateTimeFromJsDate(context.date)),
+    {timezone: scheduleTimezone, missedExecutionTolerance: lateStartToleranceMs});
+}
+
+function createRegisteredCronTask(id: string, cronExpression: string): cron.ScheduledTask {
+  return createScheduledCronTask(cronExpression, async dueAt => {
+    const current = taskRegistry.get(id);
+    if (current) {
+      await executeTask(current, scheduledSlotKey(dueAt));
+    }
+  });
+}
+
 export async function registerScheduledTask(definition: ScheduledTaskDefinition): Promise<void> {
   const previous = taskRegistry.get(definition.id);
   previous?.task.destroy();
@@ -410,12 +426,7 @@ export async function registerScheduledTask(definition: ScheduledTaskDefinition)
   const effectiveCronExpression = await configuredCronExpression(definition.id, definition.cronExpression);
   const effectiveSettings = await configuredSettings(definition.id, definition.settings);
   const effectiveDefinition = {...definition, cronExpression: effectiveCronExpression, settings: effectiveSettings};
-  const task = cron.createTask(effectiveCronExpression, async () => {
-    const current = taskRegistry.get(definition.id);
-    if (current) {
-      await executeTask(current, scheduledSlotKey(dateTimeNow()));
-    }
-  }, {timezone: scheduleTimezone});
+  const task = createRegisteredCronTask(definition.id, effectiveCronExpression);
   const registered: RegisteredScheduledTask = {
     definition: effectiveDefinition,
     defaultCronExpression: definition.cronExpression,
@@ -452,6 +463,10 @@ export function scheduledTasks(): ScheduledTaskSummary[] {
   return [...taskRegistry.values()].map(summary);
 }
 
+export async function scheduledTaskTurnedOff(id: string): Promise<boolean> {
+  return !await configuredEnabledState(id, true);
+}
+
 export async function setScheduledTaskEnabled(id: string, enabled: boolean): Promise<ScheduledTaskSummary | null> {
   const registered = taskRegistry.get(id);
   if (!registered) {
@@ -480,12 +495,7 @@ export async function setScheduledTaskCronExpression(id: string, cronExpression:
   registered.task.stop();
   registered.task.destroy();
   registered.definition = {...registered.definition, cronExpression: expression};
-  registered.task = cron.createTask(expression, async () => {
-    const current = taskRegistry.get(id);
-    if (current) {
-      await executeTask(current, scheduledSlotKey(dateTimeNow()));
-    }
-  }, {timezone: scheduleTimezone});
+  registered.task = createRegisteredCronTask(id, expression);
   if (registered.enabled) {
     registered.task.start();
   }

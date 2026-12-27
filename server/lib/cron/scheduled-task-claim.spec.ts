@@ -2,6 +2,7 @@ import expect from "expect";
 import { after, afterEach, before, describe, it } from "mocha";
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import sinon from "sinon";
 import { scheduledTaskClaim } from "../mongo/models/scheduled-task-claim";
 import { dateTimeFromIso } from "../shared/dates";
 import {
@@ -15,6 +16,7 @@ import {
   scheduledTaskSlotClaimed,
   whileHoldingScheduledTaskClaim
 } from "./scheduled-task-claim";
+import { createScheduledCronTask } from "./scheduled-task-registry";
 
 describe("scheduled task claims shared by every server process", function () {
   this.timeout(60000);
@@ -44,6 +46,34 @@ describe("scheduled task claims shared by every server process", function () {
   it("names a slot by its minute, so triggers a fraction of a second apart share it", () => {
     expect(todaysSlot).toEqual("2026-12-17T05:30:00.000Z");
     expect(scheduledSlotKey(dateTimeFromIso("2026-12-17T05:30:00.900Z"))).toEqual(todaysSlot);
+  });
+
+  async function slotOfARunStartingLate(dueAt: string, lateByMs: number): Promise<string> {
+    const startedAt = dateTimeFromIso(dueAt).toMillis() - 60 * 1000;
+    const clock = sinon.useFakeTimers({now: startedAt}) as sinon.SinonFakeTimers & {tickAsync(ms: number): Promise<number>};
+    const slots: string[] = [];
+    const task = createScheduledCronTask("0 * * * *", async due => {
+      slots.push(scheduledSlotKey(due));
+    });
+    try {
+      task.start();
+      clock.setSystemTime(startedAt + lateByMs);
+      await clock.tickAsync(61 * 1000);
+      return slots[0];
+    } finally {
+      task.destroy();
+      clock.restore();
+    }
+  }
+
+  it("does not let a server that woke late run a task another server already ran on time", async () => {
+    const onTime = scheduledSlotKey(dateTimeFromIso("2026-12-17T10:00:00Z"));
+    expect(await claimScheduledTaskSlot(taskId, onTime, firstMachine)).toBe(true);
+    await releaseScheduledTaskClaim(taskId, firstMachine);
+
+    const late = await slotOfARunStartingLate("2026-12-17T10:00:00Z", 3 * 60 * 1000);
+
+    expect(await claimScheduledTaskSlot(taskId, late, secondMachine)).toBe(false);
   });
 
   it("lets only one process run a slot when two trigger it at once", async () => {
