@@ -1,5 +1,5 @@
 import { accessLevelPermitted } from "./access-level";
-import { AccessLevel, generalAccessLevels, ACCESS_LEVEL_DEFINITIONS, ACCESS_LEVEL_LABELS } from "../models/member-resource.model";
+import { AccessLevel, contentAccessLevels, generalAccessLevels, ACCESS_LEVEL_DEFINITIONS, ACCESS_LEVEL_LABELS } from "../models/member-resource.model";
 import { eventAccessPermitted } from "./event-access-level";
 
 describe("Shared access-level definitions", () => {
@@ -8,6 +8,13 @@ describe("Shared access-level definitions", () => {
       expect(ACCESS_LEVEL_LABELS[level]).toBe(ACCESS_LEVEL_DEFINITIONS[level].description);
       expect(ACCESS_LEVEL_DEFINITIONS[level].permitted).toBeTypeOf("function");
     });
+  });
+
+  it("decides area site access by the kind of site alone, and leaves it out of the general choices", () => {
+    expect(accessLevelPermitted(AccessLevel.AREA_SITE, null, false, false, true)).toBe(true);
+    expect(accessLevelPermitted(AccessLevel.AREA_SITE, {memberId: "member-1", committee: true, memberAdmin: true}, true)).toBe(false);
+    expect(generalAccessLevels()).not.toContain(AccessLevel.AREA_SITE);
+    expect(contentAccessLevels()).toContain(AccessLevel.AREA_SITE);
   });
 
   it("denies unknown values, including inherited object property names", () => {

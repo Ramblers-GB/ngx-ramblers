@@ -1,6 +1,6 @@
 import { TestBed } from "@angular/core/testing";
 import { Router, RouterStateSnapshot } from "@angular/router";
-import { AdminAuthGuard, MemberAdminAuthGuard } from "./admin-auth-guard";
+import { AdminAuthGuard, ContentLandingAuthGuard, MemberAdminAuthGuard } from "./admin-auth-guard";
 import { LoggedInGuard } from "./admin-login-guard";
 import { CommitteeAuthGuard } from "./committee-auth-guard";
 import { EmailComposerAuthGuard } from "./email-composer-auth-guard";
@@ -8,14 +8,15 @@ import { MemberLoginService } from "../services/member/member-login.service";
 import { StoredValue } from "../models/ui-actions.model";
 
 describe("guards for pages that need a login", () => {
-  const login = {memberLoggedIn: vi.fn(), allowEmailComposer: vi.fn(), allowCommittee: vi.fn(), isAdmin: vi.fn(), allowMemberAdminEdits: vi.fn()};
-  const permissions = [login.allowEmailComposer, login.allowCommittee, login.isAdmin, login.allowMemberAdminEdits];
+  const login = {memberLoggedIn: vi.fn(), allowEmailComposer: vi.fn(), allowCommittee: vi.fn(), isAdmin: vi.fn(), allowMemberAdminEdits: vi.fn(), allowAnnualReviewAdmin: vi.fn()};
+  const permissions = [login.allowEmailComposer, login.allowCommittee, login.isAdmin, login.allowMemberAdminEdits, login.allowAnnualReviewAdmin];
   const router = {navigate: vi.fn()};
   const url = "/admin/email-composer?draft-id=draft-one&tab=compose";
   const permissionGuards = [
     {name: "EmailComposerAuthGuard", guard: EmailComposerAuthGuard},
     {name: "CommitteeAuthGuard", guard: CommitteeAuthGuard},
     {name: "AdminAuthGuard", guard: AdminAuthGuard},
+    {name: "ContentLandingAuthGuard", guard: ContentLandingAuthGuard},
     {name: "MemberAdminAuthGuard", guard: MemberAdminAuthGuard}
   ];
 
@@ -53,5 +54,13 @@ describe("guards for pages that need a login", () => {
       expect(access(guard)).toBe(false);
       expect(router.navigate).toHaveBeenCalledExactlyOnceWith(["/"]);
     });
+  });
+
+  it("lets a member who only looks after the Annual Review reach the page that links to it, but no other content admin page", () => {
+    login.memberLoggedIn.mockReturnValue(true);
+    login.isAdmin.mockReturnValue(false);
+    login.allowAnnualReviewAdmin.mockReturnValue(true);
+    expect(access(ContentLandingAuthGuard)).toBe(true);
+    expect(access(AdminAuthGuard)).toBe(false);
   });
 });

@@ -9,6 +9,7 @@ export function eventAccessPermitted(accessLevel: AccessLevel | null | undefined
     memberAdmin: context.memberAdmin || context.eventAdmin,
     environmentAdmin: context.memberAdmin || context.eventAdmin,
     eventAdmin: context.eventAdmin,
-    eventLeader: context.eventLeader || context.eventAdmin
+    eventLeader: context.eventLeader || context.eventAdmin,
+    areaSite: false
   });
 }

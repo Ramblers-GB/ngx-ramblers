@@ -68,6 +68,7 @@ export enum AdminContentPath {
   PAGE_CONTENT_NAVIGATOR = "admin/content/page-content-navigator",
   CONTENT_TEMPLATES = "admin/content/content-templates",
   CONTENT_MIGRATION = "admin/content/content-migration",
+  ANNUAL_REVIEWS = "admin/content/annual-reviews",
   LEGACY_REDIRECTS = "admin/content/legacy-redirects",
 }
 

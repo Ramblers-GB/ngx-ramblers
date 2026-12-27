@@ -5,7 +5,7 @@ export function accessLevelAllowed(level: AccessLevel, context: AccessLevelConte
   return ACCESS_LEVEL_DEFINITIONS[level]?.permitted?.(context) ?? false;
 }
 
-export function accessLevelPermitted(level: AccessLevel, member: Partial<MemberCookie> | null, platformAdminEnabled = false, emailedAccess = false): boolean {
+export function accessLevelPermitted(level: AccessLevel, member: Partial<MemberCookie> | null, platformAdminEnabled = false, emailedAccess = false, areaSite = false): boolean {
   return accessLevelAllowed(level, {
     loggedIn: !!member?.memberId,
     emailedAccess,
@@ -13,6 +13,7 @@ export function accessLevelPermitted(level: AccessLevel, member: Partial<MemberC
     memberAdmin: !!member?.memberAdmin,
     environmentAdmin: platformAdminEnabled && !!member?.committee,
     eventAdmin: false,
-    eventLeader: false
+    eventLeader: false,
+    areaSite
   });
 }

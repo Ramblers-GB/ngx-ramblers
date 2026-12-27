@@ -1,13 +1,13 @@
 import { accessLevelPermitted } from "../../functions/access-level";
 import { inject, Injectable } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
-import { BehaviorSubject, Observable } from "rxjs";
+import { BehaviorSubject, merge, Observable } from "rxjs";
 import { NgxLoggerLevel } from "ngx-logger";
 import { MailchimpCampaign, MailchimpCampaignVersion2 } from "../../models/mailchimp.model";
 import { isUndefined } from "es-toolkit/compat";
 import {
   ACCESS_LEVEL_DEFINITIONS,
-  generalAccessLevels,
+  contentAccessLevels,
   AccessLevel,
   AccessLevelData,
   MailchimpCampaignMixedVersion,
@@ -20,6 +20,8 @@ import { SiteEditService } from "../../site-edit/site-edit.service";
 import { DateUtilsService } from "../date-utils.service";
 import { Logger, LoggerFactory } from "../logger-factory.service";
 import { MemberLoginService } from "./member-login.service";
+import { SystemConfigService } from "../system/system-config.service";
+import { areaSite } from "../../functions/site-membership";
 
 @Injectable({
   providedIn: "root"
@@ -30,6 +32,7 @@ export class MemberResourcesReferenceDataService {
   private siteEditService = inject(SiteEditService);
   protected dateUtils = inject(DateUtilsService);
   private memberLoginService = inject(MemberLoginService);
+  private systemConfigService = inject(SystemConfigService);
   private http = inject(HttpClient);
   private platformAdminEnabledSubject = new BehaviorSubject<boolean>(false);
 
@@ -47,6 +50,14 @@ export class MemberResourcesReferenceDataService {
 
   platformAdminOn(): boolean {
     return this.platformAdminEnabled;
+  }
+
+  siteChanges(): Observable<unknown> {
+    return merge(this.platformAdminEnabledChanges(), this.systemConfigService.events());
+  }
+
+  areaSiteOn(): boolean {
+    return areaSite(this.systemConfigService.systemConfig());
   }
 
   private loadPlatformAdminStatus() {
@@ -136,11 +147,15 @@ export class MemberResourcesReferenceDataService {
   }
 
   accessLevels(): AccessLevelData[] {
-    return generalAccessLevels().map(id => ({
+    return this.accessLevelData().filter(item => item.id !== AccessLevel.AREA_SITE || this.areaSiteOn());
+  }
+
+  private accessLevelData(): AccessLevelData[] {
+    return contentAccessLevels().map(id => ({
       id,
       description: ACCESS_LEVEL_DEFINITIONS[id].description,
       includeAccessLevelIds: ACCESS_LEVEL_DEFINITIONS[id].includeAccessLevelIds,
-      filter: () => this.siteEditService.active() || accessLevelPermitted(id, this.memberLoginService.loggedInMember(), this.platformAdminEnabled, this.memberLoginService.emailedAccessActive())
+      filter: () => this.siteEditService.active() || accessLevelPermitted(id, this.memberLoginService.loggedInMember(), this.platformAdminEnabled, this.memberLoginService.emailedAccessActive(), this.areaSiteOn())
     }));
   }
 
@@ -165,7 +180,7 @@ export class MemberResourcesReferenceDataService {
   }
 
   accessLevelFor(accessLevel: AccessLevel): AccessLevelData {
-    const level: AccessLevelData = this.accessLevels().find(level => level.id === accessLevel);
+    const level: AccessLevelData = this.accessLevelData().find(level => level.id === accessLevel);
     this.logger.info("accessLevel for", accessLevel, level);
     return level;
   }

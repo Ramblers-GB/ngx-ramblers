@@ -100,6 +100,7 @@ export class MemberService {
       profileSettingsConfirmed: 1,
       profileSettingsConfirmedAt: 1,
       contentAdmin: 1,
+      annualReviewAdmin: 1,
       socialAdmin: 1,
       title: 1,
       userName: 1,

@@ -43,7 +43,7 @@ function setup(selected: string | null = null, sharedSite: string | null = null,
     providers: [provideRouter([]), HumanisePipe,
       {provide: ActivatedRoute, useValue: {queryParamMap: new BehaviorSubject(convertToParamMap(sharedSite ? {[StoredValue.DOCUMENTATION_SITE]: sharedSite} : {}))}},
       {provide: DocumentationLinksService, useValue: links},
-      {provide: MemberResourcesReferenceDataService, useValue: {platformAdminOn: () => platformAdmin.value, platformAdminEnabledChanges: () => platformAdmin}},
+      {provide: MemberResourcesReferenceDataService, useValue: {platformAdminOn: () => platformAdmin.value, areaSiteOn: () => false, platformAdminEnabledChanges: () => platformAdmin}},
       {provide: LoggerFactory, useValue: {createLogger: () => ({error: vi.fn()})}}]
   });
   const fixture = TestBed.createComponent(DocumentationHost);

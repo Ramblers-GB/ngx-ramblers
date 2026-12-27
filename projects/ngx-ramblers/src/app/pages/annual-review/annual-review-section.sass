@@ -1,0 +1,457 @@
+@import "../../assets/styles/colours"
+
+:host
+  display: block
+  --tone: #{$ramblers-colour-mintcake}
+  --tone-ink: #1d3527
+
+$column-width: var(--content-width, clamp(41rem, 56vw, 60rem))
+$column-padding: 1.25rem
+
+@mixin caption-over-photo
+  color: #fff
+  font-family: "Rucksack", sans-serif
+  font-weight: 300
+  font-size: clamp(1rem, .9rem + .3vw, 1.25rem)
+  line-height: 1.3
+  text-wrap: pretty
+  text-shadow: 0 1px 12px rgba(10, 24, 16, .55)
+  &::before
+    background: var(--tone)
+
+.chapter-welcome
+  --tone: #{$ramblers-colour-sunrise}
+  --tone-ink: #2c2106
+
+.chapter-features
+  --tone: #{$ramblers-colour-rosycheeks}
+  --tone-ink: #40190f
+
+.chapter-paths
+  --tone: #{$ramblers-colour-sunset}
+  --tone-ink: #341404
+
+.chapter-meeting
+  --tone: #e9e2d0
+  --tone-ink: #{$ramblers-colour-granite}
+
+.group-logo
+  width: auto
+  max-width: min(100%, 17rem)
+  max-height: 5.5rem
+  margin-bottom: clamp(1.25rem, 3vw, 2.5rem)
+  padding: .6rem .8rem
+  background: #fff
+  border-radius: 4px
+
+.kicker
+  font-family: "Rucksack", sans-serif
+  font-weight: 300
+  font-size: 1rem
+  margin: 0 0 .75rem
+
+.byline
+  font-size: 1.15rem
+  font-weight: 600
+  margin: 1.25rem 0 0
+
+.reading-time
+  margin: .15rem 0 0
+  opacity: .8
+
+h2
+  font-family: "Rucksack", sans-serif
+  font-weight: 400
+  font-size: clamp(2.25rem, 1.5rem + 3.6vw, 4.5rem)
+  line-height: 1.02
+  letter-spacing: -.02em
+  margin: 0
+  text-wrap: balance
+
+figure
+  margin: 0
+
+figcaption
+  display: flex
+  gap: .75rem
+  font-size: .95rem
+  line-height: 1.4
+  color: #5a5c5d
+  padding-top: .75rem
+  &::before
+    content: ""
+    flex: none
+    width: 2rem
+    height: 2px
+    margin-top: calc(.7em - 1px)
+    background: #1f4a33
+
+img
+  display: block
+  height: auto
+  max-width: 100%
+
+.story-title
+  padding: clamp(1.5rem, 5vw, 4.5rem)
+
+.header-plain
+  background: var(--tone)
+  color: var(--tone-ink)
+  .story-title
+    max-width: 76rem
+    margin: 0 auto
+    padding-top: clamp(3rem, 9vw, 7rem)
+    padding-bottom: clamp(2rem, 6vw, 4.5rem)
+
+.header-split
+  display: grid
+  background: var(--tone)
+  color: var(--tone-ink)
+  .story-lead
+    img
+      width: 100%
+      max-width: none !important
+    figcaption
+      color: inherit
+      padding: .9rem clamp(1.5rem, 5vw, 4.5rem) 0
+      &::before
+        background: currentColor
+
+@media (min-width: 900px)
+  .header-split
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)
+    align-items: stretch
+    .story-title
+      order: -1
+      align-self: end
+    .story-lead
+      position: relative
+      min-height: 32rem
+      img
+        position: absolute
+        inset: 0
+        height: 100%
+        object-fit: cover
+      figcaption
+        @include caption-over-photo
+        position: absolute
+        inset: auto 0 0
+        padding: 5rem clamp(1.5rem, 3vw, 2.5rem) clamp(1.25rem, 2.5vw, 2rem)
+        background: linear-gradient(to top, rgba(10, 24, 16, .75), rgba(10, 24, 16, 0))
+  .header-portrait
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr)
+    .story-lead
+      min-height: 40rem
+
+.header-screen
+  position: relative
+  display: grid
+  min-height: min(82svh, 60rem)
+  color: #fff
+  isolation: isolate
+  align-content: end
+  .story-lead
+    display: contents
+    img
+      position: absolute
+      inset: 0
+      z-index: -2
+      width: 100%
+      height: 100%
+      object-fit: cover
+    &::after
+      content: ""
+      position: absolute
+      inset: 0
+      z-index: -1
+      background: linear-gradient(to top, rgba(10, 24, 16, .82), rgba(10, 24, 16, .25) 50%, rgba(10, 24, 16, 0) 75%)
+    figcaption
+      @include caption-over-photo
+      order: 1
+      padding: 0 clamp(1.5rem, 5vw, 4.5rem) clamp(1.5rem, 5vw, 4.5rem)
+  .story-title
+    align-self: end
+
+@media (min-width: 900px)
+  .header-screen
+    grid-template-columns: minmax(0, 1fr) auto
+    .story-lead figcaption
+      align-self: end
+      max-width: 36rem
+      padding-left: 0
+
+.story-figures
+  display: grid
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr))
+  gap: 1.5rem 2rem
+  max-width: calc(#{$column-width} + 2 * #{$column-padding})
+  margin: 0 auto
+  padding: clamp(2rem, 5vw, 3.5rem) $column-padding 0
+  div
+    display: flex
+    flex-direction: column-reverse
+    justify-content: flex-end
+  dt
+    font-weight: 500
+    font-size: 1.05rem
+    line-height: 1.3
+  dd
+    font-family: "Rucksack", sans-serif
+    font-size: clamp(2.2rem, 1.6rem + 2vw, 3.4rem)
+    line-height: 1.05
+    margin: 0
+    color: #1f4a33
+
+.story-body
+  max-width: 100%
+  padding: clamp(2rem, 5vw, 4rem) $column-padding
+
+.prose
+  display: block
+  max-width: $column-width
+  margin: 0 auto
+  font-size: clamp(1.15rem, 1.08rem + .3vw, 1.3rem)
+  font-weight: 400
+  line-height: 1.65
+  color: #2b2d2e
+  hyphens: manual
+
+  ::ng-deep
+    p
+      margin: 0 0 1.15em
+      font-size: inherit
+      text-wrap: pretty
+    h3
+      font-family: "Rucksack", sans-serif
+      font-weight: 400
+      font-size: 1.5em
+      line-height: 1.2
+      margin: 1.9em 0 .55em
+      color: #1f4a33
+      text-wrap: balance
+    h4
+      font-family: "Rucksack", sans-serif
+      font-weight: 300
+      font-size: 1.2em
+      margin: 1.5em 0 .4em
+    li
+      margin-bottom: .5em
+      font-size: inherit
+    a
+      color: #1f4a33
+      text-decoration: underline
+      text-underline-offset: .18em
+      overflow-wrap: anywhere
+    hr
+      border: 0
+      border-top: 1px solid #cfd4d0
+      margin: 2em 0
+    table
+      width: 100%
+      font-size: 1rem
+      line-height: 1.35
+      border-collapse: collapse
+      margin: 1em 0 2em
+      font-variant-numeric: tabular-nums
+      background: none
+    th, td
+      padding: .5rem .5rem .5rem 0
+      border: 0
+      border-bottom: 1px solid #dfe3e0
+      background: none
+      color: inherit
+      vertical-align: top
+    td[align="right"], th[align="right"]
+      text-align: right
+      white-space: nowrap
+    th
+      font-weight: 600
+      border-bottom: 2px solid #1f4a33
+
+.prose-opening ::ng-deep > p:first-child
+  font-size: 1.18em
+  line-height: 1.5
+  color: #16261c
+
+.layout-poem .prose
+  font-size: clamp(1.25rem, 1.1rem + .6vw, 1.55rem)
+  line-height: 1.6
+  ::ng-deep p:first-child
+    font-size: 1rem
+    color: #5a5c5d
+
+.pull-quote
+  max-width: $column-width
+  margin: clamp(2rem, 5vw, 3.5rem) auto
+  padding: 0
+  border: 0
+  background: none
+  font-style: normal
+  font-family: "Rucksack", sans-serif
+  font-weight: 300
+  font-size: clamp(1.6rem, 1.2rem + 2vw, 2.7rem)
+  line-height: 1.2
+  letter-spacing: -.01em
+  color: #1f4a33
+  text-align: center
+  text-wrap: balance
+
+.story-photo
+  max-width: $column-width
+  margin: clamp(2rem, 4vw, 3.25rem) auto
+  img
+    width: 100%
+  &.portrait
+    img
+      max-height: 85svh
+      width: auto
+      margin: 0 auto
+    figcaption
+      justify-content: center
+
+.story-gallery
+  display: flex
+  flex-wrap: wrap
+  gap: .75rem
+  max-width: calc(#{$column-width} + 2 * #{$column-padding})
+  margin: 0 auto
+  padding: 0 $column-padding clamp(2rem, 6vw, 5rem)
+  figure
+    flex: var(--photo-ratio) 1 calc(var(--photo-ratio) * 15rem)
+    max-width: 100%
+  img
+    width: 100%
+    aspect-ratio: var(--photo-ratio)
+    object-fit: cover
+
+@media (max-width: 575.98px)
+  .prose ::ng-deep table
+    font-size: .9rem
+
+@media (prefers-reduced-motion: no-preference)
+  @supports (animation-timeline: view())
+    .story-photo, .story-gallery figure
+      animation: settle linear both
+      animation-timeline: view()
+      animation-range: entry 0% entry 60%
+    .header-screen .story-lead img
+      animation: slow-drift linear both
+      animation-timeline: scroll()
+      animation-range: 0 100svh
+
+@keyframes settle
+  from
+    transform: translateY(2.5rem)
+  to
+    transform: none
+
+@keyframes slow-drift
+  from
+    transform: none
+  to
+    transform: scale(1.08) translateY(4%)
+
+@media print
+  .group-logo
+    max-width: 38mm
+    max-height: 11mm
+    margin-bottom: 3mm
+    padding: 1mm 1.5mm
+    print-color-adjust: exact
+  .story
+    margin-top: 9mm
+  .story-header
+    break-inside: avoid
+    break-after: avoid
+    print-color-adjust: exact
+  .header-screen
+    min-height: 80mm
+  .header-split
+    grid-template-columns: 1fr 1fr
+    .story-title
+      order: -1
+      align-self: end
+    .story-lead
+      position: relative
+      min-height: 46mm
+      img
+        position: absolute
+        inset: 0
+        height: 100%
+        object-fit: cover
+      figcaption
+        @include caption-over-photo
+        position: absolute
+        inset: auto 0 0
+        padding: 10mm 4mm 3mm
+        font-size: 8.5pt
+        background: linear-gradient(to top, rgba(10, 24, 16, .75), rgba(10, 24, 16, 0))
+  .header-screen .story-lead figcaption
+    padding: 0 6mm 6mm
+    font-size: 8.5pt
+  .story-title
+    padding: 6mm
+  .header-plain .story-title
+    padding: 5mm 6mm
+  h2
+    font-size: 17pt
+  .kicker, .byline
+    font-size: 9pt
+    margin: 1mm 0
+  figcaption
+    font-size: 7.5pt
+  .story-body
+    padding: 3mm 0 0
+  .story-figures
+    grid-template-columns: repeat(4, 1fr)
+    gap: 3mm
+    padding: 4mm 0 0
+    break-inside: avoid
+    dt
+      font-size: 8pt
+    dd
+      font-size: 17pt
+  .prose
+    max-width: none
+    font-size: 8.8pt
+    line-height: 1.36
+    ::ng-deep
+      p
+        margin-bottom: 1.9mm
+        orphans: 3
+        widows: 3
+      h3
+        font-size: 12.5pt
+        margin: 4mm 0 1.5mm
+        break-after: avoid
+      table
+        font-size: 7.6pt
+        line-height: 1.2
+      th, td
+        padding: .7mm 1mm .7mm 0
+      tr
+        break-inside: avoid
+  .layout-poem .prose
+    font-size: 10.5pt
+    line-height: 1.4
+  .prose-opening ::ng-deep > p:first-child
+    font-size: 1.08em
+    line-height: 1.36
+  .story-photo, .story-photo.portrait
+    width: fit-content
+    max-width: 100%
+    margin: 4mm auto
+    break-inside: avoid
+    img
+      max-height: 62mm
+      width: auto
+      max-width: 100%
+      margin: 0 auto
+  .pull-quote, .story-figures, .story-gallery
+    max-width: none
+  .story-gallery
+    padding: 0
+    gap: 2mm
+    figure
+      flex-basis: calc(var(--photo-ratio) * 32mm)
+      break-inside: avoid

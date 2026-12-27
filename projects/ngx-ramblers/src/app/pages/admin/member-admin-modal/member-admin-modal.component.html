@@ -239,6 +239,15 @@
                              for="is-content-admin">Content Admin
                       </label>
                     </div>
+                    @if (annualReviewsEnabled()) {
+                      <div class="form-check">
+                        <input name="annualReviewAdmin" [disabled]="!allowEdits" [(ngModel)]="member.annualReviewAdmin"
+                               type="checkbox" class="form-check-input" id="is-annual-review-admin">
+                        <label class="form-check-label"
+                               for="is-annual-review-admin">Annual Review Admin
+                        </label>
+                      </div>
+                    }
                     <div class="form-check">
                       <input [disabled]="!allowEdits" [(ngModel)]="member.walkAdmin"
                              type="checkbox" class="form-check-input" id="is-walk-admin">

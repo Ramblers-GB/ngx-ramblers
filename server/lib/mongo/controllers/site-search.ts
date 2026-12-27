@@ -1,4 +1,5 @@
 import { accessLevelPermitted } from "../../../../projects/ngx-ramblers/src/app/functions/access-level";
+import { areaSite } from "../../../../projects/ngx-ramblers/src/app/functions/site-membership";
 import { friendlyDuration } from "../../../../projects/ngx-ramblers/src/app/functions/durations";
 import { Environment } from "../../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { booleanOf } from "../../shared/string-utils";
@@ -16,7 +17,7 @@ import { extendedGroupEvent } from "../models/extended-group-event";
 import { PageContent } from "../../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import { EventSource, ExtendedGroupEvent } from "../../../../projects/ngx-ramblers/src/app/models/group-event.model";
 import { RamblersEventType } from "../../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
-import { AccessLevel, generalAccessLevels } from "../../../../projects/ngx-ramblers/src/app/models/member-resource.model";
+import { AccessLevel, contentAccessLevels } from "../../../../projects/ngx-ramblers/src/app/models/member-resource.model";
 import {
   PageEntry,
   SiteSearchRelevance,
@@ -78,7 +79,8 @@ let searchIndexFailedAt: number | null = null;
 
 async function accessibleLevels(req: Request): Promise<AccessLevel[]> {
   const emailedAccess = (await emailedAccessFileIds(req)).length > 0;
-  return generalAccessLevels().filter(level => accessLevelPermitted(level, (req as any).user, booleanOf(process.env[Environment.PLATFORM_ADMIN_ENABLED]), emailedAccess));
+  const areaSiteOn = areaSite(await systemConfig());
+  return contentAccessLevels().filter(level => accessLevelPermitted(level, (req as any).user, booleanOf(process.env[Environment.PLATFORM_ADMIN_ENABLED]), emailedAccess, areaSiteOn));
 }
 
 function pageVisible(entry: PageEntry, levels: AccessLevel[]): boolean {

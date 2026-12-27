@@ -12,6 +12,7 @@ export function toMemberCookie(member: Member): MemberCookie {
     socialAdmin: member.socialAdmin,
     socialMember: member.socialMember,
     contentAdmin: member.contentAdmin,
+    annualReviewAdmin: member.annualReviewAdmin,
     memberAdmin: member.memberAdmin,
     viewAsMember: booleanOf(member.viewAsMember),
     financeAdmin: member.financeAdmin,

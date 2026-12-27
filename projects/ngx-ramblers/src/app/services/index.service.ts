@@ -38,6 +38,8 @@ import { LocationExtractionService } from "./location-extraction.service";
 import { WalksAndEventsService } from "./walks-and-events/walks-and-events.service";
 import { ExtendedGroupEventQueryService } from "./walks-and-events/extended-group-event-query.service";
 import { YouTubeService } from "./youtube.service";
+import { AnnualReviewService } from "./annual-review.service";
+import { annualReviewName } from "../functions/annual-review";
 
 @Injectable({
   providedIn: "root"
@@ -67,6 +69,7 @@ export class IndexService {
   private walksAndEventsService: WalksAndEventsService = inject(WalksAndEventsService);
   private extendedGroupEventQueryService: ExtendedGroupEventQueryService = inject(ExtendedGroupEventQueryService);
   private youtubeService: YouTubeService = inject(YouTubeService);
+  private annualReviewService: AnnualReviewService = inject(AnnualReviewService);
   loggerFactory: LoggerFactory = inject(LoggerFactory);
   public logger = this.loggerFactory.createLogger("IndexService", NgxLoggerLevel.ERROR);
   public instance = this;
@@ -110,6 +113,10 @@ export class IndexService {
         allColumns = allColumns.concat(albumColumns);
       }
 
+      if (contentTypes.includes(IndexContentType.INDEX_PAGES) || contentTypes.includes(IndexContentType.PAGES)) {
+        allColumns = allColumns.concat(this.applyEntryOverridesForPages(await this.annualReviewColumns(pages), albumIndex.entryOverrides));
+      }
+
       if (contentTypes.includes(IndexContentType.INDEX_PAGES)) {
         const indexPages = pages.filter(page => (page.rows || []).some(row =>
           row.type === PageContentType.ALBUM_INDEX && booleanOf(row.albumIndex?.showInParentIndex, true)
@@ -137,6 +144,25 @@ export class IndexService {
       return albumIndexPageContent;
     } else {
       this.logger.info("no pages to query as no contentPaths defined in:", albumIndex);
+    }
+  }
+
+  private async annualReviewColumns(pages: PageContent[]): Promise<PageContentColumn[]> {
+    const paths = pages.filter(page => (page.rows || []).some(row => row.type === PageContentType.ANNUAL_REVIEW)).map(page => page.path);
+    if (paths.length === 0) {
+      return [];
+    } else {
+      const reviews = await this.annualReviewService.publishedReviews().catch(error => {
+        this.logger.error("Failed to fetch annual reviews:", error);
+        return [];
+      });
+      return reviews.filter(review => paths.includes(review.path)).map(review => ({
+        title: annualReviewName(review),
+        contentText: indexCardDescription(this.stringUtils.stripMarkdown([review.eventText, review.introduction].filter(Boolean).join("\n\n"))),
+        href: review.path,
+        imageSource: review.cover?.imageSource,
+        accessLevel: AccessLevel.PUBLIC
+      }));
     }
   }
 

@@ -23,6 +23,10 @@ import { AreaMap } from "../../../pages/area-map/area-map";
 import { DynamicContentViewMap } from "./dynamic-content-view-map";
 import { DynamicContentViewRoute } from "./dynamic-content-view-route";
 import { DynamicContentViewLocation } from "./dynamic-content-view-location";
+import { leadsToAnnualReviews } from "../../../functions/annual-review-access";
+import { AnnualReviewAccessService } from "../../../services/annual-review-access.service";
+import { AnnualReviewDraftNotice } from "./annual-review-draft-notice";
+import { DynamicContentViewAnnualReview } from "./dynamic-content-view-annual-review";
 import { DynamicContentViewPhotoDropBox } from "./dynamic-content-view-photo-drop-box";
 import { FragmentService } from "../../../services/fragment.service";
 import { DynamicContentViewIndex } from "./dynamic-content-view-index";
@@ -34,6 +38,9 @@ import { DocumentationLinksComponent } from "../documentation-links/documentatio
     selector: "app-dynamic-content-view",
     template: `
       @if (forceView || !siteEditService.active()) {
+        @if (!sharedFragment && annualReviewAccess.available()) {
+          <app-annual-review-draft-notice [path]="viewablePageContent?.path"/>
+        }
         <app-documentation-links>
         @for (row of viewablePageContent?.rows || []; let rowIndex = $index; track trackRowKey(row, rowIndex)) {
           @if (false) {
@@ -79,6 +86,9 @@ import { DocumentationLinksComponent } from "../documentation-links/documentatio
           @if (actions.isPhotoDropBox(row)) {
             <app-dynamic-content-view-photo-drop-box [row]="row" [pageContent]="viewablePageContent"/>
           }
+          @if (actions.isAnnualReview(row)) {
+            <app-dynamic-content-view-annual-review [path]="viewablePageContent.path"/>
+          }
           @if (actions.isMap(row)) {
             <app-dynamic-content-view-map [row]="row" [pageContent]="viewablePageContent"/>
           }
@@ -117,7 +127,7 @@ import { DocumentationLinksComponent } from "../documentation-links/documentatio
         </app-documentation-links>
       }`,
     styleUrls: ["./dynamic-content.sass"],
-  imports: [DocumentationLinksComponent, DynamicContentViewMigrationNote, ActionButtons, CommitteeDocumentsRow, DynamicContentViewTextRow, DynamicContentViewCarousel, DynamicContentViewIndex, DynamicContentViewAlbum, EventsRow, FontAwesomeModule, AreaMap, DynamicContentViewMap, DynamicContentViewRoute, DynamicContentViewLocation, DynamicContentViewPhotoDropBox]
+  imports: [DocumentationLinksComponent, DynamicContentViewMigrationNote, ActionButtons, CommitteeDocumentsRow, DynamicContentViewTextRow, DynamicContentViewCarousel, DynamicContentViewIndex, DynamicContentViewAlbum, EventsRow, FontAwesomeModule, AreaMap, DynamicContentViewMap, DynamicContentViewRoute, DynamicContentViewLocation, DynamicContentViewPhotoDropBox, DynamicContentViewAnnualReview, AnnualReviewDraftNotice]
 })
 export class DynamicContentViewComponent implements OnInit, AfterViewInit, OnDestroy {
   private logger: Logger = inject(LoggerFactory).createLogger("DynamicContentViewComponent", NgxLoggerLevel.ERROR);
@@ -126,6 +136,7 @@ export class DynamicContentViewComponent implements OnInit, AfterViewInit, OnDes
   fragmentService = inject(FragmentService);
   actions = inject(PageContentActionsService);
   siteEditService = inject(SiteEditService);
+  protected annualReviewAccess = inject(AnnualReviewAccessService);
   private pageService = inject(PageService);
   private headingAnchors = inject(HeadingAnchorService);
   private pageContentRawData: PageContent;
@@ -157,7 +168,7 @@ export class DynamicContentViewComponent implements OnInit, AfterViewInit, OnDes
         this.filterAndSet(this.pageContentRawData);
       }
     }));
-    this.subscriptions.push(this.memberResourcesReferenceData.platformAdminEnabledChanges().subscribe(() => {
+    this.subscriptions.push(this.memberResourcesReferenceData.siteChanges().subscribe(() => {
       this.filterAndSet(this.pageContentRawData);
     }));
   }
@@ -239,8 +250,12 @@ export class DynamicContentViewComponent implements OnInit, AfterViewInit, OnDes
   columnsFilteredForAccessLevel(columns: PageContentColumn[]): PageContentColumn[] {
     return (columns || []).filter(item => {
       const accessLevelData = this.memberResourcesReferenceData.accessLevelFor(item.accessLevel);
-      return accessLevelData ? accessLevelData.filter() : true;
+      return !accessLevelData || accessLevelData.filter() || this.leadsToAnnualReviewsFor(item);
     });
+  }
+
+  private leadsToAnnualReviewsFor(item: PageContentColumn): boolean {
+    return item.accessLevel !== AccessLevel.HIDDEN && leadsToAnnualReviews(item.href) && this.annualReviewAccess.available();
   }
 
   visibleRows(pageContent: PageContent): PageContentRow[] {

@@ -80,6 +80,7 @@ export const AUTOMATIC_REMOVAL_PROTECTING_PRIVILEGES: (keyof MemberPrivileges)[]
   "volunteerAdmin",
   "socialAdmin",
   "contentAdmin",
+  "annualReviewAdmin",
   "financeAdmin",
   "treasuryAdmin",
   "fileAdmin",

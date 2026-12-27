@@ -467,6 +467,10 @@ export class PageContentActionsService {
     return row?.type === PageContentType.AREA_MAP;
   }
 
+  public isAnnualReview(row: PageContentRow): boolean {
+    return row?.type === PageContentType.ANNUAL_REVIEW;
+  }
+
   public isPhotoDropBox(row: PageContentRow): boolean {
     return row?.type === PageContentType.PHOTO_DROP_BOX;
   }

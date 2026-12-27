@@ -4,6 +4,7 @@ import { sortBy } from "es-toolkit/compat";
 import { isNull } from "es-toolkit/compat";
 import { BsModalService } from "ngx-bootstrap/modal";
 import { PageChangedEvent, PaginationComponent } from "ngx-bootstrap/pagination";
+import { annualReviewsEnabled } from "../../../functions/annual-review-access";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Subject, Subscription } from "rxjs";
 import { debounceTime, distinctUntilChanged } from "rxjs/operators";
@@ -423,6 +424,9 @@ export class MemberAdminComponent implements OnInit, OnDestroy {
       {
         title: "Content Admin", group: "Administrators", filter: (member: Member) => member.contentAdmin
       },
+      ...(annualReviewsEnabled(this.systemConfig) ? [{
+        title: "Annual Review Admin", group: "Administrators", filter: (member: Member) => member.annualReviewAdmin
+      }] : []),
       {
         title: "Committee Member", group: "Administrators", filter: (member: Member) => member.committee
       },

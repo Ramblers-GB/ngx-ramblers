@@ -21,6 +21,7 @@ import { integrationWorkerContentMigrationRoutes } from "./integration-worker-co
 import { integrationWorkerSocialPublishRoutes } from "./integration-worker-social-publish-routes";
 import { integrationWorkerAiRoutes } from "./integration-worker-ai-routes";
 import { documentConversionWorkerRoutes } from "../document-conversion/document-conversion-worker-routes";
+import { integrationWorkerPdfRoutes } from "./integration-worker-pdf-routes";
 import { integrationWorkerBackupsRoutes } from "./integration-worker-backups-routes";
 import { integrationWorkerInboxImportRoutes } from "./integration-worker-inbox-import-routes";
 
@@ -65,6 +66,7 @@ app.get("/", (req, res) => {
       socialPublishJob: { method: "POST", path: "/api/integration-worker/social-publish/jobs" },
       htmlFetch: { method: "POST", path: "/api/integration-worker/browser/html-fetch" },
       flickrUserAlbums: { method: "POST", path: "/api/integration-worker/browser/flickr-user-albums" },
+      renderPdf: { method: "POST", path: "/api/integration-worker/pdf/render" },
       documentConversion: { method: "POST", path: "/api/integration-worker/document-conversion/convert" },
       inboxImportPage: { method: "POST", path: "/api/integration-worker/inbox-import/page" }
     },
@@ -74,6 +76,7 @@ app.get("/", (req, res) => {
 app.get("/api/health", health);
 app.use("/api/integration-worker", integrationWorkerRoutes);
 app.use("/api/integration-worker/browser", integrationWorkerBrowserRoutes);
+app.use("/api/integration-worker/pdf", integrationWorkerPdfRoutes);
 app.use("/api/integration-worker/migration", integrationWorkerMigrationRoutes);
 app.use("/api/integration-worker/walks-manager-sync", integrationWorkerWalksManagerSyncRoutes);
 app.use("/api/integration-worker/resize", integrationWorkerResizeRoutes);

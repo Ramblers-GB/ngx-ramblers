@@ -1,4 +1,5 @@
 import debug from "debug";
+import { Db } from "mongodb";
 import { Request, Response } from "express";
 import { ConfigDocument, ConfigKey, SECRET_MASK } from "../../../../projects/ngx-ramblers/src/app/models/config.model";
 import {
@@ -20,6 +21,8 @@ import { broadcast } from "../../websockets/websocket-broadcaster";
 import { MessageType } from "../../../../projects/ngx-ramblers/src/app/models/websocket.model";
 import { dateTimeNowAsValue } from "../../shared/dates";
 import { recaptchaFromGlobalConfig } from "../../config/recaptcha-keys";
+import { addAnnualReviewsMenuItem } from "../../annual-review/annual-review-setup";
+import { annualReviewsEnabled } from "../../../../projects/ngx-ramblers/src/app/functions/annual-review-access";
 import { withEventAreas, withoutEventAreas } from "../../config/event-areas";
 
 const debugLog = debug(envConfig.logNamespace("config"));
@@ -165,6 +168,10 @@ async function updateConfigDocument(req: Request, res: Response) {
     const documentRequest = createDocumentRequest(req);
     const result = await config.findOneAndUpdate(criteria, documentRequest, {upsert: true, new: true, useFindAndModify: false});
     debugLog("post-update:document:", documentRequest, "result:", result);
+    if (req.body?.key === ConfigKey.SYSTEM && annualReviewsEnabled(req.body?.value) && !annualReviewsEnabled(existingValue)) {
+      await addAnnualReviewsMenuItem(config.db.db as unknown as Db, message => debugLog(message))
+        .catch(error => debugLog("Annual Reviews menu item could not be added:", (error as Error).message));
+    }
     const decrypted = decryptedDocument(req.body?.key, toObjectWithId(result));
     const savedDocument = decrypted && req.body?.key === ConfigKey.SYSTEM ? {...decrypted, value: await withEventAreas(decrypted.value)} : decrypted;
     res.status(200).json({

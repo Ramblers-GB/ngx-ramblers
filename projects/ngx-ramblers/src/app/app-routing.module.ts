@@ -5,6 +5,7 @@ import { inject, NgModule } from "@angular/core";
 import { NoPreloading, RouterModule, Routes, UrlMatchResult, UrlSegment } from "@angular/router";
 import { NgxLoggerLevel } from "ngx-logger";
 import { Logger, LoggerFactory } from "./services/logger-factory.service";
+import { AnnualReviewPath, AnnualReviewRouteParam } from "./models/annual-review.model";
 import { hasDynamicPath, hasEditSubPath, hasEmailComposerPath, hasSendNotificationPath, hasTrailingEditPath, hasTrailingNewPath, hasUnsubscribePath, hasViewSubPath, hasWalksAreaSubPath } from "./services/path-matchers";
 import { contactUsGuard } from "./pages/contact-us/contact-us.guard";
 import { AreaExistsGuard } from "./guards/area-exists-guard";
@@ -101,6 +102,18 @@ const routes: Routes = [
   {
     path: "site-map", loadComponent: () => import("./pages/site-map/site-map-page")
       .then(m => m.SiteMapPageComponent),
+    canActivate: [SystemHealthyGuard]
+  },
+  {
+    path: `${AnnualReviewPath.ROOT}/${AnnualReviewPath.PREVIEW}/:${AnnualReviewRouteParam.TOKEN}`,
+    loadComponent: () => import("./pages/annual-review/annual-review-preview-page")
+      .then(m => m.AnnualReviewPreviewPageComponent),
+    canActivate: [SystemHealthyGuard]
+  },
+  {
+    path: `${AnnualReviewPath.ROOT}/${AnnualReviewPath.CONTRIBUTE}/:${AnnualReviewRouteParam.TOKEN}`,
+    loadComponent: () => import("./pages/annual-review/annual-review-contribute-page")
+      .then(m => m.AnnualReviewContributePageComponent),
     canActivate: [SystemHealthyGuard]
   },
   {

@@ -289,19 +289,20 @@ export async function copyObjectDirect(
 export async function putBufferDirect(
   rootFolder: string,
   fileName: string,
-  body: Buffer,
+  body: Buffer | Readable,
   contentType?: string,
   target?: S3ClientAndBucket
 ): Promise<AwsInfo | AwsUploadErrorResponse> {
   const { client, bucket } = s3Target(target);
   const objectKey = `${rootFolder}/${path.basename(fileName)}`;
+  const size = body instanceof Readable ? "streamed" : `${body.length} bytes`;
   const params = {
     Bucket: bucket,
     Key: objectKey,
     Body: body,
     ContentType: contentType ?? contentTypeFrom(objectKey)
   };
-  debugLog(`Saving buffer to ${bucket}/${objectKey}, size: ${body.length} bytes`);
+  debugLog(`Saving buffer to ${bucket}/${objectKey}, size: ${size}`);
   try {
     const upload = new Upload({
       client,
@@ -311,7 +312,7 @@ export async function putBufferDirect(
       leavePartsOnError: false
     });
     const data = await upload.done();
-    const information = `Successfully uploaded buffer to ${bucket}/${objectKey} (${body.length} bytes)`;
+    const information = `Successfully uploaded buffer to ${bucket}/${objectKey} (${size})`;
     debugLog(information, "->", data);
     return { responseData: data, information };
   } catch (error) {

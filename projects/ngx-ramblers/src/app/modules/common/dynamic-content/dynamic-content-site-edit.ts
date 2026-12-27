@@ -711,6 +711,13 @@ const SITE_EDIT_QUERY_SPECS: QueryParamSpecs = {
                     <div>Visitors to this page can send photos to the committee. Who can use it and which role is notified are set in System Settings → Photo drop box.</div>
                   </div>
                 }
+                @if (actions.isAnnualReview(row)) {
+                  <div class="alert alert-warning mb-0">
+                    <fa-icon [icon]="faCircleExclamation"/>
+                    <strong class="ms-2">Annual Review</strong>
+                    <div>The published Annual Review for this page appears here. Its sections are edited in Admin → Annual Reviews.</div>
+                  </div>
+                }
                 @if (actions.isMigrationNote(row)) {
                   <app-dynamic-content-view-migration-note [row]="row"/>
                 }

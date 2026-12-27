@@ -128,6 +128,7 @@ export interface MemberCookie {
   socialAdmin: boolean;
   socialMember: boolean;
   contentAdmin: boolean;
+  annualReviewAdmin?: boolean;
   memberAdmin: boolean;
   viewAsMember?: boolean;
   financeAdmin: boolean;
@@ -300,6 +301,7 @@ export interface MemberPrivileges {
   walkAdmin?: boolean;
   volunteerAdmin?: boolean;
   contentAdmin?: boolean;
+  annualReviewAdmin?: boolean;
   financeAdmin?: boolean;
   treasuryAdmin?: boolean;
   fileAdmin?: boolean;

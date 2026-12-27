@@ -5,6 +5,7 @@ import { AuthService } from "../../auth/auth.service";
 import { Logger, LoggerFactory } from "../logger-factory.service";
 import { UrlService } from "../url.service";
 import { MemberCookie } from "../../models/member.model";
+import { annualReviewAdminAllowed } from "../../functions/annual-review-access";
 import { volunteerAdminAllowed } from "../../functions/volunteer-management";
 import { ViewAsService } from "./view-as.service";
 import { EmailedAccessService } from "../committee/emailed-access.service";
@@ -35,6 +36,10 @@ export class MemberLoginService {
 
   allowContentEdits() {
     return this.loggedInMember().contentAdmin;
+  }
+
+  allowAnnualReviewAdmin(): boolean {
+    return annualReviewAdminAllowed(this.loggedInMember());
   }
 
   allowMemberAdminEdits() {

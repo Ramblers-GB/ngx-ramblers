@@ -704,6 +704,7 @@ export enum PageContentType {
   ACTION_BUTTONS = "action-buttons",
   ALBUM = "album",
   ALBUM_INDEX = "album-index",
+  ANNUAL_REVIEW = "annual-review",
   CAROUSEL = "carousel",
   COMMITTEE_DOCUMENTS = "committee-documents",
   EVENTS = "events",

@@ -8,7 +8,7 @@ import { CommitteeAuthGuard } from "../../guards/committee-auth-guard";
 import { EmailComposerAuthGuard } from "../../guards/email-composer-auth-guard";
 import { ComposerLeaveGuard } from "../../guards/composer-leave-guard";
 import { AreaExistsGuard } from "../../guards/area-exists-guard";
-import { AdminAuthGuard, MemberAdminAuthGuard, VolunteerAdminAuthGuard, VolunteerFeatureGuard } from "../../guards/admin-auth-guard";
+import { AdminAuthGuard, AnnualReviewAdminAuthGuard, AnnualReviewsFeatureGuard, ContentLandingAuthGuard, MemberAdminAuthGuard, VolunteerAdminAuthGuard, VolunteerFeatureGuard } from "../../guards/admin-auth-guard";
 import { EnvironmentAdminGuard } from "../../guards/environment-admin-guard";
 import { MaintenanceGuard } from "../../guards/maintenance-guard";
 import { SystemHealthyGuard } from "../../guards/system-healthy-guard";
@@ -198,6 +198,12 @@ const rp = adminRelativePath;
       path: "content/image-migration", redirectTo: rp(AdminContentPath.CONTENT_MIGRATION), pathMatch: "full"
     },
     {
+      path: rp(AdminContentPath.ANNUAL_REVIEWS),
+      loadComponent: () => import("../../pages/admin/annual-reviews/annual-reviews")
+        .then(m => m.AnnualReviewsComponent),
+      canActivate: [SystemHealthyGuard, AnnualReviewsFeatureGuard, AnnualReviewAdminAuthGuard]
+    },
+    {
       path: rp(AdminContentPath.LEGACY_REDIRECTS),
       loadComponent: () => import("../../pages/admin/legacy-redirects/legacy-redirects.component")
         .then(m => m.LegacyRedirectsComponent),
@@ -206,7 +212,7 @@ const rp = adminRelativePath;
     {
       path: rp(AdminContentPath.ROOT), loadComponent: () => import("../../pages/admin/content/content-landing.component")
         .then(m => m.ContentLandingComponent),
-      canActivate: [SystemHealthyGuard, AdminAuthGuard]
+      canActivate: [SystemHealthyGuard, ContentLandingAuthGuard]
     },
     { path: "content/banners", redirectTo: rp(AdminPath.BANNERS), pathMatch: "full" },
     { path: "carousel-editor", redirectTo: rp(AdminContentPath.CAROUSEL_EDITOR), pathMatch: "full" },

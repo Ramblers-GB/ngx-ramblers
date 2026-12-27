@@ -13,6 +13,7 @@ const authSchema = new mongoose.Schema({
   socialAdmin: {type: Boolean},
   socialMember: {type: Boolean},
   contentAdmin: {type: Boolean},
+  annualReviewAdmin: {type: Boolean},
   memberAdmin: {type: Boolean},
   viewAsMember: {type: Boolean, default: false},
   financeAdmin: {type: Boolean},

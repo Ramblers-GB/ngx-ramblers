@@ -12,6 +12,7 @@ export enum AccessLevel {
   COMMITTEE = "committee",
   LOGGED_IN_MEMBER = "loggedInMember",
   NOT_LOGGED_IN = "notLoggedIn",
+  AREA_SITE = "areaSite",
   PUBLIC = "public"
 }
 
@@ -27,6 +28,7 @@ export interface AccessLevelContext {
   environmentAdmin: boolean;
   eventAdmin: boolean;
   eventLeader: boolean;
+  areaSite: boolean;
 }
 
 export interface AccessLevelDefinition {
@@ -53,13 +55,18 @@ export const ACCESS_LEVEL_DEFINITIONS: Record<AccessLevel, AccessLevelDefinition
   },
   [AccessLevel.LOGGED_IN_MEMBER]: {description: "Logged-in member", permitted: context => context.loggedIn || context.emailedAccess, includeAccessLevelIds: [AccessLevel.LOGGED_IN_MEMBER]},
   [AccessLevel.NOT_LOGGED_IN]: {description: "Not logged in", permitted: context => !context.loggedIn, includeAccessLevelIds: [AccessLevel.NOT_LOGGED_IN]},
+  [AccessLevel.AREA_SITE]: {description: "Area site only", permitted: context => context.areaSite, includeAccessLevelIds: [AccessLevel.AREA_SITE]},
   [AccessLevel.PUBLIC]: {description: "Public", permitted: () => true, includeAccessLevelIds: [AccessLevel.PUBLIC]}
 };
 
 export const ACCESS_LEVEL_LABELS: Record<AccessLevel, string> = mapValues(ACCESS_LEVEL_DEFINITIONS, definition => definition.description);
 
 export function generalAccessLevels(): AccessLevel[] {
-  return values(AccessLevel).filter(level => !EVENT_SCOPED_ACCESS_LEVELS.includes(level));
+  return values(AccessLevel).filter(level => !EVENT_SCOPED_ACCESS_LEVELS.includes(level) && level !== AccessLevel.AREA_SITE);
+}
+
+export function contentAccessLevels(): AccessLevel[] {
+  return [...generalAccessLevels(), AccessLevel.AREA_SITE];
 }
 
 export interface EventAccessContext {

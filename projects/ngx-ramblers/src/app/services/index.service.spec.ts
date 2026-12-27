@@ -14,6 +14,7 @@ import { LocationExtractionService } from "./location-extraction.service";
 import { WalksAndEventsService } from "./walks-and-events/walks-and-events.service";
 import { ExtendedGroupEventQueryService } from "./walks-and-events/extended-group-event-query.service";
 import { YouTubeService } from "./youtube.service";
+import { AnnualReviewService } from "./annual-review.service";
 import { FullNameWithAliasPipe } from "../pipes/full-name-with-alias.pipe";
 import { FullNamePipe } from "../pipes/full-name.pipe";
 import { MemberIdToFullNamePipe } from "../pipes/member-id-to-full-name.pipe";
@@ -25,6 +26,7 @@ const mockPageService = {};
 const mockLocationExtractionService = { extractLocationsFromPages: () => [] };
 const mockWalksAndEventsService = { all: () => Promise.resolve([]) };
 const mockExtendedGroupEventQueryService = { dataQueryOptions: () => ({}) };
+const mockAnnualReviewService = { publishedReviews: () => Promise.resolve([]) };
 const mockYoutubeService = { thumbnailUrl: (id: string) => `https://img.youtube.com/vi/${id}/maxresdefault.jpg` };
 
 function pageContent(path: string, rows: Partial<PageContentRow>[] = []): PageContent {
@@ -69,6 +71,7 @@ describe("IndexService", () => {
                 { provide: LocationExtractionService, useValue: mockLocationExtractionService },
                 { provide: WalksAndEventsService, useValue: mockWalksAndEventsService },
                 { provide: ExtendedGroupEventQueryService, useValue: mockExtendedGroupEventQueryService },
+                { provide: AnnualReviewService, useValue: mockAnnualReviewService },
                 { provide: YouTubeService, useValue: mockYoutubeService },
                 provideRouter([]),
                 provideHttpClient(withInterceptorsFromDi()),
@@ -80,6 +83,30 @@ describe("IndexService", () => {
 
     it("should be created", () => {
         expect(service).toBeTruthy();
+    });
+
+    describe("annual reviews", () => {
+
+        const reviewPages = ["reviews/2030", "reviews/2031"].map(path => pageContent(path, [{type: PageContentType.ANNUAL_REVIEW, columns: []}]));
+        const published = {path: "reviews/2030", organisation: "Example Area", title: "Annual Review", year: 2030, eventText: "**Annual meeting**", introduction: "Welcome", cover: {imageSource: "site-content/cover.jpeg"}};
+        const indexRow = {type: PageContentType.ALBUM_INDEX, albumIndex: {contentPaths: [{contentPath: "reviews/", stringMatch: StringMatch.STARTS_WITH}], contentTypes: ["index-pages"]}, columns: []} as any;
+
+        afterEach(() => vi.restoreAllMocks());
+
+        it("lists a published review with its cover, and leaves an unpublished one out", async () => {
+            vi.spyOn(mockPageContentService, "all").mockResolvedValue(reviewPages as any);
+            vi.spyOn(mockAnnualReviewService, "publishedReviews").mockResolvedValue([published] as any);
+            const columns = (await service.albumIndexToPageContent(indexRow, 0)).rows[0].columns;
+            expect(columns.map(item => [item.href, item.title, item.imageSource])).toEqual([["reviews/2030", "Example Area Annual Review 2030", "site-content/cover.jpeg"]]);
+            expect(columns[0].contentText).toContain("Annual meeting");
+        });
+
+        it("does not ask for reviews when no page holds one", async () => {
+            vi.spyOn(mockPageContentService, "all").mockResolvedValue([pageContent("reviews/2029", [textRow("Text")])] as any);
+            const asked = vi.spyOn(mockAnnualReviewService, "publishedReviews");
+            await service.albumIndexToPageContent(indexRow, 0);
+            expect(asked).not.toHaveBeenCalled();
+        });
     });
 
     describe("depthLimitedRegex", () => {

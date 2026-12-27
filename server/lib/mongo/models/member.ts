@@ -81,6 +81,7 @@ export const memberSchema = new mongoose.Schema({
     lastSyncedListIds: [{type: Number}],
   },
   contentAdmin: {type: Boolean},
+  annualReviewAdmin: {type: Boolean},
   passwordResetId: {type: String},
   financeAdmin: {type: Boolean},
   mailchimpSegmentIds: {

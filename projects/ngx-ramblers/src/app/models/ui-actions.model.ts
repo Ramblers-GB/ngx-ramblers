@@ -314,6 +314,7 @@ export enum StoredValue {
   REGISTRATION_EMAIL_SORT_ORDER = "registration-email-sort-order",
   REPLY_ALL = "reply-all",
   REPORT = "report",
+  REVIEW = "review",
   ROLE = "role",
   ROUTE = "route",
   ROUTE_GUIDE_HEIGHT = "route-guide-height",

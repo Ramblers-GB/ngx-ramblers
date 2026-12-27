@@ -24,6 +24,14 @@ export const CONTRIBUTOR_ENVIRONMENT_MENU_ITEM: ActionButtonColumn = {
   contentText: "Generate a developer environment bundle so a contributor can run NGX on their own machine against this group's environment"
 };
 
+export const ANNUAL_REVIEWS_MENU_ITEM: ActionButtonColumn = {
+  accessLevel: "areaSite",
+  title: "Annual Reviews",
+  icon: "faBookOpen",
+  href: AdminContentPath.ANNUAL_REVIEWS,
+  contentText: "Invite contributors to write their own sections, check what has arrived, and publish the finished Annual Review"
+};
+
 export const LEGACY_REDIRECTS_MENU_ITEM: ActionButtonColumn = {
   accessLevel: "committee",
   title: "Legacy Redirects",

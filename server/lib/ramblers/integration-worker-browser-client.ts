@@ -1,4 +1,8 @@
 import debug from "debug";
+import { Readable } from "stream";
+import { ReadableStream } from "stream/web";
+import { isArray, isString, values } from "es-toolkit/compat";
+import { PDF_FAILURE_STATUS, PdfFailure, PdfRenderError } from "../models/pdf-render.model";
 import { envConfig } from "../env-config/env-config";
 import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { signedJsonPost } from "./integration-worker-crypto";
@@ -12,6 +16,7 @@ import { stripTrailingSlash } from "../../../projects/ngx-ramblers/src/app/funct
 const debugLog = debug(envConfig.logNamespace("integration-worker-browser-client"));
 debugLog.enabled = true;
 const WORKER_KEEP_ALIVE_MS = 30000;
+const PDF_REQUEST_TIMEOUT_MS = 240000;
 
 export function startIntegrationWorkerKeepAlive(): () => void {
   const workerUrl = envConfig.value(Environment.INTEGRATION_WORKER_URL);
@@ -31,6 +36,21 @@ export function startIntegrationWorkerKeepAlive(): () => void {
 
 export async function fetchHtmlViaIntegrationWorker(url: string, waitUntil: PlaywrightWaitUntil = PlaywrightWaitUntil.DomContentLoaded, timeoutMs = 60000): Promise<HtmlFetchResult> {
   return requestBrowserOperation<HtmlFetchResult>("html-fetch", { url, waitUntil, timeoutMs });
+}
+
+export async function renderPdfViaIntegrationWorker(url: string, readySelector: string): Promise<Readable> {
+  const endpoint = `${stripTrailingSlash(required(Environment.INTEGRATION_WORKER_URL))}/api/integration-worker/pdf/render`;
+  const response = await signedJsonPost(endpoint, required(Environment.INTEGRATION_WORKER_SHARED_SECRET), {url, readySelector}, AbortSignal.timeout(PDF_REQUEST_TIMEOUT_MS)).catch(error => {
+    debugLog("pdf request failed:", (error as Error).message);
+    throw new PdfRenderError((error as Error).name === "TimeoutError" ? PdfFailure.TOO_LONG : PdfFailure.UNREACHABLE);
+  });
+  if (response.ok && response.body) {
+    return Readable.fromWeb(response.body as ReadableStream);
+  } else {
+    const places = await response.json().then(reply => isArray(reply?.places) ? reply.places.filter(isString) : []).catch(() => []);
+    debugLog("pdf request refused with status:", response.status, "places:", places);
+    throw new PdfRenderError(values(PdfFailure).find(failure => PDF_FAILURE_STATUS[failure] === response.status) || PdfFailure.FAILED, places);
+  }
 }
 
 export async function scrapeFlickrUserAlbumsViaIntegrationWorker(userId: string): Promise<FlickrScrapedUserAlbumsData> {

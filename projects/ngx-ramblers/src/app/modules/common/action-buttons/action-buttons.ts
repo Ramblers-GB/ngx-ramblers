@@ -23,6 +23,8 @@ import { coerceBooleanProperty } from "@angular/cdk/coercion";
 import { adminPathAllowedInNgxLite, volunteerManagementHref } from "../../../models/admin-route-paths.model";
 import { NgxLiteService } from "../../../services/ngx-lite.service";
 import { SystemConfigService } from "../../../services/system/system-config.service";
+import { annualReviewsEnabled, annualReviewsHref } from "../../../functions/annual-review-access";
+import { MemberLoginService } from "../../../services/member/member-login.service";
 import { volunteerManagementEnabled } from "../../../functions/volunteer-management";
 import { Subscription } from "rxjs";
 import { SvgComponent } from "../svg/svg";
@@ -147,7 +149,9 @@ export class ActionButtons implements OnInit, OnDestroy {
   private ngxLiteService: NgxLiteService = inject(NgxLiteService);
   private systemConfigService: SystemConfigService = inject(SystemConfigService);
   private subscriptions: Subscription[] = [];
+  private memberLoginService: MemberLoginService = inject(MemberLoginService);
   private volunteerManagementEnabled = false;
+  private annualReviewsEnabled = false;
   loggerFactory: LoggerFactory = inject(LoggerFactory);
   public logger = this.loggerFactory.createLogger("ActionButtons", NgxLoggerLevel.ERROR);
   public instance = this;
@@ -210,6 +214,7 @@ export class ActionButtons implements OnInit, OnDestroy {
     this.applyMaxViewableSlideCount();
     this.subscriptions.push(this.systemConfigService.events().subscribe(config => {
       this.volunteerManagementEnabled = volunteerManagementEnabled(config);
+      this.annualReviewsEnabled = annualReviewsEnabled(config);
     }));
   }
 
@@ -222,10 +227,14 @@ export class ActionButtons implements OnInit, OnDestroy {
     const liteFiltered = this.ngxLiteService.ngxLite
       ? columns.filter(column => adminPathAllowedInNgxLite(column.href))
       : columns;
-    if (this.volunteerManagementEnabled) {
-      return liteFiltered;
+    return liteFiltered.filter(column => this.featureAvailable(column.href));
+  }
+
+  private featureAvailable(href: string): boolean {
+    if (volunteerManagementHref(href)) {
+      return this.volunteerManagementEnabled;
     } else {
-      return liteFiltered.filter(column => !volunteerManagementHref(column.href));
+      return !annualReviewsHref(href) || (this.annualReviewsEnabled && this.memberLoginService.allowAnnualReviewAdmin());
     }
   }
 

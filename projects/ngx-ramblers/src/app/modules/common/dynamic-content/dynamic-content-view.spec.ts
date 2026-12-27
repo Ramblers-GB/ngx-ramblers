@@ -66,3 +66,21 @@ describe("dynamic content title lifting", () => {
     expect(component.viewablePageContent.rows[0].columns[0].contentText).toBe("A circular walk.");
   });
 });
+
+describe("the admin page button that leads to Annual Reviews", () => {
+  function visibleTitles(annualReviewsAvailable: boolean): string[] {
+    const component = Object.create(DynamicContentViewComponent.prototype) as DynamicContentViewComponent;
+    component["memberResourcesReferenceData"] = {accessLevelFor: () => ({filter: () => false})} as unknown as typeof component["memberResourcesReferenceData"];
+    component["annualReviewAccess"] = {available: () => annualReviewsAvailable} as unknown as typeof component["annualReviewAccess"];
+    return component.columnsFilteredForAccessLevel([
+      {title: "Content", href: "admin/content", accessLevel: AccessLevel.COMMITTEE},
+      {title: "Hidden", href: "admin/content", accessLevel: AccessLevel.HIDDEN},
+      {title: "Banners", href: "admin/banners", accessLevel: AccessLevel.COMMITTEE}
+    ]).map(column => column.title);
+  }
+
+  it("is shown to someone who only looks after the Annual Review, without showing them anything else", () => {
+    expect(visibleTitles(true)).toEqual(["Content"]);
+    expect(visibleTitles(false)).toEqual([]);
+  });
+});

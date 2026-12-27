@@ -1,9 +1,12 @@
 import { Component, EventEmitter, inject, Input, Output } from "@angular/core";
+import { toSignal } from "@angular/core/rxjs-interop";
 import { FormsModule } from "@angular/forms";
 import { PageContentRow, PageContentType } from "../../../models/content-text.model";
 import { StringUtilsService } from "../../../services/string-utils.service";
 import { PageContentActionsService } from "../../../services/page-content-actions.service";
-import { enumKeyValues, KeyValue } from "../../../functions/enums";
+import { SystemConfigService } from "../../../services/system/system-config.service";
+import { KeyValue } from "../../../functions/enums";
+import { pageContentTypesAvailable } from "../../../functions/annual-review-access";
 
 @Component({
   selector: "app-row-type-selector",
@@ -16,7 +19,7 @@ import { enumKeyValues, KeyValue } from "../../../functions/enums";
               [(ngModel)]="row.type"
               (ngModelChange)="onTypeChange()"
               [id]="actions.rowColumnIdentifierFor(rowIndex, 0, contentPath + '-type')">
-        @for (type of enumKeyValuesForPageContentType; track type) {
+        @for (type of availableTypes(); track type.value) {
           <option [ngValue]="type.value">{{ displayValue(type.value) }}</option>
         }
       </select>
@@ -27,12 +30,16 @@ import { enumKeyValues, KeyValue } from "../../../functions/enums";
 export class RowTypeSelectorComponent {
   stringUtils = inject(StringUtilsService);
   actions = inject(PageContentActionsService);
-  enumKeyValuesForPageContentType: KeyValue<string>[] = enumKeyValues(PageContentType);
+  private systemConfig = toSignal(inject(SystemConfigService).events());
 
   @Input() row: PageContentRow;
   @Input() rowIndex: number;
   @Input() contentPath: string;
   @Output() typeChange = new EventEmitter<PageContentType>();
+
+  availableTypes(): KeyValue<string>[] {
+    return pageContentTypesAvailable(this.systemConfig(), this.row?.type);
+  }
 
   onTypeChange() {
     this.typeChange.emit(this.row.type);
@@ -43,6 +50,8 @@ export class RowTypeSelectorComponent {
       return "Index";
     } else if (value === PageContentType.PHOTO_DROP_BOX) {
       return "Send photos to the committee";
+    } else if (value === PageContentType.ANNUAL_REVIEW) {
+      return "Annual Review";
     } else {
       return this.stringUtils.asTitle(value);
     }

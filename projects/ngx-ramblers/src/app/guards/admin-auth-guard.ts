@@ -4,7 +4,9 @@ import { VolunteerManagementService } from "../services/volunteer-management.ser
 import { Observable, of } from "rxjs";
 import { catchError, map, take, tap } from "rxjs/operators";
 import { MemberLoginService } from "../services/member/member-login.service";
+import { SystemConfig } from "../models/system.model";
 import { SystemConfigService } from "../services/system/system-config.service";
+import { annualReviewsEnabled } from "../functions/annual-review-access";
 import { volunteerManagementEnabled } from "../functions/volunteer-management";
 import { loginQueryParams } from "../functions/login-redirect";
 import { memberAccess } from "./member-access";
@@ -17,11 +19,19 @@ export function MemberAdminAuthGuard(_route: unknown, state: RouterStateSnapshot
   return memberAccess(login => login.allowMemberAdminEdits(), state.url);
 }
 
-export function VolunteerFeatureGuard(): Observable<boolean> {
+export function ContentLandingAuthGuard(_route: unknown, state: RouterStateSnapshot): boolean {
+  return memberAccess(login => login.isAdmin() || login.allowAnnualReviewAdmin(), state.url);
+}
+
+export function AnnualReviewAdminAuthGuard(_route: unknown, state: RouterStateSnapshot): boolean {
+  return memberAccess(login => login.allowAnnualReviewAdmin(), state.url);
+}
+
+function featureEnabled(enabledFor: (config: SystemConfig) => boolean): Observable<boolean> {
   const router: Router = inject(Router);
   const systemConfigService: SystemConfigService = inject(SystemConfigService);
   return systemConfigService.events().pipe(
-    map(config => volunteerManagementEnabled(config)),
+    map(config => enabledFor(config)),
     take(1),
     tap(enabled => {
       if (!enabled) {
@@ -29,6 +39,14 @@ export function VolunteerFeatureGuard(): Observable<boolean> {
       }
     })
   );
+}
+
+export function VolunteerFeatureGuard(): Observable<boolean> {
+  return featureEnabled(volunteerManagementEnabled);
+}
+
+export function AnnualReviewsFeatureGuard(): Observable<boolean> {
+  return featureEnabled(annualReviewsEnabled);
 }
 
 export function VolunteerAdminAuthGuard(_route: unknown, state: RouterStateSnapshot): boolean | Observable<boolean> {

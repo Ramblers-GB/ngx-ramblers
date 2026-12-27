@@ -5,17 +5,18 @@ import { AccessLevelService } from "./access-level.service";
 import { MemberLoginService } from "./member/member-login.service";
 
 describe("AccessLevelService", () => {
-  const loginState = {loggedIn: false, committee: false, memberAdmin: false, emailedAccess: false};
+  const loginState = {loggedIn: false, committee: false, memberAdmin: false, emailedAccess: false, areaSite: false};
 
   beforeEach(() => {
     loginState.loggedIn = false;
     loginState.committee = false;
     loginState.memberAdmin = false;
     loginState.emailedAccess = false;
+    loginState.areaSite = false;
     TestBed.configureTestingModule({
       providers: [
         AccessLevelService,
-        {provide: MemberResourcesReferenceDataService, useValue: {platformAdminOn: () => false}},
+        {provide: MemberResourcesReferenceDataService, useValue: {platformAdminOn: () => false, areaSiteOn: () => loginState.areaSite}},
         {
           provide: MemberLoginService,
           useValue: {
@@ -35,6 +36,16 @@ describe("AccessLevelService", () => {
     expect(service.hasAccessLevel(AccessLevel.NOT_LOGGED_IN)).toBe(true);
     loginState.loggedIn = true;
     expect(service.hasAccessLevel(AccessLevel.NOT_LOGGED_IN)).toBe(false);
+  });
+
+  it("shows area site items on an area site, and never on a group site however senior the member", () => {
+    const service = TestBed.inject(AccessLevelService);
+    loginState.loggedIn = true;
+    loginState.committee = true;
+    loginState.memberAdmin = true;
+    expect(service.hasAccessLevel(AccessLevel.AREA_SITE)).toBe(false);
+    loginState.areaSite = true;
+    expect(service.hasAccessLevel(AccessLevel.AREA_SITE)).toBe(true);
   });
 
   it("keeps public items visible whether or not someone is logged in", () => {
