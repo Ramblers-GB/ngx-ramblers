@@ -1,4 +1,4 @@
-import { MailClientMessageMetadata } from "./mail-client-mime.model";
+import { MailClientMessageMetadata, MailClientMimeMessage } from "./mail-client-mime.model";
 import { Socket } from "net";
 import { CommitteeMember } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import { InboxThread, InboxThreadFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
@@ -92,6 +92,21 @@ export interface MailClientMailboxSnapshot {
   messages: Promise<MailClientImapMessage[]>;
 }
 
+export interface MailClientDownloadAllowance {
+  remaining: number;
+  updatedAt: number;
+}
+
+export interface MailClientListedMailboxes {
+  signature: string;
+  mailboxes: MailClientMailbox[];
+}
+
+export interface MailClientWindowedMessage {
+  messageId: string;
+  mime: MailClientMimeMessage;
+}
+
 export interface ImapSession {
   id?: string;
   socket: Socket;
@@ -112,6 +127,7 @@ export interface ImapSession {
   commandLiteral?: {line: string; remaining: number; chunks: Buffer[]; plus: boolean} | null;
   commands?: string[];
   commandBusy?: boolean;
+  windowedMessage?: MailClientWindowedMessage | null;
 }
 
 export interface ImapLiteral {

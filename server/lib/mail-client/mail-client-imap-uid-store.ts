@@ -1,5 +1,5 @@
 import { ClientSession, Db, MongoClient, ObjectId } from "mongodb";
-import { chunk, isArray } from "es-toolkit/compat";
+import { chunk, groupBy, isArray, uniq, uniqBy } from "es-toolkit/compat";
 import debug from "debug";
 import { envConfig } from "../env-config/env-config";
 import { defaultTenantSlug } from "../inbox/inbox-aliases";
@@ -18,6 +18,7 @@ export const IMAP_UID_COUNTERS_COLLECTION = "mailClientImapCounters";
 const MAX_IMAP_UID = 4294967295;
 const IMAP_UID_WRITE_CONFLICT_ATTEMPTS = 3;
 const IMAP_UID_SYNC_BATCH_SIZE = 100;
+const IMAP_UID_CHECK_BATCH_SIZE = 500;
 const IMAP_UID_THREAD_PROJECTION = {tenantSlug: 1, roleType: 1, folder: 1, userFolderId: 1};
 const IMAP_UID_MESSAGE_PROJECTION = {direction: 1, autoReply: 1, importId: 1, threadId: 1};
 const BUMP_UNCHANGED_MAILBOXES: ImapUidSyncOptions = {bumpUnchangedMailboxes: true};
@@ -236,6 +237,42 @@ export async function synchroniseImapThreadUids(db: Db, client: MongoClient, thr
   }
 }
 
+export async function threadsNeedingUidChanges(db: Db, threadIds: string[]): Promise<string[]> {
+  const identities = threadIds.flatMap(threadIdValues);
+  const [threads, messages, memberships] = await Promise.all([
+    db.collection(INBOX_THREADS_COLLECTION).find({_id: {$in: identities}} as never, {projection: IMAP_UID_THREAD_PROJECTION}).toArray() as unknown as Promise<InboxThread[]>,
+    db.collection(INBOX_MESSAGES_COLLECTION).find({threadId: {$in: identities}}, {projection: IMAP_UID_MESSAGE_PROJECTION}).toArray() as unknown as Promise<InboxMessage[]>,
+    db.collection<MailClientUidMembership>(IMAP_UID_MEMBERSHIPS_COLLECTION).find({threadId: {$in: uniq(identities.map(String))}}).toArray()
+  ]);
+  const threadsById = new Map(threads.map(thread => [String(thread["_id"]), thread]));
+  const messagesByThread = groupBy(messages, message => String(message.threadId));
+  const membershipsByThread = groupBy(memberships, membership => String(membership.threadId));
+  return threadIds.filter(threadId => {
+    const thread = threadsById.get(threadId);
+    const plan = threadUidPlan(thread, threadId, thread ? messagesByThread[threadId] ?? [] : [], membershipsByThread[threadId] ?? []);
+    const listed = new Set(plan.previous.map(entry => `${entry.mailboxKey}:${entry.messageId}`));
+    const wanted = new Set(plan.desired.map(entry => `${entry.mailboxKey}:${entry.messageId}`));
+    return plan.leftMailboxIds.length > 0 || listed.size !== wanted.size || [...wanted].some(key => !listed.has(key));
+  });
+}
+
+async function createMissingMailboxes(db: Db, client: MongoClient, mailboxes: MailClientUidMailbox[]): Promise<void> {
+  const existing = await db.collection<MailClientUidMailboxRecord>(IMAP_UID_MAILBOXES_COLLECTION).find({}, {projection: {_id: 1}}).toArray();
+  const existingKeys = new Set(existing.map(state => state._id));
+  const missing = uniqBy(mailboxes, imapMailboxKey).filter(mailbox => !existingKeys.has(imapMailboxKey(mailbox)));
+  if (missing.length > 0) {
+    const session = client.startSession();
+    try {
+      await session.withTransaction(async () => missing.reduce<Promise<void>>(async (previous, mailbox) => {
+        await previous;
+        await lockMailbox(db, session, mailbox);
+      }, Promise.resolve()));
+    } finally {
+      await session.endSession();
+    }
+  }
+}
+
 export async function bootstrapImapUids(db: Db, client: MongoClient): Promise<void> {
   await db.collection(IMAP_UID_MEMBERSHIPS_COLLECTION).createIndex({mailboxKey: 1, uid: 1}, {unique: true});
   await db.collection(IMAP_UID_MEMBERSHIPS_COLLECTION).createIndex({mailboxKey: 1, messageId: 1}, {unique: true, partialFilterExpression: {active: true}});
@@ -247,30 +284,20 @@ export async function bootstrapImapUids(db: Db, client: MongoClient): Promise<vo
   const roles = (committee?.value as CommitteeConfig)?.roles ?? [];
   const tenants = [...new Set([defaultTenantSlug(), ...threads.map(thread => thread.tenantSlug as string)])];
   const scopes = threads.map(thread => ({tenantSlug: thread.tenantSlug as string, roleType: thread.roleType as string})).concat(tenants.flatMap(tenantSlug => roles.map(role => ({tenantSlug, roleType: role.type}))));
-  const scopeKeys = new Set<string>();
-  for (const scope of scopes) {
-    const scopeKey = JSON.stringify([scope.tenantSlug, scope.roleType]);
-    if (!scopeKeys.has(scopeKey)) {
-      scopeKeys.add(scopeKey);
-      const mailboxes: MailClientUidMailbox[] = [InboxThreadFolder.INBOX, InboxThreadFolder.SENT, InboxThreadFolder.DRAFTS, InboxThreadFolder.JUNK, InboxThreadFolder.DELETED]
-        .map(folder => ({tenantSlug: scope.tenantSlug, roleType: scope.roleType, folder, userFolderId: null}));
-      mailboxes.push(...folders.filter(folder => folder.tenantSlug === scope.tenantSlug).map(folder => ({
-        tenantSlug: scope.tenantSlug, roleType: IMAP_SHARED_FOLDER_ROLE, folder: null, userFolderId: String(folder.id ?? folder["_id"])
-      })));
-      const session = client.startSession();
-      try {
-        await session.withTransaction(async () => {
-          for (const mailbox of mailboxes) {
-            await lockMailbox(db, session, mailbox);
-          }
-        });
-      } finally {
-        await session.endSession();
-      }
-    }
-  }
+  const uniqueScopes = uniqBy(scopes, scope => JSON.stringify([scope.tenantSlug, scope.roleType]));
+  const systemFolders = [InboxThreadFolder.INBOX, InboxThreadFolder.SENT, InboxThreadFolder.DRAFTS, InboxThreadFolder.JUNK, InboxThreadFolder.DELETED];
+  await createMissingMailboxes(db, client, [
+    ...uniqueScopes.flatMap(scope => systemFolders.map(folder => ({tenantSlug: scope.tenantSlug, roleType: scope.roleType, folder, userFolderId: null}))),
+    ...folders.map(folder => ({tenantSlug: folder.tenantSlug, roleType: IMAP_SHARED_FOLDER_ROLE, folder: null, userFolderId: String(folder.id ?? folder["_id"])}))
+  ]);
   const filedThreadIds = threads.filter(thread => thread.userFolderId).map(thread => String(thread._id));
   const staleFolderThreadIds = prior.filter(entry => userFolderMailboxKeyIsStale(entry.mailboxKey)).map(entry => entry.threadId);
-  await synchroniseImapThreadUids(db, client, [...filedThreadIds, ...staleFolderThreadIds], CHANGED_MAILBOXES_ONLY);
-  await synchroniseImapThreadUids(db, client, [...threads.map(thread => String(thread._id)), ...prior.map(entry => entry.threadId)], CHANGED_MAILBOXES_ONLY);
+  const checkedThreadIds = uniq([...filedThreadIds, ...staleFolderThreadIds, ...threads.map(thread => String(thread._id)), ...prior.map(entry => entry.threadId)]).filter(Boolean);
+  const changedThreadIds = await chunk(checkedThreadIds, IMAP_UID_CHECK_BATCH_SIZE).reduce<Promise<string[]>>(async (previous, batch) => {
+    const found = await previous;
+    return found.concat(await threadsNeedingUidChanges(db, batch));
+  }, Promise.resolve([]));
+  const changed = new Set(changedThreadIds);
+  await synchroniseImapThreadUids(db, client, [...filedThreadIds, ...staleFolderThreadIds].filter(threadId => changed.has(threadId)), CHANGED_MAILBOXES_ONLY);
+  await synchroniseImapThreadUids(db, client, changedThreadIds, CHANGED_MAILBOXES_ONLY);
 }

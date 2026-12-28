@@ -33,10 +33,14 @@ import { UIDateFormat } from "../../../projects/ngx-ramblers/src/app/models/date
 import { InboxThreadFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { ImapSearchCriterion, ImapSearchReturnOption, ImapSequenceRange, ImapSession, MAIL_CLIENT_FETCH_RETRY_DELAYS_MILLIS, MailClientImapAuth, MailClientImapCapability, MailClientImapCommand, MailClientImapMessage, MailClientImapResponseCode, MailClientMailbox, MailClientMailboxAttribute } from "./mail-client-imap.model";
 import { delay } from "../shared/delay";
+import { connectionEnded, sendPacedToMailClient, sendToMailClient } from "./mail-client-imap-send";
 
 
 const debugLog = debug(envConfig.logNamespace("mail-client:imap"));
 debugLog.enabled = true;
+const LISTING_FETCH_BATCH = 20;
+const BODY_FETCH_BATCH = 1;
+const FETCH_LOG_SAMPLE_BYTES = 8192;
 
 export function startMailClientImap(options: SecureContextOptions | null = null): Server {
   const port = imapListenPort();
@@ -78,6 +82,7 @@ function handleSocket(socket: Socket): void {
   });
   socket.on("close", () => {
     sessionLog(session, "closed");
+    session.windowedMessage = null;
     stopIdle(session);
   });
   socket.on("error", error => sessionLog(session, "IMAP socket error", (error as Error).message));
@@ -470,6 +475,7 @@ async function selectMailbox(session: ImapSession, tag: string, name: string, re
   } else {
     session.readOnly = readOnly;
     session.selected = mailbox;
+    session.windowedMessage = null;
     session.messages = await messagesInMailbox(session.role, mailbox, session.member);
     sessionLog(session, `IMAP SELECT ${mailbox.name} exists=${session.messages.length}`);
     const unseen = session.messages.find(message => !message.seen);
@@ -661,17 +667,28 @@ async function fetchMessages(session: ImapSession, tag: string, args: string, by
   const [setText, itemsText] = splitSetAndItems(args);
   const selected = messagesForSet(session.messages, setText, byUid);
   sessionLog(session, `IMAP FETCH count=${selected.length} ${itemsText}`);
-  for (const batch of chunk(selected, 20)) {
-    await fetchMessageBatch(session, tag, batch, itemsText);
-  }
+  await chunk(selected, fetchesBodies(itemsText) ? BODY_FETCH_BATCH : LISTING_FETCH_BATCH).reduce<Promise<void>>(async (previous, batch) => {
+    await previous;
+    if (!connectionEnded(session.socket)) {
+      await fetchMessageBatch(session, tag, batch, itemsText);
+    }
+  }, Promise.resolve());
   write(session, `${tag} OK FETCH completed`);
+}
+
+function fetchesBodies(itemsText: string): boolean {
+  return /BODY(?:\.PEEK)?\[(?!HEADER)/i.test(itemsText) || /\bRFC822(?!\.(SIZE|HEADER))/i.test(itemsText);
+}
+
+function windowSizes(itemsText: string): number[] {
+  return Array.from(itemsText.matchAll(/\]<\d+\.(\d+)>/g)).map(match => Number(match[1]));
 }
 
 function fetchLogSample(content: Buffer | null | undefined): string {
   if (!content) {
     return "flags-only";
   } else {
-    const text = content.toString("utf8");
+    const text = content.subarray(0, FETCH_LOG_SAMPLE_BYTES).toString("utf8");
     const messageId = text.match(/^Message-ID:\s*.+$/im)?.[0]?.trim();
     if (messageId) {
       return messageId;
@@ -721,7 +738,12 @@ async function fetchMessageBatch(session: ImapSession, tag: string, selected: Ma
   const requestedSize = /\bRFC822\.SIZE\b|\bALL\b|\bFAST\b|\bFULL\b/i.test(itemsText);
   const marksSeen = !session.readOnly && !!session.member?.id && /BODY\[(?!HEADER)|\bRFC822(?:\.TEXT)?(?=[ )]|$)/i.test(itemsText);
   const listFetch = needsMime && metadataOnly && !needsStructure && /HEADER\.FIELDS/i.test(itemsText) && !/BODY(?:\.PEEK)?\[\d/.test(itemsText);
-  const missingIds = needsContent ? selected.filter(entry => {
+  const bodyFetch = fetchesBodies(itemsText);
+  const windowed = bodyFetch && !metadataOnly && windowSizes(itemsText).length > 0;
+  const held = windowed ? selected.find(entry => entry.message.id && entry.message.id === session.windowedMessage?.messageId) : null;
+  const heldMime = held ? session.windowedMessage.mime : null;
+  session.windowedMessage = held ? session.windowedMessage : null;
+  const missingIds = needsContent && !heldMime ? selected.filter(entry => {
     if (listFetch && !(entry.message.attachments ?? []).length) {
       return !listingHasHeaders(entry.message);
     } else if (needsMime) {
@@ -733,16 +755,18 @@ async function fetchMessageBatch(session: ImapSession, tag: string, selected: Ma
   const loaded = missingIds.length ? await mailboxMessagesById(missingIds, metadataOnly) : [];
   const fullMessages = new Map(loaded.map(message => [message.id, message]));
   const rendered: {entry: MailClientImapMessage; attributes: string[]; bodies: ReturnType<typeof mailClientBodyFetches>}[] = [];
-  const bodyFetch = /BODY(?:\.PEEK)?\[(?!HEADER)/.test(itemsText) || /\bRFC822(?!\.(SIZE|HEADER))/.test(itemsText);
   for (const entry of selected) {
     if (!bodyFetch) {
       await drainPriorityFetches(session);
     }
     try {
       const message = fullMessages.get(entry.message.id) ?? entry.message;
-      const mime = await listingOrFullMimeWithRetry(message, itemsText, listFetch, metadataOnly);
+      const mime = heldMime ?? await listingOrFullMimeWithRetry(message, itemsText, listFetch, metadataOnly);
       const bodies = mime ? mailClientBodyFetches(mime, itemsText) : [];
-      if (marksSeen) {
+      if (windowed && entry.message.id) {
+        session.windowedMessage = bodies.some(body => windowSizes(itemsText).includes(body.content?.length)) ? {messageId: entry.message.id, mime} : null;
+      }
+      if (marksSeen && !entry.seen) {
         await markThreadSeen(entry.thread, session.member.id, true);
         entry.seen = true;
       }
@@ -774,8 +798,10 @@ async function fetchMessageBatch(session: ImapSession, tag: string, selected: Ma
   }
   const first = rendered[0];
   sessionLog(session, `IMAP FETCH returned=${rendered.length} of=${selected.length} size=${first?.attributes.find(attribute => attribute.startsWith("RFC822.SIZE ")) || "none"} body=${first?.bodies[0]?.content?.length ?? 0} section=${first?.bodies.map(body => body.label).join(",") || "none"} sample=${fetchLogSample(first?.bodies[0]?.content)}`);
-  rendered.forEach(item => {
-    sessionLog(session, `IMAP FETCH tag=${tag} uid=${item.entry.uid} sequence=${item.entry.seq} sections=${item.bodies.map(body => `${body.label} literal=${body.content?.length ?? "NIL"}`).join(",") || "none"}`);
+  const responses = rendered.map(item => {
+    if (bodyFetch) {
+      sessionLog(session, `IMAP FETCH tag=${tag} uid=${item.entry.uid} sequence=${item.entry.seq} sections=${item.bodies.map(body => `${body.label} literal=${body.content?.length ?? "NIL"}`).join(",") || "none"}`);
+    }
     const bodies = item.bodies.flatMap(body => {
       if (body.content === null) {
         return [Buffer.from(` ${body.label} NIL`)];
@@ -783,14 +809,18 @@ async function fetchMessageBatch(session: ImapSession, tag: string, selected: Ma
         return [Buffer.from(` ${body.label} {${body.content.length}}\r\n`), body.content];
       }
     });
-    const response = Buffer.concat([
-      Buffer.from(`* ${item.entry.seq} FETCH (${item.attributes.join(" ")}`),
-      ...bodies,
-      Buffer.from(")\r\n")
-    ].map(content => new Uint8Array(content.buffer, content.byteOffset, content.byteLength)));
-    session.socket.write(new Uint8Array(response.buffer, response.byteOffset, response.byteLength));
+    return [Buffer.from(`* ${item.entry.seq} FETCH (${item.attributes.join(" ")}`), ...bodies, Buffer.from(")\r\n")];
   });
+  if (bodyFetch) {
+    await sendPacedToMailClient(session.socket, session.member?.id ?? session.username, responses.flat());
+  } else {
+    await sendToMailClient(session.socket, joinedBuffers(responses.flat()));
+  }
   return true;
+}
+
+function joinedBuffers(contents: Buffer[]): Buffer {
+  return Buffer.concat(contents.map(content => new Uint8Array(content.buffer, content.byteOffset, content.byteLength)));
 }
 
 async function storeFlags(session: ImapSession, tag: string, args: string, byUid: boolean): Promise<void> {

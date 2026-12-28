@@ -149,6 +149,57 @@ describe("mail application IMAP commands", () => {
     expect(output).toContain("BODY[] {");
   });
 
+  it("builds and sends whole emails one at a time", async () => {
+    const events: string[] = [];
+    const write = sandbox.spy((content: Uint8Array | string) => {
+      const text = content instanceof Uint8Array ? Buffer.from(content).toString("utf8") : content;
+      if (/^\* \d+ FETCH/.test(text)) {
+        events.push("sent");
+      }
+      return true;
+    });
+    const session = sessionFor(write);
+    session.messages = session.messages.map((entry, index) => ({...entry, message: {...message, id: `message-${index}`}}));
+    sandbox.stub(mimeSource, "mailClientMimeForMessage").callsFake(async () => {
+      events.push("built");
+      return nextWalkMime();
+    });
+    await handleMailClientImapCommand(session, "a1", "UID", "FETCH 1:* (UID BODY.PEEK[])");
+    expect(events).toEqual(["built", "sent", "built", "sent"]);
+  });
+
+  it("stops building emails once the mail program has gone away", async () => {
+    const socket = {destroyed: false};
+    const session = sessionFor(sandbox.spy());
+    session.socket = {write: () => {
+      socket.destroyed = true;
+      return true;
+    }, get destroyed() {
+      return socket.destroyed;
+    }} as unknown as Socket;
+    const render = sandbox.stub(mimeSource, "mailClientMimeForMessage").callsFake(async () => nextWalkMime());
+    await handleMailClientImapCommand(session, "a1", "UID", "FETCH 1:* (UID BODY.PEEK[])");
+    expect(render.callCount).toBe(1);
+  });
+
+  it("builds a large email once when a phone downloads it in windows", async () => {
+    const write = sandbox.spy();
+    const session = sessionFor(write);
+    session.messages = session.messages.map((entry, index) => ({...entry, message: {...message, id: `message-${index}`}}));
+    const raw = Buffer.from("0123456789abcdefghijklmno");
+    const render = sandbox.stub(mimeSource, "mailClientMimeForMessage").callsFake(async () => ({...nextWalkMime(), raw}));
+    await handleMailClientImapCommand(session, "a1", "UID", "FETCH 205 (UID BODY.PEEK[]<0.10>)");
+    await handleMailClientImapCommand(session, "a2", "UID", "FETCH 205 (UID BODY.PEEK[]<10.10>)");
+    await handleMailClientImapCommand(session, "a3", "UID", "FETCH 205 (UID BODY.PEEK[]<20.10>)");
+    expect(render.callCount).toBe(1);
+    expect(outputOf(write)).toContain("BODY[]<10> {10}\r\nabcdefghij");
+    expect(outputOf(write)).toContain("BODY[]<20> {5}\r\nklmno");
+    expect(session.windowedMessage).toBe(null);
+    await handleMailClientImapCommand(session, "a4", "UID", "FETCH 101 (UID BODY.PEEK[]<0.10>)");
+    await handleMailClientImapCommand(session, "a5", "UID", "FETCH 205 (UID BODY.PEEK[]<0.10>)");
+    expect(render.callCount).toBe(3);
+  });
+
   it("answers a pipelined later body window after the first window", async () => {
     const write = sandbox.spy();
     const session = sessionFor(write);
