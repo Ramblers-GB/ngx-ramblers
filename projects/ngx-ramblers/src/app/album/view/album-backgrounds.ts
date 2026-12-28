@@ -8,18 +8,23 @@ import { AlbumData, BackgroundsOverlay, ListStyleMappings } from "../../models/c
 import { Image } from "../../models/system.model";
 import { SystemConfigService } from "../../services/system/system-config.service";
 import { Subscription } from "rxjs";
-import { NgClass } from "@angular/common";
+import { NgClass, NgStyle } from "@angular/common";
 import { MarkdownComponent } from "ngx-markdown";
 import { ResizerComponent } from "../../modules/common/resizer/resizer";
 import { coerceBooleanProperty } from "@angular/cdk/coercion";
 import { DisplayDayPipe } from "../../pipes/display-day.pipe";
 import { PageService } from "../../services/page.service";
 import { PageComponent } from "../../page/page.component";
+import { PapercutAdjusterComponent } from "./papercut-adjuster";
+import { PapercutBackground, PapercutPanel } from "../../models/papercut.model";
+import { FocalPoint } from "../../models/image-cropper.model";
+import { focalPointImageStyles } from "../../functions/image-cropper-styles";
+import { CENTRE_FOCUS, FOCUS_SAMPLE, longestWordInEms, papercutPanel, papercutPanelWidth, photoFocus, photoPositionFor, withPhotoPosition } from "../../functions/papercut";
 import { DOCUMENT } from "@angular/common";
 
 @Component({
   selector: "app-album-backgrounds",
-  imports: [NgClass, MarkdownComponent, ResizerComponent, DisplayDayPipe],
+  imports: [NgClass, MarkdownComponent, ResizerComponent, DisplayDayPipe, NgStyle, PapercutAdjusterComponent],
   template: `
     <div class="hero-intro" [class.page-title-owned]="pageTitleOwned()">
       @if (album?.showTitle && album?.title) {
@@ -31,7 +36,11 @@ import { DOCUMENT } from "@angular/common";
         </div>
       }
     </div>
-    <div class="hero"
+    <div class="hero" [class.hero-papercut]="papercut"
+         [class.hero-with-event]="overlay?.showEventLink || overlay?.showEventDate"
+         [style.--panel-share.cqw]="panelWidth()"
+         [style.--title-ems]="titleWidthInEms()"
+         [style.--copy-padding.px]="overlay?.paddingLeft ?? 40"
          [style.border-radius.px]="album?.gridViewOptions?.borderRadius || 0"
          [style.--hero-height.px]="album?.height || 500">
       <div class="hero-photos">
@@ -39,14 +48,26 @@ import { DOCUMENT } from "@angular/common";
           <img [src]="albumImageSource(entry.slide)"
                class="hero-photo"
                [class.is-active]="entry.active"
-               [style.right.px]="-(overlay?.photoOffsetPercent || 0)"/>
+               #photo
+               (load)="photoLoaded(entry.slide, photo)"
+               [ngStyle]="papercut ? photoStyles(entry.slide) : null"
+               [style.right.px]="papercut ? null : -(overlay?.photoOffsetPercent || 0)"/>
         }
       </div>
       <div class="hero-backgrounds">
-        @for (entry of visibleBackgroundSlides; track entry.key) {
-          <img [src]="urlService.imageSource(entry.slide.awsFileName)"
-               class="hero-background"
-               [class.is-active]="entry.active"/>
+        @if (papercut) {
+          @for (panel of papercutPanels(); track panel.key) {
+            <svg class="hero-panel" [class.is-active]="panel.active" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <path fill="#fff" [attr.d]="panel.pathOutline"/>
+              <path [attr.fill]="panel.colour" [attr.d]="panel.panelOutline"/>
+            </svg>
+          }
+        } @else {
+          @for (entry of visibleBackgroundSlides; track entry.key) {
+            <img [src]="urlService.imageSource(entry.slide.awsFileName)"
+                 class="hero-background"
+                 [class.is-active]="entry.active"/>
+          }
         }
       </div>
       <div class="hero-overlay"
@@ -85,6 +106,17 @@ import { DOCUMENT } from "@angular/common";
           </div>
         }
       </div>
+      @if (preview && papercut) {
+        <app-papercut-adjuster [papercut]="papercut"
+                               [photo]="loadedPhotos.get(currentAlbumSlide?.image)"
+                               [focalPoint]="focalPointFor(currentAlbumSlide)"
+                               [positioned]="photoPositioned()"
+                               [photoNumber]="photoNumber()"
+                               [photoCount]="photoCount()"
+                               (adjusting)="paused = true"
+                               (focalPointChange)="positionPhoto($event)"
+                               (photoChange)="showPhoto($event)"/>
+      }
     </div>
     @if (preview) {
       <app-resizer orientation="vertical" variant="tab" [size]="album?.height || 500"
@@ -98,12 +130,14 @@ import { DOCUMENT } from "@angular/common";
       display: block
 
     .hero-photo,
+    .hero-panel,
     .hero-background
       pointer-events: none
       opacity: 0
       transition: opacity 1s ease-in-out
 
     .hero-photo.is-active,
+    .hero-panel.is-active,
     .hero-background.is-active
       opacity: 1
 
@@ -113,7 +147,30 @@ import { DOCUMENT } from "@angular/common";
     .intro-text ::ng-deep *
       font-size: inherit
 
+    .hero-papercut
+      --panel-width: max(var(--panel-share), 260px)
+      --papercut-depth: min(var(--hero-height, 500px), 40cqw)
+      container-type: inline-size
+
+      .hero-panel
+        position: absolute
+        top: 0
+        left: var(--panel-width)
+        width: var(--papercut-depth)
+        height: 100%
+        overflow: visible
+
     @media (min-width: 768px)
+      .hero-papercut .hero-photos
+        left: calc(var(--panel-width) - var(--papercut-depth) * 0.05)
+
+      .hero-papercut .hero-copy,
+      .hero-papercut .hero-event
+        width: calc(var(--panel-width) - var(--papercut-depth) * 0.15)
+        max-width: none
+        padding-right: 0.5rem
+        overflow-wrap: normal
+
       .hero-intro
         display: none
 
@@ -182,6 +239,9 @@ import { DOCUMENT } from "@angular/common";
         margin-bottom: 0.5rem
         line-height: 1.15
 
+      .hero-papercut .hero-title
+        font-size: clamp(1rem, (var(--panel-width) - var(--papercut-depth) * 0.15 - var(--copy-padding) - 0.5rem) / var(--title-ems), var(--title-scale, 3rem))
+
     @media (max-width: 767.98px)
       .hero-intro
         margin: 0 0 0.85rem
@@ -242,6 +302,44 @@ import { DOCUMENT } from "@angular/common";
         box-sizing: border-box
         overflow-wrap: break-word
 
+      .hero-papercut
+        --papercut-edge: 225px
+        height: 250px !important
+
+        .hero-photos
+          bottom: calc(100% - var(--papercut-edge) - 4px)
+
+        .hero-panel
+          top: var(--papercut-edge)
+          left: 0
+          width: 60px
+          height: 100cqw
+          transform: rotate(-90deg)
+          transform-origin: top left
+
+        .hero-overlay
+          justify-content: flex-end
+
+        .hero-event
+          width: 100%
+          max-width: none
+          padding: 0 1rem 0.6rem
+          font-size: 1rem !important
+
+        .hero-event-date
+          margin-bottom: 0.1rem
+
+        .hero-event-title
+          display: -webkit-box
+          max-width: none
+          overflow: hidden
+          -webkit-box-orient: vertical
+          -webkit-line-clamp: 2
+
+      .hero-papercut.hero-with-event
+        --papercut-edge: 220px
+        height: 310px !important
+
       .hero-event-date
         display: block
         margin-bottom: 0.35rem
@@ -278,6 +376,9 @@ export class AlbumBackgroundsComponent implements OnInit, OnChanges, OnDestroy {
   private contentMetadata: ContentMetadata;
   private allBackgrounds: Image[] = [];
   public preview: boolean;
+  public paused = false;
+  public loadedPhotos = new Map<string, HTMLImageElement>();
+  private automaticFocus = new Map<string, FocalPoint>();
 
   @Input() album: AlbumData;
   @Input() lazyLoadingMetadata: LazyLoadingMetadata;
@@ -288,6 +389,82 @@ export class AlbumBackgroundsComponent implements OnInit, OnChanges, OnDestroy {
 
   get overlay(): BackgroundsOverlay {
     return this.album?.backgroundsOverlay;
+  }
+
+  get papercut(): PapercutBackground | null {
+    return this.overlay?.papercut || null;
+  }
+
+  panelWidth(): number | null {
+    return this.papercut ? papercutPanelWidth(this.papercut) : null;
+  }
+
+  titleWidthInEms(): number | null {
+    return this.papercut ? longestWordInEms(this.album?.title) : null;
+  }
+
+  papercutPanels(): PapercutPanel[] {
+    const previous = this.previousAlbumIndex >= 0 && this.previousAlbumIndex !== this.activeAlbumIndex;
+    return [
+      papercutPanel(this.papercut, this.activeAlbumIndex, true),
+      ...(previous ? [papercutPanel(this.papercut, this.previousAlbumIndex, false)] : [])
+    ];
+  }
+
+  photoCount(): number {
+    return this.allAlbumSlides.length;
+  }
+
+  photoNumber(): number {
+    return this.activeAlbumIndex + 1;
+  }
+
+  photoPositioned(): boolean {
+    return !!photoPositionFor(this.papercut, this.currentAlbumSlide?.image);
+  }
+
+  focalPointFor(slide: ContentMetadataItem): FocalPoint {
+    return photoPositionFor(this.papercut, slide?.image) || this.automaticFocus.get(slide?.image) || CENTRE_FOCUS;
+  }
+
+  photoStyles(slide: ContentMetadataItem): Record<string, string> {
+    return focalPointImageStyles(this.focalPointFor(slide));
+  }
+
+  photoLoaded(slide: ContentMetadataItem, photo: HTMLImageElement) {
+    this.loadedPhotos.set(slide.image, photo);
+    if (this.papercut && !this.automaticFocus.has(slide.image)) {
+      this.automaticFocus.set(slide.image, this.detectedFocus(photo));
+    }
+  }
+
+  positionPhoto(focalPoint: FocalPoint | null) {
+    this.papercut.photoPositions = withPhotoPosition(this.papercut.photoPositions, this.currentAlbumSlide.image, focalPoint);
+  }
+
+  showPhoto(change: number) {
+    this.paused = true;
+    this.advanceAlbum(change);
+  }
+
+  private detectedFocus(photo: HTMLImageElement): FocalPoint {
+    try {
+      const canvas = this.document.createElement("canvas");
+      canvas.width = FOCUS_SAMPLE.width;
+      canvas.height = FOCUS_SAMPLE.height;
+      const context = canvas.getContext("2d");
+      context.drawImage(photo, 0, 0, canvas.width, canvas.height);
+      return photoFocus(context.getImageData(0, 0, canvas.width, canvas.height).data);
+    } catch (error) {
+      this.logger.warn("photo can't be examined, so it stays centred:", photo.src, error);
+      return CENTRE_FOCUS;
+    }
+  }
+
+  private advanceAlbum(change: number) {
+    this.previousAlbumIndex = this.activeAlbumIndex;
+    this.activeAlbumIndex = (this.activeAlbumIndex + change + this.allAlbumSlides.length) % this.allAlbumSlides.length;
+    this.rebuildVisibleAlbum();
   }
 
   pageTitleOwned(): boolean {
@@ -441,10 +618,8 @@ export class AlbumBackgroundsComponent implements OnInit, OnChanges, OnDestroy {
     const interval = this.album?.slideInterval || 5000;
     this.logger.info("startAutoAdvance: interval", friendlyDuration(interval), "backgrounds:", this.allBackgroundSlides.length, "album:", this.allAlbumSlides.length);
     this.intervalId = setInterval(() => {
-      if (this.allAlbumSlides.length > 1) {
-        this.previousAlbumIndex = this.activeAlbumIndex;
-        this.activeAlbumIndex = (this.activeAlbumIndex + 1) % this.allAlbumSlides.length;
-        this.rebuildVisibleAlbum();
+      if (this.allAlbumSlides.length > 1 && !this.paused) {
+        this.advanceAlbum(1);
       }
       if (this.allBackgroundSlides.length > 1) {
         this.previousBackgroundIndex = this.activeBackgroundIndex;

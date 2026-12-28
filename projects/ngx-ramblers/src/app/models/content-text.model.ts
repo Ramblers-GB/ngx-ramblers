@@ -1,3 +1,4 @@
+import { PapercutBackground } from "./papercut.model";
 import { ApiResponse } from "./api-response.model";
 import { AccessLevel } from "./member-resource.model";
 import { Link } from "./page.model";
@@ -565,6 +566,7 @@ export interface BackgroundsOverlay {
   showEventLink?: boolean;
   showEventDate?: boolean;
   eventLinkScale?: number;
+  papercut?: PapercutBackground | null;
 }
 
 export interface IndexMapConfig {
