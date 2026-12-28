@@ -7,7 +7,7 @@ import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.
 import { InboxMessage, InboxMessageDirection, InboxThread, InboxThreadFolder } from "../../../projects/ngx-ramblers/src/app/models/inbox.model";
 import { inboxMessage } from "../mongo/models/inbox-message";
 import { inboxThread } from "../mongo/models/inbox-thread";
-import { bootstrapImapUids, imapMailboxKey, imapMessageMailboxes, imapUidMailboxChanges, imapUidMemberships, imapUidState, IMAP_UID_MEMBERSHIPS_COLLECTION, imapUidWriteConflict, synchroniseImapThreadUids, userFolderMailboxKeyIsStale } from "./mail-client-imap-uid-store";
+import { bootstrapImapUids, imapMailboxKey, imapMessageMailboxes, imapUidMailboxChanges, imapUidMemberships, imapUidState, IMAP_UID_MEMBERSHIPS_COLLECTION, imapUidWriteConflict, synchroniseImapThreadUids, threadsNeedingUidChanges, userFolderMailboxKeyIsStale } from "./mail-client-imap-uid-store";
 import { IMAP_SHARED_FOLDER_ROLE, MailClientUidMailbox } from "./mail-client-imap-uid.model";
 import { withImapUidBulkWrites } from "./mail-client-imap-uid-hooks";
 
@@ -213,7 +213,29 @@ describe("persistent IMAP UIDs with MongoDB transactions", function() {
   it("restarts without making mail programs reload every mailbox when nothing has changed", async () => {
     const before = await inboxRevision();
     await bootstrapImapUids(state.db, state.client);
-    expect(await inboxRevision()).toBe(before + 1);
+    expect(await inboxRevision()).toBe(before);
+  });
+
+  it("writes nothing on a restart when every conversation is already listed", async () => {
+    const counters = await state.db.collection("mailClientImapCounters").find({}).toArray();
+    expect(await threadsNeedingUidChanges(state.db, [String(threadId)])).toEqual([]);
+    await bootstrapImapUids(state.db, state.client);
+    expect(await state.db.collection("mailClientImapCounters").find({}).toArray()).toEqual(counters);
+  });
+
+  it("puts right a conversation that changed while mail tracking was not running", async () => {
+    await state.db.collection("inboxThreads").updateOne({_id: threadId}, {$set: {userFolderId: "folder-1"}});
+    expect(await threadsNeedingUidChanges(state.db, [String(threadId)])).toEqual([String(threadId)]);
+    await bootstrapImapUids(state.db, state.client);
+    expect(await imapUidMemberships(state.db, inbox)).toEqual([]);
+    expect((await imapUidMemberships(state.db, {...inbox, roleType: IMAP_SHARED_FOLDER_ROLE, folder: null, userFolderId: "folder-1"})).map(entry => entry.uid)).toEqual([1]);
+    expect(await threadsNeedingUidChanges(state.db, [String(threadId)])).toEqual([]);
+  });
+
+  it("removes a deleted conversation from mailboxes on restart", async () => {
+    await state.db.collection("inboxThreads").deleteOne({_id: threadId});
+    await bootstrapImapUids(state.db, state.client);
+    expect(await imapUidMemberships(state.db, inbox)).toEqual([]);
   });
 
   const expungeInMailApp = async (mailbox: MailClientUidMailbox, id: ObjectId): Promise<void> => {

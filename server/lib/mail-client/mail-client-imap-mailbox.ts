@@ -28,7 +28,7 @@ import { roleMatchingFrom } from "./mail-client-auth";
 import { sentFolderFilter, sentMessageFilter } from "../inbox/inbox-sent";
 import { deleteFolderTree, ensureFolderPath, folderTreeNodes, requireVisibleFolderTree, storedFolderId } from "../inbox/inbox-folder-store";
 import { inboxFolderDescendantIds, inboxFolderPath, inboxFolderPathSegments, inboxFolderTreeRows, inboxFolderVisibleToRoles } from "../../../projects/ngx-ramblers/src/app/functions/inbox-folder-tree";
-import { MailClientImapMessage, MailClientMailbox, MailClientMailboxSnapshot } from "./mail-client-imap.model";
+import { MailClientImapMessage, MailClientListedMailboxes, MailClientMailbox, MailClientMailboxSnapshot } from "./mail-client-imap.model";
 import { chunk, toPairs, uniq } from "es-toolkit/compat";
 import {MailClientMessageMetadata, RFC822_BODY_ESCAPES} from "./mail-client-mime.model";
 import debug from "debug";
@@ -40,6 +40,7 @@ const IMAP_THREAD_FIELDS = "_id tenantSlug roleType folder userFolderId lastDire
 const IMAP_UID_SYNC_BATCH = 25;
 const mailboxSnapshots = new Map<string, MailClientMailboxSnapshot>();
 const MAX_MAILBOX_SNAPSHOTS = 256;
+const listedMailboxes = new Map<string | null, MailClientListedMailboxes>();
 
 const SYSTEM_MAILBOXES: MailClientMailbox[] = [
   {name: "INBOX", folder: InboxThreadFolder.INBOX, userFolderId: null},
@@ -55,6 +56,14 @@ export function selectedRoleForUsername(roles: CommitteeMember[], username: stri
 
 export async function listMailboxes(roleType: string | null = null): Promise<MailClientMailbox[]> {
   const stored = await inboxFolderModel.find({tenantSlug: defaultTenantSlug()}).sort({sortIndex: 1, name: 1}).lean() as InboxUserFolder[];
+  const signature = JSON.stringify(stored);
+  const listed = listedMailboxes.get(roleType);
+  const mailboxes = listed?.signature === signature ? listed.mailboxes : mailboxesFromFolders(stored, roleType);
+  listedMailboxes.set(roleType, {signature, mailboxes});
+  return mailboxes.map(mailbox => ({...mailbox}));
+}
+
+function mailboxesFromFolders(stored: InboxUserFolder[], roleType: string | null): MailClientMailbox[] {
   const visible = folderTreeNodes(stored)
     .filter(folder => !inboxFolderMovedToTrash(folder.name))
     .filter(folder => !roleType || inboxFolderVisibleToRoles(folder, [roleType]));
