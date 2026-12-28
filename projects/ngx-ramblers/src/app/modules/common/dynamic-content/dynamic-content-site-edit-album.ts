@@ -50,6 +50,7 @@ import { DisplayDayPipe } from "../../../pipes/display-day.pipe";
 import { ActionButtons } from "../action-buttons/action-buttons";
 import { FocalPoint, FocalPointPickerComponent } from "../focal-point-picker/focal-point-picker";
 import { rangeSliderStyles } from "../../../components/range-slider.styles";
+import { PapercutSettingsComponent } from "./papercut-settings";
 import { RangeSliderComponent } from "../../../components/range-slider";
 import { ZoomSliderComponent } from "../zoom-slider/zoom-slider";
 import { WalkAlbumWorkflow } from "./walk-album-workflow";
@@ -295,10 +296,12 @@ const SITE_EDIT_ALBUM_QUERY_SPECS: QueryParamSpecs = {
                           <app-range-slider label="Padding Left" [min]="0" [max]="300" [step]="5"
                                             [(value)]="row.carousel.backgroundsOverlay.paddingLeft"/>
                         </div>
-                        <div class="col-md-4">
-                          <app-range-slider label="Photo Offset" [min]="0" [max]="400" [step]="10"
-                                            [(value)]="row.carousel.backgroundsOverlay.photoOffsetPercent"/>
-                        </div>
+                        @if (!row.carousel.backgroundsOverlay.papercut) {
+                          <div class="col-md-4">
+                            <app-range-slider label="Photo Offset" [min]="0" [max]="400" [step]="10"
+                                              [(value)]="row.carousel.backgroundsOverlay.photoOffsetPercent"/>
+                          </div>
+                        }
                       </div>
                       <div class="row mt-2 align-items-end">
                         <div class="col-md-3">
@@ -333,22 +336,27 @@ const SITE_EDIT_ALBUM_QUERY_SPECS: QueryParamSpecs = {
                           </div>
                         }
                       </div>
-                      <div class="row mt-3">
-                        <div class="col-md-12">
-                          <div class="form-group">
-                            <label>Background Images ({{ row.carousel.backgroundImageNames?.length || 0 }} of {{ availableBackgrounds.length }} selected)</label>
-                            <ng-select [items]="availableBackgrounds"
-                                       bindLabel="originalFileName"
-                                       bindValue="originalFileName"
-                                       [multiple]="true"
-                                       [searchable]="true"
-                                       [clearable]="true"
-                                       placeholder="Select background images..."
-                                       [(ngModel)]="row.carousel.backgroundImageNames">
-                            </ng-select>
+                      <app-papercut-settings class="mt-3"
+                                             [overlay]="row.carousel.backgroundsOverlay"
+                                             [id]="actions.rowColumnIdentifierFor(rowIndex, 0, this.pageContent.path + '-papercut')"/>
+                      @if (!row.carousel.backgroundsOverlay.papercut) {
+                        <div class="row mt-3">
+                          <div class="col-md-12">
+                            <div class="form-group">
+                              <label>Background Images ({{ row.carousel.backgroundImageNames?.length || 0 }} of {{ availableBackgrounds.length }} selected)</label>
+                              <ng-select [items]="availableBackgrounds"
+                                         bindLabel="originalFileName"
+                                         bindValue="originalFileName"
+                                         [multiple]="true"
+                                         [searchable]="true"
+                                         [clearable]="true"
+                                         placeholder="Select background images..."
+                                         [(ngModel)]="row.carousel.backgroundImageNames">
+                              </ng-select>
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      }
                     </div>
                   }
                 </div>
@@ -686,7 +694,7 @@ const SITE_EDIT_ALBUM_QUERY_SPECS: QueryParamSpecs = {
 
     ${rangeSliderStyles}
   `],
-  imports: [TabsetComponent, TabDirective, FormsModule, AlbumComponent, BadgeButtonComponent, GroupEventTypeSelectorComponent, GroupEventSelectorComponent, NgClass, ContentTextEditor, ImageListEditComponent, DisplayDayPipe, ActionButtons, FocalPointPickerComponent, NgSelectComponent, ColourSelectorComponent, RangeSliderComponent, FontAwesomeModule, ZoomSliderComponent, WalkAlbumWorkflow]
+  imports: [TabsetComponent, TabDirective, FormsModule, AlbumComponent, BadgeButtonComponent, GroupEventTypeSelectorComponent, GroupEventSelectorComponent, NgClass, ContentTextEditor, ImageListEditComponent, DisplayDayPipe, ActionButtons, FocalPointPickerComponent, NgSelectComponent, ColourSelectorComponent, RangeSliderComponent, FontAwesomeModule, ZoomSliderComponent, WalkAlbumWorkflow, PapercutSettingsComponent]
 })
 export class DynamicContentSiteEditAlbumComponent implements OnInit {
 
