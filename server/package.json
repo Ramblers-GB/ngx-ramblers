@@ -125,6 +125,7 @@
     "npm-failsafe": "1.4.0",
     "passport": "0.7.0",
     "passport-jwt": "4.0.1",
+    "pdf-lib": "1.17.1",
     "pdf-parse": "2.4.5",
     "playwright": "1.62.1",
     "proj4": "2.11.0",

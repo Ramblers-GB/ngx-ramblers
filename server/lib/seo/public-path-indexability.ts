@@ -1,4 +1,5 @@
 import { values } from "es-toolkit/compat";
+import { AnnualReviewPath } from "../../../projects/ngx-ramblers/src/app/models/annual-review.model";
 import { PageSeoDescriptor } from "../../../projects/ngx-ramblers/src/app/models/content-export.model";
 import { PathSegment } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import { Organisation } from "../../../projects/ngx-ramblers/src/app/models/system.model";
@@ -66,6 +67,7 @@ const RESERVED_APP_PREFIXES = new Set<string>(values(SeoReservedAppPrefix));
 const EXACT_APP_PATHS = new Set<string>(values(SeoExactAppPath));
 const RESERVED_WALK_SEGMENTS = new Set<string>(values(SeoReservedWalkSegment));
 const RESERVED_TRAILING_SEGMENTS = new Set<string>(values(SeoReservedTrailingSegment));
+const PRIVATE_ANNUAL_REVIEW_SEGMENTS = new Set<string>([AnnualReviewPath.PREVIEW, AnnualReviewPath.CONTRIBUTE]);
 
 export function missingPageSeoDescriptor(): PageSeoDescriptor {
   return {
@@ -75,6 +77,20 @@ export function missingPageSeoDescriptor(): PageSeoDescriptor {
     robots: "noindex",
     httpStatus: 404
   };
+}
+
+export function privateLinkSeoDescriptor(path: string): PageSeoDescriptor {
+  const segments = (path || "").split("/").filter(segment => segment.length > 0);
+  if (segments.length === 3 && segments[0] === AnnualReviewPath.ROOT && PRIVATE_ANNUAL_REVIEW_SEGMENTS.has(segments[1])) {
+    return {
+      title: "Annual Review",
+      description: "",
+      contentHtml: "",
+      robots: "noindex"
+    };
+  } else {
+    return null;
+  }
 }
 
 export function eventListRootsFrom(group: Organisation): string[] {

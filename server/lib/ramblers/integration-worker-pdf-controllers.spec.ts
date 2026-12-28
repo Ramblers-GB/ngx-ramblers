@@ -8,8 +8,9 @@ import { isString, values } from "es-toolkit/compat";
 import { envConfig } from "../env-config/env-config";
 import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { streamToBuffer } from "../aws/aws-controllers";
+import { BookletSize } from "../../../projects/ngx-ramblers/src/app/models/annual-review.model";
 import { PDF_FAILURE_MESSAGES, PdfFailure } from "../models/pdf-render.model";
-import { answerPageRequest, renderPdf, renderPdfInBrowser } from "../shared/pdf-renderer";
+import { answerPageRequest, printersPhoto, renderPdf, renderPdfInBrowser } from "../shared/pdf-renderer";
 import { renderPdfForSite } from "./integration-worker-pdf-controllers";
 import { signedJsonHeaders } from "./integration-worker-crypto";
 
@@ -78,7 +79,7 @@ describe("PDFs created by the integration worker", () => {
   });
 
   it("streams the same PDF back to the site that the worker printed from its page", async () => {
-    const pdf = await streamToBuffer(await renderPdf(pageUrl, readySelector));
+    const pdf = await streamToBuffer((await renderPdf(pageUrl, readySelector)).pdf);
     expect(pdf.toString()).toBe("%PDF-test");
     expect(worker.calls).toEqual([`${workerUrl}/api/integration-worker/pdf/render`]);
     expect(page.goto.firstCall.args[0]).toBe(pageUrl);
@@ -88,7 +89,7 @@ describe("PDFs created by the integration worker", () => {
 
   it("closes the browser and gives up when a photo never finishes loading", async () => {
     page.evaluate.returns(new Promise(() => null));
-    await expect(renderPdfInBrowser(pageUrl, readySelector, 20)).rejects.toThrow(PDF_FAILURE_MESSAGES[PdfFailure.TOO_LONG]);
+    await expect(renderPdfInBrowser(pageUrl, readySelector, null, 20)).rejects.toThrow(PDF_FAILURE_MESSAGES[PdfFailure.TOO_LONG]);
     expect(browser.close.callCount).toBe(1);
     page.evaluate.resolves([]);
     await expect(renderPdfInBrowser(pageUrl, readySelector)).resolves.toBeTruthy();
@@ -141,6 +142,22 @@ describe("PDFs created by the integration worker", () => {
     await answerPageRequest(redirected as any, site);
     expect(redirected.fetch.firstCall.args[0]).toEqual({maxRedirects: 0});
     expect(redirected.abort.callCount).toBe(1);
+  });
+
+  it("asks for the PDF service to be updated when it does not know how to make booklets", async () => {
+    await expect(renderPdf(pageUrl, readySelector)).resolves.toMatchObject({summary: null});
+    sandbox.restore();
+    sandbox.stub(envConfig, "value").callsFake((key: Environment) => key === Environment.INTEGRATION_WORKER_URL ? workerUrl : sharedSecret);
+    sandbox.stub(global, "fetch").resolves(new Response("%PDF-plain", {status: 200}));
+    await expect(renderPdf(pageUrl, readySelector, {size: BookletSize.A5, forPrinters: true})).rejects.toThrow(PDF_FAILURE_MESSAGES[PdfFailure.OUT_OF_DATE]);
+  });
+
+  it("prints photos for the printers at 300 dots per inch, and never enlarges them", async () => {
+    const large = await sharp({create: {width: 4000, height: 2000, channels: 3, background: "#336699"}}).jpeg().toBuffer();
+    const printed = {path: "/photo.jpeg", place: "Front page", caption: "", width: 384, height: 192};
+    const usual = await sharp(await printersPhoto(large, printed)).metadata();
+    const huge = await sharp(await printersPhoto(large, {...printed, width: 3840, height: 1920})).metadata();
+    expect([usual.width, usual.height, huge.width]).toEqual([1200, 600, 4000]);
   });
 
   it("prints a smaller copy of a large photo", async () => {

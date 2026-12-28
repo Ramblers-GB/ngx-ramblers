@@ -14,7 +14,12 @@ const annualReviewSchema = new mongoose.Schema({
   credits: {type: String},
   deadline: {type: Number},
   pdfFile: {type: String},
+  booklets: [{type: Object}],
+  filesStartedAt: {type: Number},
+  filesCreatedAt: {type: Number},
+  filesError: {type: String},
   contentWidth: {type: Number},
+  fullScreen: {type: Boolean},
   status: {type: String, required: true},
   updatedAt: {type: Number},
   previewToken: {type: String, required: true, unique: true}

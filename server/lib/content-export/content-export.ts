@@ -32,7 +32,8 @@ import {
   eventListRootsFrom,
   eventRedirectTarget,
   isReservedSeoAppPath,
-  missingPageSeoDescriptor
+  missingPageSeoDescriptor,
+  privateLinkSeoDescriptor
 } from "../seo/public-path-indexability";
 import { eventStructuredData } from "../seo/event-structured-data";
 import { eventImages, fallbackImageUrl } from "../shared/event-images";
@@ -247,7 +248,10 @@ export async function pageSeoDescriptorForPath(rawPath: string): Promise<PageSeo
   } else {
     const config = await systemConfig();
     const eventListRoots = eventListRootsFrom(config?.group);
-    if (isReservedSeoAppPath(path, eventListRoots)) {
+    const privateLink = privateLinkSeoDescriptor(path);
+    if (privateLink) {
+      return privateLink;
+    } else if (isReservedSeoAppPath(path, eventListRoots)) {
       return null;
     } else {
       const pathSegments = path.split("/").filter(segment => segment.length > 0);

@@ -79,16 +79,13 @@ import { AnnualReviewFiguresEditorComponent } from "./annual-review-figures-edit
                   <app-tiptap-markdown-editor [value]="draft().body || ''" (valueChange)="change({body: $event})"
                                               placeholder="What did your group do this year? Who made it happen?"/>
                 </div>
-                <div class="row">
-                  <div class="col-md-6 mb-3">
-                    <label class="form-label" for="section-byline">Written by</label>
-                    <input id="section-byline" type="text" class="form-control" maxlength="160" [ngModel]="draft().byline" (ngModelChange)="change({byline: $event})"/>
-                  </div>
-                  <div class="col-md-6 mb-3">
-                    <label class="form-label" for="section-summary">One-line introduction</label>
-                    <input id="section-summary" type="text" class="form-control" maxlength="600" [ngModel]="draft().summary" (ngModelChange)="change({summary: $event})"/>
-                  </div>
+                <div class="mb-3">
+                  <label class="form-label" for="section-summary">One-line introduction</label>
+                  <input id="section-summary" type="text" class="form-control" maxlength="600" [ngModel]="draft().summary" (ngModelChange)="change({summary: $event})"/>
                 </div>
+                @if (draft().byline) {
+                  <p class="mb-3">Written by <strong>{{ draft().byline }}</strong></p>
+                }
               </app-thumbnail-heading-frame>
               <app-thumbnail-heading-frame heading="Photos">
                 <p>Send the original photos, as large as you have them. The first one opens your section. You can add up to {{ maxPhotos }}.</p>
@@ -319,13 +316,13 @@ export class AnnualReviewContributePageComponent implements OnInit, OnDestroy {
   }
 
   async save(submit: boolean): Promise<void> {
-    const {title, summary, body, byline, pullQuote, photos, figures, updatedAt} = this.draft();
+    const {title, summary, body, pullQuote, photos, figures, updatedAt} = this.draft();
     const sent = this.draft();
     this.saving.set(true);
     this.errorMessage.set(null);
     try {
       const saved = await this.annualReviewService.saveContribution(this.token(), {
-        contribution: {title, summary, body, byline, pullQuote, photos, figures}, submit, updatedAt: updatedAt || null
+        contribution: {title, summary, body, pullQuote, photos, figures}, submit, updatedAt: updatedAt || null
       });
       this.form.set(saved);
       if (this.draft() === sent) {

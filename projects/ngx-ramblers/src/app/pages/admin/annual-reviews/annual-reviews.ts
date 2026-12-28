@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import {
   faArrowUpRightFromSquare,
+  faBookOpen,
   faCheck,
   faCircleCheck,
   faCircleExclamation,
@@ -18,17 +19,20 @@ import {
   faLink,
   faPencil,
   faPlus,
+  faPrint,
   faSave,
   faSpinner,
   faTrash,
   faUpload,
   faXmark
 } from "@fortawesome/free-solid-svg-icons";
-import { values } from "es-toolkit/compat";
-import { Subscription } from "rxjs";
+import { pick, uniq, values } from "es-toolkit/compat";
+import { interval, Subscription } from "rxjs";
 import {
   ANNUAL_REVIEW_NO_GROUP,
   AnnualReview,
+  AnnualReviewBooklet,
+  AnnualReviewContributor,
   AnnualReviewChapter,
   AnnualReviewContent,
   AnnualReviewLayout,
@@ -45,6 +49,7 @@ import { ButtonDropdownItem, ButtonDropdownItemType } from "../../../models/butt
 import { StoredValue } from "../../../models/ui-actions.model";
 import { ASCENDING } from "../../../models/table-filtering.model";
 import {
+  annualReviewFilesBeingMade,
   annualReviewPreviewPath,
   ANNUAL_REVIEW_CHAPTER_TITLES,
   ANNUAL_REVIEW_SECTION_STATUS_LABELS,
@@ -67,7 +72,10 @@ import { SortableTableCellDirective, SortableTableExpandedRowDirective } from ".
 import { SortableTableColumn, SortableTableSortState } from "../../../modules/common/sortable-table/sortable-table.model";
 import { ThumbnailHeadingFrameComponent } from "../../../modules/common/thumbnail-heading-frame/thumbnail-heading-frame";
 import { TabDirective, TabsetComponent } from "ngx-bootstrap/tabs";
+import { AnnualReviewContributorComponent } from "./annual-review-contributor";
 import { AnnualReviewFrontPageEditorComponent } from "./annual-review-front-page-editor";
+
+const FILES_CHECK_MS = 5000;
 
 @Component({
   selector: "app-annual-reviews",
@@ -146,11 +154,8 @@ import { AnnualReviewFrontPageEditorComponent } from "./annual-review-front-page
                   <ng-template appSortableTableExpandedRow let-row>
                     @switch (panel()) {
                       @case (panels.SETTINGS) {
+                        <app-annual-review-contributor [sectionId]="row.section.id" [contributor]="settings" (contributorChange)="contributorChanged($event)"/>
                         <div class="row">
-                          <div class="col-md-6 mb-2"><label class="form-label" for="contributor-name">Contributor</label>
-                            <input id="contributor-name" type="text" class="form-control" [(ngModel)]="settings.contributorName"/></div>
-                          <div class="col-md-6 mb-2"><label class="form-label" for="contributor-email">Contributor's email</label>
-                            <input id="contributor-email" type="email" class="form-control" [(ngModel)]="settings.contributorEmail"/></div>
                           <div class="col-md-5 mb-2"><label class="form-label" for="section-chapter">Part of the review</label>
                             <select id="section-chapter" class="form-select" [(ngModel)]="settings.chapter">
                               @for (chapter of chapters; track chapter) { <option [ngValue]="chapter">{{ chapterTitles[chapter] }}</option> }
@@ -214,15 +219,35 @@ import { AnnualReviewFrontPageEditorComponent } from "./annual-review-front-page
                   <p>The preview shows every section, approved or not. Only people with the link can see it.</p>
                   <a class="btn btn-primary" [href]="previewUrl(current.review)" target="_blank" rel="noopener"><fa-icon [icon]="faEye"/> Open the preview</a>
                 </app-thumbnail-heading-frame>
-                <app-thumbnail-heading-frame heading="PDF">
-                  <p>The PDF contains every approved section. Create it again whenever something changes. Pictures linked from other websites are left out, so upload them as photos instead.</p>
-                  <div class="d-flex flex-wrap gap-2">
-                    <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="createPdf(current.review)">
-                      <fa-icon [icon]="creatingPdf() ? faSpinner : faFilePdf" [animation]="creatingPdf() ? 'spin' : undefined"/> {{ creatingPdf() ? "Creating the PDF" : current.review.pdfFile ? "Create the PDF again" : "Create the PDF" }}</button>
-                    @if (current.review.pdfFile) {
-                      <a class="btn btn-quiet" [href]="fileUrl(current.review.pdfFile)" target="_blank" rel="noopener"><fa-icon [icon]="faArrowUpRightFromSquare"/> Open the PDF</a>
+                <app-thumbnail-heading-frame heading="Print and booklets">
+                  <p>These are made for you when you publish, and again after every change. They contain every approved section.</p>
+                  @if (current.review.pdfFile) {
+                    <div class="d-flex flex-wrap gap-2 mb-3">
+                      <a class="btn btn-primary" [href]="fileUrl(current.review.pdfFile)" target="_blank" rel="noopener"><fa-icon [icon]="faPrint"/> Print at home</a>
+                      @for (booklet of current.review.booklets; track booklet.size) {
+                        <a class="btn btn-quiet" [href]="fileUrl(booklet.file)" target="_blank" rel="noopener"><fa-icon [icon]="faBookOpen"/> Printers' {{ booklet.size.toUpperCase() }} booklet, {{ booklet.pages }} pages</a>
+                      }
+                    </div>
+                  }
+                  @for (booklet of current.review.booklets; track booklet.size) {
+                    @if (booklet.lowResolution?.length) {
+                      <div class="alert alert-warning d-flex align-items-start">
+                        <fa-icon [icon]="faCircleExclamation" class="me-2"/>
+                        <div>
+                          <strong class="d-block">Some photos may look soft in the {{ booklet.size.toUpperCase() }} booklet</strong>
+                          Ask for the original photos in: {{ softPhotos(booklet) }}.
+                        </div>
+                      </div>
                     }
-                  </div>
+                  }
+                  @if (current.review.filesError && !makingFiles()) {
+                    <div class="alert alert-warning d-flex align-items-start">
+                      <fa-icon [icon]="faCircleExclamation" class="me-2"/>
+                      <div><strong class="d-block">The latest files were not made</strong>{{ current.review.filesError }}</div>
+                    </div>
+                  }
+                  <button type="button" class="btn btn-quiet" [disabled]="busy() || makingFiles()" (click)="createPdf(current.review)">
+                    <fa-icon [icon]="makingFiles() ? faSpinner : faFilePdf" [animation]="makingFiles() ? 'spin' : undefined"/> {{ makingFiles() ? "Making the files" : current.review.pdfFile ? "Make them again now" : "Make them now" }}</button>
                 </app-thumbnail-heading-frame>
                 <app-thumbnail-heading-frame heading="Publish">
                   @if (current.review.status === reviewStatuses.PUBLISHED) {
@@ -267,7 +292,7 @@ import { AnnualReviewFrontPageEditorComponent } from "./annual-review-front-page
       &.approved
         background: #9bc8ab
   `],
-  imports: [AnnualReviewFrontPageEditorComponent, ButtonDropdownComponent, FontAwesomeModule, FormsModule, PageComponent, RouterLink, SortableTableCellDirective, SortableTableComponent, SortableTableExpandedRowDirective, TabDirective, TabsetComponent, ThumbnailHeadingFrameComponent]
+  imports: [AnnualReviewContributorComponent, AnnualReviewFrontPageEditorComponent, ButtonDropdownComponent, FontAwesomeModule, FormsModule, PageComponent, RouterLink, SortableTableCellDirective, SortableTableComponent, SortableTableExpandedRowDirective, TabDirective, TabsetComponent, ThumbnailHeadingFrameComponent]
 })
 export class AnnualReviewsComponent implements OnInit, OnDestroy {
   private activatedRoute = inject(ActivatedRoute);
@@ -300,7 +325,7 @@ export class AnnualReviewsComponent implements OnInit, OnDestroy {
   readonly allowed = signal(false);
   readonly loaded = signal(false);
   readonly busy = signal(false);
-  readonly creatingPdf = signal(false);
+  private readonly checkedAt = signal(0);
   readonly message = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
   readonly reviews = signal<AnnualReviewContent[]>([]);
@@ -311,6 +336,7 @@ export class AnnualReviewsComponent implements OnInit, OnDestroy {
   readonly newReview = signal<Partial<AnnualReview> | null>(null);
   readonly selected = computed(() => this.reviews().find(item => item.review.id === this.requestedId()) || this.reviews()[0] || null);
   readonly selectedId = computed(() => this.selected()?.review.id || null);
+  readonly makingFiles = computed(() => annualReviewFilesBeingMade(this.selected()?.review, this.checkedAt()));
   readonly progress = computed(() => reviewProgress(this.selected()?.sections));
   readonly rows = computed<AnnualReviewSectionRow[]>(() => sectionsInOrder(this.selected()?.sections).map((section, index) => ({
     section,
@@ -346,7 +372,9 @@ export class AnnualReviewsComponent implements OnInit, OnDestroy {
   protected readonly faEllipsis = faEllipsis;
   protected readonly faEye = faEye;
   protected readonly faEyeSlash = faEyeSlash;
+  protected readonly faBookOpen = faBookOpen;
   protected readonly faFilePdf = faFilePdf;
+  protected readonly faPrint = faPrint;
   protected readonly faLink = faLink;
   protected readonly faPlus = faPlus;
   protected readonly faSave = faSave;
@@ -357,6 +385,8 @@ export class AnnualReviewsComponent implements OnInit, OnDestroy {
   protected readonly rowOpen = (row: AnnualReviewSectionRow): boolean => row.section.id === this.openSectionId();
 
   ngOnInit(): void {
+    this.checkedAt.set(this.dateUtils.dateTimeNowAsValue());
+    this.subscriptions.push(interval(FILES_CHECK_MS).subscribe(() => void this.checkFiles()));
     const initial = this.activatedRoute.snapshot.queryParamMap;
     this.sortKey = queryValueFrom(initial, StoredValue.SORT, this.querySpecs[StoredValue.SORT]) || this.sortKey;
     this.sortDirection = sortDirectionFromParam(queryValueFrom(initial, StoredValue.SORT_ORDER, QUERY_KEBAB), this.sortDirection);
@@ -418,7 +448,7 @@ export class AnnualReviewsComponent implements OnInit, OnDestroy {
       const copied = await this.clipboardService.copyToClipboard(this.contributorLink(section));
       this.succeeded(copied === false ? null : `The link for ${section.title} has been copied.`);
     } else if (values(AnnualReviewSectionPanel).map(String).includes(action)) {
-      this.settings = {contributorName: section.contributorName, contributorEmail: section.contributorEmail, chapter: section.chapter, layout: section.layout, groupCode: section.groupCode || ""};
+      this.settings = {...pick(section, ["contributorMemberId", "contributorName", "contributorEmail", "byline"]), chapter: section.chapter, layout: section.layout, groupCode: section.groupCode || ""};
       this.settingsPosition = this.neighbours(section.chapter, null).indexOf(section) + 1;
       this.panel.set(action as AnnualReviewSectionPanel);
       this.openSectionId.set(section.id);
@@ -428,6 +458,10 @@ export class AnnualReviewsComponent implements OnInit, OnDestroy {
   closePanel(): void {
     this.openSectionId.set(null);
     this.panel.set(null);
+  }
+
+  contributorChanged(contributor: AnnualReviewContributor): void {
+    this.settings = {...this.settings, ...contributor};
   }
 
   saveSettings(section: AnnualReviewSection): Promise<void> {
@@ -481,10 +515,24 @@ export class AnnualReviewsComponent implements OnInit, OnDestroy {
       status === AnnualReviewStatus.PUBLISHED ? "The Annual Review is published." : "The Annual Review has been taken down."));
   }
 
-  async createPdf(review: AnnualReview): Promise<void> {
-    this.creatingPdf.set(true);
-    await this.attempt(async () => this.reviewSaved(await this.annualReviewService.createPdf(review.id), "The PDF is ready."));
-    this.creatingPdf.set(false);
+  createPdf(review: AnnualReview): Promise<void> {
+    return this.attempt(async () => this.reviewSaved(await this.annualReviewService.createPdf(review.id), null));
+  }
+
+  softPhotos(booklet: AnnualReviewBooklet): string {
+    return uniq(booklet.lowResolution.map(photo => photo.place)).join(", ");
+  }
+
+  private async checkFiles(): Promise<void> {
+    this.checkedAt.set(this.dateUtils.dateTimeNowAsValue());
+    if (this.makingFiles()) {
+      try {
+        const {review} = await this.annualReviewService.review(this.selectedId());
+        this.updateReview(review.id, content => ({...content, review: {...content.review, ...pick(review, ["pdfFile", "booklets", "filesStartedAt", "filesCreatedAt", "filesError"])}}));
+      } catch (error) {
+        this.failed(this.annualReviewService.errorMessage(error));
+      }
+    }
   }
 
   reviewSaved(review: AnnualReview, message: string): void {

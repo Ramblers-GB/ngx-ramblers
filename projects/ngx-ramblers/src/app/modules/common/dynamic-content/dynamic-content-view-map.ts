@@ -367,13 +367,15 @@ import { escapeHtml } from "../../../functions/strings";
                       [allowWaypointsToggle]="allowWaypointsToggle"
                       (toggleControls)="toggleControls()"
                       (toggleWaypoints)="toggleWaypoints()">
-                      <div slot="bottom-overlay" class="map-overlay bottom-right">
-                        <div class="overlay-content d-flex align-items-center gap-2">
-                        <span class="badge bg-primary text-white border rounded-pill small fw-bold">
-                          {{ routeCountText }}
-                        </span>
+                      @if (routeCountText) {
+                        <div slot="bottom-overlay" class="map-overlay bottom-right">
+                          <div class="overlay-content d-flex align-items-center gap-2">
+                          <span class="badge bg-primary text-white border rounded-pill small fw-bold">
+                            {{ routeCountText }}
+                          </span>
+                          </div>
                         </div>
-                      </div>
+                      }
                     </app-map-overlay>
                   }
                 </div>
@@ -939,7 +941,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
     const markers = (this.row.map?.markers || []).filter(m => m.latitude != null && m.longitude != null);
     this.visibleRoutes = this.allRoutes.filter(route => this.routeVisibility.get(route.id) !== false);
     this.hasVisibleRoutes = this.editing || this.visibleRoutes.length > 0 || markers.length > 0;
-    this.routeCountText = this.stringUtils.pluraliseWithCount(this.visibleRoutes.length, "route");
+    this.routeCountText = this.allRoutes.length > 0 ? this.stringUtils.pluraliseWithCount(this.visibleRoutes.length, "route") : "";
   }
 
   private async resolveLibraryGpx(): Promise<void> {

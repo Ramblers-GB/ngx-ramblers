@@ -1,20 +1,28 @@
+import { range } from "es-toolkit/compat";
 import { describe, expect, it } from "vitest";
 import {
   annualReviewBody,
+  annualReviewFilesBeingMade,
   annualReviewSlug,
   automaticWidth,
   bodyAfterPhotoRemoved,
   bodyAfterPhotosSwapped,
   bodyWithPhotoPlaced,
+  chapterPhoto,
   chaptersFrom,
   contributorCanEdit,
   nearestWidth,
+  partsForBooklet,
   partsWithPullQuote,
   photoPlacement,
+  photoRows,
   reviewProgress,
-  sectionSummary
+  reviewVenue,
+  sectionSummary,
+  storyIsShort,
+  wordsForPaper
 } from "./annual-review";
-import { AnnualReviewChapter, AnnualReviewPhoto, AnnualReviewSection, AnnualReviewSectionStatus, AnnualReviewStatus } from "../models/annual-review.model";
+import { AnnualReview, AnnualReviewChapter, AnnualReviewLayout, AnnualReviewPhoto, AnnualReviewSection, AnnualReviewSectionStatus, AnnualReviewStatus } from "../models/annual-review.model";
 
 const photos = ["one", "two", "three"].map(name => ({imageSource: `site-content/${name}.jpeg`, caption: name})) as AnnualReviewPhoto[];
 
@@ -86,6 +94,25 @@ describe("annual review functions", () => {
     expect(contributorCanEdit(AnnualReviewStatus.PUBLISHED, AnnualReviewSectionStatus.DRAFT)).toBe(false);
   });
 
+  it("opens a chapter on the largest suitable photo from its most photographed story", () => {
+    const photo = (caption: string, width = 1200, height = 900) => ({imageSource: caption, caption, width, height});
+    const chapterOf = (...sections: AnnualReviewSection[]) => ({chapter: AnnualReviewChapter.GROUPS, title: "Groups", sections});
+    const quiet = section({photos: [photo("lead"), photo("only", 3000, 2000)]});
+    const busy = section({photos: [photo("lead"), photo("small"), photo("large", 1600, 1200), photo("tall", 900, 1600), photo("Route map", 4000, 3000), photo("", 4000, 3000)]});
+    expect(chapterPhoto(chapterOf(quiet, busy)).caption).toBe("large");
+    expect(chapterPhoto(chapterOf(section({photos: [photo("first")]}), section({photos: [photo("second")]}))).caption).toBe("second");
+    expect(chapterPhoto(chapterOf(section({photos: [photo("first")]})))).toBeNull();
+  });
+
+  it("finds the meeting's venue from the postcode in its text", () => {
+    const meeting = (id: string, body: string, chapter = AnnualReviewChapter.MEETING) => ({id, body, chapter}) as AnnualReviewSection;
+    const agenda = meeting("agenda", "The meeting is at The Hall, Anytown, AB1 2CD. The agenda follows, with reports, elections and any other business.");
+    const venue = meeting("venue", "The Hall, Anytown, AB1 2CD");
+    const group = meeting("group", "AB1 2CD", AnnualReviewChapter.GROUPS);
+    expect(reviewVenue([agenda, venue, group])).toEqual({sectionId: "venue", postcode: "AB1 2CD"});
+    expect(reviewVenue([group])).toBeNull();
+  });
+
   it("widens the text and photos with the screen, within comfortable limits", () => {
     expect(automaticWidth(800)).toBe(41);
     expect(automaticWidth(1600)).toBeCloseTo(56);
@@ -100,5 +127,36 @@ describe("annual review functions", () => {
 
   it("makes readable page addresses", () => {
     expect(annualReviewSlug("Café & Walks: the group’s year!")).toBe("cafe-and-walks-the-groups-year");
+  });
+
+  it("moves a closing photo up into the story for a booklet, and never away from its heading's text", () => {
+    const photo = {imageSource: "site-content/end.jpeg"};
+    expect(partsForBooklet([{markdown: "One\n\nTwo"}, {photo}], [])).toEqual([{markdown: "One"}, {photo}, {markdown: "Two"}]);
+    expect(partsForBooklet([{markdown: "### Walks\n\nTwo"}], [photo])).toEqual([{photo}, {markdown: "### Walks\n\nTwo"}]);
+    expect(partsForBooklet([{photo}, {markdown: "One\n\nTwo"}], [])).toEqual([{photo}, {markdown: "One\n\nTwo"}]);
+  });
+
+  it("sets photos in full rows without leaving one on its own", () => {
+    const rows = (count: number) => photoRows(range(count).map(index => ({imageSource: `site-content/${index}.jpeg`}))).map(row => row.length);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map(rows)).toEqual([[], [1], [2], [3], [2, 2], [2, 3], [3, 3], [2, 2, 3]]);
+  });
+
+  it("stops waiting for files that were never finished", () => {
+    const started = 1000000;
+    expect([60000, 16 * 60000].map(later => annualReviewFilesBeingMade({filesStartedAt: started} as AnnualReview, started + later))).toEqual([true, false]);
+    expect(annualReviewFilesBeingMade(null, started)).toBe(false);
+  });
+
+  it("spells out contact addresses and finds page numbers for people reading on paper", () => {
+    const paper = {host: "group.example.org.uk", anchors: {"buy-books": "/print#story-7"}};
+    expect(wordsForPaper("Send it to our [contact form](/review?contact-us=true&role=secretary).", paper)).toBe("Send it to our [contact form](/review?contact-us=true&role=secretary) at group.example.org.uk.");
+    expect(wordsForPaper("|Hill|[contact form](https://www.hill.example.org.uk/contact-us)|", paper)).toBe("|Hill|[hill.example.org.uk/contact-us](https://www.hill.example.org.uk/contact-us)|");
+    expect(wordsForPaper("Offers are on the [back page](/review?section=buy-books).", paper)).toBe("Offers are on [page 00](/print#story-7).");
+    expect(wordsForPaper("Offers are on the [back page](/review?section=buy-books).", {...paper, anchors: {}})).toBe("Offers are on the [back page](/review?section=buy-books).");
+    expect(wordsForPaper("A [walk](https://hill.example.org.uk/walks) in June", paper)).toBe("A [walk](https://hill.example.org.uk/walks) in June");
+  });
+
+  it("keeps short stories together on a page, but not galleries", () => {
+    expect([storyIsShort(section({body: "Short"})), storyIsShort(section({body: "Long ".repeat(400)})), storyIsShort(section({body: "Short", layout: AnnualReviewLayout.GALLERY}))]).toEqual([true, false, false]);
   });
 });

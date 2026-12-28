@@ -18,6 +18,7 @@ const annualReviewSectionSchema = new mongoose.Schema({
   status: {type: String, required: true},
   groupCode: {type: String},
   logo: {type: String},
+  contributorMemberId: {type: String},
   contributorName: {type: String},
   contributorEmail: {type: String},
   reviewNote: {type: String},

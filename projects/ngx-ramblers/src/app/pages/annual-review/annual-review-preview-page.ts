@@ -4,15 +4,15 @@ import { ActivatedRoute } from "@angular/router";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faCircleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { Subscription } from "rxjs";
-import { AnnualReviewContent, AnnualReviewRouteParam } from "../../models/annual-review.model";
+import { AnnualReview, AnnualReviewContent, AnnualReviewRouteParam } from "../../models/annual-review.model";
 import { StoredValue } from "../../models/ui-actions.model";
 import { QUERY_BOOLEAN, queryValueFrom } from "../../functions/query-params";
 import { AnnualReviewService } from "../../services/annual-review.service";
 import { AnnualReviewAccessService } from "../../services/annual-review-access.service";
-import { AnnualReviewViewComponent } from "./annual-review-view";
+import { AnnualReviewViewComponent, PRINTING_CLASS } from "./annual-review-view";
+import { AnnualReviewFullScreenToggleComponent } from "./annual-review-full-screen-toggle";
 import { AnnualReviewWidthAdjusterComponent } from "./annual-review-width-adjuster";
 
-const PRINTING_CLASS = "annual-review-printing";
 
 @Component({
   selector: "app-annual-review-preview-page",
@@ -28,12 +28,15 @@ const PRINTING_CLASS = "annual-review-printing";
     } @else {
       <app-annual-review-view [content]="content()" [printing]="printing()">
         @if (content() && annualReviewAccessService.available()) {
-          <app-annual-review-width-adjuster [review]="content().review" (widthChange)="showWidth($event)"/>
+          <app-annual-review-width-adjuster [review]="content().review" (widthChange)="showChange({contentWidth: $event})"/>
+        }
+        @if (content() && annualReviewAccessService.available()) {
+          <app-annual-review-full-screen-toggle [review]="content().review" (fullScreenChange)="showChange({fullScreen: $event})"/>
         }
       </app-annual-review-view>
     }
   `,
-  imports: [AnnualReviewViewComponent, AnnualReviewWidthAdjusterComponent, FontAwesomeModule]
+  imports: [AnnualReviewFullScreenToggleComponent, AnnualReviewViewComponent, AnnualReviewWidthAdjusterComponent, FontAwesomeModule]
 })
 export class AnnualReviewPreviewPageComponent implements OnInit, OnDestroy {
   private activatedRoute = inject(ActivatedRoute);
@@ -66,8 +69,8 @@ export class AnnualReviewPreviewPageComponent implements OnInit, OnDestroy {
     this.subscriptions.forEach(subscription => subscription.unsubscribe());
   }
 
-  showWidth(contentWidth: number | null): void {
-    this.content.update(content => ({...content, review: {...content.review, contentWidth}}));
+  showChange(change: Partial<AnnualReview>): void {
+    this.content.update(content => ({...content, review: {...content.review, ...change}}));
   }
 
   private async load(token: string): Promise<void> {
