@@ -63,6 +63,10 @@ export class AnnualReviewService {
     return this.responseFrom(this.http.put<AnnualReviewApiResponse<AnnualReview>>(`${this.BASE_URL}/reviews/${id}/width`, {contentWidth}));
   }
 
+  changeFullScreen(id: string, fullScreen: boolean): Promise<AnnualReview> {
+    return this.responseFrom(this.http.put<AnnualReviewApiResponse<AnnualReview>>(`${this.BASE_URL}/reviews/${id}/full-screen`, {fullScreen}));
+  }
+
   createPdf(id: string): Promise<AnnualReview> {
     return this.responseFrom(this.http.post<AnnualReviewApiResponse<AnnualReview>>(`${this.BASE_URL}/reviews/${id}/pdf`, {}));
   }

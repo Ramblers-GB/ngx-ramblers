@@ -138,6 +138,9 @@ import { SocialMediaLinksComponent } from "../../../footer/icons/footer-icons";
     top: 0
     z-index: 1030
     background-color: var(--bs-body-bg, #fff)
+    border-image-source: linear-gradient(var(--bs-body-bg, #fff), var(--bs-body-bg, #fff))
+    border-image-slice: 0 fill
+    border-image-outset: 0 100vw
   .navbar-container
     flex-wrap: wrap
     width: 100%

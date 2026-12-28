@@ -59,9 +59,10 @@ describe("annual review access rules", () => {
   });
 
   it("takes only the contributor's own fields from what they send", () => {
-    const saved = contributionFrom({title: "", body: "New", status: AnnualReviewSectionStatus.APPROVED, token: "mine"} as object, section);
+    const saved = contributionFrom({title: "", body: "New", byline: "Somebody Else", status: AnnualReviewSectionStatus.APPROVED, token: "mine"} as object, section);
     expect(saved.title).toBe("Example Group");
     expect(saved.body).toBe("New");
+    expect(saved).not.toHaveProperty("byline");
     expect(saved).not.toHaveProperty("status");
     expect(saved).not.toHaveProperty("token");
   });
@@ -69,6 +70,8 @@ describe("annual review access rules", () => {
   it("starts a new year with the same contributors, an empty story and a fresh link", () => {
     const next = sectionForNewReview(section, "review-2");
     expect(next).toMatchObject({reviewId: "review-2", title: "Example Group", contributorName: "Alex Reed", status: AnnualReviewSectionStatus.NOT_STARTED, photos: []});
+    expect(next.byline).toBe("Alex Reed");
+    expect(sectionForNewReview({...section, contributorMemberId: "member-1", byline: "Alex Reed, Chair"}, "review-2")).toMatchObject({contributorMemberId: "member-1", byline: "Alex Reed, Chair"});
     expect(next).not.toHaveProperty("body");
     expect(next.token).not.toBe("private-link");
   });

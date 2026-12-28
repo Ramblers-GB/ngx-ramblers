@@ -14,7 +14,7 @@ import { ThumbnailHeadingFrameComponent } from "../../modules/common/thumbnail-h
   template: `
     <app-thumbnail-heading-frame heading="Your decision">
       @if (asking()) {
-        <label class="form-label" for="review-note">What needs changing?</label>
+        <label class="form-label d-block" for="review-note">What needs changing?</label>
         <textarea id="review-note" class="form-control mb-2" rows="3" [(ngModel)]="note"></textarea>
         <div class="d-flex flex-wrap gap-2">
           <button type="button" class="btn btn-primary" [disabled]="busy() || unsaved() || !note.trim()" (click)="askForChanges()"><fa-icon [icon]="faRotateLeft"/> Ask for changes</button>

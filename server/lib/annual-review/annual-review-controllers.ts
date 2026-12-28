@@ -1,5 +1,5 @@
 import debug from "debug";
-import { isNull, isNumber, isString, pick, values } from "es-toolkit/compat";
+import { isBoolean, isNull, isNumber, isString, pick, values } from "es-toolkit/compat";
 import { NextFunction, Request, Response } from "express";
 import { envConfig } from "../env-config/env-config";
 import { annualReview } from "../mongo/models/annual-review";
@@ -36,12 +36,12 @@ import {
   AnnualReviewSectionStatus,
   AnnualReviewStatus
 } from "../../../projects/ngx-ramblers/src/app/models/annual-review.model";
+import { refreshFilesSoon, startFiles } from "./annual-review-files";
 import { sectionsWithLogos } from "./annual-review-logos";
 import { annualReviewToken, approvedContent, contributionFrom, figuresFrom, photosFrom, previewContent, publicReview, publicSection, publishedContent, sectionForNewReview } from "./annual-review-access";
 
 const debugLog: debug.Debugger = debug(envConfig.logNamespace("annual-review"));
 debugLog.enabled = true;
-const SITE_ADDRESS_TIMEOUT_MS = 10000;
 
 type Handler = (req: Request, res: Response) => Promise<void>;
 
@@ -184,6 +184,7 @@ export const updateReview = handled(async (req, res) => {
       {new: true}
     ).exec();
     if (updated) {
+      refreshFilesSoon(req.params.id);
       res.json({response: reviewFrom(updated)});
     } else {
       res.status(409).json({error: "Someone else has saved the front page since you opened it. Copy any new wording you want to keep, then reload the page."});
@@ -191,17 +192,29 @@ export const updateReview = handled(async (req, res) => {
   }
 });
 
+async function saveAppearance(req: Request, res: Response, appearance: Pick<AnnualReview, "contentWidth"> | Pick<AnnualReview, "fullScreen">): Promise<void> {
+  const updated = await annualReview.findByIdAndUpdate(req.params.id, {$set: appearance}, {new: true}).exec();
+  if (updated) {
+    res.json({response: reviewFrom(updated)});
+  } else {
+    notFound(res, "Annual review not found");
+  }
+}
+
 export const changeReviewWidth = handled(async (req, res) => {
   const width = req.body?.contentWidth ?? null;
   if (!isNull(width) && !(isNumber(width) && width >= ANNUAL_REVIEW_MIN_WIDTH && width <= ANNUAL_REVIEW_MAX_WIDTH)) {
     res.status(400).json({error: "That width is outside the range allowed"});
   } else {
-    const updated = await annualReview.findByIdAndUpdate(req.params.id, {$set: {contentWidth: width}}, {new: true}).exec();
-    if (updated) {
-      res.json({response: reviewFrom(updated)});
-    } else {
-      notFound(res, "Annual review not found");
-    }
+    await saveAppearance(req, res, {contentWidth: width});
+  }
+});
+
+export const changeReviewFullScreen = handled(async (req, res) => {
+  if (isBoolean(req.body?.fullScreen)) {
+    await saveAppearance(req, res, {fullScreen: req.body.fullScreen});
+  } else {
+    res.status(400).json({error: "Full screen is either on or off"});
   }
 });
 
@@ -219,22 +232,10 @@ export const changeReviewStatus = handled(async (req, res) => {
       await sectionsWithLogos(await sectionsFor(req.params.id));
       await ensureReviewPage(review.path);
     }
-    res.json({response: reviewFrom(await annualReview.findByIdAndUpdate(req.params.id, {$set: {status}}, {new: true}).exec())});
+    const updated = reviewFrom(await annualReview.findByIdAndUpdate(req.params.id, {$set: {status}}, {new: true}).exec());
+    res.json({response: status === AnnualReviewStatus.PUBLISHED ? await startFiles(req.params.id) : updated});
   }
 });
-
-async function finalSiteAddress(site: string): Promise<string> {
-  return fetch(site, {method: "HEAD", signal: AbortSignal.timeout(SITE_ADDRESS_TIMEOUT_MS)})
-    .then(response => new URL(response.url).origin)
-    .catch(error => {
-      debugLog("site address not checked:", (error as Error).message);
-      return site;
-    });
-}
-
-async function storedPdf(url: string, fileName: string): Promise<boolean> {
-  return !isAwsUploadErrorResponse(await putBufferDirect(RootFolder.siteContent, fileName, await renderPdf(url, "[data-annual-review-ready]"), "application/pdf"));
-}
 
 export const createPdf = handled(async (req, res) => {
   const document = await annualReview.findById(req.params.id).exec();
@@ -243,17 +244,7 @@ export const createPdf = handled(async (req, res) => {
   } else if (!(await hasApprovedSection(req.params.id))) {
     res.status(400).json({error: "Approve at least one section before creating the PDF"});
   } else {
-    const review = reviewFrom(document);
-    await sectionsWithLogos(await sectionsFor(review.id));
-    const site = await finalSiteAddress(stripTrailingSlash(envConfig.value(Environment.BASE_URL) || (await systemConfig())?.group?.href));
-    const url = `${site}/${AnnualReviewPath.ROOT}/${AnnualReviewPath.PREVIEW}/${review.previewToken}?${StoredValue.PRINT}=true`;
-    const fileName = `annual-review-${review.year}-${dateTimeNow().toMillis()}-${generateUid().slice(0, 8)}.pdf`;
-    if (!(await storedPdf(url, fileName))) {
-      res.status(502).json({error: "The PDF was created but could not be stored. Please try again."});
-    } else {
-      const updated = await annualReview.findByIdAndUpdate(review.id, {$set: {pdfFile: `${RootFolder.siteContent}/${fileName}`}}, {new: true}).exec();
-      res.json({response: reviewFrom(updated)});
-    }
+    res.json({response: await startFiles(req.params.id)});
   }
 });
 
@@ -290,7 +281,7 @@ export const updateSection = handled(async (req, res) => {
   const existing = await annualReviewSection.findById(req.params.sectionId).exec();
   const groupChanged = isString(groupCode) && groupCode !== (existing?.groupCode || "");
   const changes = {
-    ...pick(req.body || {}, ["contributorName", "contributorEmail", "reviewNote"]),
+    ...pick(req.body || {}, ["contributorMemberId", "contributorName", "contributorEmail", "byline", "reviewNote"]),
     ...(values(AnnualReviewChapter).includes(chapter) ? {chapter} : {}),
     ...(values(AnnualReviewLayout).includes(layout) ? {layout} : {}),
     ...(values(AnnualReviewSectionStatus).includes(status) ? {status} : {}),
@@ -300,6 +291,7 @@ export const updateSection = handled(async (req, res) => {
   const unchanged = changes.status ? {updatedAt: req.body.updatedAt ?? null} : {};
   const updated = await annualReviewSection.findOneAndUpdate({_id: req.params.sectionId, ...unchanged}, {$set: changes}, {new: true}).exec();
   if (updated) {
+    refreshFilesSoon(updated.reviewId);
     res.json({response: groupChanged ? (await sectionsWithLogos([sectionFrom(updated)]))[0] : sectionFrom(updated)});
   } else if (existing) {
     res.status(409).json({error: "This section has been changed since you opened this page. Reload the page and read the new version first."});
@@ -320,6 +312,7 @@ export const replaceSectionLink = handled(async (req, res) => {
 export const deleteSection = handled(async (req, res) => {
   const deleted = await annualReviewSection.findByIdAndDelete(req.params.sectionId).exec();
   if (deleted) {
+    refreshFilesSoon(deleted.reviewId);
     res.json({response: sectionFrom(deleted)});
   } else {
     notFound(res, "Section not found");
@@ -388,6 +381,9 @@ export const saveContribution = handled(async (req, res) => {
     {new: true}
   ).exec();
   if (updated) {
+    if (statusKept) {
+      refreshFilesSoon(review.id);
+    }
     res.json({response: contributionForm(review, sectionFrom(updated), true)});
   } else {
     res.status(409).json({error: "Someone else has saved this section since you opened it. Copy any new wording you want to keep, then reload the page."});

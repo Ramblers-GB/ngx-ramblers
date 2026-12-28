@@ -4,6 +4,7 @@ import { requireAnnualReviewAdmin, requireAnnualReviewsEnabled } from "./annual-
 import { receivePhoto, storePhoto } from "./annual-review-photos";
 import {
   allReviews,
+  changeReviewFullScreen,
   changeReviewStatus,
   changeReviewWidth,
   contribution,
@@ -40,6 +41,7 @@ router.get("/reviews/:id", authConfig.authenticate(), requireAnnualReviewAdmin, 
 router.put("/reviews/:id", authConfig.authenticate(), requireAnnualReviewAdmin, updateReview);
 router.put("/reviews/:id/status", authConfig.authenticate(), requireAnnualReviewAdmin, changeReviewStatus);
 router.put("/reviews/:id/width", authConfig.authenticate(), requireAnnualReviewAdmin, changeReviewWidth);
+router.put("/reviews/:id/full-screen", authConfig.authenticate(), requireAnnualReviewAdmin, changeReviewFullScreen);
 router.post("/reviews/:id/pdf", authConfig.authenticate(), requireAnnualReviewAdmin, createPdf);
 router.post("/reviews/:id/sections", authConfig.authenticate(), requireAnnualReviewAdmin, createSection);
 router.put("/sections/:sectionId", authConfig.authenticate(), requireAnnualReviewAdmin, updateSection);

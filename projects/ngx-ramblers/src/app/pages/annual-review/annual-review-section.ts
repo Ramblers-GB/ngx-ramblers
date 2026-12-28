@@ -1,17 +1,45 @@
-import { booleanAttribute, Component, computed, inject, input } from "@angular/core";
+import { booleanAttribute, Component, computed, inject, input, signal } from "@angular/core";
+import { sumBy } from "es-toolkit/compat";
 import { MarkdownComponent } from "ngx-markdown";
 import { AnnualReviewLayout, AnnualReviewPhoto, AnnualReviewSection } from "../../models/annual-review.model";
-import { ANNUAL_REVIEW_CHAPTER_TITLES, annualReviewBody, partsWithPullQuote, photoFillsScreen, photoIsPortrait, readingMinutes } from "../../functions/annual-review";
+import { ANNUAL_REVIEW_CHAPTER_TITLES, annualReviewBody, partsForBooklet, partsWithPullQuote, photoFillsScreen, photoIsPortrait, photoRows, quoteWords, readingMinutes, storyIsShort, wordsForPaper } from "../../functions/annual-review";
+import { apexHostFromUrl } from "../../functions/hosts";
 import { UrlService } from "../../services/url.service";
+import { PhotoFramingDirective } from "../../modules/common/photo-framing/photo-framing.directive";
+import { AnnualReviewVenueComponent } from "./annual-review-venue";
+import { SvgComponent } from "../../modules/common/svg/svg";
 
 @Component({
   selector: "app-annual-review-section",
   template: `
-    <article [class]="'story chapter-' + section().chapter + ' layout-' + section().layout">
+    <article [class]="'story chapter-' + section().chapter + ' layout-' + section().layout" [class.story-short]="short()">
+      @if (!printing()) {
+        <div class="story-band" aria-hidden="true">
+          <div class="story-band-content">
+            @if (section().logo) {
+              <img class="story-band-logo" [src]="urlService.imageSource(section().logo)" alt=""/>
+            }
+            <div class="story-band-title">
+              <strong>{{ section().title }}</strong>
+              @if (section().byline) {
+                <span>{{ section().byline }}</span>
+              }
+            </div>
+            @if (lead(); as lead) {
+              <div class="story-band-photo" [class.story-band-photo-portrait]="isPortrait(lead)" [class.story-band-photo-whole]="bandFraming.whole()">
+                <img appPhotoFraming #bandFraming="photoFraming" [src]="source(lead)" alt=""/>
+              </div>
+            }
+          </div>
+        </div>
+      }
       <div [class]="'story-header ' + headerStyle()">
-        @if (body().lead; as lead) {
-          <figure class="story-lead">
-            <img [src]="source(lead)" [alt]="lead.caption || section().title" [attr.width]="lead.width" [attr.height]="lead.height"
+        @if (lead(); as lead) {
+          <figure class="story-lead" [class.story-lead-whole]="framing.whole()">
+            @if (framing.whole() && !printing()) {
+              <img class="photo-backdrop" [src]="source(lead)" alt="" aria-hidden="true"/>
+            }
+            <img appPhotoFraming #framing="photoFraming" [src]="source(lead)" [alt]="lead.caption || section().title" [attr.width]="lead.width" [attr.height]="lead.height"
                  [style.max-width.px]="fillsScreen() ? null : lead.width" fetchpriority="high"/>
             @if (lead.caption) {
               <figcaption>{{ lead.caption }}</figcaption>
@@ -32,6 +60,9 @@ import { UrlService } from "../../services/url.service";
           }
         </div>
       </div>
+      @if (showVenue()) {
+        <app-annual-review-venue [postcode]="venuePostcode()" (missing)="venueMissing.set(true)"/>
+      }
       @if (section().figures?.length) {
         <dl class="story-figures">
           @for (figure of section().figures; track $index) {
@@ -42,6 +73,9 @@ import { UrlService } from "../../services/url.service";
           }
         </dl>
       }
+      @if (venuePostcode() && printing()) {
+        <app-annual-review-venue [postcode]="venuePostcode()" printing/>
+      }
       <div class="story-body">
         @for (part of parts(); track $index; let first = $first) {
           @if (part.markdown) {
@@ -49,49 +83,86 @@ import { UrlService } from "../../services/url.service";
           }
           @if (part.photo; as photo) {
             <figure class="story-photo" [class.portrait]="isPortrait(photo)">
-              <img [src]="source(photo)" [alt]="photo.caption || section().title" [attr.width]="photo.width"
-                   [attr.height]="photo.height" [attr.loading]="printing() ? 'eager' : 'lazy'"/>
+              @if (printing()) {
+                <img appPhotoFraming #framing="photoFraming" [class.photo-whole]="framing.whole()" [style.--photo-ratio]="ratio(photo)" [src]="source(photo)" [alt]="photo.caption || section().title"/>
+              } @else {
+                <img [src]="source(photo)" [alt]="photo.caption || section().title" [attr.width]="photo.width"
+                     [attr.height]="photo.height" loading="lazy"/>
+              }
               @if (photo.caption) {
                 <figcaption>{{ photo.caption }}</figcaption>
               }
             </figure>
           }
           @if (part.quote) {
-            <blockquote class="pull-quote">{{ part.quote }}</blockquote>
+            @let words = quoteWords(part.quote);
+            <blockquote class="pull-quote" [class.pull-quote-long]="part.quote.length > longQuote">
+              <span class="quote-text">
+                @if (words.first) {
+                  <span class="quote-edge">@if (!words.marked) {<app-svg icon="i-quote-start" colour="var(--tone-strong, var(--tone))"/>}{{ words.first }}</span>
+                }
+                {{ words.middle }}
+                <span class="quote-edge">@if (!words.marked && !words.first) {<app-svg icon="i-quote-start" colour="var(--tone-strong, var(--tone))"/>}{{ words.last }}@if (!words.marked) {<app-svg icon="i-quote-end" colour="var(--tone-strong, var(--tone))"/>}</span>
+              </span>
+            </blockquote>
           }
         }
       </div>
-      @if (body().gallery.length) {
+      @if (galleryRows().length) {
         <div class="story-gallery" [class.story-gallery-numbered]="section().layout === layouts.GALLERY">
-          @for (photo of body().gallery; track photo.imageSource) {
-            <figure [style.--photo-ratio]="(photo.width || 4) / (photo.height || 3)">
-              <img [src]="source(photo)" [alt]="photo.caption || section().title" [attr.width]="photo.width"
-                   [attr.height]="photo.height" [attr.loading]="printing() ? 'eager' : 'lazy'"/>
-              @if (photo.caption) {
-                <figcaption>{{ photo.caption }}</figcaption>
+          @for (row of galleryRows(); track $index) {
+            <div class="gallery-row" [style.--row-ratio]="rowRatio(row)">
+              @for (photo of row; track photo.imageSource) {
+                <figure [style.--photo-ratio]="ratio(photo)">
+                  <img [src]="source(photo)" [alt]="photo.caption || section().title" [attr.width]="photo.width"
+                       [attr.height]="photo.height" [attr.loading]="printing() ? 'eager' : 'lazy'"/>
+                  @if (photo.caption) {
+                    <figcaption>{{ photo.caption }}</figcaption>
+                  }
+                </figure>
               }
-            </figure>
+            </div>
           }
         </div>
       }
     </article>
   `,
   styleUrls: ["./annual-review-section.sass"],
-  imports: [MarkdownComponent]
+  imports: [AnnualReviewVenueComponent, MarkdownComponent, PhotoFramingDirective, SvgComponent]
 })
 export class AnnualReviewSectionComponent {
   protected urlService = inject(UrlService);
   readonly section = input.required<AnnualReviewSection>();
   readonly printing = input(false, {transform: booleanAttribute});
+  readonly anchors = input<Record<string, string>>({});
+  readonly venuePostcode = input<string | null>(null);
+  readonly venueMissing = signal(false);
+  readonly showVenue = computed(() => !!this.venuePostcode() && !this.printing() && !this.venueMissing());
+  readonly lead = computed(() => this.showVenue() ? null : this.body().lead);
   readonly body = computed(() => annualReviewBody(this.section()));
-  readonly parts = computed(() => partsWithPullQuote(this.body().parts, this.printing() ? "" : this.section().pullQuote));
-  readonly fillsScreen = computed(() => photoFillsScreen(this.body().lead));
+  readonly closingPhotos = computed(() => this.body().gallery.length === 1 && this.section().layout !== AnnualReviewLayout.GALLERY ? this.body().gallery : []);
+  readonly short = computed(() => storyIsShort(this.section()));
+  readonly parts = computed(() => this.printing()
+    ? partsForBooklet(this.body().parts, this.closingPhotos()).map(part => part.markdown ? {...part, markdown: wordsForPaper(part.markdown, this.paper())} : part)
+    : partsWithPullQuote(this.body().parts, this.section().pullQuote));
+  private readonly paper = computed(() => ({host: apexHostFromUrl(this.urlService.publicBaseUrl()), anchors: this.anchors()}));
+  readonly galleryRows = computed(() => {
+    const gallery = this.body().gallery;
+    if (this.printing()) {
+      return this.closingPhotos().length ? [] : photoRows(gallery);
+    } else {
+      return gallery.length ? [gallery] : [];
+    }
+  });
+  readonly fillsScreen = computed(() => photoFillsScreen(this.lead()));
   readonly minutes = computed(() => readingMinutes(this.section()));
+  protected readonly longQuote = 160;
+  protected readonly quoteWords = quoteWords;
   protected readonly chapterTitles = ANNUAL_REVIEW_CHAPTER_TITLES;
   protected readonly layouts = AnnualReviewLayout;
 
   headerStyle(): string {
-    const lead = this.body().lead;
+    const lead = this.lead();
     if (!lead) {
       return "header-plain";
     } else if (this.fillsScreen()) {
@@ -105,7 +176,15 @@ export class AnnualReviewSectionComponent {
     return photoIsPortrait(photo);
   }
 
+  rowRatio(row: AnnualReviewPhoto[]): number {
+    return sumBy(row, photo => this.ratio(photo));
+  }
+
+  ratio(photo: AnnualReviewPhoto): number {
+    return (photo.width || 4) / (photo.height || 3);
+  }
+
   source(photo: AnnualReviewPhoto): string {
-    return this.urlService.imageSource(photo.imageSource);
+    return this.urlService.imageSource(this.printing() && photo.printSource || photo.imageSource);
   }
 }

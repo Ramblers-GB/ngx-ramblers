@@ -1,4 +1,5 @@
 import { ApiResponse, Identifiable } from "./api-response.model";
+import { PageContent, PageContentRow } from "./content-text.model";
 
 export enum AnnualReviewStatus {
   COLLECTING = "collecting",
@@ -38,8 +39,14 @@ export enum AnnualReviewRouteParam {
   REVIEW_ID = "review-id"
 }
 
+export interface AnnualReviewPaper {
+  host: string;
+  anchors: Record<string, string>;
+}
+
 export interface AnnualReviewPhoto {
   imageSource: string;
+  printSource?: string;
   caption?: string;
   width?: number;
   height?: number;
@@ -48,6 +55,24 @@ export interface AnnualReviewPhoto {
 export interface AnnualReviewFigure {
   value: string;
   label: string;
+}
+
+export enum BookletSize {
+  A4 = "a4",
+  A5 = "a5"
+}
+
+export interface BookletPhoto {
+  place: string;
+  caption: string;
+  dotsPerInch: number;
+}
+
+export interface AnnualReviewBooklet {
+  size: BookletSize;
+  file: string;
+  pages: number;
+  lowResolution: BookletPhoto[];
 }
 
 export interface AnnualReview extends Identifiable {
@@ -62,9 +87,14 @@ export interface AnnualReview extends Identifiable {
   credits?: string;
   deadline?: number;
   pdfFile?: string;
+  booklets?: AnnualReviewBooklet[];
+  filesStartedAt?: number | null;
+  filesCreatedAt?: number;
+  filesError?: string | null;
   status: AnnualReviewStatus;
   previewToken?: string;
   contentWidth?: number | null;
+  fullScreen?: boolean;
   updatedAt?: number;
 }
 
@@ -89,6 +119,7 @@ export interface AnnualReviewSection extends Identifiable, AnnualReviewContribut
   status: AnnualReviewSectionStatus;
   groupCode?: string;
   logo?: string;
+  contributorMemberId?: string;
   contributorName?: string;
   contributorEmail?: string;
   reviewNote?: string;
@@ -96,6 +127,8 @@ export interface AnnualReviewSection extends Identifiable, AnnualReviewContribut
   updatedAt?: number;
   submittedAt?: number;
 }
+
+export type AnnualReviewContributor = Pick<AnnualReviewSection, "contributorMemberId" | "contributorName" | "contributorEmail" | "byline">;
 
 export interface AnnualReviewContent {
   review: AnnualReview;
@@ -123,6 +156,26 @@ export interface AnnualReviewChapterContent {
   chapter: AnnualReviewChapter;
   title: string;
   sections: AnnualReviewSection[];
+}
+
+export interface AnnualReviewVenue {
+  sectionId: string;
+  postcode: string;
+}
+
+export interface AnnualReviewVenueMap {
+  latitude: number;
+  longitude: number;
+  description: string;
+  row: PageContentRow;
+  page: PageContent | null;
+}
+
+export interface AnnualReviewQuoteWords {
+  first: string;
+  middle: string;
+  last: string;
+  marked: boolean;
 }
 
 export interface AnnualReviewBodyPart {

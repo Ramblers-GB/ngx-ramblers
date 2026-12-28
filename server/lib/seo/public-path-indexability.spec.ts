@@ -9,7 +9,8 @@ import {
   eventRedirectTarget,
   homeRedirectTarget,
   isReservedSeoAppPath,
-  missingPageSeoDescriptor
+  missingPageSeoDescriptor,
+  privateLinkSeoDescriptor
 } from "./public-path-indexability";
 
 describe("public-path-indexability", () => {
@@ -64,6 +65,21 @@ describe("public-path-indexability", () => {
       robots: "noindex",
       httpStatus: 404
     });
+  });
+
+  it("serves private annual review links as found pages that search engines leave alone", () => {
+    const found = {title: "Annual Review", description: "", contentHtml: "", robots: "noindex"};
+    expect(privateLinkSeoDescriptor("annual-review/preview/AbC123")).toEqual(found);
+    expect(privateLinkSeoDescriptor("/annual-review/contribute/AbC123")).toEqual(found);
+  });
+
+  it("leaves other annual review addresses to the usual checks", () => {
+    expect(privateLinkSeoDescriptor("annual-review")).toBeNull();
+    expect(privateLinkSeoDescriptor("annual-review/preview")).toBeNull();
+    expect(privateLinkSeoDescriptor("annual-review/other/AbC123")).toBeNull();
+    expect(privateLinkSeoDescriptor("annual-review/preview/AbC123/extra")).toBeNull();
+    expect(privateLinkSeoDescriptor("publications/annual-reviews/2026")).toBeNull();
+    expect(privateLinkSeoDescriptor(null)).toBeNull();
   });
 
   it("redirects an object-id walk address to the slug address", () => {

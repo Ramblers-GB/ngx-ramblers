@@ -3,6 +3,7 @@ import { Readable } from "stream";
 import { ReadableStream } from "stream/web";
 import { isArray, isString, values } from "es-toolkit/compat";
 import { PDF_FAILURE_STATUS, PdfFailure, PdfRenderError } from "../models/pdf-render.model";
+import { BOOKLET_SUMMARY_HEADER, BookletRequest, RenderedPdf } from "../models/booklet.model";
 import { envConfig } from "../env-config/env-config";
 import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { signedJsonPost } from "./integration-worker-crypto";
@@ -38,14 +39,18 @@ export async function fetchHtmlViaIntegrationWorker(url: string, waitUntil: Play
   return requestBrowserOperation<HtmlFetchResult>("html-fetch", { url, waitUntil, timeoutMs });
 }
 
-export async function renderPdfViaIntegrationWorker(url: string, readySelector: string): Promise<Readable> {
+export async function renderPdfViaIntegrationWorker(url: string, readySelector: string, booklet: BookletRequest | null): Promise<RenderedPdf<Readable>> {
   const endpoint = `${stripTrailingSlash(required(Environment.INTEGRATION_WORKER_URL))}/api/integration-worker/pdf/render`;
-  const response = await signedJsonPost(endpoint, required(Environment.INTEGRATION_WORKER_SHARED_SECRET), {url, readySelector}, AbortSignal.timeout(PDF_REQUEST_TIMEOUT_MS)).catch(error => {
+  const response = await signedJsonPost(endpoint, required(Environment.INTEGRATION_WORKER_SHARED_SECRET), {url, readySelector, booklet}, AbortSignal.timeout(PDF_REQUEST_TIMEOUT_MS)).catch(error => {
     debugLog("pdf request failed:", (error as Error).message);
     throw new PdfRenderError((error as Error).name === "TimeoutError" ? PdfFailure.TOO_LONG : PdfFailure.UNREACHABLE);
   });
-  if (response.ok && response.body) {
-    return Readable.fromWeb(response.body as ReadableStream);
+  const summary = response.headers.get(BOOKLET_SUMMARY_HEADER);
+  if (response.ok && booklet && !summary) {
+    await response.body?.cancel();
+    throw new PdfRenderError(PdfFailure.OUT_OF_DATE);
+  } else if (response.ok && response.body) {
+    return {pdf: Readable.fromWeb(response.body as ReadableStream), summary: summary ? JSON.parse(decodeURIComponent(summary)) : null};
   } else {
     const places = await response.json().then(reply => isArray(reply?.places) ? reply.places.filter(isString) : []).catch(() => []);
     debugLog("pdf request refused with status:", response.status, "places:", places);

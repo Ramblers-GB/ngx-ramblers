@@ -48,7 +48,9 @@ import { AnnualReviewPhotoUploadComponent } from "../../annual-review/annual-rev
       <app-thumbnail-heading-frame heading="Credits">
         <app-tiptap-markdown-editor [value]="current.credits || ''" (valueChange)="change({credits: $event})" placeholder="Who edited the review, photo credits, charity number"/>
       </app-thumbnail-heading-frame>
-      <button type="button" class="btn btn-primary" [disabled]="saving() || !unsaved()" (click)="save()"><fa-icon [icon]="faSave"/> Save front page</button>
+      <div class="d-grid d-sm-flex">
+        <button type="button" class="btn btn-primary" [disabled]="saving() || !unsaved()" (click)="save()"><fa-icon [icon]="faSave"/> Save front page</button>
+      </div>
     }
   `,
   styles: [`

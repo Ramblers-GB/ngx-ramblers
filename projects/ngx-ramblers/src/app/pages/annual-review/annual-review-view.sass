@@ -1,4 +1,7 @@
-@import "../../assets/styles/colours"
+@import "../../assets/styles/papercut"
+
+$reader-bar-height: 52px
+$next-story-height: 5rem
 
 :host
   display: block
@@ -16,78 +19,165 @@ img
 .cover
   position: relative
   display: grid
-  min-height: clamp(34rem, calc(100svh - 11rem), 72rem)
+  grid-template-rows: minmax(13rem, 1fr) auto auto
+  min-height: clamp(20rem, 46svh, 32rem)
   overflow: hidden
-  background: #1f4a33
-  color: #fff
+  background: $ramblers-colour-mintcake
+  color: $ramblers-colour-granite
   isolation: isolate
 
-  &::after
-    content: ""
-    position: absolute
-    inset: 0
-    z-index: -1
-    background: linear-gradient(to top, rgba(10, 24, 16, .88), rgba(10, 24, 16, .52) 45%, rgba(10, 24, 16, .2) 78%, rgba(10, 24, 16, 0))
-
 .cover-photo
-  position: absolute
-  inset: 0
-  z-index: -2
+  z-index: -1
+  grid-row: 1
   width: 100%
   height: 100%
+  min-height: 0
   object-fit: cover
+  contain: size
+
+.cover-path
+  position: absolute
+  pointer-events: none
+
+.cover-path-way
+  fill: $ramblers-colour-cloudy
+
+.cover-path-panel
+  fill: $ramblers-colour-mintcake
+
+.cover-path-wide
+  display: none
+
+.cover-path-tall
+  inset: auto 0 calc(100% - 2px)
+  width: 100%
+  height: 6.5rem
 
 .cover-text
-  align-self: end
-  padding: clamp(1.5rem, 6vw, 6rem)
-  padding-bottom: clamp(3.5rem, 7vw, 6rem)
+  position: relative
+  grid-row: 2
+  padding: .5rem clamp(1.5rem, 6vw, 6rem) 1.5rem
+  background: $ramblers-colour-mintcake
+
+.cover:not(:has(.cover-photo))
+  grid-template-rows: 1fr auto
+  .cover-path
+    display: none
+  .cover-text
+    grid-row: 1
+    align-self: end
+    width: auto
+    padding-top: 3rem
+
+.cover-logo:not(:empty)
+  display: table
+  margin-bottom: clamp(.75rem, 1.5vw, 1.25rem)
+  padding: .6rem .8rem
+  background: #fff
+  border-radius: 4px
+  & + .cover-organisation
+    position: absolute
+    width: 1px
+    height: 1px
+    overflow: hidden
+    clip-path: inset(50%)
 
 .cover-organisation
   font-family: "Rucksack", sans-serif
-  font-weight: 300
+  font-weight: 400
   font-size: clamp(1.25rem, 1rem + 1.2vw, 2rem)
   margin: 0 0 .5rem
 
 h1
+  --brush: #{brush-stroke($ramblers-colour-sunrise)}
   font-family: "Rucksack", sans-serif
   font-weight: 400
-  font-size: clamp(3.4rem, 1.4rem + 9.5vw, 10rem)
-  line-height: .9
-  letter-spacing: -.035em
+  font-size: clamp(2.3rem, 1.2rem + 2.3vw, 4.25rem)
+  line-height: 1.05
+  letter-spacing: -.03em
   margin: 0
-  color: #fff
-  span
-    display: block
-    color: $ramblers-colour-sunrise
+  color: $ramblers-colour-granite
+
+.cover-year
+  @include brush-underline
+  display: table
+  background-position-y: 82%
+
+@media screen
+  .cover-year
+    display: inline-block
+    margin-left: 0
+    white-space: nowrap
 
 .cover-event
-  font-size: clamp(1.1rem, 1rem + .5vw, 1.5rem)
+  font-size: clamp(1.1rem, 1rem + .5vw, 1.4rem)
   font-weight: 500
   max-width: 38rem
-  margin: 1.5rem 0 0
+  margin: .75rem 0 0
 
 .cover-actions
   display: flex
   flex-wrap: wrap
   gap: .75rem
-  margin-top: 1.75rem
+  margin-top: 1.25rem
   .btn
+    display: inline-flex
+    flex: 0 0 100%
+    justify-content: center
+    align-items: center
+    gap: .5rem
     margin: 0
 
+app-svg
+  display: inline-flex
+
 .cover-caption
-  position: absolute
-  right: 1rem
-  bottom: .75rem
+  grid-row: 3
   margin: 0
-  font-size: .9rem
-  opacity: .85
+  padding: 0 clamp(1.5rem, 6vw, 6rem) 1.5rem
+  font-size: .95rem
+
+@media (min-width: 768px)
+  .cover-actions .btn
+    flex-basis: 12rem
+  .cover
+    grid-template-rows: 1fr
+  .cover-photo
+    position: absolute
+    inset: 0 0 0 auto
+    width: 60%
+    contain: none
+  .cover-path-wide
+    display: block
+    inset: 0
+    width: 100%
+    height: 100%
+  .cover-path-tall
+    display: none
+  .cover-text
+    grid-row: 1
+    align-self: center
+    width: 42%
+    padding-block: 1.75rem
+    padding-right: 1.5rem
+    background: none
+  .cover-caption
+    position: absolute
+    right: 0
+    bottom: 0
+    width: 36%
+    padding: 3rem 1.25rem 1rem 0
+    color: #fff
+    text-align: right
+    text-shadow: 0 1px 10px rgba(20, 20, 20, .8)
 
 .year
+  @include papercut-bottom
   display: grid
   gap: clamp(2rem, 5vw, 5rem)
-  padding: clamp(3rem, 8vw, 7rem) clamp(1.25rem, 6vw, 6rem)
-  background: $ramblers-colour-mintcake
-  color: #14291d
+  padding: clamp(1.75rem, 3vw, 3rem) clamp(1.25rem, 6vw, 6rem) clamp(2.25rem, 3.5vw, 3.5rem)
+  background: $ramblers-colour-rosycheeks
+  color: $ramblers-colour-granite
 
 .year-introduction
   max-width: 34rem
@@ -122,10 +212,28 @@ h1
   .year
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr)
 
+.year, .contents, .chapter, .cards
+  scroll-margin-top: calc(var(--site-navbar-height, 0px) + #{$reader-bar-height})
+
+.chapter, .print-chapter
+  --brush: #{brush-stroke($ramblers-colour-sunrise)}
+  --scene-colour: #{$ramblers-colour-sunrise}
+
+.chapter-groups
+  --brush: #{brush-stroke($ramblers-colour-mintcake)}
+  --scene-colour: #{$ramblers-colour-mintcake}
+
+.chapter-features
+  --brush: #{brush-stroke($ramblers-colour-rosycheeks)}
+  --scene-colour: #{$ramblers-colour-rosycheeks}
+
+.chapter-paths
+  --brush: #{brush-stroke($ramblers-colour-sunset)}
+  --scene-colour: #{$ramblers-colour-sunset}
+
 .chapter
   padding: clamp(3rem, 7vw, 6rem) clamp(1.25rem, 6vw, 6rem) 0
-  scroll-margin-top: var(--site-navbar-height, 0px)
-  &:last-child
+  &:last-child, &:not(.chapter-scene):has(+ .chapter-scene)
     padding-bottom: clamp(3rem, 7vw, 6rem)
   h2
     font-family: "Rucksack", sans-serif
@@ -134,7 +242,83 @@ h1
     letter-spacing: -.02em
     line-height: 1.05
     margin: 0 0 clamp(1.25rem, 3vw, 2.5rem)
-    color: #1f4a33
+    color: $ramblers-colour-granite
+    span
+      @include brush-underline
+      margin: 0
+    a
+      color: inherit
+      font-weight: inherit
+      text-decoration: none
+      &:hover
+        text-decoration: underline
+        text-decoration-thickness: .08em
+        text-underline-offset: .15em
+
+.chapter.chapter-scene
+  --scene-top: calc(var(--site-navbar-height, 0px) + #{$reader-bar-height})
+  --scene-height: clamp(15rem, 40svh, 28rem)
+  position: relative
+  display: grid
+  grid-template: var(--scene-height) auto / minmax(0, 1fr)
+  padding-top: 0
+  isolation: isolate
+  h2
+    grid-area: 1 / 1
+    align-self: center
+    max-width: 48%
+    margin: 0
+    font-size: clamp(1.5rem, 1.2rem + 2.3vw, 3.75rem)
+    span
+      background: none
+      padding: 0
+    a
+      position: static
+    a::after
+      content: ""
+      position: absolute
+      inset: 0 0 auto
+      height: var(--scene-height)
+  .cards
+    position: relative
+    grid-area: 2 / 1
+    margin-inline: calc(clamp(1.25rem, 6vw, 6rem) * -1)
+    padding: clamp(1.75rem, 3vw, 3rem) clamp(1.25rem, 6vw, 6rem) clamp(3rem, 5vw, 4.5rem)
+    background: #fff
+    &::before
+      @include papercut-top
+      content: ""
+      position: absolute
+      inset: -14px 0 auto
+      height: 28px
+      background: #fff
+
+.scene-photo
+  position: sticky
+  grid-area: 1 / 1 / 3 / 2
+  align-self: start
+  top: var(--scene-top)
+  z-index: -1
+  height: var(--scene-height)
+  margin-inline: calc(clamp(1.25rem, 6vw, 6rem) * -1)
+  background: var(--scene-colour)
+
+.scene-picture
+  @include papercut-left
+  position: relative
+  width: 48%
+  height: 100%
+  margin-left: auto
+  img
+    width: 100%
+    height: 100%
+    object-fit: cover
+  &::after
+    @include paper-edge-left
+
+@media (min-width: 768px)
+  .scene-picture
+    width: 38%
 
 .cards
   display: grid
@@ -153,7 +337,7 @@ h1
     font-weight: 400
     font-size: 1.5rem
     line-height: 1.15
-    color: #1f4a33
+    color: $ramblers-colour-granite
     margin-bottom: .4rem
     text-wrap: balance
   &:hover strong, &:focus-visible strong
@@ -176,19 +360,34 @@ h1
     object-position: center 35%
     transition: transform .5s cubic-bezier(.2, .7, .2, 1)
 
+.review-card-photo-whole
+  position: relative
+  background: $ramblers-colour-grey
+  isolation: isolate
+  img
+    object-fit: contain
+    object-position: center
+  img.photo-backdrop
+    @include photo-backdrop
+
 .review-card-lead .review-card-photo-portrait
   aspect-ratio: 4 / 5
-  img
-    object-position: center 80%
 
 .review-card-text-block
   font-size: 1.08rem
   line-height: 1.45
 
 .review-card-text
+  @include papercut-block
   justify-content: flex-start
   padding: 1.5rem
-  background: #e9e2d0
+  background: $ramblers-colour-grey
+
+.review-card-text:nth-child(3n + 2)
+  @include papercut-block(2)
+
+.review-card-text:nth-child(3n)
+  @include papercut-block(3)
 
 .chapter-welcome .review-card-text
   background: $ramblers-colour-sunrise
@@ -203,7 +402,7 @@ h1
   background: $ramblers-colour-mintcake
 
 .review-card-text, .review-card-text strong
-  color: #1d2420
+  color: $ramblers-colour-granite
 
 @media (min-width: 768px)
   .review-card-lead
@@ -227,11 +426,16 @@ h1
     &.review-card-text
       align-items: start
       grid-template-columns: minmax(0, 1fr)
+  .chapter .review-card-lead:not(.review-card-text)
+    grid-template-columns: minmax(0, 22rem) minmax(0, 34rem)
+    align-items: center
+    .review-card-photo
+      aspect-ratio: 4 / 3
 
 .credits
   display: block
   padding: 2rem clamp(1.25rem, 6vw, 6rem) 3rem
-  background: #1f4a33
+  background: $ramblers-colour-granite
   color: #fff
   ::ng-deep p
     font-size: 1rem
@@ -247,9 +451,9 @@ h1
   display: flex
   align-items: center
   gap: 1rem
-  min-height: 52px
+  min-height: $reader-bar-height
   padding: 0 clamp(.75rem, 3vw, 2rem)
-  background: #1f4a33
+  background: $ramblers-colour-granite
   color: #fff
   a
     display: inline-flex
@@ -271,8 +475,40 @@ h1
   text-overflow: ellipsis
   text-align: center
 
+.reader-chapters button[aria-current]
+  box-shadow: inset 0 -4px $ramblers-colour-sunrise
+  color: $ramblers-colour-sunrise
+
+.reader-chapters
+  display: flex
+  flex: 1
+  min-width: 0
+  gap: clamp(1rem, 2.5vw, 2.25rem)
+  overflow-x: auto
+  scrollbar-width: none
+  button
+    flex: none
+    min-height: 44px
+    padding: 0
+    border: 0
+    background: none
+    color: #fff
+    font-weight: 600
+    white-space: nowrap
+    &:hover
+      color: $ramblers-colour-sunrise
+
 .reader-steps
   display: flex
+
+.reader-print
+  min-width: 44px
+  min-height: 44px
+  padding: 0
+  border: 0
+  background: none
+  color: #fff
+  cursor: pointer
 
 .reader-progress
   position: absolute
@@ -289,17 +525,21 @@ h1
     text-align: left
 
 .next-story
-  position: relative
+  @include papercut-top
+  position: sticky
+  bottom: 0
+  z-index: 15
   display: flex
   align-items: center
   gap: 1.5rem
-  min-height: 13rem
-  padding: 2rem clamp(1.25rem, 6vw, 6rem)
-  background: #1f4a33
+  min-height: $next-story-height
+  padding: 1.25rem clamp(1.25rem, 6vw, 6rem) .75rem
+  background: $ramblers-colour-granite
   color: #fff
   text-decoration: none
   isolation: isolate
-  font-size: 1.5rem
+  app-svg
+    flex: none
   img
     position: absolute
     inset: 0
@@ -313,67 +553,105 @@ h1
 
 .next-story-text
   flex: 1
+  min-width: 0
   span
     display: block
-    font-size: 1.1rem
+    font-size: .95rem
+    line-height: 1.2
   strong
+    display: block
+    overflow: hidden
     font-family: "Rucksack", sans-serif
     font-weight: 400
-    font-size: clamp(1.8rem, 1.3rem + 2.4vw, 3.4rem)
-    line-height: 1.05
+    font-size: clamp(1.2rem, 1rem + .9vw, 1.8rem)
+    line-height: 1.25
+    white-space: nowrap
+    text-overflow: ellipsis
 
-@media (prefers-reduced-motion: no-preference)
+@media (min-width: 768px)
+  .next-story-text
+    text-align: right
+
+@media screen
+  app-annual-review-section:not([printing])
+    min-height: calc(100svh - var(--site-navbar-height, 0px) - #{$reader-bar-height} - #{$next-story-height})
+
+@media screen and (prefers-reduced-motion: no-preference)
   @supports (animation-timeline: view())
     .cover-photo
-      animation: cover-drift linear both
+      animation: annual-review-cover-drift linear both
       animation-timeline: scroll()
       animation-range: 0 100svh
 
 @supports (animation-timeline: scroll())
   .reader-progress
-    animation: reading linear both
+    animation: annual-review-reading linear both
     animation-timeline: scroll()
 
 @media (prefers-reduced-motion: reduce)
   .review-card-photo img
     transition: none
 
-@keyframes cover-drift
-  from
-    transform: scale(1.02)
-  to
-    transform: scale(1.12) translateY(3%)
+@media screen and (min-width: 768px) and (min-height: 44rem) and (prefers-reduced-motion: no-preference)
+  .cover
+    position: sticky
+    top: calc(var(--site-navbar-height, 0px) + #{$reader-bar-height})
+    z-index: 0
+  .year
+    position: relative
+    z-index: 2
+  .contents, .credits
+    position: relative
+    z-index: 1
+    background-color: #fff
+  .year + .contents
+    margin-top: -16px
+  .credits
+    background-color: $ramblers-colour-granite
 
-@keyframes reading
-  to
-    transform: scaleX(1)
+@media (prefers-reduced-motion: reduce)
+  .scene-photo
+    position: relative
+    top: 0
 
 @media print
+  .reader-bar, .next-story
+    display: none
   .review
+    zoom: var(--booklet-zoom)
     width: auto
     margin: 0
-  .cover, .year, .credits
+  .cover, .year, .print-opener, .print-back
     print-color-adjust: exact
   .cover
+    grid-template-rows: 1fr auto auto
     min-height: 0
-    height: 209.5mm
+    height: calc((var(--booklet-height) - .5mm) / var(--booklet-zoom))
     break-after: page
   h1
-    font-size: 44pt
+    font-size: 46pt
+    line-height: .95
   .cover-text
-    padding: 10mm 8mm 14mm
-  .cover-organisation
-    font-size: 15pt
+    padding: 2mm 8mm 5mm 13mm
+  .cover-logo:not(:empty)
+    margin-bottom: 5mm
+    padding: 1.5mm 2mm
+    ::ng-deep img
+      height: 9mm !important
   .cover-event
     font-size: 10pt
   .cover-caption
+    padding: 0 9mm 8mm
     font-size: 7pt
   .year
+    page: var(--booklet-photo-page)
     grid-template-columns: 1fr
-    padding: 7mm
+    margin: 0
+    padding: 14mm 14mm 9mm
     gap: 5mm
   .year-introduction
-    font-size: 11pt
+    font-size: 13pt
+    line-height: 1.35
   .year-figures
     grid-template-columns: repeat(4, 1fr)
     gap: 4mm
@@ -383,21 +661,86 @@ h1
       font-size: 17pt
   .contents
     columns: 2
-    padding-top: 5mm
+    column-gap: 9mm
+    page: var(--booklet-photo-page)
+    padding: 6mm 14mm 0
   .chapter, .chapter:last-child
     padding: 0 0 4mm
     break-inside: avoid
     h2
-      font-size: 11pt
-      margin-bottom: 1mm
+      font-size: 13pt
+      margin-bottom: 1.5mm
     ul
-      font-size: 8.5pt
+      font-size: 9pt
+      line-height: 1.3
       list-style: none
       padding: 0
       margin: 0
-  .credits
-    padding: 5mm
-    break-inside: avoid
-    margin-top: 5mm
+    li
+      display: flex
+      justify-content: space-between
+      gap: 3mm
+      padding: .55mm 0
+      border-bottom: .2mm solid $ramblers-colour-grey
+    a
+      color: inherit
+      text-decoration: none
+    .contents-page
+      font-weight: 700
+  .print-opener
+    break-before: page
+    page: var(--booklet-photo-page)
+    position: relative
+    height: calc((var(--booklet-height) - .5mm) / var(--booklet-zoom))
+    overflow: hidden
+    break-after: page
+    img
+      width: 100%
+      height: 100%
+      object-fit: cover
+    h2
+      @include papercut-block(2)
+      position: absolute
+      left: 13mm
+      bottom: 26mm
+      margin: 0
+      padding: 6mm 8mm
+      background: var(--scene-colour)
+      color: $ramblers-colour-granite
+      font-family: "Rucksack", sans-serif
+      font-size: 25pt
+      line-height: 1
+    p
+      position: absolute
+      left: 13mm
+      bottom: 13mm
+      margin: 0
+      color: #fff
+      font-size: 8pt
+      text-shadow: 0 0 1.5mm rgba(0, 0, 0, .8)
+  .print-back-page
+    page: var(--booklet-photo-page)
+    break-before: page
+  .print-back
+    display: flex
+    flex-direction: column
+    align-items: flex-start
+    justify-content: flex-end
+    margin-top: .5mm
+    height: calc((var(--booklet-height) - 1.5mm) / var(--booklet-zoom))
+    padding: 14mm
+    background: $ramblers-colour-mintcake
+    color: $ramblers-colour-granite
+    .print-back-photo
+      @include papercut-bottom
+      flex: 1
+      min-height: 0
+      width: calc(100% + 28mm)
+      max-width: none
+      margin: -14mm -14mm 10mm
+      object-fit: cover
     ::ng-deep p
       font-size: 8pt
+      margin-bottom: 1.5mm
+    ::ng-deep a
+      color: inherit

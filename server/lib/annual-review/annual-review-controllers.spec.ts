@@ -3,13 +3,15 @@ import { afterEach, beforeEach, describe, it } from "mocha";
 import { Request, Response } from "express";
 import sinon from "sinon";
 import * as config from "../mongo/controllers/config";
+import { dateTimeNowAsValue } from "../shared/dates";
 import { envConfig } from "../env-config/env-config";
 import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { PDF_FAILURE_MESSAGES, PdfFailure } from "../models/pdf-render.model";
 import { annualReview } from "../mongo/models/annual-review";
 import { annualReviewSection } from "../mongo/models/annual-review-section";
-import { AnnualReviewSectionStatus, AnnualReviewStatus } from "../../../projects/ngx-ramblers/src/app/models/annual-review.model";
-import { changeReviewWidth, createPdf, publishedReviews, reviewForPath, reviewPreview, saveContribution, updateReview, updateSection } from "./annual-review-controllers";
+import { AnnualReviewSectionStatus, AnnualReviewStatus, BookletSize } from "../../../projects/ngx-ramblers/src/app/models/annual-review.model";
+import { createFiles } from "./annual-review-files";
+import { changeReviewFullScreen, changeReviewWidth, createPdf, publishedReviews, reviewForPath, reviewPreview, saveContribution, updateReview, updateSection } from "./annual-review-controllers";
 
 const review = {_id: "review-1", path: "annual-reviews/2030", year: 2030, title: "Annual Review", organisation: "Example Area", introduction: "Not ready yet", credits: "Alex Reed", pdfFile: "site-content/review.pdf", previewToken: "private-preview", status: AnnualReviewStatus.COLLECTING};
 const approved = {_id: "section-1", reviewId: "review-1", slug: "one", title: "One", status: AnnualReviewSectionStatus.APPROVED, updatedAt: 5};
@@ -65,6 +67,14 @@ describe("annual review saving and publishing", () => {
     expect((await outcome(createPdf, {params: {id: "review-1"}})).status).toBe(400);
   });
 
+  it("does not start making files again while they are being made", async () => {
+    sandbox.stub(annualReviewSection, "exists").resolves({_id: "section-1"} as any);
+    sandbox.stub(annualReview, "findById").returns(found({...review, filesStartedAt: dateTimeNowAsValue()}));
+    const update = sandbox.stub(annualReview, "findByIdAndUpdate");
+    expect((await outcome(createPdf, {params: {id: "review-1"}})).status).toBe(200);
+    expect(update.callCount).toBe(0);
+  });
+
   it("prints from the address the site ends up at when its own address redirects", async () => {
     const settings = {[Environment.BASE_URL]: "https://group.example.org.uk", [Environment.INTEGRATION_WORKER_URL]: "https://worker.example.org.uk", [Environment.INTEGRATION_WORKER_SHARED_SECRET]: "test-secret"};
     (annualReviewSection.find as sinon.SinonStub).returns(found([]));
@@ -75,9 +85,12 @@ describe("annual review saving and publishing", () => {
     const request = sandbox.stub(global, "fetch");
     request.onFirstCall().resolves({url: "https://www.group.example.org.uk/"} as any);
     request.onSecondCall().resolves(new globalThis.Response(null, {status: 424}));
-    const {status, body} = await outcome(createPdf, {params: {id: "review-1"}});
-    expect(JSON.parse(request.secondCall.args[1].body as string).url).toBe("https://www.group.example.org.uk/annual-review/preview/private-preview?print=true");
-    expect({status, error: body.error}).toEqual({status: 502, error: PDF_FAILURE_MESSAGES[PdfFailure.PHOTOS_MISSING]});
+    const recorded = sandbox.stub(annualReview, "updateOne").returns(found(null));
+    await createFiles({...review, id: "review-1", filesStartedAt: 5});
+    const printed = JSON.parse(request.secondCall.args[1].body as string);
+    expect(printed.url).toBe("https://www.group.example.org.uk/annual-review/preview/private-preview?print=true");
+    expect(printed.booklet).toEqual({size: BookletSize.A4, forPrinters: false});
+    expect(recorded.firstCall.args[1]).toEqual({$set: {filesStartedAt: null, filesError: PDF_FAILURE_MESSAGES[PdfFailure.PHOTOS_MISSING]}});
   });
 
   it("refuses to approve a section that has changed since it was read", async () => {
@@ -115,6 +128,14 @@ describe("annual review saving and publishing", () => {
     expect(update.firstCall.args[1]).toEqual({$set: {contentWidth: 50}});
     await outcome(changeReviewWidth, {params: {id: "review-1"}, body: {contentWidth: null}});
     expect(update.secondCall.args[1]).toEqual({$set: {contentWidth: null}});
+  });
+
+  it("turns full screen on or off and refuses anything else", async () => {
+    const update = sandbox.stub(annualReview, "findByIdAndUpdate").returns(found({...review, fullScreen: true}));
+    expect((await outcome(changeReviewFullScreen, {params: {id: "review-1"}, body: {fullScreen: "true"}})).status).toBe(400);
+    expect(update.called).toBe(false);
+    expect((await outcome(changeReviewFullScreen, {params: {id: "review-1"}, body: {fullScreen: true}})).body.response.fullScreen).toBe(true);
+    expect(update.firstCall.args[1]).toEqual({$set: {fullScreen: true}});
   });
 
   it("stops one coordinator overwriting another's front page, and never changes the PDF from there", async () => {

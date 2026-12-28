@@ -58,6 +58,7 @@ export function photosFrom(photos: unknown, existing: AnnualReviewPhoto[]): Annu
     .slice(0, Math.max(ANNUAL_REVIEW_MAX_PHOTOS, known.length))
     .map(photo => ({
       imageSource: photo.imageSource,
+      ...(isString(photo.printSource) && PHOTO_SOURCE.test(photo.printSource) ? {printSource: photo.printSource} : {}),
       caption: textOf(photo.caption, LINE_LENGTH),
       width: positiveNumber(photo.width),
       height: positiveNumber(photo.height)
@@ -76,7 +77,6 @@ export function contributionFrom(contribution: Partial<AnnualReviewContribution>
     title: textOf(contribution?.title, TITLE_LENGTH) || existing.title,
     summary: textOf(contribution?.summary, LINE_LENGTH),
     body: textOf(contribution?.body, BODY_LENGTH),
-    byline: textOf(contribution?.byline, TITLE_LENGTH),
     pullQuote: textOf(contribution?.pullQuote, LINE_LENGTH),
     photos: photosFrom(contribution?.photos, existing.photos),
     figures: figuresFrom(contribution?.figures)
@@ -84,7 +84,7 @@ export function contributionFrom(contribution: Partial<AnnualReviewContribution>
 }
 
 export function publicReview(review: AnnualReview): AnnualReview {
-  return pick(review, ["id", "path", "year", "title", "organisation", "introduction", "cover", "figures", "eventText", "credits", "pdfFile", "contentWidth", "status"]) as AnnualReview;
+  return pick(review, ["id", "path", "year", "title", "organisation", "introduction", "cover", "figures", "eventText", "credits", "pdfFile", "contentWidth", "fullScreen", "status"]) as AnnualReview;
 }
 
 export function publicSection(section: AnnualReviewSection): AnnualReviewSection {
@@ -114,7 +114,9 @@ export function sectionForNewReview(section: AnnualReviewSection, reviewId: stri
     layout: section.layout,
     order: section.order,
     groupCode: section.groupCode,
+    contributorMemberId: section.contributorMemberId,
     contributorName: section.contributorName,
+    byline: section.byline || section.contributorName,
     contributorEmail: section.contributorEmail,
     status: AnnualReviewSectionStatus.NOT_STARTED,
     photos: [],

@@ -1,4 +1,4 @@
-import { clamp, isNull, values } from "es-toolkit/compat";
+import { chunk, clamp, findLastIndex, isNull, maxBy, minBy, values } from "es-toolkit/compat";
 import {
   ANNUAL_REVIEW_MAX_WIDTH,
   ANNUAL_REVIEW_MIN_WIDTH,
@@ -9,17 +9,29 @@ import {
   AnnualReviewChapter,
   AnnualReviewChapterContent,
   AnnualReviewPath,
+  AnnualReviewLayout,
+  AnnualReviewPaper,
   AnnualReviewPhoto,
+  AnnualReviewQuoteWords,
   AnnualReviewProgress,
   AnnualReviewSection,
   AnnualReviewSectionStatus,
-  AnnualReviewStatus
+  AnnualReviewStatus,
+  AnnualReviewVenue
 } from "../models/annual-review.model";
+import { StoredValue } from "../models/ui-actions.model";
 
+const POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b/;
 const PHOTO_MARKER = /^[ \t]*\\?\[photo (\d+)\\?\][ \t]*$/gim;
 const FEATURE_WIDTH = 1500;
 const PIXELS_PER_UNIT = 16;
 const SUMMARY_LENGTH = 170;
+const SCENE_WIDTH = 800;
+const PHOTOS_ACROSS = 3;
+const SHORT_STORY_LENGTH = 1100;
+const PAGE_TO_FIND = "page 00";
+const LONGEST_TIME_MAKING_FILES_MS = 15 * 60 * 1000;
+const SCENE_SHAPE = {min: 1.2, max: 2};
 
 export const ANNUAL_REVIEW_CHAPTER_TITLES: Record<AnnualReviewChapter, string> = {
   [AnnualReviewChapter.WELCOME]: "Welcome",
@@ -106,12 +118,29 @@ export function photoFillsScreen(photo: AnnualReviewPhoto | null): boolean {
   return (photo?.width || 0) >= FEATURE_WIDTH && photo.width > (photo.height || 0);
 }
 
+function suitsScene(photo: AnnualReviewPhoto): boolean {
+  const shape = (photo.width || 0) / (photo.height || 1);
+  return !!photo.caption && !/\bmaps?\b/i.test(photo.caption) && photo.width >= SCENE_WIDTH && shape >= SCENE_SHAPE.min && shape <= SCENE_SHAPE.max;
+}
+
+export function chapterPhoto(chapter: AnnualReviewChapterContent): AnnualReviewPhoto | null {
+  const insideStories = chapter.sections.map(section => (section.photos || []).slice(1).filter(suitsScene));
+  const openingStories = chapter.sections.slice(1).map(section => (section.photos || []).slice(0, 1).filter(suitsScene));
+  return [insideStories, openingStories]
+    .map(stories => maxBy(maxBy(stories, photos => photos.length), photo => photo.width * photo.height))
+    .find(Boolean) || null;
+}
+
 export function automaticWidth(screenWidth: number): number {
   return clamp(screenWidth * .56 / PIXELS_PER_UNIT, 41, 60);
 }
 
 export function nearestWidth(width: number): number {
   return clamp(Math.round(width / ANNUAL_REVIEW_WIDTH_STEP) * ANNUAL_REVIEW_WIDTH_STEP, ANNUAL_REVIEW_MIN_WIDTH, ANNUAL_REVIEW_MAX_WIDTH);
+}
+
+export function annualReviewFilesBeingMade(review: AnnualReview | null, now: number): boolean {
+  return !!review?.filesStartedAt && now - review.filesStartedAt < LONGEST_TIME_MAKING_FILES_MS;
 }
 
 export function annualReviewName(review: AnnualReview): string {
@@ -124,6 +153,11 @@ export function annualReviewPreviewPath(review: AnnualReview): string {
 
 export function reviewBelongsOnPage(review: AnnualReview, path: string): boolean {
   return !!path && (review.path === path || review.path.replace(/\/[^/]+$/, "") === path);
+}
+
+export function reviewVenue(sections: AnnualReviewSection[]): AnnualReviewVenue | null {
+  const venue = minBy((sections || []).filter(section => section.chapter === AnnualReviewChapter.MEETING && POSTCODE.test(section.body || "")), section => section.body.length);
+  return venue ? {sectionId: venue.id, postcode: venue.body.match(POSTCODE)[0]} : null;
 }
 
 export function photoIsPortrait(photo: AnnualReviewPhoto | null): boolean {
@@ -196,6 +230,75 @@ export function bodyWithPhotoPlaced(body: string, position: number, paragraph: n
       isNull(markerPosition(block)) && found.paragraphs < paragraph ? {paragraphs: found.paragraphs + 1, after: index + 1} : found, {paragraphs: 0, after: 0});
     return [...blocks.slice(0, placement.after), photoMarker(position), ...blocks.slice(placement.after)].join("\n\n");
   }
+}
+
+function middleOf(blocks: string[]): number {
+  const middle = Math.floor(blocks.length / 2);
+  return blocks[middle - 1]?.startsWith("#") ? middle - 1 : middle;
+}
+
+export function partsForBooklet(parts: AnnualReviewBodyPart[], closingPhotos: AnnualReviewPhoto[]): AnnualReviewBodyPart[] {
+  const everyPart: AnnualReviewBodyPart[] = [...parts, ...closingPhotos.map(photo => ({photo}))];
+  const lastText = findLastIndex(everyPart, part => !!part.markdown);
+  const closing = everyPart.slice(lastText + 1);
+  if (lastText < 0 || closing.length === 0) {
+    return everyPart;
+  } else {
+    const blocks = bodyBlocks(everyPart[lastText].markdown);
+    const middle = middleOf(blocks);
+    return [
+      ...everyPart.slice(0, lastText),
+      ...(middle > 0 ? [{markdown: blocks.slice(0, middle).join("\n\n")}] : []),
+      ...closing,
+      {markdown: blocks.slice(middle).join("\n\n")}
+    ];
+  }
+}
+
+function printedAddress(href: string, host: string): string {
+  const relative = href.startsWith("/");
+  const url = new URL(href, `https://${host}`);
+  return [relative ? host : url.host.replace(/^www\./, ""), url.search ? "" : url.pathname.replace(/\/$/, "")].join("");
+}
+
+function printedLink(link: string, text: string, href: string, inTable: boolean, paper: AnnualReviewPaper): string {
+  const slug = href.match(/[?&]section=([^&#]+)/)?.[1];
+  const anchor = paper.anchors[slug];
+  if (slug) {
+    return anchor ? `[${/\bpage\b/i.test(text) ? PAGE_TO_FIND : text}](${anchor})` : link;
+  } else if (href.includes(StoredValue.CONTACT_US)) {
+    const address = printedAddress(href, paper.host);
+    return inTable ? `[${address}](${href})` : `[${text}](${href}) at ${address}`;
+  } else {
+    return link;
+  }
+}
+
+export function wordsForPaper(markdown: string, paper: AnnualReviewPaper): string {
+  return markdown.split("\n")
+    .map(line => line
+      .replace(/\bthe (\[[^\]]*\bpage\b[^\]]*\]\([^)\s]*[?&]section=([^&)\s]+))/gi, (match, link, slug) => paper.anchors[slug] ? link : match)
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => printedLink(link, text, href, line.startsWith("|"), paper)))
+    .join("\n");
+}
+
+export function storyIsShort(section: AnnualReviewSection): boolean {
+  return (section?.body || "").length < SHORT_STORY_LENGTH && section?.layout !== AnnualReviewLayout.GALLERY;
+}
+
+export function photoRows(photos: AnnualReviewPhoto[]): AnnualReviewPhoto[][] {
+  const rows = Math.ceil(photos.length / PHOTOS_ACROSS);
+  const across = Math.floor(photos.length / (rows || 1));
+  const fuller = photos.length - across * rows;
+  const sparse = (rows - fuller) * across;
+  return photos.length === 0 ? [] : [...chunk(photos.slice(0, sparse), across), ...chunk(photos.slice(sparse), across + 1)];
+}
+
+export function quoteWords(quote: string): AnnualReviewQuoteWords {
+  const typed = (quote || "").trim().replace(/^["“]([^"“”]*)["”]$/, "$1").trim();
+  const marked = /^["“][^]*["”]$/.test(typed);
+  const words = (marked ? typed : typed.replace(/["“]([^"“”]*)["”]/g, "‘$1’")).split(/\s+/);
+  return {first: words.length > 1 ? words[0] : "", middle: words.slice(1, -1).join(" "), last: words[words.length - 1], marked};
 }
 
 export function partsWithPullQuote(parts: AnnualReviewBodyPart[], quote: string): AnnualReviewBodyPart[] {
