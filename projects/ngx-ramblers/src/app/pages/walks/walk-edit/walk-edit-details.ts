@@ -52,6 +52,8 @@ import { LatLng } from "leaflet";
 import { RouteFollowPayloadService } from "../../../services/maps/route-follow-payload.service";
 import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { WalkRouteStartCheckComponent } from "./walk-route-start-check";
+import { WalksAndEventsService } from "../../../services/walks-and-events/walks-and-events.service";
+import { sameRouteFile, withRouteFile } from "../../../functions/walks/walk-route";
 
 @Component({
   selector: "app-walk-edit-details",
@@ -468,6 +470,7 @@ export class WalkEditDetailsComponent implements OnInit, AfterViewInit, OnDestro
   private walkGpxService = inject(WalkGpxService);
   private payloadService = inject(RouteFollowPayloadService);
   private router = inject(Router);
+  private walksAndEventsService = inject(WalksAndEventsService);
   public gpxFiles: GpxFileListItem[] = [];
   public selectedGpxFile: GpxFileListItem | null = null;
   public uploadInProgress = false;
@@ -687,14 +690,19 @@ export class WalkEditDetailsComponent implements OnInit, AfterViewInit, OnDestro
 
   onGpxFileChange() {
     if (this.selectedGpxFile) {
-      if (!this.displayedWalk.walk.fields) {
-        this.displayedWalk.walk.fields = {} as any;
-      }
-      this.displayedWalk.walk.fields.gpxFile = this.selectedGpxFile.fileData;
+      this.useRouteFile(this.selectedGpxFile.fileData);
     } else if (this.displayedWalk.walk.fields) {
       this.clearRoute();
+      this.displayedWalk.walk.fields = { ...this.displayedWalk.walk.fields };
     }
-    this.displayedWalk.walk.fields = { ...this.displayedWalk.walk.fields };
+  }
+
+  private useRouteFile(gpxFile: FileNameData): void {
+    if (!sameRouteFile(this.displayedWalk.walk.fields?.gpxFile, gpxFile)) {
+      this.routePoints = [];
+      this.gpxProposals = [];
+    }
+    this.displayedWalk.walk.fields = withRouteFile(this.displayedWalk.walk.fields, gpxFile);
   }
 
   private clearRoute(): void {
@@ -730,14 +738,28 @@ export class WalkEditDetailsComponent implements OnInit, AfterViewInit, OnDestro
     }
   }
 
-  openFollowEditor(): void {
+  async openFollowEditor(): Promise<void> {
     const slug = this.display.walkSlug(this.displayedWalk?.walk);
     if (slug && this.canOpenFollowEditor) {
-      this.display.rememberFollowReturnUrl();
-      void this.router.navigate(["/" + AppPath.ROOT + "/" + AppPath.ROUTE], {
-        queryParams: encodedQueryParams({[StoredValue.WALK_ID]: slug, [StoredValue.EDIT_ROUTE]: true}, ROUTE_FOLLOW_QUERY_SPECS)
-      });
+      try {
+        const savedWalk = await this.walksAndEventsService.queryById(slug);
+        if (sameRouteFile(savedWalk?.fields?.gpxFile, this.displayedWalk.walk.fields?.gpxFile)) {
+          this.showFollowEditor(slug);
+        } else {
+          this.notify.warning({title: "Save the walk first", message: "You have changed the route on this walk. Save the walk, then come back here to edit the new route."});
+        }
+      } catch (error) {
+        this.logger.error("openFollowEditor failed", error);
+        this.notify.error({title: "Could not open the route", message: error?.message || error});
+      }
     }
+  }
+
+  private showFollowEditor(slug: string): void {
+    this.display.rememberFollowReturnUrl();
+    void this.router.navigate(["/" + AppPath.ROOT + "/" + AppPath.ROUTE], {
+      queryParams: encodedQueryParams({[StoredValue.WALK_ID]: slug, [StoredValue.EDIT_ROUTE]: true}, ROUTE_FOLLOW_QUERY_SPECS)
+    });
   }
 
   onFileSelected(event: Event) {
@@ -756,11 +778,7 @@ export class WalkEditDetailsComponent implements OnInit, AfterViewInit, OnDestro
     const gpxContent = file.text();
     this.walkGpxService.uploadGpxFile(file).subscribe({
       next: (response) => {
-        if (!this.displayedWalk.walk.fields) {
-          this.displayedWalk.walk.fields = {} as any;
-        }
-        this.displayedWalk.walk.fields.gpxFile = response.gpxFile;
-        this.displayedWalk.walk.fields = { ...this.displayedWalk.walk.fields };
+        this.useRouteFile(response.gpxFile);
         this.uploadInProgress = false;
         this.notify.success({
           title: "GPX Uploaded",

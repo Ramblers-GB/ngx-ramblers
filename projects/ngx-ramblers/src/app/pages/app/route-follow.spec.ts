@@ -102,6 +102,7 @@ describe("route follow local restoration", () => {
     view["followService"] = {stop: vi.fn()} as unknown as typeof view["followService"];
     const pending: ((value: RouteFollowPayload) => void)[] = [];
     view["cachedPayload"] = vi.fn().mockImplementation(() => new Promise(resolve => pending.push(resolve)));
+    view["storedFollowSession"] = vi.fn().mockReturnValue({walkId: "second-walk", mode: RouteFollowMode.FOLLOWING});
     view["applyLoaded"] = vi.fn().mockImplementation(async () => {
       view["progress"] = {mode: RouteFollowMode.FOLLOWING} as typeof view["progress"];
     });
@@ -115,7 +116,75 @@ describe("route follow local restoration", () => {
     expect(view["applyLoaded"]).toHaveBeenCalledExactlyOnceWith(payload);
   });
 
-  it.each([RouteFollowMode.IDLE, RouteFollowMode.FOLLOWING, RouteFollowMode.RECORDING, RouteFollowMode.PAUSED])("restores %s without a network route refresh", async mode => {
+  function walkView(session: Partial<RouteFollowSession> | null, editing = false) {
+    const view = Object.create(RouteFollowComponent.prototype) as RouteFollowComponent;
+    view["loadSequence"] = 0;
+    view["mapTiles"] = {allowCachedOsTiles: vi.fn()} as unknown as typeof view["mapTiles"];
+    view["followService"] = {stop: vi.fn()} as unknown as typeof view["followService"];
+    view["logger"] = {warn: vi.fn(), error: vi.fn()} as unknown as typeof view["logger"];
+    view["followCache"] = {savePayload: vi.fn()} as unknown as typeof view["followCache"];
+    view["route"] = {snapshot: {queryParamMap: convertToParamMap(editing ? {[StoredValue.EDIT_ROUTE]: "true"} : {})}} as unknown as typeof view["route"];
+    view["storedFollowSession"] = vi.fn().mockReturnValue(session);
+    view["ensureWalkForEdit"] = vi.fn();
+    const cached = {walkId: "fictional-walk", points: [{latitude: 51, longitude: 0}, {latitude: 51.001, longitude: 0.001}]} as RouteFollowPayload;
+    const swapped = {walkId: "fictional-walk", points: [{latitude: 52, longitude: 0}, {latitude: 52.001, longitude: 0.001}]} as RouteFollowPayload;
+    view["cachedPayload"] = vi.fn().mockResolvedValue(cached);
+    view["applyLoaded"] = vi.fn();
+    view["networkPayload"] = vi.fn().mockResolvedValue(swapped);
+    return {view, cached, swapped};
+  }
+
+  it("shows and remembers the walk's new route when it was swapped after this browser cached the old one", async () => {
+    const {view, swapped} = walkView(null);
+    await view["load"](null, null, "fictional-walk", null, null);
+    expect(view["applyLoaded"]).toHaveBeenCalledExactlyOnceWith(swapped);
+    expect(view["followCache"].savePayload).toHaveBeenCalledWith(swapped);
+  });
+
+  it("falls back to the cached route when the walk cannot be fetched", async () => {
+    const {view, cached} = walkView(null);
+    view["networkPayload"] = vi.fn().mockRejectedValue(new Error("timed out"));
+    await view["load"](null, null, "fictional-walk", null, null);
+    expect(view["applyLoaded"]).toHaveBeenCalledExactlyOnceWith(cached);
+  });
+
+  it.each([{points: [], waypoints: []}, {points: [], waypoints: [{latitude: 51, longitude: 0}]}])("keeps the cached route when the walk's GPX file cannot be read", async unread => {
+    const {view, cached} = walkView(null);
+    view["payloadService"] = {walkHasGpx: vi.fn().mockReturnValue(true)} as unknown as typeof view["payloadService"];
+    view["networkPayload"] = vi.fn().mockResolvedValue({walkId: "fictional-walk", ...unread});
+    await view["load"](null, null, "fictional-walk", null, null);
+    expect(view["applyLoaded"]).toHaveBeenCalledExactlyOnceWith(cached);
+    expect(view["followCache"].savePayload).not.toHaveBeenCalled();
+  });
+
+  it("stops showing the cached route when the walk no longer has a GPX file", async () => {
+    const {view} = walkView(null);
+    view["payloadService"] = {walkHasGpx: vi.fn().mockReturnValue(false)} as unknown as typeof view["payloadService"];
+    view["networkPayload"] = vi.fn().mockResolvedValue(null);
+    await view["load"](null, null, "fictional-walk", null, null);
+    expect(view["applyLoaded"]).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it("uses the cached route without trying the network when offline", async () => {
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const {view, cached} = walkView(null);
+    await view["load"](null, null, "fictional-walk", null, null);
+    online.mockRestore();
+    expect(view["networkPayload"]).not.toHaveBeenCalled();
+    expect(view["applyLoaded"]).toHaveBeenCalledExactlyOnceWith(cached);
+  });
+
+  it("checks for a new route when editing over a paused session, unless a recording is waiting to be saved", async () => {
+    const paused = {walkId: "fictional-walk", mode: RouteFollowMode.PAUSED};
+    const editing = walkView(paused, true);
+    await editing.view["load"](null, null, "fictional-walk", null, null);
+    expect(editing.view["applyLoaded"]).toHaveBeenCalledExactlyOnceWith(editing.swapped);
+    const waiting = walkView({...paused, pendingNetworkSave: true}, true);
+    await waiting.view["load"](null, null, "fictional-walk", null, null);
+    expect(waiting.view["applyLoaded"]).toHaveBeenCalledExactlyOnceWith(waiting.cached);
+  });
+
+  it.each([RouteFollowMode.FOLLOWING, RouteFollowMode.RECORDING, RouteFollowMode.PAUSED])("restores %s without a network route refresh", async mode => {
     const view = Object.create(RouteFollowComponent.prototype) as RouteFollowComponent;
     view["loadSequence"] = 0;
     view["mapTiles"] = {allowCachedOsTiles: vi.fn()} as unknown as typeof view["mapTiles"];
@@ -126,6 +195,7 @@ describe("route follow local restoration", () => {
       view["progress"] = {mode} as typeof view["progress"];
     });
     view["networkPayload"] = vi.fn();
+    view["storedFollowSession"] = vi.fn().mockReturnValue({walkId: "fictional-walk", mode});
     await view["load"](null, null, "fictional-walk", null, null);
     expect(view["applyLoaded"]).toHaveBeenCalledWith(payload);
     expect(view["networkPayload"]).not.toHaveBeenCalled();

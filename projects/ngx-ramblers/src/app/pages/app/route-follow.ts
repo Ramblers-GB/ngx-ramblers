@@ -4082,8 +4082,13 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
           if (!isLiveFollowMode(this.progress?.mode)) {
             this.sheetState = RouteFollowSheetState.MINIMISED;
           }
-        } else if (this.usablePayload(cached)) {
+        } else if (this.usablePayload(cached) && !this.walkRouteNeedsChecking(walkId, key)) {
           await this.applyLoaded(cached);
+        } else if (this.usablePayload(cached)) {
+          const loaded = await this.refreshedWalkRoute(walkId, cached);
+          if (sequence === this.loadSequence) {
+            await this.applyLoaded(loaded);
+          }
         } else {
           const loaded = await this.networkPayload(path, routeId, walkId, ramblersSlug, osMapsRouteId, trackIndex, via);
           if (sequence === this.loadSequence) {
@@ -4115,6 +4120,42 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
       if (sequence === this.loadSequence) {
         this.loading = false;
       }
+    }
+  }
+
+  private walkRouteNeedsChecking(walkId: string | null, key: string | null): boolean {
+    if (walkId && navigator.onLine) {
+      const session = this.storedFollowSession();
+      const activeSession = session && followCacheKey(session) === key ? session : null;
+      return !activeSession || (this.editRequested() && !activeSession.pendingNetworkSave);
+    } else {
+      return false;
+    }
+  }
+
+  private async refreshedWalkRoute(walkId: string, cached: RouteFollowPayload): Promise<RouteFollowPayload | null> {
+    try {
+      const loaded = await this.networkPayload(null, null, walkId, null, null);
+      if (!loaded?.points?.length && this.payloadService.walkHasGpx(this.loadedWalk)) {
+        this.logger.warn("walk's GPX file could not be read; using the saved copy");
+        return cached;
+      } else if (this.usablePayload(loaded)) {
+        await this.rememberRefreshedRoute(loaded);
+        return loaded;
+      } else {
+        return null;
+      }
+    } catch (error) {
+      this.logger.warn("walk could not be checked for route changes; using the saved copy", error);
+      return cached;
+    }
+  }
+
+  private async rememberRefreshedRoute(payload: RouteFollowPayload): Promise<void> {
+    try {
+      await this.followCache.savePayload(payload);
+    } catch (error) {
+      this.logger.warn("refreshed route could not be cached locally", error);
     }
   }
 
@@ -4294,9 +4335,13 @@ export class RouteFollowComponent implements OnInit, OnDestroy {
 
   private openRequestedEdit(): void {
     const hasRoute = (this.payload?.points?.length || 0) >= 2;
-    if (this.canEditRoute && !hasRoute && queryValueFrom(this.route?.snapshot?.queryParamMap, StoredValue.EDIT_ROUTE, ROUTE_FOLLOW_QUERY_SPECS[StoredValue.EDIT_ROUTE]) === "true") {
+    if (this.canEditRoute && !hasRoute && this.editRequested()) {
       this.editRoute();
     }
+  }
+
+  private editRequested(): boolean {
+    return queryValueFrom(this.route?.snapshot?.queryParamMap, StoredValue.EDIT_ROUTE, ROUTE_FOLLOW_QUERY_SPECS[StoredValue.EDIT_ROUTE]) === "true";
   }
 
   private async loadOsMapsRoute(routeId: string): Promise<RouteFollowPayload | null> {
