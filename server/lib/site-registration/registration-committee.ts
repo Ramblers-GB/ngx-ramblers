@@ -1,6 +1,7 @@
 import {Db, UpdateFilter} from "mongodb";
 import {isArray, isString, mapValues} from "es-toolkit/compat";
-import {CommitteeConfig, CommitteeMember, CONTACT_US_TYPE, RoleType, committeeRoleTypeFromDescription, uniqueCommitteeRoleType} from "../../../projects/ngx-ramblers/src/app/models/committee.model";
+import {CommitteeConfig, CommitteeMember, CONTACT_US_TYPE, RoleType, committeeRoleTypeFromDescription, uniqueCommitteeRoleType, WEBPAGE_EDITOR_DESCRIPTION, WEBPAGE_EDITOR_TYPE} from "../../../projects/ngx-ramblers/src/app/models/committee.model";
+import {currentCommitteeRoleName} from "../../../projects/ngx-ramblers/src/app/functions/committee-ramblers-roles";
 import {DEFAULT_MIGRATION_NOTE_LABEL, PageContent, PageContentColumn, PageContentRow, PageContentType} from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import {AccessLevel} from "../../../projects/ngx-ramblers/src/app/models/member-resource.model";
 import {Member} from "../../../projects/ngx-ramblers/src/app/models/member.model";
@@ -11,9 +12,10 @@ import {ConfigKey} from "../../../projects/ngx-ramblers/src/app/models/config.mo
 import {dateTimeNowAsValue} from "../shared/dates";
 import {generateUid} from "../shared/string-utils";
 import {member} from "../mongo/models/member";
+import {withHeadingsOnly} from "./registration-page-finish";
 import {ensureCollectionIndexesInDatabase} from "../mongo/utils/collection-indexes";
 
-const COMMITTEE_ROLE_PATTERN = "chair(?:man|person)?|secretary|treasurer|membership secretary|walks? co-ordinator|walks? coordinator|social secretary|publicity officer|webmaster|committee member|footpath secretary|footpath officer|access officer|digital officer|walking environment officer|programme secretary|social media editor";
+const COMMITTEE_ROLE_PATTERN = "chair(?:man|person)?|secretary|treasurer|membership secretary|walks? co-ordinator|walks? coordinator|social secretary|publicity officer|webmaster|webpage editor|committee member|footpath secretary|footpath officer|access officer|digital officer|walking environment officer|programme secretary|social media editor";
 const ROLE_HEADING = new RegExp(`^(${COMMITTEE_ROLE_PATTERN})$`, "i");
 const PHONE_PATTERN = /(?:Call|Phone|Tel)?\s*:?\s*(\+?\d[\d\s]{8,15}\d)/i;
 const COMMITTEE_EXTRACTION_PROMPT = [
@@ -36,10 +38,46 @@ function committeeSource(pages: PageContent[]): string {
   return committeePages(pages).flatMap(page => textValues(page.rows || [])).join("\n");
 }
 
+const FORM_WORDING = /^(contact form|contact us|send (an )?email|required field|select a contact:?)$/i;
+
+function withoutFormWording(role: CommitteeMember): CommitteeMember {
+  return FORM_WORDING.test(role.fullName || "") && role.type !== CONTACT_US_TYPE
+    ? {...role, fullName: "(Vacant)", nameAndDescription: `(Vacant) - ${role.description}`, memberId: null, email: "", vacant: true}
+    : role;
+}
+
+function vacated(role: CommitteeMember, hasWebpageEditor: boolean): CommitteeMember {
+  const cleared = withoutFormWording(role);
+  const description = currentCommitteeRoleName(cleared.description);
+  return cleared.vacant && !hasWebpageEditor && description !== cleared.description
+    ? {...cleared, type: WEBPAGE_EDITOR_TYPE, description, nameAndDescription: `(Vacant) - ${description}`}
+    : cleared;
+}
+
+export async function webpageEditorRoleType(db: Db): Promise<string> {
+  const stored = await db.collection<{key: string; value: CommitteeConfig}>("config").findOne({key: ConfigKey.COMMITTEE});
+  const filled = (stored?.value?.roles || []).filter(role => !role.vacant && !FORM_WORDING.test(role.fullName || ""));
+  const editor = filled.find(role => role.type === WEBPAGE_EDITOR_TYPE) || filled.find(role => currentCommitteeRoleName(role.description || "") === WEBPAGE_EDITOR_DESCRIPTION);
+  return editor?.type || WEBPAGE_EDITOR_TYPE;
+}
+
+export async function removeFormWordingFromCommittee(db: Db): Promise<void> {
+  const stored = await db.collection<{key: string; value: CommitteeConfig}>("config").findOne({key: ConfigKey.COMMITTEE});
+  const hasWebpageEditor = (stored?.value?.roles || []).some(role => role.type === WEBPAGE_EDITOR_TYPE);
+  const updated = (role: CommitteeMember) => vacated(role, hasWebpageEditor);
+  if ((stored?.value?.roles || []).some(role => updated(role) !== role)) {
+    await db.collection("config").updateOne({key: ConfigKey.COMMITTEE}, {$set: {
+      "value.roles": stored.value.roles.map(updated),
+      "value.contactUs": mapValues((stored.value.contactUs || {}) as Record<string, CommitteeMember>, updated)
+    }});
+    await db.collection("members").deleteMany({createdBy: "site-registration", displayName: FORM_WORDING});
+  }
+}
+
 function isPlausiblePersonName(name: string): boolean {
   const cleaned = name.replace(/\s+/g, " ").trim();
   const parts = cleaned.split(" ");
-  if (!cleaned || parts.length < 2 || /[\[\]<>()]/.test(cleaned) || /email address|walk leader|your name|insert name|\btbc\b|\btba\b|\bvacant\b|\bn\/a\b/i.test(cleaned) || ROLE_HEADING.test(cleaned)) {
+  if (!cleaned || parts.length < 2 || /[\[\]<>()]/.test(cleaned) || FORM_WORDING.test(cleaned) || /email address|walk leader|your name|insert name|\btbc\b|\btba\b|\bvacant\b|\bn\/a\b/i.test(cleaned) || ROLE_HEADING.test(cleaned)) {
     return false;
   } else {
     return parts.every(part => /^[A-Za-z][A-Za-z'-]*$/.test(part));
@@ -163,17 +201,19 @@ function comparableRole(value: string): string {
 }
 
 function assignedRole(candidate: RegistrationCommitteeCandidate, memberId: string, roles: CommitteeMember[]): CommitteeMember {
-  const preferredType = committeeRoleTypeFromDescription(candidate.role);
-  const candidateRole = comparableRole(candidate.role);
-  const existing = roles.find(role => role.type === preferredType || comparableRole(role.description) === candidateRole || comparableRole(role.type) === candidateRole);
+  const description = currentCommitteeRoleName(candidate.role);
+  const preferredType = committeeRoleTypeFromDescription(description);
+  const candidateRole = comparableRole(description);
+  const existing = roles.find(role => role.type === preferredType) || roles.find(role => comparableRole(currentCommitteeRoleName(role.description)) === candidateRole || comparableRole(role.type) === candidateRole);
   return {
     ...(existing || {type: uniqueCommitteeRoleType(preferredType, roles.map(role => role.type), candidate.email), roleType: RoleType.COMMITTEE_MEMBER}),
-    description: candidate.role, fullName: candidate.name, nameAndDescription: `${candidate.name} - ${candidate.role}`,
+    description, fullName: candidate.name, nameAndDescription: `${candidate.name} - ${description}`,
     email: candidate.email.toLowerCase(), memberId, vacant: false
   };
 }
 
 export async function importRegistrationCommittee(db: Db, pages: PageContent[], registration: StoredSiteRegistration, ai: Ai): Promise<number> {
+  await removeFormWordingFromCommittee(db);
   const candidates = await registrationCommitteeCandidates(pages, ai);
   const committeeDocument = await db.collection<{key: string; value: CommitteeConfig}>("config").findOne({key: ConfigKey.COMMITTEE});
   if (!committeeDocument?.value || candidates.length === 0) {
@@ -233,16 +273,6 @@ function contactProfileColumn(role: CommitteeMember, imageSource = ""): PageCont
         showPlaceholderImage: true,
         imageAspectRatio: {width: 4, height: 3, description: "Default"}
       }]
-    }, {
-      type: PageContentType.TEXT,
-      maxColumns: 1,
-      showSwiper: false,
-      marginTop: 3,
-      columns: [{
-        columns: 12,
-        accessLevel: AccessLevel.PUBLIC,
-        contentText: "Profile to follow...."
-      }]
     }]
   };
 }
@@ -292,7 +322,7 @@ export function registrationContactUsRows(roles: CommitteeMember[], candidates: 
     showSwiper: false,
     columns: [{columns: 12, accessLevel: AccessLevel.PUBLIC, contentText: "# Contact Us"}]
   };
-  const chrome = templateRows.filter(row => !isContactCardPrototypeRow(row) && !isEmptyMigrationNoteRow(row));
+  const chrome = withHeadingsOnly(templateRows.filter(row => !isContactCardPrototypeRow(row))).filter(row => !isEmptyMigrationNoteRow(row));
   const cards = contactUsRoleGroups(filled).map((group, index) => ({
     type: PageContentType.TEXT,
     maxColumns: 2,

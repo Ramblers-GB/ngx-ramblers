@@ -195,8 +195,8 @@ function contactsFromCommittee(committee: CommitteeConfig | undefined): Pick<
     || null;
   const webmaster = pickCommitteeRole(
     roles,
-    ["webmaster", "system-administrator"],
-    ["webmaster", "website", "system-administrator", "system administrator"],
+    ["webmaster", "webpage-editor", "system-administrator"],
+    ["webmaster", "webpage editor", "website", "system-administrator", "system administrator"],
     []
   );
   const summaryParts = [

@@ -7,12 +7,13 @@ import {RegistrationContentLink, RegistrationMigratedAssets, RegistrationNavbarP
 
 import {assembleRegistrationPages, unusedRegistrationPath} from "../../../projects/ngx-ramblers/src/app/functions/registration-page-tree";
 import {toKebabCase} from "../../../projects/ngx-ramblers/src/app/functions/strings";
-import {convertBufferToMarkdown} from "../document-conversion/document-conversion";
+import {convertBufferToMarkdown, PdfImageUploader} from "../document-conversion/document-conversion";
 
 import {fetchPublicSiteDocument, sourceUnavailable, withoutQuery} from "./public-site-fetch";
 import {SourceSiteUnavailableError, sourceSiteLimiter} from "./source-site-limiter";
 import {pluraliseWithCount} from "../shared/string-utils";
-import {registrationSourceUrl} from "./registration-content";
+import { isRamblersWalksListing, pairedImageRows, registrationSourceUrl } from "./registration-content";
+import {withYoutubeVideos} from "./registration-videos";
 
 const DOCUMENT_PATTERN = /\.(csv|docx?|gpx|ods|odt|pdf|pptx?|rtf|txt|xlsx?|zip)$/i;
 const MARKDOWN_LINK_PATTERN = /(!?)\[([^\]]*)\]\(((?:\\\)|[^)])+)\)/g;
@@ -54,7 +55,7 @@ function documentLinks(registration: StoredSiteRegistration, pages: PageContent[
   }, [] as RegistrationContentLink[]);
 }
 
-function convertedDocumentRows(markdown: string): PageContentRow[] {
+export function convertedDocumentRows(markdown: string): PageContentRow[] {
   return markdown.split(/(!\[[^\]]*\]\([^)]+\))/g).map(value => value.trim()).filter(Boolean).map(value => {
     const image = value.match(MARKDOWN_IMAGE_PATTERN);
     if (image) {
@@ -78,7 +79,13 @@ function linkAddress(target: string): string {
   return target.trim().split(/\s+["']/)[0].replace(/\\([()])/g, "$1");
 }
 
-function rewriteRows(rows: PageContentRow[], replacements: Map<string, string>, pageMappings: Map<string, string>, sourcePage: string): PageContentRow[] {
+const CONTACT_FORM_ADDRESS = "?contact-us";
+
+function walksProgrammeAddress(url: URL, sourcePage: string, walksPath: string): string | null {
+  return walksPath && url.host === new URL(sourcePage).host && isRamblersWalksListing("", "", url.pathname.replace(/\/+$/, "").replace(/\.(html?|php|aspx?)$/i, "")) ? walksPath : null;
+}
+
+function rewriteRows(rows: PageContentRow[], replacements: Map<string, string>, pageMappings: Map<string, string>, sourcePage: string, walksPath: string): PageContentRow[] {
   return (rows || []).map(row => ({...row, columns: (row.columns || []).map(column => ({
     ...column,
     contentText: column.contentText ? column.contentText.replace(MARKDOWN_LINK_PATTERN, (match, image, label, target, offset, text) => {
@@ -88,8 +95,12 @@ function rewriteRows(rows: PageContentRow[], replacements: Map<string, string>, 
         const fragment = resolved.hash;
         resolved.hash = "";
         const showsOwnAddress = label.trim() === href.trim();
-        const replacement = showsOwnAddress ? null : replacements.get(resolved.href) || pageMappings.get(resolved.href);
-        if (replacement) {
+        const replacement = showsOwnAddress ? null : replacements.get(resolved.href) || pageMappings.get(resolved.href) || walksProgrammeAddress(resolved, sourcePage, walksPath);
+        if (href.startsWith(CONTACT_FORM_ADDRESS)) {
+          return match;
+        } else if (replacement && !image && !fragment && resolved.href !== sourceUrlWithoutFragment(sourcePage) && replacement === pageMappings.get(sourceUrlWithoutFragment(sourcePage))) {
+          return label;
+        } else if (replacement) {
           return `${image}[${label}](${replacement}${fragment})`;
         } else if (image) {
           return `![${label}](${resolved.href})`;
@@ -106,7 +117,7 @@ function rewriteRows(rows: PageContentRow[], replacements: Map<string, string>, 
         return match;
       }
     }) : column.contentText,
-    rows: column.rows ? rewriteRows(column.rows, replacements, pageMappings, sourcePage) : column.rows
+    rows: column.rows ? rewriteRows(column.rows, replacements, pageMappings, sourcePage, walksPath) : column.rows
   }))}));
 }
 
@@ -117,12 +128,20 @@ function pageLinkMappings(registration: StoredSiteRegistration): Map<string, str
   return new Map(assembled.filter(page => page.url && !page.proposed).map(page => [sourceUrlWithoutFragment(page.url), page.path === "home" ? "/" : `/${page.path}`]));
 }
 
-export function rewriteRegistrationPageLinks(registration: StoredSiteRegistration, pages: PageContent[], replacements: Map<string, string> = new Map()): PageContent[] {
-  const pageMappings = pageLinkMappings(registration);
-  return pages.map(page => ({...page, rows: rewriteRows(page.rows, replacements, pageMappings, sourcePageUrl(registration, page.path))}));
+function linkableAddress(address: string, registration: StoredSiteRegistration, importedPaths: Set<string>): string {
+  const path = address.replace(/^\//, "");
+  const parentPath = (registration.pages || []).find(page => page.path === path)?.parentPath || path.split("/").slice(0, -1).join("/");
+  return !path || importedPaths.has(path) || !parentPath ? address : `/${parentPath}`;
 }
 
-export async function migrateRegistrationAssets(registration: StoredSiteRegistration, pages: PageContent[], albums: MigratedAlbum[], _bucket: string, onProgress: (message: string) => void = () => undefined): Promise<RegistrationMigratedAssets> {
+export function rewriteRegistrationPageLinks(registration: StoredSiteRegistration, pages: PageContent[], replacements: Map<string, string> = new Map()): PageContent[] {
+  const importedPaths = new Set(pages.map(page => page.path));
+  const pageMappings = new Map([...pageLinkMappings(registration)].map(([url, address]) => [url, linkableAddress(address, registration, importedPaths)]));
+  const walksPath = registration.proposedNavigation.some(item => item.path === RegistrationNavbarPath.WALKS) ? `/${RegistrationNavbarPath.WALKS}` : "";
+  return pages.map(page => ({...page, rows: rewriteRows(page.rows, replacements, pageMappings, sourcePageUrl(registration, page.path), walksPath)}));
+}
+
+export async function migrateRegistrationAssets(registration: StoredSiteRegistration, pages: PageContent[], albums: MigratedAlbum[], imageUploader: PdfImageUploader, onProgress: (message: string) => void = () => undefined): Promise<RegistrationMigratedAssets> {
   const links = documentLinks(registration, pages);
   const replacements = new Map<string, string>();
   const usedPaths = new Set(pages.map(page => page.path));
@@ -138,10 +157,10 @@ export async function migrateRegistrationAssets(registration: StoredSiteRegistra
         const buffer = await fetchPublicSiteDocument(href);
         if (/\.(pdf|docx)$/i.test(sourceFile)) {
           onProgress(`Converting linked document ${sourceFile}`);
-          const converted = await convertBufferToMarkdown(buffer, sourceFile);
+          const converted = await convertBufferToMarkdown(buffer, sourceFile, imageUploader);
           const path = unusedRegistrationPath(usedPaths, `${link.parentPath}/${documentSlug(link, converted.suggestedTitle || "")}`);
           usedPaths.add(path);
-          documentPages.push({path, rows: convertedDocumentRows(converted.markdown)});
+          documentPages.push({path, rows: withYoutubeVideos(pairedImageRows(convertedDocumentRows(converted.markdown)))});
           replacements.set(href, `/${path}`);
           onProgress(`Converted linked document ${sourceFile}`);
         } else {

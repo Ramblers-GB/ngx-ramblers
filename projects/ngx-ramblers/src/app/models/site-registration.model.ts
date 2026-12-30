@@ -195,6 +195,19 @@ export interface RegistrationSiteHealth {
   action: string | null;
 }
 
+export enum RegistrationAction {
+  REVIEWER_LOGIN = "reviewer-login",
+  APPROVE = "approve",
+  RETRY = "retry",
+  REBUILD = "rebuild",
+  MARK_BROKEN = "mark-broken",
+  RETURN_LINK = "return-link",
+  STOP = "stop",
+  OPEN_SITE = "open-site",
+  ENVIRONMENT_SETUP = "environment-setup",
+  DELETE = "delete"
+}
+
 export enum RegistrationHistoryAction {
   STARTED = "started",
   RETURN_LINK_SENT = "return-link-sent",
@@ -322,6 +335,21 @@ export interface SiteRegistration extends RegistrationDraft {
   stages?: RegistrationStage[];
 }
 
+export interface RegistrationMenuItem {
+  url: string;
+  title: string;
+  walksListing: boolean;
+}
+
+export interface DiscoveredRegistrationLink {
+  url: string;
+  title: string;
+  parentTitle: string;
+  parentUrl: string | null;
+  sourcePath: string;
+  inMenu: boolean;
+}
+
 export interface StoredSiteRegistration extends SiteRegistration {
   resumeTokenHash: string;
   verificationTokenHash: string;
@@ -331,6 +359,7 @@ export interface StoredSiteRegistration extends SiteRegistration {
   provisionedAt: number | null;
   walksLoadedAt: number | null;
   importedAt: number | null;
+  importedPaths?: string[];
   reviewedAt: number | null;
   reviewNotifiedAt: number | null;
   invitedAt: number | null;

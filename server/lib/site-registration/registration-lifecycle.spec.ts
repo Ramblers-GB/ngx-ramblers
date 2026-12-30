@@ -1,4 +1,4 @@
-import { MIGRATED_IMAGE_HEIGHT } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
+import { REGISTRATION_IMAGE_MAXIMUM_HEIGHT } from "./registration-page-finish";
 import * as publicSiteFetch from "./public-site-fetch";
 import expect from "expect";
 import sinon from "sinon";
@@ -24,7 +24,10 @@ import * as atlasClusters from "../environment-setup/atlas-clusters";
 import * as systemConfigModule from "../config/system-config";
 import { approveRegistration, runRegistrationJobs, submitRegistration } from "./registration-jobs";
 import { confirmRegistration, startRegistration, saveRegistrationDraft, startRegistrationAsAdmin } from "./registration-service";
+import * as registrationContent from "./registration-content";
 import { registrationMigrationConfig } from "./registration-content";
+import { rediscoverRegistration } from "./registration-controllers";
+import { registrationRebuildWebsite } from "../../../projects/ngx-ramblers/src/app/functions/registration-settings";
 import { createEmptySetupRequest } from "../../../projects/ngx-ramblers/src/app/models/environment-setup.model";
 import { MongoClient } from "mongodb";
 import * as migrationFileUpload from "../migration/migration-file-upload";
@@ -131,6 +134,58 @@ sandboxState.sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
     expect(state.registration.verifiedAt).toBeTruthy();
     expect(state.registration.website).toBe("https://group.example");
     expect(sendEmail.callCount).toBe(0);
+  });
+
+  describe("finding pages again from a corrected website", () => {
+    const directoryPage = "https://www.ramblers.org.uk/go-walking/ramblers-groups/hillside-group";
+    const saved = (overrides: Partial<StoredSiteRegistration> = {}) => ({
+      id: "registration-1", group, website: directoryPage, state: RegistrationState.REVIEW, environmentName: "hillside", plan: RegistrationPlan.FULL,
+      pages: [], proposedNavigation: [], progress: [], history: [], leaseUntil: 0, importedAt: 1, reviewedAt: null, reviewNotifiedAt: 1, ...overrides
+    } as StoredSiteRegistration);
+    const rediscover = async (state: {registration: StoredSiteRegistration | null}, body: object) => {
+      sandboxState.sandbox.stub(registrationStore, "registrations").returns(inMemoryRegistrations(state));
+      sandboxState.sandbox.stub(registrationStore, "recordRegistrationHistory").resolves();
+      sandboxState.sandbox.stub(environmentsConfig, "findEnvironmentFromDatabase").resolves({} as any);
+      const discover = sandboxState.sandbox.stub(registrationContent, "discoverRegistrationWebsite").callsFake(async website => ({
+        flavour: "generic", pages: [], proposedNavigation: [], website
+      }) as any);
+      const outcome = await rediscoverRegistration({params: {id: "registration-1"}, body, user: {}} as any, {json: sinon.stub()} as any).then(() => null, error => error);
+      return {discover, outcome};
+    };
+
+    it("reads the new website, saves it and queues a fresh import", async () => {
+      const state = {registration: saved()};
+      const {discover, outcome} = await rediscover(state, {website: " https://group.example "});
+      expect(outcome).toBe(null);
+      expect(discover.firstCall.args[0]).toBe("https://group.example");
+      expect(state.registration).toEqual(expect.objectContaining({website: "https://group.example", state: RegistrationState.QUEUED, importedAt: null}));
+    });
+
+    it("keeps the saved website when none is given", async () => {
+      const state = {registration: saved()};
+      await rediscover(state, {});
+      expect(state.registration.website).toBe(directoryPage);
+    });
+
+    it("rebuilds rather than inviting the group when an approved site had failed", async () => {
+      const state = {registration: saved({state: RegistrationState.FAILED, reviewedAt: 5})};
+      await rediscover(state, {website: "https://group.example"});
+      expect(state.registration).toEqual(expect.objectContaining({state: RegistrationState.QUEUED, importedAt: null}));
+    });
+
+    it("leaves a running or completed registration untouched", async () => {
+      const state = {registration: saved({state: RegistrationState.COMPLETE})};
+      const {discover, outcome} = await rediscover(state, {website: "https://group.example"});
+      expect(outcome).toBeInstanceOf(Error);
+      expect(discover.callCount).toBe(0);
+      expect(state.registration.website).toBe(directoryPage);
+    });
+
+    it("suggests the group's own website only when the saved one is a Ramblers page", () => {
+      expect(registrationRebuildWebsite({website: directoryPage, group})).toBe("https://group.example");
+      expect(registrationRebuildWebsite({website: "https://chosen.example", group})).toBe("https://chosen.example");
+      expect(registrationRebuildWebsite({website: directoryPage, group: {...group, external_url: "https://www.ramblers.org.uk/hillside"}})).toBe(directoryPage);
+    });
   });
 
   it("prefills the current website from the Ramblers directory page when the group also has a short address", async () => {
@@ -362,7 +417,7 @@ sandboxState.sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
       verifiedAt: 1, createdAt: 1, updatedAt: 1, environmentName: "example-ramblers",
       siteUrl: "https://example-ramblers.ngx-ramblers.org.uk", flavour: "generic", progress: [], error: null,
       resumeTokenHash: "resume", verificationTokenHash: "verify", verificationExpiresAt: 0, lastEmailAt: 1,
-      migrationConfig: null, provisionedAt: 1, walksLoadedAt: 1, importedAt: null, reviewedAt: null,
+      migrationConfig: null, provisionedAt: 1, walksLoadedAt: 1, importedAt: null, importedPaths: ["about/old-leaflet"], reviewedAt: null,
       reviewNotifiedAt: null, invitedAt: null, leaseUntil: 0, leaseOwner: null
     } as StoredSiteRegistration;
     initial.migrationConfig = registrationMigrationConfig(initial);
@@ -430,6 +485,8 @@ sandboxState.sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
     expect(target.pagePaths).toContain("about-us");
     expect(target.pagePaths).toContain(RegistrationNavbarPath.EVENTS);
     expect(target.earlierImportQueries.length).toBe(2);
+    expect(target.earlierImportQueries[0].$or).toContainEqual({path: {$in: ["about/old-leaflet"]}});
+    expect(state.registration.importedPaths).toEqual(["about-us"]);
     expect(target.navigation).toEqual([
       {title: "Current Site", href: "https://group.example"},
       {title: "National Ramblers", href: "https://ramblers.org.uk"}
@@ -441,7 +498,7 @@ sandboxState.sandbox.stub(ghostDatabases, "atlasLeftoverLogins").resolves([]);
     expect(target.deletedPaths).toContain("contact-us");
     expect(uploads.callCount).toBe(0);
     expect(target.landingVisualImages).toEqual(["https://group.example/one.jpg", "https://group.example/two.jpg", "https://group.example/three.jpg"]);
-    expect(target.landingVisualHeights).toEqual([MIGRATED_IMAGE_HEIGHT, MIGRATED_IMAGE_HEIGHT, MIGRATED_IMAGE_HEIGHT]);
+    expect(target.landingVisualHeights).toEqual([REGISTRATION_IMAGE_MAXIMUM_HEIGHT, REGISTRATION_IMAGE_MAXIMUM_HEIGHT, REGISTRATION_IMAGE_MAXIMUM_HEIGHT]);
     expect(sendEmail.firstCall.args[2]).toBe("reviewer@example.com");
   });
 });

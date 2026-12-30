@@ -1,6 +1,6 @@
 import expect from "expect";
 import { after, describe, it } from "mocha";
-import { discoverPhotoClusters, flickrAlbumLinks, flickrGroupLinks, pageImageRuns, skippedPageReason, weakHomeCarouselImage, withHomeCarouselFromGalleries, withoutInlineMarkdownImages, withoutRepeatedBlocks } from "./migrate-static-site-engine";
+import { discoverPhotoClusters, separateStories, flickrAlbumLinks, flickrGroupLinks, pageImageRuns, skippedPageReason, weakHomeCarouselImage, withHomeCarouselFromGalleries, withoutInlineMarkdownImages, withoutRepeatedBlocks } from "./migrate-static-site-engine";
 import { HttpError } from "../shared/http-error";
 import sinon from "sinon";
 import * as mongooseClient from "../mongo/mongoose-client";
@@ -163,6 +163,19 @@ describe("discoverPhotoClusters", () => {
   });
 });
 
+describe("separateStories", () => {
+  const images = Array.from({length: 4}, (item, index) => ({src: `https://example.org/${index}.jpg`, alt: ""}));
+
+  it("leaves photos in place on a page of several stories", () => {
+    expect(separateStories({title: "Photos", images, headings: 5, textLength: 4000})).toBe(true);
+  });
+
+  it("still collects an album from a gallery with captions or a single illustrated report", () => {
+    expect(separateStories({title: "Photos", images, headings: 4, textLength: 200})).toBe(false);
+    expect(separateStories({title: "Photos", images, headings: 1, textLength: 4000})).toBe(false);
+  });
+});
+
 describe("flickrGroupLinks", () => {
   it("links each Flickr group to a photos page in preference to other pages that mention it", () => {
     const page = (path: string, contentText: string) => ({path, rows: [{type: "text", maxColumns: 1, showSwiper: false, columns: [{columns: 12, contentText}]}]});
@@ -237,6 +250,16 @@ describe("pageImageRuns", () => {
       "https://group.example/images/d.jpg"
     ]);
     expect(runs.rows).toEqual([text("# C&B News")]);
+  });
+
+  it("leaves photos beside their stories, and keeps every word, on a page of several stories", () => {
+    const photo = (name: string) => ({type: "text", maxColumns: 1, showSwiper: false, columns: [{columns: 12, imageSource: `https://group.example/images/${name}.jpg`}]});
+    const story = (title: string) => text(`# ${title}\n\n${"The group walked over the hills and back along the river. ".repeat(12)}`);
+    const page = {path: "news", rows: [{type: "text", maxColumns: 1, showSwiper: false, columns: [{columns: 12, rows: [
+      story("Spring walk"), photo("a"), photo("b"), text("(April 2026)"), story("Path clearing"), photo("c")]}]}]} as any;
+    const runs = pageImageRuns(page);
+    expect(runs.images).toEqual([]);
+    expect(runs.rows).toEqual(page.rows);
   });
 
   it("leaves a page with only a few photos as it is", () => {

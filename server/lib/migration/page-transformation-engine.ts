@@ -1069,6 +1069,11 @@ export class PageTransformationEngine {
     return captionInfo.cleaned;
   }
 
+  private withoutUsedCaption(ctx: TransformationContext, index: number, text: string): string {
+    const caption = ctx.segments[index - 1]?.image ? [...ctx.consumedCaptions || []].find(consumed => text.startsWith(consumed) && /^[ \t]*(\n|$)/.test(text.slice(consumed.length))) : null;
+    return (caption ? text.slice(caption.length) : text).replace(/^#{1,6}[ \t]*$/gm, "").trim();
+  }
+
   private remainingTextSegmentCount(ctx: TransformationContext): number {
     let count = 0;
     ctx.segments.forEach((segment, index) => {
@@ -1759,7 +1764,7 @@ export class PageTransformationEngine {
       }
 
       if (segment.text && !segment.image) {
-        const cleaned = this.cleanAndExclude(ctx, segment.text);
+        const cleaned = this.withoutUsedCaption(ctx, i, this.cleanAndExclude(ctx, segment.text));
         const segmentType = this.getSegmentType(ctx, segment);
 
         if (this.shouldStopCollection(segmentType, matcher.stopCondition)) {

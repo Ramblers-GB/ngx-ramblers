@@ -70,6 +70,15 @@ function replaceFormControlsWithReadableMarkup(node: Element): void {
   [...node.querySelectorAll("input, button, textarea")].forEach(element => element.remove());
 }
 
+const LONGEST_FORM_TEXT = 800;
+
+function removeContactAndLoginForms(node: Element): void {
+  [...node.querySelectorAll("form")]
+    .filter(form => !form.querySelector("input[name=__VIEWSTATE]"))
+    .filter(form => !!form.querySelector("textarea, select, input[type=password]") && listItemLabel(form.textContent || "").length < LONGEST_FORM_TEXT)
+    .forEach(form => form.remove());
+}
+
 export function withoutNavigationLists(root: ParentNode): void {
   [...root.querySelectorAll("ul, ol")].filter(navigationList).forEach(list => list.remove());
 }
@@ -79,6 +88,7 @@ export function contentHtmlFromDocument(document: Document, contentSelector: str
   const node = source.cloneNode(true) as Element;
   removeMatchingElements(node, excludeSelectors);
   withoutNavigationLists(node);
+  removeContactAndLoginForms(node);
   replaceFormControlsWithReadableMarkup(node);
   return node.innerHTML;
 }

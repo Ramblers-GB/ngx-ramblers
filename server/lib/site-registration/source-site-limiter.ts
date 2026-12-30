@@ -50,14 +50,14 @@ export class SourceSiteLimiter {
     private readonly now: () => number = () => dateTimeNowAsValue()
   ) {}
 
-  async request<T>(url: string, action: () => Promise<T>): Promise<T> {
+  async request<T>(url: string, action: () => Promise<T>, optional = false): Promise<T> {
     const host = sourceSiteHost(url);
     const state = this.stateFor(host);
     this.assertAvailable(host, state);
     await this.acquire(state);
     try {
       this.assertAvailable(host, state);
-      return await this.attempt(host, state, action, 1);
+      return await this.attempt(host, state, action, 1, optional);
     } finally {
       this.release(state);
     }
@@ -114,7 +114,7 @@ export class SourceSiteLimiter {
     }
   }
 
-  private async attempt<T>(host: string, state: SourceSiteHostState, action: () => Promise<T>, attemptNumber: number): Promise<T> {
+  private async attempt<T>(host: string, state: SourceSiteHostState, action: () => Promise<T>, attemptNumber: number, optional: boolean): Promise<T> {
     const startedAt = this.now();
     try {
       const result = await action();
@@ -125,6 +125,9 @@ export class SourceSiteLimiter {
       this.recordResponse(state, startedAt);
       if (!transientSourceSiteFailure(error)) {
         state.consecutiveFailures = 0;
+        throw error;
+      } else if (optional) {
+        state.failures++;
         throw error;
       } else {
         state.failures++;
@@ -144,7 +147,7 @@ export class SourceSiteLimiter {
           debugLog("%s request failed (%s), waiting %dms before attempt %d", host, detail, backoffMs, attemptNumber + 1);
           await this.sleep(backoffMs);
           this.assertAvailable(host, state);
-          return this.attempt(host, state, action, attemptNumber + 1);
+          return this.attempt(host, state, action, attemptNumber + 1, optional);
         }
       }
     }

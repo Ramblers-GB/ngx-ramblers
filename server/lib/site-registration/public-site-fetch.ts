@@ -8,6 +8,7 @@ import { brotliDecompressSync, gunzipSync, inflateSync } from "zlib";
 import { envConfig } from "../env-config/env-config";
 import { HttpError } from "../shared/http-error";
 import { sourceSiteLimiter } from "./source-site-limiter";
+import { withOriginalImageAddresses } from "./original-image-addresses";
 import { dateTimeNowAsValue } from "../shared/dates";
 import { publicSiteFetchRelay } from "../cloudflare/public-site-fetch-worker";
 import { PublicSitePage, PublicSiteResponse } from "./public-site-fetch.model";
@@ -142,7 +143,7 @@ export function shouldRelayPublicSiteFetch(error: unknown): boolean {
   }
 }
 
-function fetchPublicSiteBody(value: string, redirects: number, accept: string, expectedContentType: string, maximumBytes: number): Promise<PublicSiteResponse> {
+function fetchPublicSiteBody(value: string, redirects: number, accept: string, expectedContentType: string, maximumBytes: number, optional = false): Promise<PublicSiteResponse> {
   return sourceSiteLimiter.request(value, async () => {
     try {
       return await requestPublicSiteBody(value, redirects, accept, expectedContentType, maximumBytes);
@@ -159,7 +160,7 @@ function fetchPublicSiteBody(value: string, redirects: number, accept: string, e
         }
       }
     }
-  });
+  }, optional);
 }
 
 async function requestPublicSiteBodyViaRelay(value: string, accept: string, expectedContentType: string, maximumBytes: number): Promise<PublicSiteResponse> {
@@ -268,7 +269,7 @@ async function requestPublicSiteBody(value: string, redirects: number, accept: s
 
 export async function fetchPublicSitePage(value: string, redirects = 0): Promise<PublicSitePage> {
   const response = await fetchPublicSiteBody(value, redirects, "text/html", "text/html", 5000000);
-  return {html: response.body.toString("utf8"), url: response.url};
+  return {html: withOriginalImageAddresses(response.body.toString("utf8")), url: response.url};
 }
 
 export async function fetchPublicSiteHtml(value: string, redirects = 0): Promise<string> {
@@ -279,8 +280,8 @@ export async function fetchPublicSiteImage(value: string): Promise<Buffer> {
   return (await fetchPublicSiteBody(value, 0, "image/*", "image/", 20000000)).body;
 }
 
-export async function fetchPublicSiteDocument(value: string): Promise<Buffer> {
-  return (await fetchPublicSiteBody(value, 0, "application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/octet-stream,*/*", "", 30000000)).body;
+export async function fetchPublicSiteDocument(value: string, optional = false): Promise<Buffer> {
+  return (await fetchPublicSiteBody(value, 0, "application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/octet-stream,*/*", "", 30000000, optional)).body;
 }
 
 export const publicSiteRequests = {

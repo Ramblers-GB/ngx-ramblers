@@ -128,6 +128,7 @@ const siteRegistrationSchema = new mongoose.Schema({
   migrationConfig: {type: mongoose.Schema.Types.Mixed, default: null},
   provisionedAt: {type: Number, default: null},
   importedAt: {type: Number, default: null},
+  importedPaths: {type: [String], default: undefined},
   walksLoadedAt: {type: Number, default: null},
   reviewedAt: {type: Number, default: null},
   reviewNotifiedAt: {type: Number, default: null},

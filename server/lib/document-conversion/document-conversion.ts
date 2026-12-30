@@ -15,14 +15,17 @@ export function replacePdfImagePlaceholders(markdown: string, imagePaths: Map<st
         const uploadedPath = imagePaths.get(name);
         return uploadedPath ? `![${alt}](${uploadedPath})` : "";
       });
-      return replaced.trim().length > 0 ? replaced : null;
+      return replaced.trim().length > 0 || line.trim().length === 0 ? replaced.trimEnd() : null;
     })
     .filter(line => line !== null)
     .reduce((joined: string, line, index, lines) => {
-      const tableBoundary = index > 0 && isTableRow(lines[index - 1].trim()) !== isTableRow(line.trim());
+      const tableBoundary = index > 0 && !!line && !!lines[index - 1] && isTableRow(lines[index - 1].trim()) !== isTableRow(line.trim());
       const separator = index === 0 ? "" : tableBoundary ? "\n\n" : "\n";
       return `${joined}${separator}${line}`;
-    }, "");
+    }, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^( *(?:-|\d+[.)]) .*)\n\n(?= *(?:-|\d+[.)]) )/gm, "$1\n")
+    .trim();
 }
 
 const debugLog = debug(envConfig.logNamespace("document-conversion"));

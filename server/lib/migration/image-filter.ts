@@ -23,6 +23,12 @@ export function layoutImage(image: ScrapedImage): boolean {
   }
 }
 
+const LARGEST_EMBEDDED_ICON = 20000;
+
+function embeddedIcon(source: string): boolean {
+  return /^data:image\//i.test(source) && source.length < LARGEST_EMBEDDED_ICON;
+}
+
 export function withoutLayoutImages(html: string, pageUrl: string): string {
   const document = jsdomFor(html, {url: pageUrl}).window.document;
   [...document.querySelectorAll("img")].forEach(image => {
@@ -32,7 +38,7 @@ export function withoutLayoutImages(html: string, pageUrl: string): string {
     } catch (error) {
       image.setAttribute("src", raw);
     }
-    if (layoutImage({src: image.src, alt: image.alt}) || thumbnailImage(image.src)) {
+    if (layoutImage({src: image.src, alt: image.alt}) || thumbnailImage(image.src) || embeddedIcon(raw)) {
       image.remove();
     }
   });

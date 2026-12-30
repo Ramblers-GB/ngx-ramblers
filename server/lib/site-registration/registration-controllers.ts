@@ -121,6 +121,8 @@ export async function reviewRegistration(req: Request, res: Response): Promise<v
   res.json({success: true});
 }
 
+const REBUILDABLE_STATES = [RegistrationState.DRAFT, RegistrationState.REVIEW, RegistrationState.FAILED, RegistrationState.BROKEN];
+
 async function queueRetry(saved: {id: string; state: RegistrationState; environmentName?: string; reviewedAt?: number; importedAt?: number; reviewNotifiedAt?: number; leaseUntil?: number}, by: string): Promise<void> {
   if (![RegistrationState.FAILED, RegistrationState.BROKEN, RegistrationState.REVIEW].includes(saved.state) || saved.leaseUntil > dateTimeNowAsValue()) {
     throw new Error("Only a failed, broken or review registration with no active job can be retried.");
@@ -144,13 +146,16 @@ export async function rediscoverRegistration(req: Request, res: Response): Promi
   const saved = await registrations().findOne({id: req.params.id});
   if (!saved) {
     throw new HttpError(404, "That registration no longer exists.");
+  } else if (!REBUILDABLE_STATES.includes(saved.state) || saved.leaseUntil > dateTimeNowAsValue()) {
+    throw new HttpError(400, "Pages can only be found again for an unfinished, failed, broken or review registration with no active job.");
   }
+  const website = isString(req.body?.website) && req.body.website.trim() ? req.body.website.trim() : saved.website;
   const reportProgress = async (progress: RegistrationDiscoveryReport) => {
     await registrations().updateOne({id: saved.id}, {$set: {discoveryProgress: {...progress, updatedAt: dateTimeNowAsValue()}}});
   };
   try {
-    const discovered = await discoverRegistrationWebsite(saved.website, saved.group?.group_code, reportProgress);
-    await registrations().updateOne({id: saved.id}, {$set: {...discovered, website: discovered.website || saved.website, updatedAt: dateTimeNowAsValue()}});
+    const discovered = await discoverRegistrationWebsite(website, saved.group?.group_code, reportProgress);
+    await registrations().updateOne({id: saved.id, state: saved.state}, {$set: {...discovered, website: discovered.website || website, reviewedAt: null, updatedAt: dateTimeNowAsValue()}});
   } finally {
     await registrations().updateOne({id: saved.id}, {$set: {discoveryProgress: null}});
   }

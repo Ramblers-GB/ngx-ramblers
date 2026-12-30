@@ -1,4 +1,4 @@
-import { RegistrationNavbarPath, RegistrationNavbarTitle, RegistrationNavigationItem, RegistrationPage, RegistrationPageType } from "../models/site-registration.model";
+import { RegistrationMenuItem, RegistrationNavbarPath, RegistrationNavbarTitle, RegistrationNavigationItem, RegistrationPage, RegistrationPageType } from "../models/site-registration.model";
 import { SitemapMoveDirection, SitemapNode } from "../models/sitemap.model";
 
 export const REGISTRATION_NAVBAR_LIMIT = 8;
@@ -120,11 +120,35 @@ export function insertRegistrationFeaturePages(pages: RegistrationPage[], hasWal
 }
 
 export function assembleRegistrationPages(pages: RegistrationPage[], hasWalks = false, hasSocialEvents = false): RegistrationPage[] {
-  const flattened = withSourceNesting(pages);
-  return constrainRegistrationNavbar(nestRegistrationPages(insertRegistrationFeaturePages(standardiseRegistrationPageNames(flattened), hasWalks, hasSocialEvents)));
+  const flattened = withSourceNesting(pages, hasWalks);
+  const alreadyArranged = pages.some(page => page.path === RegistrationNavbarPath.ADMIN && page.proposed);
+  return constrainRegistrationNavbar(nestRegistrationPages(insertRegistrationFeaturePages(standardiseRegistrationPageNames(flattened), hasWalks, hasSocialEvents)), alreadyArranged);
 }
 
-function withSourceNesting(pages: RegistrationPage[]): RegistrationPage[] {
+export function registrationPagesInMenuOrder(pages: RegistrationPage[], menu: RegistrationMenuItem[]): RegistrationPage[] {
+  const menuPosition = (page: RegistrationPage): number => page.path === RegistrationNavbarPath.WALKS && page.proposed
+    ? menu.findIndex(item => item.walksListing)
+    : menu.findIndex(item => !page.proposed && item.url === page.url);
+  const rank = (page: RegistrationPage): number => {
+    const position = menuPosition(page);
+    if (page.path === RegistrationNavbarPath.HOME) {
+      return -1;
+    } else if (page.path === RegistrationNavbarPath.ADMIN) {
+      return menu.length + 1;
+    } else {
+      return position < 0 ? menu.length : position;
+    }
+  };
+  const roots = pages.filter(page => !page.parentPath)
+    .sort((left, right) => rank(left) - rank(right))
+    .map(page => {
+      const menuTitle = menu[menuPosition(page)]?.title;
+      return menuTitle && page.path !== RegistrationNavbarPath.HOME && isNavbarTitle(menuTitle) ? {...page, title: menuTitle} : page;
+    });
+  return [...roots, ...pages.filter(page => !!page.parentPath)];
+}
+
+function withSourceNesting(pages: RegistrationPage[], hasWalks: boolean): RegistrationPage[] {
   const byPath = new Map(pages.map(page => [page.path, page]));
   const leafOf = (page: RegistrationPage) => page.path.split("/").pop() || page.path;
   const sourceParentOf = (page: RegistrationPage): RegistrationPage => {
@@ -133,7 +157,13 @@ function withSourceNesting(pages: RegistrationPage[]): RegistrationPage[] {
   };
   const nestedPath = (page: RegistrationPage): string => {
     const parent = page.proposed ? null : sourceParentOf(page);
-    return parent ? `${nestedPath(parent)}/${leafOf(page)}` : leafOf(page);
+    if (parent) {
+      return `${nestedPath(parent)}/${leafOf(page)}`;
+    } else if (hasWalks && !page.proposed && page.parentPath === RegistrationNavbarPath.WALKS) {
+      return `${RegistrationNavbarPath.WALKS}/${leafOf(page)}`;
+    } else {
+      return leafOf(page);
+    }
   };
   return pages.map(page => {
     const path = nestedPath(page);
@@ -147,7 +177,7 @@ function nestRegistrationPages(pages: RegistrationPage[]): RegistrationPage[] {
   const newParentOf = (page: RegistrationPage): string | null => {
     if (isRegistrationFeaturePath(page.path) && !page.url) {
       return null;
-    } else if (hasWalks && isWalksSubpage(page) && page.parentPath !== RegistrationNavbarPath.WALKS) {
+    } else if (hasWalks && isWalksSubpage(page) && !page.parentPath) {
       return RegistrationNavbarPath.WALKS;
     } else if (hasAbout && isAboutSubpage(page) && page.parentPath !== RegistrationNavbarPath.ABOUT_US) {
       return RegistrationNavbarPath.ABOUT_US;
@@ -185,8 +215,8 @@ export function isNavbarTitle(title: string): boolean {
   return words.length > 0 && words.length <= MAX_NAVBAR_TITLE_WORDS && !/[.?!,;:]/.test(title);
 }
 
-export function constrainRegistrationNavbar(pages: RegistrationPage[]): RegistrationPage[] {
-  const ordered = orderRegistrationNavbar(pages);
+export function constrainRegistrationNavbar(pages: RegistrationPage[], keepOrder = false): RegistrationPage[] {
+  const ordered = keepOrder ? pages : orderRegistrationNavbar(pages);
   const roots = ordered.filter(page => !page.parentPath);
   const coreRoots = roots.filter(page => NAVBAR_CORE_PATHS.includes(page.path) && !(isRegistrationFeaturePath(page.path) && page.url));
   const sentenceRoots = roots.filter(page => !coreRoots.some(core => core.path === page.path) && !NAVBAR_REQUIRED_PATHS.includes(page.path) && !isNavbarTitle(page.title));

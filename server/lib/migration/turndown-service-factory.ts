@@ -3,6 +3,7 @@ import { tables } from "turndown-plugin-gfm";
 import debug from "debug";
 import he from "he";
 import { envConfig } from "../env-config/env-config";
+import { youtubeVideoId } from "../../../projects/ngx-ramblers/src/app/functions/youtube";
 
 const debugLog = debug(envConfig.logNamespace("turndown-service-factory"));
 debugLog.enabled = false;
@@ -24,6 +25,11 @@ export function createTurndownService(withTables = false): TurndownService {
   if (withTables) {
     turndownService.use(tables);
   }
+
+  turndownService.addRule("youtubeVideo", {
+    filter: node => node.nodeName === "IFRAME" && !!youtubeVideoId(node.getAttribute("src") || ""),
+    replacement: (content, node) => `\n\n[YouTube video](https://www.youtube.com/watch?v=${youtubeVideoId((node as HTMLElement).getAttribute("src"))})\n\n`
+  });
 
   turndownService.remove(["style", "script", "noscript", "iframe", "object", "embed"]);
 

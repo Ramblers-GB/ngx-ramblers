@@ -4,7 +4,7 @@ import { REGISTRATION_STAGE_LABELS, REGISTRATION_SYSTEM_ACTOR, RegistrationEmail
 import { createEmptySetupRequest, environmentNameForGroup, generateDestinationBucketName, prefixedEnvironmentResourceName, SetupStepStatus } from "../../../projects/ngx-ramblers/src/app/models/environment-setup.model";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
 import { AdminPlatformPath } from "../../../projects/ngx-ramblers/src/app/models/admin-route-paths.model";
-import { ADMIN_SET_PASSWORD_PATH, EventPopulation, SystemConfig } from "../../../projects/ngx-ramblers/src/app/models/system.model";
+import { ADMIN_SET_PASSWORD_PATH, EventPopulation, RootFolder, SystemConfig } from "../../../projects/ngx-ramblers/src/app/models/system.model";
 import { ensureRegistrationIndexes, recordRegistrationHistory, registrations, registrationSettings } from "./registration-store";
 import { assertRegistrationEditable } from "./registration-policy";
 import { registrationForToken } from "./registration-service";
@@ -44,28 +44,40 @@ import { walksManagerSyncEnabled } from "../../../projects/ngx-ramblers/src/app/
 import { buildMongoUri } from "../shared/mongodb-uri";
 import { registrationChosenPages, registrationToken } from "./registration-policy";
 import { fetchRamblersGroupsFromApi } from "../ramblers/list-groups";
+import { bannerPictureStoreFor } from "../environment-setup/aws-setup";
+import { seedEmailBanner } from "../mongo/migrations/shared/seed-default-banner";
 import * as registrationLogos from "./registration-logos";
 import { ensureOsMapsApiKey } from "../os-maps/provision-os-maps-key";
 import { applyTextExclusions, collapseExcessBlankLines } from "../migration/text-exclusions";
 import { aiConfigFromEnvironment } from "../ai/ai-config";
-import { generate, MAX_GENERATED_TOKENS } from "../ai/ai-generation";
-import { tidiedText } from "../ai/description-tidy";
-import { TidyTextKind } from "../../../projects/ngx-ramblers/src/app/models/ai.model";
 import { AccessLevel } from "../../../projects/ngx-ramblers/src/app/models/member-resource.model";
 import { assembleRegistrationPages, isRegistrationFeaturePath } from "../../../projects/ngx-ramblers/src/app/functions/registration-page-tree";
 import {
   ImageFit, IndexContentType, IndexRenderMode, MIGRATED_IMAGE_HEIGHT, PageContent, PageContentColumn, PageContentRow, PageContentType, StringMatch
 } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
-import {migrateRegistrationAssets} from "./registration-assets";
+import {convertedDocumentRows, migrateRegistrationAssets, rewriteRegistrationPageLinks} from "./registration-assets";
+import { withWelcomeFirst } from "./registration-home-welcome";
+import { withMembersLogin } from "./registration-members-login";
+import { withContactCards } from "./registration-contact-cards";
+import { framedRows, photoShapes, spacedRows, withFramedPhotos } from "./registration-photo-framing";
+import { walksIntroduction, withWalksIntroduction } from "./registration-walks-introduction";
+import { withYoutubeVideos } from "./registration-videos";
+import { saveImportedRoutes, sourceRouteStoredName, withRouteLibraries } from "./registration-route-library";
+import { albumWithMaximumImageHeights, pagesWorthKeeping, withMaximumImageHeights, withMenuNamesOnCards, withoutChildLinkLines, withPlainHeadings, withRowsBeforeMigrationNote, withTableRowsTogether } from "./registration-page-finish";
+import { persistGpxContent } from "../walks/walk-gpx-persist";
+import { convertedImageUploader } from "../document-conversion/converted-image-upload";
+import { PdfImageUploader } from "../document-conversion/document-conversion";
 import { documentMarkdown, isDocumentUrl } from "./registration-documents";
 import { ramblersHostedContactPhone, registrationHeaderButtons } from "./registration-content";
 import { fetchPublicSiteHtml } from "./public-site-fetch";
 import { socialConfigUpdates, socialLinksFromHtml } from "../migration/social-links";
 import { RegistrationSiteFlavour } from "../../../projects/ngx-ramblers/src/app/models/site-registration.model";
-import {importRegistrationCommittee} from "./registration-committee";
+import {importRegistrationCommittee, webpageEditorRoleType} from "./registration-committee";
 import {createAllSamplePageContent, PRIVACY_POLICY_PATH} from "../environment-setup/templates/sample-data/page-content-templates";
+import { walksAdminPath } from "../../../projects/ngx-ramblers/src/app/models/walks-route-paths.model";
 import {COMMITTEE_ROOT_PATH} from "../environment-setup/templates/sample-data/committee-page-template";
 import {toGroupShortName} from "../environment-setup/database-initialiser";
+import { SiteMigrationConfig } from "../../../projects/ngx-ramblers/src/app/models/migration-config.model";
 import { AWS_DEFAULTS, EnvironmentConfig, EnvironmentsConfig, FLYIO_DEFAULTS } from "../../../projects/ngx-ramblers/src/app/models/environment-config.model";
 import { albumsLinkedToWalks, homeContentRows, photosByYear, registrationKeyAreas } from "./registration-photos";
 import { pluraliseWithCount } from "../shared/string-utils";
@@ -226,6 +238,8 @@ async function provisionRegistration(registration: StoredSiteRegistration): Prom
     const logo = await registrationLogos.applyRamblersDirectoryLogo(registration, area?.name || "");
     if (logo) {
       logoProgress.message = `Using ${logo.displayName}`;
+      const banner = await seedReviewSiteEmailBanner(name);
+      logoProgress.message = `Using ${logo.displayName}. ${banner.reason}`;
     }
   } catch (error) {
     debugLog("Group logo skipped for %s: %s", registration.id, error.message);
@@ -240,6 +254,16 @@ async function provisionRegistration(registration: StoredSiteRegistration): Prom
     message: logoProgress.message,
     timestamp: dateTimeNowAsValue()
   }], $slice: -100}}});
+}
+
+async function seedReviewSiteEmailBanner(environmentName: string): Promise<{seeded: boolean; reason: string}> {
+  const {envConfigData} = await loadEnvironmentContext(environmentName);
+  const connection = await connectToEnvironmentMongo(envConfigData);
+  try {
+    return await seedEmailBanner(connection.db, message => debugLog(message), bannerPictureStoreFor(envConfigData.aws));
+  } finally {
+    await connection.client.close();
+  }
 }
 
 async function reviewSiteSystemConfig(connection: EnvironmentMongoConnection, wantsEvents: boolean, environmentsConfig: EnvironmentsConfig): Promise<SystemConfig> {
@@ -353,6 +377,17 @@ async function loadWalksFromWalksManagerOnWorker(registration: StoredSiteRegistr
   });
 }
 
+async function storeMigrationConfig(envConfigData: EnvironmentConfig, migration: SiteMigrationConfig): Promise<string> {
+  const connection = await connectToEnvironmentMongo(envConfigData);
+  try {
+    await ensureCollectionIndexesInDatabase(connection.db, config);
+    await connection.db.collection("config").updateOne({key: ConfigKey.MIGRATION}, {$set: {value: {sites: [{...migration, persistData: true, uploadTos3: false, enabled: false}]}}}, {upsert: true});
+    return await webpageEditorRoleType(connection.db);
+  } finally {
+    await connection.client.close();
+  }
+}
+
 async function importRegistration(savedRegistration: StoredSiteRegistration): Promise<void> {
   const settings = await registrationSettings();
   const photoTemplates = await registrationPhotoTemplates();
@@ -360,13 +395,7 @@ async function importRegistration(savedRegistration: StoredSiteRegistration): Pr
   const registration = {...savedRegistration, pages: registrationChosenPages(savedRegistration.pages || []), migrationConfig: migration};
   await registrations().updateOne({id: registration.id, leaseOwner: workerId}, {$set: {migrationConfig: migration}});
   const context = await loadEnvironmentContext(registration.environmentName);
-  const migrationConnection = await connectToEnvironmentMongo(context.envConfigData);
-  try {
-    await ensureCollectionIndexesInDatabase(migrationConnection.db, config);
-    await migrationConnection.db.collection("config").updateOne({key: ConfigKey.MIGRATION}, {$set: {value: {sites: [{...migration, persistData: true, uploadTos3: false, enabled: false}]}}}, {upsert: true});
-  } finally {
-    await migrationConnection.client.close();
-  }
+  const webpageEditorRole = await storeMigrationConfig(context.envConfigData, migration);
   const importProgress = (message: string) => {
     if (!/resource failed|resource load error|net::ERR/i.test(message)) {
       const status = /✅|migrated/i.test(message) ? SetupStepStatus.Completed
@@ -383,35 +412,46 @@ async function importRegistration(savedRegistration: StoredSiteRegistration): Pr
     requireSourceFidelity: migration.requireSourceFidelity,
     uploadTos3: false
   }, importProgress, registration.id);
-  const documentPages = await importedDocumentPages(registration, importProgress);
+  const uploadBucket = context.envConfigData.aws?.bucket;
+  if (!uploadBucket) {
+    throw new Error("The review site's file storage is not configured, so linked documents cannot be imported safely.");
+  }
+  const reviewSiteStorage = {client: registrationLogos.s3ClientFor(context.envConfigData.aws), bucket: uploadBucket};
+  const imageUploader = convertedImageUploader(RootFolder.siteContent, reviewSiteStorage, importProgress);
+  const documentPages = await importedDocumentPages(registration, imageUploader, importProgress);
   const scrapedPages = [...result.pageContents, ...documentPages];
   const imported = scrapedPages.filter(page => page.path && page.rows?.length);
   if (!imported.length) {
     throw new Error("No pages could be imported from the current website.");
   }
   const assembled = registrationNavigationPages(registration);
-  importProgress("Tidying the imported text for spelling, grammar and old-site clutter");
-  const preparedPages = await Promise.all(scrapedPages.map(async page => {
+  importProgress("Removing old-site clutter from the imported pages, keeping the group's own words");
+  const pagesWithoutRoutes = scrapedPages.map(page => {
     const targetPath = importedPagePath(page.path, registration.pages || [], assembled);
     const title = targetPath === RegistrationNavbarPath.HOME ? registration.group.name : assembled.find(item => item.path === targetPath)?.title;
     const titledPage = withPageHeading({...page, path: targetPath}, title);
     const childCount = assembled.filter(sourcePage => sourcePage.parentPath === targetPath).length;
     const pageWithNavigation = childCount > 0 ? withChildNavigation(titledPage, childCount) : titledPage;
     const hasAlbum = result.albums.some(album => album.sourcePagePath === page.path);
-    const flattenedPage = {...pageWithNavigation, rows: pairedImageRows(cleanPageRows(pageWithNavigation.rows, targetPath, result.albums.length > 0))};
+    const flattenedPage = {...pageWithNavigation, rows: pairedImageRows(cleanPageRows(pageWithNavigation.rows, targetPath, result.albums.length > 0, webpageEditorRole))};
     const landingPage = !hasAlbum && targetPath !== RegistrationNavbarPath.PHOTOS && assembled.some(item => !item.parentPath && item.path === targetPath) ? withLandingVisual(flattenedPage) : flattenedPage;
-    return {...landingPage, rows: withoutInlineMarkdownImages(await tidyPageRows(landingPage.rows))};
-  }));
-  const uploadBucket = context.envConfigData.aws?.bucket;
-  if (!uploadBucket) {
-    throw new Error("The review site's file storage is not configured, so linked documents cannot be imported safely.");
-  }
-  const assetsMigrated = await migrateRegistrationAssets(registration, preparedPages, result.albums, uploadBucket, importProgress);
+    return {...landingPage, rows: withYoutubeVideos(withoutInlineMarkdownImages(landingPage.rows))};
+  });
+  const cleanedPages = await withRouteLibraries(pagesWithoutRoutes, assembled, result.routeLibraries || [],
+    (route, gpx) => persistGpxContent(route.fileName, gpx, route.title, null, reviewSiteStorage, sourceRouteStoredName(route)), importProgress);
+  const albumPagePaths = result.albums.filter(album => album.sourcePagePath).map(album => importedPagePath(album.sourcePagePath, registration.pages || [], assembled));
+  const keptPages = pagesWorthKeeping(cleanedPages, albumPagePaths);
+  const leftOutPages = cleanedPages.filter(page => !keptPages.includes(page));
+  leftOutPages.forEach(page => importProgress(`Left out ${page.path}: the old page holds only a form or a heading, or repeats the page above it`));
+  const preparedPages = keptPages.map(page => leftOutPages.some(child => child.path.startsWith(`${page.path}/`)) && !keptPages.some(child => child.path.startsWith(`${page.path}/`))
+    ? {...page, rows: page.rows.filter(row => row.type !== PageContentType.ALBUM_INDEX)}
+    : page).map(page => withContactCards(page, leftOutPages.filter(child => child.path.startsWith(`${RegistrationNavbarPath.CONTACT_US}/`))));
+  const assetsMigrated = await migrateRegistrationAssets(registration, preparedPages, result.albums, imageUploader, importProgress);
   const walkLinks = albumsLinkedToWalks(assetsMigrated.albums, registration.pages || [], await registrationWalks(context.envConfigData));
   const linkedCount = walkLinks.links.filter(link => link.walk).length;
   importProgress(`Linked ${linkedCount} of ${pluraliseWithCount(walkLinks.links.length, "photo album")} to walks from Walks Manager, so they appear on the photo maps`);
   walkLinks.links.filter(link => !link.walk).forEach(link => importProgress(`Skipped linking ${link.albumTitle} to a walk: ${link.reason}`));
-  const migrated = {...assetsMigrated, albums: walkLinks.albums};
+  const migrated = {...assetsMigrated, albums: walkLinks.albums.map(albumWithMaximumImageHeights)};
   const informationPages = assembled.some(page => page.parentPath === RegistrationNavbarPath.INFORMATION) ? [withChildNavigation({
     path: RegistrationNavbarPath.INFORMATION,
     rows: [{type: PageContentType.TEXT, maxColumns: 1, showSwiper: false, columns: [{columns: 12, contentText: "## Information"}]}]
@@ -420,12 +460,24 @@ async function importRegistration(savedRegistration: StoredSiteRegistration): Pr
   const albumPages = migrated.albums.filter(album => album.pageContent?.path && !sourcePages.some(source => source.path === album.pageContent.path
     || (source.rows || []).some(row => row.carousel?.name === album.album.name))).map(album => album.pageContent);
   const groupCentre: [number, number] | null = registration.group.latitude && registration.group.longitude ? [registration.group.latitude, registration.group.longitude] : null;
-  const migratedPages = photosByYear(withIntroductionPhotos([...sourcePages, ...albumPages, ...informationPages], migrated.albums), registration.pages || [], photoTemplates, groupCentre)
-    .map(page => ({...page, rows: withoutDuplicateHeadingImages(page.rows || [])}));
+  const finishedPages = photosByYear(withIntroductionPhotos([...sourcePages, ...albumPages, ...informationPages], migrated.albums), registration.pages || [], photoTemplates, groupCentre)
+    .map((page, index, pages) => withoutChildLinkLines(page, new Set(pages.map(item => item.path))))
+    .map((page, index, pages) => withMenuNamesOnCards(page, assembled, pages))
+    .map(page => ({...page, rows: withMaximumImageHeights(withoutDuplicateHeadingImages(page.rows || []))}));
+  const homePaths = [RegistrationNavbarPath.HOME, "index"] as string[];
+  const framedPages = await withFramedPhotos(finishedPages.filter(page => !homePaths.includes(page.path)));
+  const migratedPages = finishedPages.map(page => framedPages.find(framed => framed.path === page.path) || page)
+    .map(page => withMembersLogin({...page, rows: spacedRows(page.rows)}))
+    .map(page => homePaths.includes(page.path) ? withWelcomeFirst(page) : page);
+  const walksIntroductionPage = {path: RegistrationNavbarPath.WALKS, rows: await walksIntroduction(registration.website, migration).catch(() => [] as PageContentRow[])};
+  const introductionRows = rewriteRegistrationPageLinks(registration, [...migratedPages, walksIntroductionPage]).pop().rows;
   const connection = await connectToEnvironmentMongo(context.envConfigData);
   try {
     await ensureCollectionIndexesInDatabase(connection.db, pageContent);
-    const earlierImport = earlierImportFilters([...migratedPages, ...migrated.albums.map(album => album.pageContent)].filter(page => page?.path).map(page => page.path), migrated.albums.map(album => album.album.name));
+    const importedPaths = [...new Set([...migratedPages, ...migrated.albums.map(album => album.pageContent)].filter(page => page?.path).map(page => page.path))];
+    const earlierPaths = savedRegistration.importedPaths || [];
+    await registrations().updateOne({id: registration.id, leaseOwner: workerId}, {$set: {importedPaths: [...new Set([...earlierPaths, ...importedPaths])]}});
+    const earlierImport = earlierImportFilters(importedPaths, migrated.albums.map(album => album.album.name), earlierPaths);
     await connection.db.collection("pageContent").deleteMany(earlierImport.pages);
     await connection.db.collection(contentMetadata.collection.collectionName).deleteMany(earlierImport.albums);
     await Promise.all(migratedPages.map(page => connection.db.collection("pageContent").updateOne({path: page.path}, {$set: page}, {upsert: true})));
@@ -436,7 +488,12 @@ async function importRegistration(savedRegistration: StoredSiteRegistration): Pr
         await connection.db.collection("pageContent").updateOne({path: album.pageContent.path}, {$set: album.pageContent}, {upsert: true});
       }
     }));
+    await registrations().updateOne({id: registration.id, leaseOwner: workerId}, {$set: {importedPaths}});
     importProgress(`Saved ${pluraliseWithCount(migratedPages.length, "page")} and ${pluraliseWithCount(migrated.albums.length, "photo album")} to the review site`);
+    const savedRoutes = await saveImportedRoutes(connection.db, migratedPages);
+    if (savedRoutes > 0) {
+      importProgress(`Added ${pluraliseWithCount(savedRoutes, "walking route")} to Routes in Walks admin`);
+    }
     await importRegistrationCommittee(connection.db, migratedPages, registration, aiConfigFromEnvironment());
     const migratedPaths = new Set(migratedPages.map(page => page.path));
     const eventsSelected = registration.proposedNavigation.some(page => page.path === RegistrationNavbarPath.EVENTS);
@@ -455,6 +512,11 @@ async function importRegistration(savedRegistration: StoredSiteRegistration): Pr
       await Promise.all(linkingPages.map(page => connection.db.collection("pageContent")
         .updateOne({_id: page._id}, {$set: {rows: withoutButtonsTo(page.rows, unusedSamplePaths)}})));
     }
+    const walksChildCount = migratedPages.filter(page => page.path.startsWith(`${RegistrationNavbarPath.WALKS}/`) && page.path.split("/").length === 2).length;
+    const walksPage = await connection.db.collection<PageContent>("pageContent").findOne({path: RegistrationNavbarPath.WALKS});
+    if (walksPage) {
+      await connection.db.collection("pageContent").updateOne({path: RegistrationNavbarPath.WALKS}, {$set: {rows: withMenuNamesOnCards(withWalksIntroduction(walksChildCount > 0 ? withChildNavigation(walksPage, walksChildCount) : walksPage, introductionRows, migratedPages.filter(page => page.path.includes("/"))), assembled, migratedPages).rows}});
+    }
     await withSourceContactDetails(connection, registration, importProgress);
     const availablePaths = new Set((await connection.db.collection<PageContent>("pageContent").find({"rows.0": {$exists: true}}, {projection: {path: 1}}).toArray()).map(page => page.path));
     const socialLinks = socialLinksFromHtml(await fetchPublicSiteHtml(registration.website), registration.website);
@@ -468,8 +530,11 @@ async function importRegistration(savedRegistration: StoredSiteRegistration): Pr
     }});
     const importedHome = migratedPages.find(page => page.path === "home" || page.path === "index");
     if (importedHome?.rows?.length) {
-      const keyAreas = registrationKeyAreas(assembled, migratedPages, migrated.albums, availablePaths);
-      await connection.db.collection("pageContent").updateOne({path: "#home-content"}, {$set: {rows: homeContentRows(importedHome, keyAreas)}}, {upsert: true});
+      const keyAreas = registrationKeyAreas(assembled, [...migratedPages, {path: RegistrationNavbarPath.WALKS, rows: introductionRows}], migrated.albums, availablePaths);
+      const homeRows = homeContentRows(importedHome, keyAreas);
+      const cardRows = homeRows.filter(row => row.type === PageContentType.ACTION_BUTTONS);
+      const framedCards = framedRows(cardRows, await photoShapes(cardRows));
+      await connection.db.collection("pageContent").updateOne({path: "#home-content"}, {$set: {rows: homeRows.map(row => framedCards[cardRows.indexOf(row)] || row)}}, {upsert: true});
     } else {
       const homeVisualColumns = visualColumnsFromPages(migratedPages);
       if (homeVisualColumns.length > 0) {
@@ -484,14 +549,14 @@ async function importRegistration(savedRegistration: StoredSiteRegistration): Pr
   await registrations().updateOne({id: registration.id, leaseOwner: workerId}, {$set: {importedAt: dateTimeNowAsValue()}});
 }
 
-async function importedDocumentPages(registration: StoredSiteRegistration, importProgress: (message: string) => void): Promise<PageContent[]> {
+async function importedDocumentPages(registration: StoredSiteRegistration, imageUploader: PdfImageUploader, importProgress: (message: string) => void): Promise<PageContent[]> {
   const documents = (registration.pages || []).filter(page => page.selected && isDocumentUrl(page.url));
   return (await Promise.all(documents.map(async page => {
     try {
       importProgress(`Reading ${page.title} from the document linked on the current website`);
-      const markdown = await documentMarkdown(page.url);
+      const markdown = await documentMarkdown(page.url, imageUploader);
       return markdown.trim()
-        ? [{path: page.path, rows: [{type: PageContentType.TEXT, maxColumns: 1, showSwiper: false, columns: [{columns: 12, contentText: markdown.trim(), accessLevel: AccessLevel.PUBLIC}]}]} as PageContent]
+        ? [{path: page.path, rows: convertedDocumentRows(markdown)} as PageContent]
         : [];
     } catch (error) {
       importProgress(`Skipped ${page.title}: its linked document could not be read (${error instanceof Error ? error.message : error})`);
@@ -510,7 +575,7 @@ async function withSourceContactDetails(connection: EnvironmentMongoConnection, 
     importProgress(`Added the phone number published on the group's Ramblers page to Contact Us`);
     const rows = contactPage.rows.map((row, index) => index === 0
       ? {...row, columns: row.columns.map((column, columnIndex) => columnIndex === 0
-        ? {...column, contentText: `${column.contentText}\n\nYou can also call us on ${phone}.`}
+        ? {...column, contentText: `${column.contentText}\n\n${phone}`}
         : column)}
       : row);
     await connection.db.collection("pageContent").updateOne({path: RegistrationNavbarPath.CONTACT_US}, {$set: {rows}});
@@ -518,7 +583,7 @@ async function withSourceContactDetails(connection: EnvironmentMongoConnection, 
 }
 
 function cleanMigratedText(text: string, hasAlbums: boolean): string {
-  return collapseExcessBlankLines(applyTextExclusions(withoutMissingAlbumMentions(text || "", hasAlbums), {})).replace(/^\s*\[\s*$/gm, "").trim();
+  return withTableRowsTogether(withPlainHeadings(collapseExcessBlankLines(applyTextExclusions(withoutMissingAlbumMentions(text || "", hasAlbums), {})).replace(/^\s*\[\s*$/gm, "").replace(/^\s*\d+ images?\s*$/gim, "").trim()));
 }
 
 function withoutMissingAlbumMentions(text: string, hasAlbums: boolean): string {
@@ -529,29 +594,15 @@ function withoutMissingAlbumMentions(text: string, hasAlbums: boolean): string {
   }
 }
 
-function cleanPageRows(rows: PageContentRow[], path: string, hasAlbums = false): PageContentRow[] {
+function cleanPageRows(rows: PageContentRow[], path: string, hasAlbums: boolean, webpageEditorRole: string): PageContentRow[] {
   return withoutInlineMarkdownImages(withoutSiteChromeRows((rows || []).map(row => ({
     ...row,
     columns: (row.columns || []).map(column => ({
       ...column,
-      contentText: column.contentText ? withContactUsLinks(cleanMigratedText(column.contentText, hasAlbums), path) : column.contentText,
-      rows: column.rows ? cleanPageRows(column.rows, path, hasAlbums) : column.rows
+      contentText: column.contentText ? withContactUsLinks(cleanMigratedText(column.contentText, hasAlbums), path, webpageEditorRole) : column.contentText,
+      rows: column.rows ? cleanPageRows(column.rows, path, hasAlbums, webpageEditorRole) : column.rows
     }))
   }))));
-}
-
-const CHARACTERS_PER_TOKEN = 4;
-
-async function tidyPageRows(rows: PageContentRow[]): Promise<PageContentRow[]> {
-  const ai = aiConfigFromEnvironment();
-  return Promise.all((rows || []).map(async row => ({
-    ...row,
-    columns: await Promise.all((row.columns || []).map(async column => ({
-      ...column,
-      contentText: column.contentText ? await tidiedText(ai, column.contentText, TidyTextKind.PAGE, (systemPrompt, text) => generate(ai, systemPrompt, text, Math.max(MAX_GENERATED_TOKENS, Math.ceil(text.length / CHARACTERS_PER_TOKEN) * 2))) : column.contentText,
-      rows: column.rows ? await tidyPageRows(column.rows) : column.rows
-    })))
-  })));
 }
 
 function navigationPages(registration: StoredSiteRegistration, availablePaths: Set<string>) {
@@ -579,12 +630,12 @@ function withChildNavigation(page: PageContent, childCount: number): PageContent
       type: PageContentType.ALBUM_INDEX, maxColumns: columnCount, minColumns: 2, showSwiper: false, columns: [],
       albumIndex: {
         contentPaths: [{contentPath: page.path, stringMatch: StringMatch.STARTS_WITH, maxPathSegments: 1}],
-        excludePaths: [], columnOverrides: [], contentTypes: [IndexContentType.PAGES, IndexContentType.INDEX_PAGES],
+        excludePaths: page.path === RegistrationNavbarPath.WALKS ? [{contentPath: walksAdminPath(RegistrationNavbarPath.WALKS), stringMatch: StringMatch.STARTS_WITH}] : [], columnOverrides: [], contentTypes: [IndexContentType.PAGES, IndexContentType.INDEX_PAGES],
         renderModes: [IndexRenderMode.ACTION_BUTTONS], indexMarkdown: "", autoTitle: false,
         showInParentIndex: true, minCols: 2, maxCols: 4
       }
     };
-    return {...page, rows: [...(page.rows || []), indexRow]};
+    return {...page, rows: withRowsBeforeMigrationNote(page.rows, [indexRow])};
   }
 }
 
@@ -593,7 +644,10 @@ function withLandingVisual(page: PageContent): PageContent {
   const openingRow = rows[0];
   const hasOpeningVisual = openingRow?.columns?.some(column => column.imageSource || column.rows?.length);
   const imageRowIndex = rows.findIndex(row => (row.columns || []).length > 0 && (row.columns || []).every(column => column.imageSource && !column.contentText));
-  if (hasOpeningVisual) {
+  const separateArticles = rows.flatMap(row => row.columns || []).flatMap(column => [...(column.contentText || "").matchAll(/^#[ \t]+\S/gm)]).length > 1;
+  if (separateArticles && imageCount(rows) > 0) {
+    return page;
+  } else if (hasOpeningVisual) {
     return {...page, rows: [landingImageRow(openingRow), ...rows.slice(1)]};
   } else if (imageRowIndex > -1) {
     return withRowsUnderHeading({...page, rows: rows.filter((row, index) => index !== imageRowIndex)}, [landingImageRow(rows[imageRowIndex])]);
@@ -601,6 +655,10 @@ function withLandingVisual(page: PageContent): PageContent {
     const visualColumns = visualColumnsFromPages([page]);
     return visualColumns.length === 0 ? page : withRowsUnderHeading(page, [landingVisualRow(visualColumns)]);
   }
+}
+
+function imageCount(rows: PageContentRow[]): number {
+  return rows.flatMap(row => row.columns || []).filter(column => !!column.imageSource).length;
 }
 
 function landingVisualRow(columns: PageContentColumn[]): PageContentRow {

@@ -1,5 +1,6 @@
 import { inject, Injectable, NgZone } from "@angular/core";
 import { YouTubeDomain, YouTubeQuality } from "../models/youtube.model";
+import { isYoutubeVideoId, youtubeVideoId } from "../functions/youtube";
 import { Subject, Subscription } from "rxjs";
 import { debounceTime } from "rxjs/operators";
 import { LoggerFactory } from "./logger-factory.service";
@@ -19,36 +20,11 @@ export class YouTubeService {
   private trackingSubscription: Subscription | null = null;
 
   extractVideoId(input: string): string | null {
-    if (!input) {
-      return null;
-    }
-
-    const trimmed = input.trim();
-
-    if (this.isValidVideoId(trimmed)) {
-      return trimmed;
-    }
-
-    const shortUrlMatch = trimmed.match(/(?:youtu\.be|youtube\.com\/shorts)\/([a-zA-Z0-9_-]{11})/);
-    if (shortUrlMatch) {
-      return shortUrlMatch[1];
-    }
-
-    const standardUrlMatch = trimmed.match(/(?:youtube\.com\/(?:watch|embed|v|live))(?:\/|\?v=)([a-zA-Z0-9_-]{11})/);
-    if (standardUrlMatch) {
-      return standardUrlMatch[1];
-    }
-
-    const embedUrlMatch = trimmed.match(/youtube-nocookie\.com\/embed\/([a-zA-Z0-9_-]{11})/);
-    if (embedUrlMatch) {
-      return embedUrlMatch[1];
-    }
-
-    return null;
+    return youtubeVideoId(input);
   }
 
   isValidVideoId(input: string): boolean {
-    return /^[a-zA-Z0-9_-]{11}$/.test(input);
+    return isYoutubeVideoId(input);
   }
 
   embedUrl(videoId: string, enableApi: boolean = false): string {

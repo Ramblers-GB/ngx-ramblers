@@ -16,6 +16,7 @@ import {
   RegistrationPhotoTemplates,
   RegistrationWalkCandidate
 } from "../../../projects/ngx-ramblers/src/app/models/site-registration.model";
+import { withHeadingsOnly } from "./registration-page-finish";
 import { galleryDateFrom, MONTH_NAME_PATTERN } from "../../../projects/ngx-ramblers/src/app/functions/gallery-date";
 import { albumPhotoPaths, withoutEmptyRows } from "./registration-content";
 import { dateTimeFromIso, dateTimeFromMillis, dateTimeFromObject } from "../shared/dates";
@@ -108,25 +109,10 @@ export function albumsLinkedToWalks(albums: MigratedAlbum[], pages: Registration
       const title = source?.title || albumTitle(album);
       const match = matchingWalk(title, date, walks);
       const eventDate = match.walk ? dateTimeFromIso(match.walk.startDateTime).toMillis() : galleryDateValue(date);
-      const subtitle = galleryDescription(title, date, match.walk);
-      const updated = withCarousel(album, match.walk ? {eventId: match.walk.id, eventDate, subtitle} : {eventDate, subtitle});
+      const updated = withCarousel(album, match.walk ? {eventId: match.walk.id, eventDate, subtitle: match.walk.title.trim()} : {eventDate});
       return {albums: [...linked.albums, updated], links: [...linked.links, {albumName: album.album.name, albumTitle: title, walk: match.walk, reason: match.reason}]};
     }
   }, {albums: [] as MigratedAlbum[], links: [] as RegistrationAlbumWalkLink[]});
-}
-
-export function galleryDescription(title: string, date: GalleryDate | null, walk: RegistrationWalkCandidate | null): string {
-  if (walk) {
-    const walkTitle = walk.title.trim().replace(/[.!,;:\s]+$/, "");
-    const walkName = /\bwalk\b/i.test(walkTitle) ? walkTitle : `${walkTitle} walk`;
-    return `Photos from our ${walkName} on ${dateTimeFromIso(walk.startDateTime).toFormat("cccc d LLLL yyyy")}.`;
-  } else if (date?.day && date.month) {
-    return `Photos from our walk on ${dateTimeFromObject({year: date.year, month: date.month, day: date.day}).toFormat("cccc d LLLL yyyy")}.`;
-  } else if (date?.month) {
-    return `Photos from our walk in ${dateTimeFromObject({year: date.year, month: date.month, day: 1}).toFormat("LLLL yyyy")}.`;
-  } else {
-    return `Photos from ${title.replace(MONTH_NAME_PATTERN, "").replace(/\b(19|20)\d{2}\b/g, "").replace(/\s+/g, " ").trim()}.`;
-  }
 }
 
 function albumRowOf(page: PageContent): PageContentRow | null {
@@ -177,7 +163,7 @@ function withMigrationNoteLast(rows: PageContentRow[]): PageContentRow[] {
 
 function templateRows(template: PageContent, contentPath: string, year: string, mapCenter: [number, number] | null): PageContentRow[] {
   const rows: PageContentRow[] = JSON.parse(JSON.stringify(template.rows || []).split(REGISTRATION_TEMPLATE_YEAR).join(year));
-  return rows.map(row => row.albumIndex ? {
+  return withHeadingsOnly(rows).map(row => row.albumIndex ? {
     ...row,
     albumIndex: {
       ...row.albumIndex,
@@ -231,42 +217,44 @@ function textsIn(rows: PageContentRow[]): string[] {
   return rows.flatMap(row => (row.columns || []).flatMap(column => [column.contentText || "", ...textsIn(column.rows || [])]));
 }
 
+const FEWEST_DESCRIPTION_WORDS = 3;
+
 export function shortDescription(rows: PageContentRow[]): string {
   const sentence = textsIn(rows)
     .flatMap(text => text.split(/\n\s*\n/))
-    .map(block => block.replace(/^#+\s.*$/gm, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`>]/g, "").replace(/\s+/g, " ").trim())
-    .filter(block => block.length > 0)
+    .map(block => block.replace(/^#+\s.*$/gm, "").replace(/^\|.*$/gm, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`>\\]/g, "").replace(/^\s*\d+[.)]\s+/gm, "").replace(/\s+/g, " ").trim())
+    .filter(block => block.split(" ").length >= FEWEST_DESCRIPTION_WORDS)
     .map(block => block.split(/(?<=[.!?])\s/)[0])[0] || "";
   return sentence.length > SHORT_DESCRIPTION_LENGTH ? `${sentence.slice(0, SHORT_DESCRIPTION_LENGTH).replace(/\s+\S*$/, "")}…` : sentence;
 }
 
 export function registrationKeyAreas(navigation: RegistrationPage[], pages: PageContent[], albums: MigratedAlbum[], availablePaths: Set<string>): RegistrationKeyArea[] {
-  const photoPool = albums.map(albumPhoto).filter(Boolean);
+  const photoPool = [...new Set([...albums.map(albumPhoto), ...albums.flatMap(albumPhotoPaths)].filter(Boolean))];
   const excluded = [RegistrationNavbarPath.HOME, RegistrationNavbarPath.ADMIN, RegistrationNavbarPath.INFORMATION,
     RegistrationNavbarPath.EVENTS] as string[];
   const descriptionFor = (path: string): string => {
     const page = pages.find(candidate => candidate.path === path);
     const children = pages.filter(candidate => candidate.path.startsWith(`${path}/`) && candidate.path.split("/").length === path.split("/").length + 1);
     return shortDescription(withoutIndexRows(page?.rows || []))
-      || children.map(child => shortDescription(withoutIndexRows(child.rows || []))).find(Boolean)
-      || (path === RegistrationNavbarPath.WALKS ? "See our forthcoming walks." : "")
-      || (path === RegistrationNavbarPath.PHOTOS ? "Photos from our walks." : "");
+      || children.map(child => shortDescription(withoutIndexRows(child.rows || []))).find(Boolean) || "";
   };
   return navigation
     .filter(item => !item.parentPath && item.selected && !excluded.includes(item.path))
     .filter(item => availablePaths.has(item.path))
     .map(item => ({item, description: descriptionFor(item.path)}))
-    .filter(entry => !!entry.description)
-    .map((entry, index) => {
+    .filter(entry => !!entry.description || ([RegistrationNavbarPath.WALKS, RegistrationNavbarPath.PHOTOS, RegistrationNavbarPath.CONTACT_US] as string[]).includes(entry.item.path))
+    .reduce((areas, entry) => {
       const page = pages.find(candidate => candidate.path === entry.item.path);
       const pageAlbum = albums.find(album => album.sourcePagePath === entry.item.path || (album.sourcePagePath || "").startsWith(`${entry.item.path}/`));
-      return {
+      const children = pages.filter(candidate => candidate.path.startsWith(`${entry.item.path}/`)).map(child => firstImageIn(child.rows || []));
+      const candidates = [firstImageIn(page?.rows || []), pageAlbum ? albumPhoto(pageAlbum) : null, ...children, ...photoPool].filter(Boolean);
+      return [...areas, {
         title: entry.item.title,
         href: `/${entry.item.path}`,
         description: entry.description,
-        imageSource: firstImageIn(page?.rows || []) || (pageAlbum ? albumPhoto(pageAlbum) : null) || photoPool[index % Math.max(photoPool.length, 1)] || null
-      };
-    });
+        imageSource: candidates.find(candidate => !areas.some(area => area.imageSource === candidate)) || candidates[0] || null
+      }];
+    }, [] as RegistrationKeyArea[]);
 }
 
 function withoutIndexRows(rows: PageContentRow[]): PageContentRow[] {

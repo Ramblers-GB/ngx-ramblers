@@ -46,6 +46,8 @@ import {
   FlickrGroupLink,
   MigratedAlbum,
   MigrationResult,
+  PhotoCluster,
+  SourceRouteLibrary,
   ScrapedImage,
   ScrapedPage,
   ScrapedSegment
@@ -70,12 +72,15 @@ import {
   isQueryAlbumListingHtml,
   queryAlbumLinksFromHtml
 } from "./event-gallery";
+import { routeLibraryFromHtml } from "./route-library";
 
 const debugLog = debug(envConfig.logNamespace("static-html-site-migrator"));
 debugLog.enabled = true;
 
 const MIN_IMAGES_FOR_PAGE_ALBUM = 3;
 const MIN_IMAGES_FOR_GALLERY_ALBUM = 1;
+const MINIMUM_STORY_HEADINGS = 2;
+const STORY_TEXT_PER_PHOTO = 300;
 const MIN_IMAGES_FOR_HOME_CAROUSEL = 2;
 const MIGRATED_CAROUSEL_HEIGHT = MIGRATED_IMAGE_HEIGHT;
 const REPEATED_BLOCK_PAGE_SHARE = 0.2;
@@ -87,6 +92,7 @@ type Ctx = {
   imageMappings: Map<string, string>;
   templateCache: Map<string, PageContent | null>;
   sourceSiteStopped: SourceSiteUnavailableError | null;
+  routeLibraries: Map<string, SourceRouteLibrary>;
 };
 
 function withDefaults(config: SiteMigrationConfig): SiteMigrationConfig {
@@ -196,7 +202,12 @@ async function createPage(ctx: Ctx): Promise<Page> {
     await page.route("**/*", async route => {
       if (route.request().isNavigationRequest() && route.request().frame() === page.mainFrame()) {
         try {
-          await route.fulfill({status: 200, contentType: "text/html", body: await fetchPublicSiteHtml(route.request().url())});
+          const html = await fetchPublicSiteHtml(route.request().url());
+          const routeLibrary = routeLibraryFromHtml(html, route.request().url());
+          if (routeLibrary) {
+            ctx.routeLibraries.set(routeLibrary.pageUrl, routeLibrary);
+          }
+          await route.fulfill({status: 200, contentType: "text/html", body: html});
         } catch (error) {
           if (error instanceof SourceSiteUnavailableError) {
             ctx.sourceSiteStopped = error;
@@ -249,7 +260,7 @@ export function sourceFidelityGaps(source: ScrapedPage, target: PageContent, ima
       return [];
     }
   } else {
-    const missingText = source.segments.map(segment => fidelityText(segment.text)).filter(Boolean)
+    const missingText = source.segments.flatMap(segment => (segment.text || "").split(/\n{2,}/)).map(fidelityText).filter(text => text && !/^#+$/.test(text))
       .filter(text => !targetText.includes(text)).map((text, index) => `text block ${index + 1}: ${text.slice(0, 80)}`);
     const sourceImages = source.segments.filter(segment => segment.image).map(segment => segment.image.src);
     const allowedTargetImages = new Set(sourceImages.map(imageSource => imageMappings.get(imageSource) || imageSource));
@@ -663,7 +674,7 @@ function migratedAlbumCarousel(name: string, title: string, introductoryText: st
     createdBy: null,
     eventType: "walks",
     title,
-    subtitle: `Photos from ${titleCase(title)}`,
+    subtitle: null,
     showTitle: albumView !== AlbumView.CAROUSEL,
     introductoryText,
     coverImageHeight: 400,
@@ -705,12 +716,23 @@ export function albumFrom(title: string): string {
   return name;
 }
 
+export function separateStories(cluster: PhotoCluster): boolean {
+  return (cluster.headings || 0) >= MINIMUM_STORY_HEADINGS && (cluster.textLength || 0) >= cluster.images.length * STORY_TEXT_PER_PHOTO;
+}
+
+export function textAndPhotosHoldStories(texts: string[], images: ScrapedImage[]): boolean {
+  const text = texts.filter(Boolean).join("\n");
+  return images.length >= MIN_IMAGES_FOR_PAGE_ALBUM && separateStories({
+    title: "", images, headings: [...text.matchAll(/^#{1,3}[ \t]+\S/gm)].length, textLength: text.replace(/\s+/g, " ").trim().length
+  });
+}
+
 export async function discoverPhotoClusters(ctx: Ctx, pageUrl: string, pageTitle: string): Promise<{title: string; images: ScrapedImage[]}[]> {
   const page = await createPage(ctx);
   try {
     const response = await page.goto(pageUrl, {waitUntil: "domcontentloaded", timeout: 30000});
     if (!response || response.ok()) {
-    return await page.evaluate(({contentSelector}: {contentSelector: string}): {title: string; images: ScrapedImage[]}[] => {
+    return await page.evaluate(({contentSelector}: {contentSelector: string}): PhotoCluster[] => {
       const root = document.querySelector(contentSelector) || document.body;
       const clusters = Array.from(root.querySelectorAll("*")).map(node => {
         const images = Array.from(node.querySelectorAll("img")).map(img => ({
@@ -722,9 +744,11 @@ export async function discoverPhotoClusters(ctx: Ctx, pageUrl: string, pageTitle
       const nested = new Set(clusters.flatMap(cluster => clusters.filter(other => other !== cluster && cluster.node.contains(other.node)).map(other => other.node)));
       return clusters.filter(cluster => !nested.has(cluster.node)).map((cluster, index) => ({
         title: index === 0 ? "Photos" : `Photos ${index + 1}`,
+        headings: Array.from(cluster.node.querySelectorAll("h1, h2, h3")).filter(heading => (heading.textContent || "").trim()).length,
+        textLength: (cluster.node.textContent || "").replace(/\s+/g, " ").trim().length,
         images: cluster.images.filter((image, imageIndex, list) => list.findIndex(item => item.src === image.src) === imageIndex)
       }));
-    }, {contentSelector: ctx.config.contentSelector}).then(clusters => clusters.map(cluster => ({
+    }, {contentSelector: ctx.config.contentSelector}).then(clusters => clusters.filter(cluster => !separateStories(cluster)).map(cluster => ({
       title: cluster.title === "Photos" ? `${pageTitle} photos` : cluster.title,
       images: albumContentImages(cluster.images)
     })).filter(cluster => cluster.images.length > 0));
@@ -935,7 +959,9 @@ export function pageImageRuns(page: PageContent, minimumImages = MIN_IMAGES_FOR_
     : [];
   const runs = (page.rows || []).reduce((found, row) => {
     const nestedImages = imagesOf(nestedImageRows(row));
-    const dumpImages = nestedImages.length >= minimumImages ? nestedImages : nestedDumpImages(row);
+    const nestedDump = nestedDumpImages(row);
+    const nestedTexts = (row.columns || []).flatMap(column => (column.rows || []).flatMap(nested => (nested.columns || []).map(nestedColumn => nestedColumn.contentText)));
+    const dumpImages = nestedImages.length >= minimumImages ? nestedImages : textAndPhotosHoldStories(nestedTexts, nestedDump) ? [] : nestedDump;
     if (dumpImages.length >= minimumImages) {
       return {rows: found.rows, images: [...found.images, ...dumpImages]};
     } else {
@@ -989,7 +1015,8 @@ async function pageAlbums(ctx: Ctx, pageContents: PageContent[]): Promise<{pages
     if (galleryIndex || runs.images.length === 0 || (gallery && eventGalleryIndexImages(runs.images))) {
       return {pages: [...collected.pages, page], albums: collected.albums};
     } else {
-      const title = `${titleCase((page.path || "home").split("/").pop().replace(/-/g, " "))} photos`;
+      const pageName = titleCase((page.path || "home").split("/").pop().replace(/-/g, " "));
+      const title = /\bphotos$/i.test(pageName) ? pageName : `${pageName} photos`;
       const album = await albumFromImages(ctx, title, runs.images, home ? AlbumView.CAROUSEL : AlbumView.GRID);
       if (album) {
         progress(`Collected ${pluraliseWithCount(runs.images.length, "photo")} from ${page.path} into the album ${title}`);
@@ -1306,7 +1333,11 @@ async function migrateChildPage(
     return null;
   }
   const pagePath = childLink.contentPath || toContentPath(childLink.path);
-  if (template) {
+  const holdsStories = pageTransformationConfig?.enabled && !isContactUsPage({path: pagePath, rows: []})
+    && textAndPhotosHoldStories(scrapedPage.segments.map(segment => segment.text), scrapedPage.segments.filter(segment => segment.image).map(segment => segment.image));
+  if (holdsStories) {
+    return migrateUsingTransformation(ctx, scrapedPage, pageTransformationConfig, pagePath, childLink.title);
+  } else if (template) {
     try {
       return await migrateUsingTemplate(ctx, scrapedPage, template, pagePath, childLink.title);
     } catch (error) {
@@ -1537,7 +1568,7 @@ async function migrateParentPages(ctx: Ctx, contentTextItems: ContentText[]): Pr
 
 export async function migrateStaticSite(configInput: SiteMigrationConfig, browser: Browser | null = null): Promise<MigrationResult> {
   const config: SiteMigrationConfig = withDefaults(configInput);
-  const ctx: Ctx = {config, browser, imageMappings: new Map(), templateCache: new Map((config.templatePages || []).map(page => [page.path, page])), sourceSiteStopped: null};
+  const ctx: Ctx = {config, browser, imageMappings: new Map(), templateCache: new Map((config.templatePages || []).map(page => [page.path, page])), sourceSiteStopped: null, routeLibraries: new Map()};
   try {
     debugLog(`✅ Starting migration for ${config.siteIdentifier}`);
     const pageContents: PageContent[] = [];
@@ -1573,7 +1604,7 @@ export async function migrateStaticSite(configInput: SiteMigrationConfig, browse
       progress(`Read ${pluraliseWithCount(requests.requests, "page")} from ${requests.host}, averaging ${friendlyDuration(requests.averageResponseMs)}, with ${pluraliseWithCount(requests.retries, "retry", "retries")}`);
     }
     debugLog(`✅ ${config.siteIdentifier} migration complete!`);
-    return {pageContents: collected.pages, contentTextItems, albums};
+    return {pageContents: collected.pages, contentTextItems, albums, routeLibraries: [...ctx.routeLibraries.values()]};
   } finally {
     await closeBrowser(ctx);
   }

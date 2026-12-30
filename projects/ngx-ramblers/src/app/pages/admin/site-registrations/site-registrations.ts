@@ -1,8 +1,8 @@
 import { sortDirectionFromParam, sortDirectionParam } from "../../../functions/sort-direction";
 import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import { FormsModule } from "@angular/forms";
-import { NgClass } from "@angular/common";
-import { BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective } from "ngx-bootstrap/dropdown";
+import { ButtonDropdownComponent } from "../../../modules/common/button-dropdown/button-dropdown";
+import { ButtonDropdownItem, ButtonDropdownItemType } from "../../../models/button-dropdown.model";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faArrowUpRightFromSquare, faChevronDown, faChevronRight, faCircleExclamation, faCircleCheck, faCheck, faRotate, faSpinner, faWrench, faKey, faStop, faPen, faTrash, faSave, faPlus, faXmark, faGears, faEnvelope, faMagnifyingGlass, faEllipsisVertical } from "@fortawesome/free-solid-svg-icons";
@@ -15,7 +15,7 @@ import { SortDirection } from "../../../models/sort.model";
 import { PageComponent } from "../../../page/page.component";
 import { SiteRegistrationService } from "../../../services/site-registration.service";
 import { EnvironmentSetupService } from "../../../services/environment-setup/environment-setup.service";
-import { RegistrationAdminTab, RegistrationEmailApproval, RegistrationHistoryRow, RegistrationPageAnchor, RegistrationSettings, RegistrationState, SiteRegistration } from "../../../models/site-registration.model";
+import { RegistrationAction, RegistrationAdminTab, RegistrationEmailApproval, RegistrationHistoryRow, RegistrationPageAnchor, RegistrationSettings, RegistrationState, SiteRegistration } from "../../../models/site-registration.model";
 import { AvailableArea } from "../../../models/system.model";
 import { ComposerExternalRecipient } from "../../../models/email-composer.model";
 import { RamblersGroupsApiResponse } from "../../../models/ramblers-walks-manager.model";
@@ -32,7 +32,7 @@ import { AlertPanelVariant } from "../../../models/alert-panel.model";
 import { StringUtilsService } from "../../../services/string-utils.service";
 import { Subscription, timer } from "rxjs";
 import { registrationProgressLines, sanitiseRegistrationMessage } from "../../../functions/registration-progress";
-import { approvalAreaLabel, approvalCode, approvalGroupLabel, approvalRecipientNames, approvalRecipients } from "../../../functions/registration-settings";
+import { approvalAreaLabel, approvalCode, approvalGroupLabel, approvalRecipientNames, approvalRecipients, registrationRebuildWebsite } from "../../../functions/registration-settings";
 import { AreaSelector } from "../../walks/walk-edit/area-selector";
 import { RegistrationProgressLogComponent } from "../../../modules/common/registration-progress-log/registration-progress-log";
 import { latestBuildSpan, registrationHistoryRows } from "../../../functions/registration-history";
@@ -54,17 +54,8 @@ const SETUP_QUERY_SPECS: QueryParamSpecs = {
 
 @Component({
   selector: "app-site-registrations",
-  imports: [FormsModule, NgClass, RouterLink, BsDropdownDirective, BsDropdownToggleDirective, BsDropdownMenuDirective, FontAwesomeModule, TooltipModule, TabDirective, TabsetComponent, NgSelectComponent, PageComponent, SortableTableComponent, SortableTableCellDirective, SortableTableExpandedRowDirective, RegistrationProgressLogComponent, GroupSelector, AreaSelector, RecipientFieldComponent, RegistrationStepperComponent],
+  imports: [FormsModule, RouterLink, ButtonDropdownComponent, FontAwesomeModule, TooltipModule, TabDirective, TabsetComponent, NgSelectComponent, PageComponent, SortableTableComponent, SortableTableCellDirective, SortableTableExpandedRowDirective, RegistrationProgressLogComponent, GroupSelector, AreaSelector, RecipientFieldComponent, RegistrationStepperComponent],
   styles: [`
-    .registration-action-item
-      display: flex
-      align-items: center
-      gap: 0.5rem
-
-      fa-icon
-        flex: 0 0 1.25rem
-        text-align: center
-
     .registration-actions
       grid-auto-flow: column
       justify-content: end
@@ -162,43 +153,8 @@ const SETUP_QUERY_SPECS: QueryParamSpecs = {
                   <app-registration-stepper [stages]="row.stages"/>
                 </ng-template>
                 <ng-template appSortableTableCell="actions" let-row>
-                  <div class="btn-group" dropdown container="body" placement="bottom right">
-                    <button class="btn btn-primary btn-sm dropdown-toggle" dropdownToggle type="button" [disabled]="rowBusy(row)">
-                      <fa-icon [icon]="icons.actions"/><span class="ms-2">Actions</span><span class="caret"></span>
-                    </button>
-                    <ul *dropdownMenu class="dropdown-menu dropdown-menu-end" role="menu">
-                      @if (row.state === State.REVIEW) {
-                        <li role="menuitem"><a class="dropdown-item registration-action-item" (click)="reviewLogin(row)"><fa-icon [icon]="icons.key" [fixedWidth]="true"/>Open reviewer login</a></li>
-                        <li role="menuitem"><a class="dropdown-item registration-action-item" [ngClass]="{'disabled': siteUnreachable(row)}" [tooltip]="siteUnreachable(row) ? 'The public hostname is not live yet' : ''" (click)="approve(row)"><fa-icon [icon]="icons.check" [fixedWidth]="true"/>Approve and invite the group</a></li>
-                        <li role="menuitem"><a class="dropdown-item registration-action-item" (click)="retry(row)"><fa-icon [icon]="icons.retry" [fixedWidth]="true"/>Run import again</a></li>
-                        <li role="menuitem"><a class="dropdown-item registration-action-item" (click)="rediscover(row)"><fa-icon [icon]="icons.findPages" [fixedWidth]="true"/>Find pages again, then rebuild</a></li>
-                        <li role="menuitem"><a class="dropdown-item registration-action-item" (click)="broken(row)"><fa-icon [icon]="icons.wrench" [fixedWidth]="true"/>Mark broken</a></li>
-                      }
-                      @if (row.state === State.AWAITING_EMAIL || row.state === State.DRAFT) {
-                        <li role="menuitem"><a class="dropdown-item registration-action-item" (click)="emailReturnLink(row)"><fa-icon [icon]="icons.email" [fixedWidth]="true"/>Email a fresh return link</a></li>
-                      }
-                      @if (row.state === State.DRAFT) {
-                        <li role="menuitem"><a class="dropdown-item registration-action-item" (click)="rediscover(row)"><fa-icon [icon]="icons.findPages" [fixedWidth]="true"/>Find pages and build the site</a></li>
-                      }
-                      @if (inFlight(row)) {
-                        <li role="menuitem"><a class="dropdown-item registration-action-item" (click)="stop(row)"><fa-icon [icon]="icons.stop" [fixedWidth]="true"/>Stop this build</a></li>
-                      }
-                      @if (row.state === State.FAILED || row.state === State.BROKEN) {
-                        <li role="menuitem"><a class="dropdown-item registration-action-item" (click)="retry(row)"><fa-icon [icon]="icons.retry" [fixedWidth]="true"/>Retry from saved progress</a></li>
-                        <li role="menuitem"><a class="dropdown-item registration-action-item" (click)="rediscover(row)"><fa-icon [icon]="icons.findPages" [fixedWidth]="true"/>Find pages again, then rebuild</a></li>
-                      }
-                      @if (openSiteUrl(row)) {
-                        <li role="menuitem"><a class="dropdown-item registration-action-item" [ngClass]="{'disabled': inFlight(row)}" [href]="openSiteUrl(row)" target="_blank" rel="noopener noreferrer"><fa-icon [icon]="icons.open" [fixedWidth]="true"/>Open site</a></li>
-                      }
-                      @if (siteUnreachable(row)) {
-                        <li role="menuitem"><a class="dropdown-item registration-action-item" [ngClass]="{'disabled': inFlight(row)}" [routerLink]="'/' + setupPath" [queryParams]="setupQuery(row)" [tooltip]="siteHealthTooltip(row)"><fa-icon [icon]="icons.setup" [fixedWidth]="true"/>Environment setup</a></li>
-                      }
-                      @if (!inFlight(row)) {
-                        <li class="dropdown-divider"></li>
-                        <li role="menuitem"><a class="dropdown-item registration-action-item text-danger" (click)="pendingDelete = row"><fa-icon [icon]="icons.trash" [fixedWidth]="true"/>Delete this registration request</a></li>
-                      }
-                    </ul>
-                  </div>
+                  <app-button-dropdown compact label="Actions" [icon]="icons.actions" buttonClass="btn btn-primary btn-sm" container="body"
+                                       [disabled]="rowBusy(row)" [items]="actionItems(row)" (itemSelect)="runAction($event, row)"/>
                 </ng-template>
                 <ng-template appSortableTableExpandedRow let-row>
                   @if (detailsText(row)) {
@@ -214,6 +170,25 @@ const SETUP_QUERY_SPECS: QueryParamSpecs = {
                       } @else {
                         <span class="registration-details-text">{{detailsText(row)}}</span>
                       }
+                    </div>
+                  }
+                  @if (pendingRebuild?.id === row.id) {
+                    <div class="thumbnail-heading-frame mt-3"><div class="thumbnail-heading">Find pages and rebuild</div>
+                      <label for="rebuild-website-{{row.id}}">Current website</label>
+                      <input id="rebuild-website-{{row.id}}" type="url" class="form-control" [(ngModel)]="rebuildWebsite" [disabled]="busy"/>
+                      @if (row.website && row.website !== rebuildWebsite.trim()) {
+                        <small class="d-block mt-1">Last built from {{row.website}}</small>
+                      }
+                      @if (row.siteUrl) {
+                        <div class="alert alert-warning d-flex align-items-start mt-3 mb-0"><fa-icon [icon]="icons.warning" class="me-2"/><div>
+                          <strong>This replaces the review site's content</strong>
+                          <p class="mb-0">Imported pages, the home page and the menu are replaced, including any edits.</p>
+                        </div></div>
+                      }
+                      <div class="d-flex flex-wrap gap-2 mt-3">
+                        <button class="btn btn-primary" [disabled]="busy || !rebuildWebsite.trim()" (click)="rediscover()"><fa-icon [icon]="busy ? icons.running : icons.findPages" [animation]="busy ? 'spin' : undefined"/> {{busy ? "Finding pages" : "Find pages and build"}}</button>
+                        <button class="btn btn-quiet" [disabled]="busy" (click)="pendingRebuild = null"><fa-icon [icon]="icons.cancel"/> Cancel</button>
+                      </div>
                     </div>
                   }
                   @if (pendingDelete?.id === row.id) {
@@ -315,6 +290,8 @@ export class SiteRegistrationsComponent implements OnInit, OnDestroy {
   approvalAreaName = "";
   pendingRemoval: string = null;
   pendingDelete: SiteRegistration = null;
+  pendingRebuild: SiteRegistration = null;
+  rebuildWebsite = "";
   reviewUrl = "";
   busy = false;
   busyRowId: string = null;
@@ -462,12 +439,64 @@ export class SiteRegistrationsComponent implements OnInit, OnDestroy {
     });
   }
 
-  async rediscover(row: SiteRegistration): Promise<void> {
-    await this.performForRow(row, async () => {
-      await this.service.rediscover(row.id);
-      this.setBuildLogOpen(row.id, true);
-      this.registrations = await this.service.list();
-    });
+  actionItems(row: SiteRegistration): ButtonDropdownItem[] {
+    const inReview = row.state === RegistrationState.REVIEW;
+    const draft = row.state === RegistrationState.DRAFT;
+    const failed = row.state === RegistrationState.FAILED || row.state === RegistrationState.BROKEN;
+    const running = this.inFlight(row);
+    const unreachable = this.siteUnreachable(row);
+    return [
+      {id: RegistrationAction.REVIEWER_LOGIN, label: "Open reviewer login", icon: this.icons.key, hidden: !inReview},
+      {id: RegistrationAction.APPROVE, label: "Approve and invite the group", icon: this.icons.check, hidden: !inReview, disabled: unreachable, tooltip: unreachable ? "The public hostname is not live yet" : null},
+      {id: RegistrationAction.RETRY, label: failed ? "Retry from saved progress" : "Run import again", icon: this.icons.retry, hidden: !inReview && !failed},
+      {id: RegistrationAction.REBUILD, label: draft ? "Find pages and build the site" : "Find pages again, then rebuild", icon: this.icons.findPages, hidden: !inReview && !failed && !draft},
+      {id: RegistrationAction.MARK_BROKEN, label: "Mark broken", icon: this.icons.wrench, hidden: !inReview},
+      {id: RegistrationAction.RETURN_LINK, label: "Email a fresh return link", icon: this.icons.email, hidden: !draft && row.state !== RegistrationState.AWAITING_EMAIL},
+      {id: RegistrationAction.STOP, label: "Stop this build", icon: this.icons.stop, hidden: !running},
+      {id: RegistrationAction.OPEN_SITE, label: "Open site", icon: this.icons.open, hidden: !this.openSiteUrl(row), disabled: running, href: this.openSiteUrl(row), target: "_blank", rel: "noopener noreferrer"},
+      {id: RegistrationAction.ENVIRONMENT_SETUP, label: "Environment setup", icon: this.icons.setup, hidden: !unreachable, disabled: running, routerLink: "/" + this.setupPath, queryParams: this.setupQuery(row), tooltip: unreachable ? this.siteHealthTooltip(row) : null},
+      {id: "divider", type: ButtonDropdownItemType.DIVIDER, hidden: running},
+      {id: RegistrationAction.DELETE, label: "Delete this registration request", icon: this.icons.trash, danger: true, hidden: running}
+    ];
+  }
+
+  async runAction(action: string, row: SiteRegistration): Promise<void> {
+    if (action === RegistrationAction.REVIEWER_LOGIN) {
+      await this.reviewLogin(row);
+    } else if (action === RegistrationAction.APPROVE) {
+      await this.approve(row);
+    } else if (action === RegistrationAction.RETRY) {
+      await this.retry(row);
+    } else if (action === RegistrationAction.REBUILD) {
+      this.askToRebuild(row);
+    } else if (action === RegistrationAction.MARK_BROKEN) {
+      await this.broken(row);
+    } else if (action === RegistrationAction.RETURN_LINK) {
+      await this.emailReturnLink(row);
+    } else if (action === RegistrationAction.STOP) {
+      await this.stop(row);
+    } else if (action === RegistrationAction.DELETE) {
+      this.pendingRebuild = null;
+      this.pendingDelete = row;
+    }
+  }
+
+  askToRebuild(row: SiteRegistration): void {
+    this.pendingDelete = null;
+    this.pendingRebuild = row;
+    this.rebuildWebsite = registrationRebuildWebsite(row);
+  }
+
+  async rediscover(): Promise<void> {
+    const row = this.pendingRebuild;
+    if (row) {
+      await this.performForRow(row, async () => {
+        await this.service.rediscover(row.id, this.rebuildWebsite.trim());
+        this.pendingRebuild = null;
+        this.setBuildLogOpen(row.id, true);
+        this.registrations = await this.service.list();
+      }, "Pages were not found");
+    }
   }
 
   async retry(row: SiteRegistration): Promise<void> {
@@ -578,20 +607,20 @@ export class SiteRegistrationsComponent implements OnInit, OnDestroy {
     return this.busyRowId ? this.busyRowId === row.id : this.busy;
   }
 
-  private async performForRow(row: SiteRegistration, action: () => Promise<void>): Promise<void> {
+  private async performForRow(row: SiteRegistration, action: () => Promise<void>, failureTitle?: string): Promise<void> {
     this.busyRowId = row.id;
     try {
-      await this.perform(action);
+      await this.perform(action, failureTitle);
     } finally {
       this.busyRowId = null;
     }
   }
 
-  private async perform(action: () => Promise<void>): Promise<void> {
+  private async perform(action: () => Promise<void>, failureTitle = "Settings were not saved"): Promise<void> {
     this.busy = true;
     this.message = "";
     try { await action(); } catch (error) {
-      this.messageTitle = "Settings were not saved";
+      this.messageTitle = failureTitle;
       this.messageVariant = AlertPanelVariant.DANGER;
       this.message = this.stringUtils.userErrorMessage(error, "The settings could not be saved.");
     }

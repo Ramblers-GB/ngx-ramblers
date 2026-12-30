@@ -8,7 +8,7 @@ import { OsMapsImportContext, RouteVisibility, OsMapsListedRoute, OsMapsRouteImp
 import * as mongooseClient from "../mongo/mongoose-client";
 import mongoose from "mongoose";
 
-const ROUTE_NUMBER_COUNTER_ID = "imported-route-number";
+export const ROUTE_NUMBER_COUNTER_ID = "imported-route-number";
 
 export async function allocateImportedRouteNumber(): Promise<number> {
   return mongooseClient.execute(async () => {
@@ -112,24 +112,30 @@ export async function osMapsImportedRouteByNumber(routeNumber: number): Promise<
   return mongooseClient.execute(() => osMapsImportedRoute.findOne({number: routeNumber}).lean());
 }
 
+export function fileImportedRouteId(gpxFile: FileNameData): string {
+  return `gpx-${(gpxFile.awsFileName || "").replace(/\.gpx$/i, "")}`;
+}
+
+export function fileImportedRouteRecord(routeId: string, number: number, gpxFile: FileNameData, existing: Partial<OsMapsImportedRouteRecord> | null) {
+  return {
+    routeId,
+    number,
+    url: gpxFile.title || gpxFile.originalFileName || routeId,
+    importedAt: existing?.importedAt || dateTimeNowAsValue(),
+    gpxFile,
+    color: existing?.color || PaletteColor.COBALT,
+    weight: existing?.weight || 8,
+    opacity: existing?.opacity ?? 1,
+    visibility: existing?.visibility || RouteVisibility.GROUP
+  };
+}
+
 export async function saveFileImportedGpx(gpxFile: FileNameData, recordingId: string | null = null): Promise<OsMapsImportedRouteRecord> {
-  const awsFileName = gpxFile.awsFileName || "";
-  const routeId = recordingId ? `recording-${recordingId}` : `gpx-${awsFileName.replace(/\.gpx$/i, "")}`;
-  const importedAt = dateTimeNowAsValue();
+  const routeId = recordingId ? `recording-${recordingId}` : fileImportedRouteId(gpxFile);
   return mongooseClient.execute(async () => {
     const existing = await osMapsImportedRoute.findOne({routeId}).lean();
     const number = await immutableRouteNumber(existing);
-    const record = {
-      routeId,
-      number,
-      url: gpxFile.title || gpxFile.originalFileName || routeId,
-      importedAt: existing?.importedAt || importedAt,
-      gpxFile,
-      color: existing?.color || PaletteColor.COBALT,
-      weight: existing?.weight || 8,
-      opacity: existing?.opacity ?? 1,
-      visibility: existing?.visibility || RouteVisibility.GROUP
-    };
+    const record = fileImportedRouteRecord(routeId, number, gpxFile, existing);
     return osMapsImportedRoute.findOneAndUpdate(
       {routeId},
       {$set: record},

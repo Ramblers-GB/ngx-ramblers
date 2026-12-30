@@ -10,3 +10,10 @@ export enum YouTubeQuality {
   SD = "sddefault",
   MAX = "maxresdefault"
 }
+
+export interface YoutubeLink {
+  videoId: string;
+  title: string;
+  start: number;
+  end: number;
+}

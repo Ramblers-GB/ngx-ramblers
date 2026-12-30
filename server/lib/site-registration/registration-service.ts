@@ -7,7 +7,7 @@ import { findEnvironmentFromDatabase } from "../environments/environments-config
 import { ensureRegistrationIndexes, recordRegistrationHistory, registrations, registrationSettings } from "./registration-store";
 import { assertRegistrationDraft, assertRegistrationEditable, normalisedRegistrationEmail, registrationEmailAllowed, registrationPagesWithChoices, registrationToken, registrationTokenHash, validRegistrationEmail } from "./registration-policy";
 import { sendRegistrationEmail } from "../brevo/transactional-mail/send-site-registration-email";
-import { registrationPrefillWebsite } from "./registration-content";
+import { registrationPrefillWebsite } from "../../../projects/ngx-ramblers/src/app/functions/registration-settings";
 import { proposedRegistrationNavigation } from "../../../projects/ngx-ramblers/src/app/functions/registration-page-tree";
 import { HttpError } from "../shared/http-error";
 import { stripTrailingSlash } from "../../../projects/ngx-ramblers/src/app/functions/strings";

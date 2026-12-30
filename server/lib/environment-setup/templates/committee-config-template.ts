@@ -4,7 +4,9 @@ import {
   CommitteeFileMeetingRole,
   CommitteeMember,
   DEFAULT_COST_PER_MILE,
-  RoleType
+  RoleType,
+  WEBPAGE_EDITOR_DESCRIPTION,
+  WEBPAGE_EDITOR_TYPE
 } from "../../../../projects/ngx-ramblers/src/app/models/committee.model";
 
 export interface CommitteeConfigTemplateParams {
@@ -39,7 +41,7 @@ export function createCommitteeConfig(params: CommitteeConfigTemplateParams): Co
     createCommitteeRole("walks", "Walks Coordinator", RoleType.COMMITTEE_MEMBER, BuiltInRole.WALKS_CO_ORDINATOR),
     createCommitteeRole("social", "Social Secretary", RoleType.COMMITTEE_MEMBER, BuiltInRole.SOCIAL_CO_ORDINATOR),
     createCommitteeRole("publicity", "Publicity Officer", RoleType.COMMITTEE_MEMBER),
-    createCommitteeRole("webmaster", "Webmaster", RoleType.COMMITTEE_MEMBER),
+    createCommitteeRole(WEBPAGE_EDITOR_TYPE, WEBPAGE_EDITOR_DESCRIPTION, RoleType.COMMITTEE_MEMBER),
     createCommitteeRole("contact-us", "Contact Us", RoleType.SYSTEM_ROLE, BuiltInRole.CONTACT_US)
   ];
 

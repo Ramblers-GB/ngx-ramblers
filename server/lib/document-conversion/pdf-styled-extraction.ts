@@ -1,5 +1,6 @@
 import * as crypto from "crypto";
 import debug from "debug";
+import sharp from "sharp";
 import { envConfig } from "../env-config/env-config";
 
 const debugLog = debug(envConfig.logNamespace("pdf-styled-extraction"));
@@ -33,7 +34,30 @@ export interface StyledPdfExtraction {
   images: ExtractedPdfImage[];
 }
 
+enum PdfOperator {
+  SAVE = 10,
+  RESTORE = 11,
+  TRANSFORM = 12,
+  PAINT_IMAGE = 85
+}
+
+interface PdfImagePosition {
+  top: number;
+  bottom: number;
+}
+
+interface PdfPageDetail {
+  lines: StyledLine[];
+  imagePositions: Map<string, PdfImagePosition>;
+}
+
 const MINIMUM_IMAGE_DIMENSION = 40;
+const LETTERHEAD_ASPECT_RATIO = 3;
+const LEAST_VARIED_PHOTO = 5;
+const PARAGRAPH_GAP_RATIO = 1.3;
+const FULL_LINE_RATIO = 0.94;
+const MARKED_UP_LINE = /^(#|\||!\[| *- |\d+[.)] )/;
+const FONT_SUBSET_PREFIX = /^[A-Z]{6}\+/;
 const IMAGE_FURNITURE_PAGE_RATIO = 0.6;
 
 function contentImages(imageResult: any, pageCount: number): ExtractedPdfImage[] {
@@ -64,6 +88,7 @@ const TABLE_LINE_MINIMUM_CELLS = 3;
 const TABLE_PAGE_LINE_RATIO = 0.12;
 const TABLE_PAGE_MINIMUM_LINES = 3;
 const RUN_GAP_FOR_SPACE = 1;
+const RUN_GAP_FOR_SPACE_RATIO = 0.12;
 const TITLE_SIZE_RATIO = 1.6;
 const HEADING_SIZE_RATIO = 1.2;
 const EMPHASIS_SIZE_RATIO_MIN = 0.9;
@@ -72,9 +97,92 @@ const BULLET_OR_PUNCTUATION = /^[•▪◦‣·●○■□(),.;:|\-\s]*$/;
 const LIST_MARKER = /^(?:\*\*)?([•▪◦‣·●○■□])(?:\*\*)?\s*(.*)$/;
 const NESTED_LIST_MARKER = /[◦▪‣○□]/;
 
+function multipliedMatrix(outer: number[], inner: number[]): number[] {
+  return [
+    outer[0] * inner[0] + outer[2] * inner[1],
+    outer[1] * inner[0] + outer[3] * inner[1],
+    outer[0] * inner[2] + outer[2] * inner[3],
+    outer[1] * inner[2] + outer[3] * inner[3],
+    outer[0] * inner[4] + outer[2] * inner[5] + outer[4],
+    outer[1] * inner[4] + outer[3] * inner[5] + outer[5]
+  ];
+}
+
+export function imagePositionsFrom(operators: {fnArray: number[]; argsArray: any[]}): Map<string, PdfImagePosition> {
+  const identity = [1, 0, 0, 1, 0, 0];
+  return (operators?.fnArray || []).reduce((state, operator, index) => {
+    const current = state.matrices[state.matrices.length - 1] || identity;
+    const operands = operators.argsArray[index];
+    if (operator === PdfOperator.SAVE) {
+      state.matrices.push(current);
+    } else if (operator === PdfOperator.RESTORE) {
+      state.matrices.pop();
+    } else if (operator === PdfOperator.TRANSFORM) {
+      state.matrices.splice(-1, 1, multipliedMatrix(current, Array.from(operands)));
+    } else if (operator === PdfOperator.PAINT_IMAGE && operands?.[0]) {
+      const edges = [current[5], current[5] + current[1] + current[3]];
+      state.positions.set(operands[0], {top: Math.max(...edges), bottom: Math.min(...edges)});
+    }
+    return state;
+  }, {matrices: [identity], positions: new Map<string, PdfImagePosition>()}).positions;
+}
+
+function itemsWithExplicitSpaces(items: any[]): any[] {
+  return items
+    .map((item, index) => {
+      const previous = items[index - 1];
+      const followsSpace = previous?.str?.length > 0 && previous.str.trim().length === 0 && previous.transform && previous.transform[5] === item.transform?.[5];
+      return followsSpace && item.str?.trim().length > 0 && !item.str.startsWith(" ") ? {...item, str: ` ${item.str}`} : item;
+    })
+    .filter(item => item.str?.trim().length > 0);
+}
+
+async function pdfPageDetail(page: any): Promise<PdfPageDetail> {
+  const textContent = await page.getTextContent();
+  const operators = page.getOperatorList ? await page.getOperatorList().catch(error => {
+    debugLog("reading page operators failed:", error);
+    return null;
+  }) : null;
+  const typeface = (fontName: string): string => {
+    const known = operators && page.commonObjs?.has(fontName) ? page.commonObjs.get(fontName)?.name : null;
+    return known ? known.replace(FONT_SUBSET_PREFIX, "") : fontName;
+  };
+  return {
+    lines: linesFromTextContent(textContent.items.map(item => ({...item, fontName: typeface(item.fontName)}))),
+    imagePositions: imagePositionsFrom(operators)
+  };
+}
+
+function usualLineGap(lines: StyledLine[]): number {
+  const gaps = lines.slice(1).map((line, index) => lines[index].y - line.y).sort((first, second) => first - second);
+  return gaps[Math.floor((gaps.length - 1) / 4)] || 0;
+}
+
+function rightEdge(line: StyledLine): number {
+  return Math.max(...line.runs.map(run => run.x + run.width));
+}
+
+function reachesRightMargin(line: StyledLine, lines: StyledLine[]): boolean {
+  const left = Math.min(...lines.map(item => item.runs[0].x));
+  const right = Math.max(...lines.map(rightEdge));
+  return right > left && rightEdge(line) - left >= (right - left) * FULL_LINE_RATIO;
+}
+
+async function drawnRatherThanPhotographed(image: ExtractedPdfImage): Promise<boolean> {
+  try {
+    return (await sharp(image.buffer).stats()).entropy < LEAST_VARIED_PHOTO;
+  } catch (error) {
+    debugLog("reading image detail failed:", error);
+    return false;
+  }
+}
+
+function placedAsLetterhead(image: ExtractedPdfImage, position: PdfImagePosition | undefined, lines: StyledLine[]): boolean {
+  return image.pageNumber === 1 && !!position && lines.length > 0 && position.bottom >= lines[0].y && image.width >= image.height * LETTERHEAD_ASPECT_RATIO;
+}
+
 function linesFromTextContent(items: any[]): StyledLine[] {
-  const lines = items
-    .filter(item => item.str?.trim().length > 0)
+  const lines = itemsWithExplicitSpaces(items)
     .reduce((accumulated: StyledLine[], item: any) => {
       const y = item.transform[5];
       const run: StyledRun = {
@@ -119,7 +227,7 @@ function lineText(line: StyledLine, isEmphasis: (run: StyledRun) => boolean, bod
   const segments = line.runs.reduce((accumulated: { text: string; emphasis: boolean; endX: number }[], run) => {
     const previous = accumulated.length > 0 ? accumulated[accumulated.length - 1] : null;
     const gap = previous ? run.x - previous.endX : 0;
-    const spacer = previous && gap > RUN_GAP_FOR_SPACE && !previous.text.endsWith(" ") && !run.text.startsWith(" ") ? " " : "";
+    const spacer = previous && gap > Math.max(RUN_GAP_FOR_SPACE, run.size * RUN_GAP_FOR_SPACE_RATIO) && !previous.text.endsWith(" ") && !run.text.startsWith(" ") ? " " : "";
     const superscript = bodySize > 0 && run.size < bodySize * SUPERSCRIPT_SIZE_RATIO;
     const emphasis = superscript && previous ? previous.emphasis : isEmphasis(run);
     if (previous && previous.emphasis === emphasis) {
@@ -287,17 +395,19 @@ export async function extractStyledPdfMarkdown(buffer: Buffer, includeImages = t
     await parser.getInfo();
     const pdfDocument = (parser as any).doc;
     const pageNumbers = Array.from({length: pdfDocument.numPages}, (item, index) => index + 1);
-    const pageLines: StyledLine[][] = [];
+    const pageDetails: PdfPageDetail[] = [];
     for (const pageNumber of pageNumbers) {
-      const page = await pdfDocument.getPage(pageNumber);
-      const textContent = await page.getTextContent();
-      pageLines.push(linesFromTextContent(textContent.items));
+      pageDetails.push(await pdfPageDetail(await pdfDocument.getPage(pageNumber)));
     }
+    const pageLines = pageDetails.map(detail => detail.lines);
     const imageResult: any = includeImages ? await parser.getImage({imageBuffer: true}).catch(error => {
       debugLog("image extraction failed:", error);
       return null;
     }) : null;
-    const images = contentImages(imageResult, pdfDocument.numPages);
+    const imagePosition = (image: ExtractedPdfImage) => pageDetails[image.pageNumber - 1]?.imagePositions.get(image.name);
+    const candidateImages = contentImages(imageResult, pdfDocument.numPages);
+    const letterheads = await Promise.all(candidateImages.map(async image => placedAsLetterhead(image, imagePosition(image), pageLines[image.pageNumber - 1] || []) && await drawnRatherThanPhotographed(image)));
+    const images = candidateImages.filter((image, index) => !letterheads[index]);
     const tablePageNumbers = includeImages ? pageLines
       .map((lines, index) => ({lines, pageNumber: index + 1}))
       .filter(page => isTablePage(page.lines))
@@ -331,6 +441,14 @@ export async function extractStyledPdfMarkdown(buffer: Buffer, includeImages = t
           return `![](pdf-image:table-page-${pageIndex + 1})`;
         }
         const tables = borderlessTables(lines, body.fontName);
+        const imagesOnPage = images.filter(image => image.pageNumber === pageIndex + 1);
+        const lineAfter = (image: ExtractedPdfImage): number => {
+          const position = imagePosition(image);
+          return position ? lines.findIndex(line => line.y < (position.top + position.bottom) / 2) : -1;
+        };
+        const imageLines = (placed: ExtractedPdfImage[]) => placed.map(image => `![](pdf-image:${image.name})`);
+        const paragraphGap = usualLineGap(lines) * PARAGRAPH_GAP_RATIO;
+        const hasParagraphGaps = lines.slice(1).some((line, index) => lines[index].y - line.y > paragraphGap);
         const pageText = lines
           .map((line, lineIndex) => {
             const table = tables.find(candidate => lineIndex >= candidate.start && lineIndex < candidate.end);
@@ -345,12 +463,24 @@ export async function extractStyledPdfMarkdown(buffer: Buffer, includeImages = t
               return asListLine(lineText(line, isEmphasis, body.size));
             }
           })
-          .filter(text => text !== null)
+          .reduce((output: string[], text, lineIndex) => {
+            const previousLine = lineIndex > 0 ? lines[lineIndex - 1] : pageLines[pageIndex - 1]?.[pageLines[pageIndex - 1].length - 1];
+            const previousPage = lineIndex > 0 ? lines : pageLines[pageIndex - 1] || [];
+            const startsParagraph = lineIndex > 0 ? previousLine.y - lines[lineIndex].y > paragraphGap : !!previousLine && !reachesRightMargin(previousLine, previousPage);
+            const placed = imageLines(imagesOnPage.filter(image => lineAfter(image) === lineIndex));
+            const previousText = output[output.length - 1];
+            const samePassage = hasParagraphGaps && lineIndex > 0 && !startsParagraph && !placed.length && !!previousText && !!text
+              && !MARKED_UP_LINE.test(previousText) && !MARKED_UP_LINE.test(text) && reachesRightMargin(previousLine, lines);
+            if (text === null) {
+              return [...output, ...placed];
+            } else if (samePassage) {
+              return [...output.slice(0, -1), /[A-Za-z0-9]-$/.test(previousText) ? `${previousText}${text}` : `${previousText} ${text}`];
+            } else {
+              return [...output, ...placed, ...(startsParagraph ? [""] : []), text];
+            }
+          }, [])
           .join("\n");
-        const pageImages = images
-          .filter(image => image.pageNumber === pageIndex + 1)
-          .map(image => `![](pdf-image:${image.name})`)
-          .join("\n");
+        const pageImages = imageLines(imagesOnPage.filter(image => lineAfter(image) === -1)).join("\n");
         return pageImages.length > 0 ? `${pageText}\n${pageImages}` : pageText;
       })
       .join("\n");

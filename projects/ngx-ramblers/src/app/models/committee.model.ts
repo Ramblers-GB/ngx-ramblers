@@ -282,6 +282,8 @@ export function builtInRoleLabel(role: BuiltInRole | string | null | undefined):
 }
 
 export const CONTACT_US_TYPE = "contact-us";
+export const WEBPAGE_EDITOR_TYPE = "webpage-editor";
+export const WEBPAGE_EDITOR_DESCRIPTION = "Webpage Editor";
 export const CONTACT_US_LABEL = "Contact Us";
 
 export enum ForwardEmailTarget {

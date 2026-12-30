@@ -17,7 +17,7 @@ import {
   wireNotificationConfigsToProcesses
 } from "../database-initialiser";
 import { adminConfigFromEnvironment, awsConfigForBucket, bannerPictureStoreFor, copyStandardAssets, STANDARD_ASSETS, validateAwsAdminCredentials } from "../aws-setup";
-import { seedDefaultLogoBanner } from "../../mongo/migrations/shared/seed-default-banner";
+import { seedEmailBanner } from "../../mongo/migrations/shared/seed-default-banner";
 import { managedAtlasClusters } from "../atlas-clusters";
 import { createEnvironment, listSessions, sessionStatus, validateSetupRequest } from "../environment-setup-service";
 import { setupFinished } from "../site-database-login";
@@ -1241,7 +1241,7 @@ export async function seedDefaultBannerRequest(req: Request, res: Response) {
     } else {
       const { client, db } = await connectToEnvironmentMongo(envConfigData);
       try {
-        const outcome = await seedDefaultLogoBanner(db, message => debugLog(message), bannerPictureStoreFor(destAws));
+        const outcome = await seedEmailBanner(db, message => debugLog(message), bannerPictureStoreFor(destAws));
         const alreadyPresent = !outcome.seeded && outcome.reason.indexOf("already has") >= 0;
         res.json({
           success: outcome.seeded || alreadyPresent,

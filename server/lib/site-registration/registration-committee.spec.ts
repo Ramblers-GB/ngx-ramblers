@@ -2,7 +2,8 @@ import expect from "expect";
 import {describe, it} from "mocha";
 import {PageContentType} from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import {keys} from "es-toolkit/compat";
-import {committeeMemberUpsert, memberFrom, importRegistrationCommittee, registrationCommitteeCandidates, registrationContactUsRows} from "./registration-committee";
+import {createCommitteeConfig} from "../environment-setup/templates/committee-config-template";
+import {committeeMembersFromCandidates, committeeMemberUpsert, memberFrom, importRegistrationCommittee, registrationCommitteeCandidates, registrationContactUsRows} from "./registration-committee";
 import {RoleType} from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import {ConfigKey} from "../../../projects/ngx-ramblers/src/app/models/config.model";
 
@@ -93,7 +94,7 @@ describe("registration committee import", () => {
     expect(heading).not.toContain("secretary@example.org");
     expect(photo.showPlaceholderImage).toBe(true);
     expect(photo.imageSource).toBe("");
-    expect(rows[1].columns[0].rows[1].columns[0].contentText).toBe("Profile to follow....");
+    expect(rows[1].columns[0].rows).toHaveLength(1);
   });
 
   it("keeps the joining notes, drops the old comment form, and records where the page came from", () => {
@@ -135,5 +136,13 @@ describe("registration committee import", () => {
   it("leaves the email off a member whose old site shows none, so several can be added", () => {
     expect(memberFrom({role: "Secretary", name: "Sam Jordan", email: ""})).not.toHaveProperty("email");
     expect(memberFrom({role: "Chair", name: "Jane Doe", email: "Jane@Example.org"}).email).toEqual("jane@example.org");
+  });
+
+  it("starts new sites with a Webpage Editor, and uses that name when the old site says Webmaster", () => {
+    const types = createCommitteeConfig({groupShortName: "Hillside"}).roles.map(role => role.type);
+    expect(types).toContain("webpage-editor");
+    expect(types).not.toContain("webmaster");
+    const roles = committeeMembersFromCandidates([{role: "Webmaster", name: "Sam Jordan", email: ""}, {role: "Publicity Officer", name: "Pat Taylor", email: ""}]);
+    expect(roles.map(role => [role.type, role.description])).toEqual([["webpage-editor", "Webpage Editor"], ["publicity-officer", "Publicity Officer"]]);
   });
 });

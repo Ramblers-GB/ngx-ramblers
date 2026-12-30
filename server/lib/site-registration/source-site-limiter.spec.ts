@@ -57,6 +57,19 @@ describe("SourceSiteLimiter", () => {
     expect(limiter.summary("https://group.example/").retries).toEqual(2);
   });
 
+  it("tries an optional request once, and never treats its failures as the website being down", async () => {
+    const {limiter} = fakeClock();
+    const attempts = {count: 0};
+    const photo = () => limiter.request("https://group.example/photo.jpg", async () => {
+      attempts.count++;
+      throw new HttpError(503, "unavailable");
+    }, true).catch(error => error);
+    const errors = [await photo(), await photo(), await photo(), await photo(), await photo(), await photo()];
+    expect(errors.every(error => error instanceof HttpError)).toBe(true);
+    expect(attempts.count).toBe(6);
+    expect(await limiter.request("https://group.example/", async () => "page")).toBe("page");
+  });
+
   it("waits as long as the website asks with Retry-After", async () => {
     const {clock, limiter} = fakeClock();
     const attempts = {count: 0};

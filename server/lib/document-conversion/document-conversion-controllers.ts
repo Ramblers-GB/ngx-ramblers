@@ -3,16 +3,16 @@ import multer from "multer";
 import * as fs from "fs";
 import debug from "debug";
 import { envConfig } from "../env-config/env-config";
-import { objectBufferForKey, putBufferDirect } from "../aws/aws-controllers";
-import { v4 as uuid } from "uuid";
-import { ExtractedPdfImage } from "./pdf-styled-extraction";
+import { objectBufferForKey } from "../aws/aws-controllers";
+import { convertedImageUploader } from "./converted-image-upload";
+import { RootFolder } from "../../../projects/ngx-ramblers/src/app/models/system.model";
 import committeeFile from "../mongo/models/committee-file";
 import { convertBufferToMarkdown, convertWordClipboardHtml, replacePdfImagePlaceholders } from "./document-conversion";
 import { convertDocumentViaIntegrationWorker, documentConversionWorkerConfigured } from "./document-conversion-worker-client";
 import { DocumentConversionResponse } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
 import {isString} from "es-toolkit/compat";
 
-const CONVERTED_IMAGES_FOLDER = "committeeFiles/converted-images";
+const uploadConvertedImage = convertedImageUploader(RootFolder.committeeFiles);
 
 async function convertWithBestEngine(buffer: Buffer, fileName: string): Promise<DocumentConversionResponse> {
   if (documentConversionWorkerConfigured()) {
@@ -38,17 +38,6 @@ async function convertWithBestEngine(buffer: Buffer, fileName: string): Promise<
     }
   }
   return convertBufferToMarkdown(buffer, fileName, uploadConvertedImage);
-}
-
-async function uploadConvertedImage(image: ExtractedPdfImage): Promise<string | null> {
-  const fileName = `${uuid()}.png`;
-  const result = await putBufferDirect(CONVERTED_IMAGES_FOLDER, fileName, image.buffer, "image/png");
-  if ("error" in result) {
-    debugLog("image upload failed:", result.error);
-    return null;
-  } else {
-    return `${CONVERTED_IMAGES_FOLDER}/${fileName}`;
-  }
 }
 
 const debugLog = debug(envConfig.logNamespace("document-conversion-routes"));

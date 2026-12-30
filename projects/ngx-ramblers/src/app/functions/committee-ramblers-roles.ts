@@ -10,7 +10,8 @@ import {
   reassignCommitteeRoleMember,
   RejectedRamblersRole,
   RoleType,
-  uniqueCommitteeRoleType
+  uniqueCommitteeRoleType,
+  WEBPAGE_EDITOR_DESCRIPTION
 } from "../models/committee.model";
 import { Member } from "../models/member.model";
 import { DEFAULT_COMMITTEE_VOLUNTEER_ROLE_NAMES, VolunteerSettingsConfig } from "../models/system.model";
@@ -21,7 +22,7 @@ import { volunteerRoleCounts, volunteerRoleList } from "./volunteer-roles";
 const AREA_ROLE = /^area\s/i;
 const GROUP_PREFIX = /^group\s+/i;
 const WEBMASTER = "webmaster";
-const WEBPAGE_EDITOR = "webpage editor";
+const WEBPAGE_EDITOR = WEBPAGE_EDITOR_DESCRIPTION.toLowerCase();
 export const TECHNICAL_SUPPORT_RAMBLERS_ROLE = "Group Technical Support";
 
 export function normalisedCommitteeRoleName(name: string): string {
@@ -33,6 +34,10 @@ export function normalisedCommitteeRoleName(name: string): string {
     .replace(/\bchair(?:man|person|woman)\b/g, "chair")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
+}
+
+export function currentCommitteeRoleName(name: string): string {
+  return normalisedCommitteeRoleName(name) === WEBMASTER ? WEBPAGE_EDITOR_DESCRIPTION : name;
 }
 
 export function committeeRoleDescriptionFor(ramblersRole: string): string {

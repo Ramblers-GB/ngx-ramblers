@@ -1,9 +1,23 @@
 import { isArray, isBoolean, isString } from "es-toolkit/compat";
 import { ComposerExternalRecipient } from "../models/email-composer.model";
-import { RegistrationEmailApproval, RegistrationSettings } from "../models/site-registration.model";
+import { RegistrationEmailApproval, RegistrationSettings, SiteRegistration } from "../models/site-registration.model";
 
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const PUBLIC_SITE_PATTERN = /^https:\/\/[^/]+$/;
+const RAMBLERS_DIRECTORY_PATTERN = /^(https?:\/\/)?([^/]+\.)?ramblers\.org\.uk(\/|$)/i;
+
+function ownWebsite(website: string): string {
+  const address = (website || "").trim();
+  return RAMBLERS_DIRECTORY_PATTERN.test(address) ? "" : address;
+}
+
+export function registrationPrefillWebsite(group: {url?: string; external_url?: string}): string {
+  return ownWebsite(group.external_url) || group.url || group.external_url || "";
+}
+
+export function registrationRebuildWebsite(registration: Pick<SiteRegistration, "website" | "group">): string {
+  return ownWebsite(registration.website) || ownWebsite(registration.group?.external_url) || registration.website || "";
+}
 
 export function validRegistrationEmail(email: string): boolean {
   return EMAIL_PATTERN.test(isString(email) ? email.trim().toLowerCase() : "");

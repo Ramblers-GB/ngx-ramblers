@@ -4,7 +4,7 @@ import { AlbumView, IndexContentType, IndexRenderMode, PageContent, PageContentT
 import { MigratedAlbum } from "../../../projects/ngx-ramblers/src/app/models/migration-scraping.model";
 import { RegistrationPage, RegistrationPageType, RegistrationWalkCandidate } from "../../../projects/ngx-ramblers/src/app/models/site-registration.model";
 import { RootFolder } from "../../../projects/ngx-ramblers/src/app/models/system.model";
-import { albumsLinkedToWalks, galleryDescription, homeContentRows, matchingWalk, photosByYear, registrationKeyAreas, shortDescription, withoutGalleryListing } from "./registration-photos";
+import { albumsLinkedToWalks, homeContentRows, matchingWalk, photosByYear, registrationKeyAreas, shortDescription, withoutGalleryListing } from "./registration-photos";
 import { albumFrom, repeatsAnAlbum } from "../migration/migrate-static-site-engine";
 import { migrationNoteRow } from "../migration/page-transformation-engine";
 import { galleryDateFrom } from "../../../projects/ngx-ramblers/src/app/functions/gallery-date";
@@ -95,19 +95,6 @@ describe("registration-photos", () => {
         {id: "w6", startDateTime: "2026-09-06T10:00:00Z", title: "Chess Valley Coach Ramble", location: "Chorleywood"}
       ]);
       expect(linked.albums[0].pageContent.rows[0].carousel.eventId).toBe("w6");
-    });
-  });
-
-  describe("gallery descriptions", () => {
-    it("describes a gallery from its walk, or from its date when no walk matched", () => {
-      expect(galleryDescription("Olney Aug 2026", {year: 2026, month: 8, day: null}, walks[3])).toBe("Photos from our Olney walk on Sunday 23 August 2026.");
-      expect(galleryDescription("Wolverton Town Trail July 2026", {year: 2026, month: 7, day: null}, null)).toBe("Photos from our walk in July 2026.");
-      expect(galleryDescription("Wolverton Town Trail July 2026", null, null)).toBe("Photos from Wolverton Town Trail.");
-    });
-
-    it("does not add walk to a walk title that already says so, or keep its trailing full stop", () => {
-      const picnic = {...walks[3], title: "Midsummer walk and picnic.", startDateTime: "2026-07-04T10:00:00+01:00"};
-      expect(galleryDescription("Midsummer Walk and Picnic July 2026", null, picnic)).toBe("Photos from our Midsummer walk and picnic on Saturday 4 July 2026.");
     });
   });
 
@@ -202,7 +189,7 @@ describe("registration-photos", () => {
         {path: "photos/olney-aug-2026", rows: [{type: PageContentType.ALBUM, maxColumns: 1, showSwiper: false, columns: [], carousel: {name: "x", eventDate: 1787482800000} as any}]}
       ];
       const yearPage = photosByYear(pages, [], templates, [52.03, -0.83]).find(item => item.path === "photos/2026");
-      expect(yearPage.rows[0].columns[0].contentText).toBe("# 2026\n\nPhotos from our walks in 2026.");
+      expect(yearPage.rows[0].columns[0].contentText).toBe("# 2026");
       expect(yearPage.rows[1].marginBottom).toBe(3);
       expect(yearPage.rows[1].albumIndex.mapConfig).toEqual({mapHeight: 513, osStyle: "Outdoor_27700", mapCenter: [52.03, -0.83]});
       expect(yearTemplate.rows[0].columns[0].contentText).toContain("{{year}}");

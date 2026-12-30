@@ -19,6 +19,12 @@ describe("registration assets", () => {
     expect(rewritten[0].rows[0].columns[0].contentText).toBe("Read [about us](/about-us#history).");
   });
 
+  it("keeps contact form links and sends links to the old walks programme to the Walks page", () => {
+    const registration = {website: "https://group.example/", pages: [], proposedNavigation: [{path: RegistrationNavbarPath.WALKS, title: "Walks"}]} as StoredSiteRegistration;
+    const pages = [{path: "contact-us", rows: [{type: PageContentType.TEXT, maxColumns: 1, showSwiper: false, columns: [{columns: 12, contentText: "[Contact us](?contact-us&role=contact-us&subject=Chairman) or try [our next walks](/walks/walks-programme.html)."}]}]}];
+    expect(rewriteRegistrationPageLinks(registration, pages)[0].rows[0].columns[0].contentText).toBe("[Contact us](?contact-us&role=contact-us&subject=Chairman) or try [our next walks](/walks).");
+  });
+
   it("rewrites a source document link to its migrated destination", () => {
     const registration = {website: "https://group.example/", pages: [], proposedNavigation: []} as StoredSiteRegistration;
     const pages = [{path: RegistrationNavbarPath.HOME, rows: [{type: PageContentType.TEXT, maxColumns: 1, showSwiper: false, columns: [{columns: 12, contentText: "Read [minutes](/files/minutes.pdf)."}]}]}];

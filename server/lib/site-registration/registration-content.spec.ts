@@ -18,8 +18,8 @@ import {
 import { ParentPageMode } from "../../../projects/ngx-ramblers/src/app/models/migration-config.model";
 import { TransformationActionType } from "../../../projects/ngx-ramblers/src/app/models/page-transformation.model";
 import { PageContentType } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
-import { withContactUsLinks, discoverRegistrationWebsite, discoverRegistrationPages, isCrawlableRegistrationPageUrl, isNgxRamblersSite, joinSplitLinkText, mergeAdjacentSameHrefLinks, mergeRegistrationPages, pagesFoundOn, proposedRegistrationNavigation, ramblersHostedDirectoryUrl, registrationHeaderButtons, registrationMigrationConfig, registrationPageType, registrationContentType, registrationSourceUrl, registrationTitleFromLink, earlierImportFilters, importedPagePath, pairedImageRows, repeatedLayoutImagePaths, uniqueLinksByHref, withIntroductionPhotos, withoutButtonsTo, withoutDuplicateHeadingImages, withoutEmptyRows, withoutSiteChromeRows, withPageHeading, withSourcePageAlbums } from "./registration-content";
-import { assembleRegistrationPages, registrationPageTree, registrationPagesMoved, registrationPagesWithSelection } from "../../../projects/ngx-ramblers/src/app/functions/registration-page-tree";
+import { withContactUsLinks, discoverRegistrationWebsite, discoverRegistrationPages, isCrawlableRegistrationPageUrl, isNgxRamblersSite, joinSplitLinkText, mergeAdjacentSameHrefLinks, mergeRegistrationPages, pagesFoundOn, proposedRegistrationNavigation, ramblersHostedDirectoryUrl, registrationHeaderButtons, registrationMigrationConfig, registrationPageType, registrationContentType, registrationSourceMenu, registrationSourceUrl, registrationTitleFromLink, earlierImportFilters, importedPagePath, pairedImageRows, repeatedLayoutImagePaths, uniqueLinksByHref, withIntroductionPhotos, withoutButtonsTo, withoutDuplicateHeadingImages, withoutEmptyRows, withoutSiteChromeRows, withPageHeading, withSourcePageAlbums } from "./registration-content";
+import { assembleRegistrationPages, registrationPageTree, registrationPagesInMenuOrder, registrationPagesMoved, registrationPagesWithSelection } from "../../../projects/ngx-ramblers/src/app/functions/registration-page-tree";
 import { SitemapMoveDirection } from "../../../projects/ngx-ramblers/src/app/models/sitemap.model";
 import { excludedImage, markdownSegments, migrateStaticSite, sourceFidelityGaps } from "../migration/migrate-static-site-engine";
 
@@ -349,10 +349,91 @@ describe("site registration content discovery", () => {
     expect(isNgxRamblersSite("<html><body>Another site</body></html>", "https://walks.example.org.uk")).toBe(false);
   });
 
-  it("uses nested source navigation to propose a hierarchy when source URLs are flat", () => {
+  it("keeps pages from the old site's Walks menu under Walks, and gives them the navbar when the group has no walks", () => {
     const result = discoverRegistrationPages(`<nav><ul><li><a href="/walks">Walks</a><ul><li><a href="/scrapbook">Scrapbook</a></li></ul></li></ul></nav>`, "https://group.example");
-    expect(result.pages.map(page => page.path)).toEqual(["scrapbook"]);
-    expect(result.pages[0].parentPath).toBe(null);
+    expect(result.pages.map(page => page.path)).toEqual(["walks/scrapbook"]);
+    const withWalks = assembleRegistrationPages(result.pages, true);
+    expect(withWalks.find(page => page.title === "Scrapbook")).toEqual(expect.objectContaining({path: "walks/scrapbook", parentPath: "walks"}));
+    expect(assembleRegistrationPages(withWalks, true).map(page => page.path)).toEqual(withWalks.map(page => page.path));
+    expect(assembleRegistrationPages(result.pages, false).find(page => page.url.endsWith("/scrapbook"))?.parentPath).toBe(null);
+  });
+
+  describe("with a mobile drop-down menu that has Back links and extra wrappers", () => {
+    const dropDown = (items: string) => `<ul><li class="column"><div><ul><li class="go-back"><a href="#"><span>Back</span></a></li>${items}</ul></div></li></ul>`;
+    const menu = `<nav><ul>
+      <li><a href="/">Home</a></li>
+      <li><a href="/about.html">About</a>${dropDown(`<li><a href="/about/history.html">Our history</a></li>`)}</li>
+      <li><a href="/walks.html">Walks</a>${dropDown(`<li><a href="/walks/dogs.html">Dogs</a></li>`)}</li>
+      <li><a href="/volunteering.html">Volunteering</a>${dropDown(`
+        <li><a href="/volunteering/paths.html">Path Maintenance</a>${dropDown(`<li><a href="/volunteering/paths/work.html">Path work</a></li>`)}</li>
+        <li><a href="/volunteering/leading/guidelines.html">Guidelines for Walk Leaders</a></li>`)}</li>
+      <li><a href="/contact-us.html">Contact Us</a></li>
+    </ul></nav>`;
+    const discoveredOn = (path: string, body = "") => discoverRegistrationPages(`<html><body>${menu}<main>${body}</main></body></html>`, `https://group.example${path}`).pages;
+
+    it("leaves Back links out of page titles", () => {
+      expect(["/", "/about.html", "/volunteering.html"].flatMap(path => discoveredOn(path)).filter(page => /back/i.test(page.title))).toEqual([]);
+    });
+
+    it("keeps every page under the menu section the old site had it in", () => {
+      const pages = assembleRegistrationPages(discoveredOn("/"), true);
+      expect(pages.filter(page => page.url && !page.proposed).map(page => page.path).sort()).toEqual([
+        "about-us", "about-us/our-history", "contact-us", "home", "volunteering", "volunteering/guidelines-for-walk-leaders",
+        "volunteering/path-maintenance", "volunteering/path-maintenance/path-work", "walks/dogs"
+      ]);
+      expect(pages.some(page => page.path === "information")).toBe(false);
+    });
+
+    describe("when the navbar is built", () => {
+      const tabs = (pages: RegistrationPage[]) => pages.filter(page => !page.parentPath).map(page => page.title);
+      const sourceMenu = `<header><a href="/">Hillside Ramblers</a></header><nav><ul>
+        <li><a href="/">Home</a></li>
+        <li><a href="/about.html">About</a>${dropDown(`<li><a href="/about/history.html">Our history</a></li>`)}</li>
+        <li><a href="/walks.html">Walks</a>${dropDown(`<li><a href="/walks/our-walks.html">Our walking routes</a></li><li><a href="/walks/programme.html">Our next walks</a></li>`)}</li>
+        <li><a href="/volunteering.html">Volunteering</a></li>
+        <li><a href="/news.html">News</a></li>
+        <li><a href="/contact-us.html">Contact Us</a></li>
+      </ul></nav>`;
+      const website = "https://group.example/";
+      const arranged = (html: string) => registrationPagesInMenuOrder(assembleRegistrationPages(discoverRegistrationPages(html, website).pages, true), registrationSourceMenu(html, website));
+
+      it("keeps the old site's menu order and labels, with Admin last", () => {
+        expect(tabs(arranged(sourceMenu))).toEqual(["Home", "About", "Walks", "Volunteering", "News", "Contact Us", "Admin"]);
+      });
+
+      it("keeps that order and those labels when the import arranges the pages again", () => {
+        const pages = arranged(sourceMenu);
+        expect(assembleRegistrationPages(pages, true)).toEqual(pages);
+      });
+
+      it("keeps an order the group chose when the import arranges the pages again", () => {
+        const moved = registrationPagesMoved(arranged(sourceMenu), "contact-us", SitemapMoveDirection.UP);
+        expect(tabs(assembleRegistrationPages(moved, true))).toEqual(["Home", "About", "Walks", "Volunteering", "Contact Us", "News", "Admin"]);
+      });
+
+      it("imports a page of walking routes but not the walks programme", () => {
+        expect(arranged(sourceMenu).filter(page => page.parentPath === "walks").map(page => page.title)).toEqual(["Our walking routes"]);
+      });
+
+      it("reads a Ramblerswebs menu in order", () => {
+        expect(registrationSourceMenu(`<div class="BMenu"><a href="/walks.htm">Walks</a><a href="/news.htm">News</a><a href="/about.htm">About</a></div>`, website).map(item => item.title)).toEqual(["Walks", "News", "About"]);
+      });
+    });
+
+    it("names a page from the menu, not from a longer link in the page text", () => {
+      const pages = discoveredOn("/", `<a href="/volunteering/paths.html">Volunteers needed for our path maintenance team</a>`);
+      expect(pages.find(page => page.url.endsWith("/paths.html")).title).toBe("Path Maintenance");
+    });
+
+    it("puts a page linked only from page text under the section its address belongs to", () => {
+      const known = discoveredOn("/");
+      const found = pagesFoundOn(known, "https://group.example/about.html", discoveredOn("/about.html", `<a href="/contact-us/chairman.html">Chairman</a>`));
+      expect(found.find(page => page.title === "Chairman")).toEqual(expect.objectContaining({path: "contact-us/chairman", parentPath: "contact-us"}));
+    });
+  });
+
+  it("does not treat password and user name reminders as pages", () => {
+    expect(discoverRegistrationPages(`<nav><a href="/members.html">Members</a></nav><a href="/members.html?view=reset">Forgot your password?</a><a href="/members.html?view=remind">Forgot your username?</a>`, "https://group.example").pages.map(page => page.path)).toEqual(["members"]);
   });
 
   it("builds and persists navigation candidates from selected root pages", () => {
@@ -593,10 +674,10 @@ describe("site registration page grouping", () => {
 
 describe("site registration page addresses and layout images", () => {
   it("removes pages and albums from an earlier import that this import did not write again, leaving template fragments alone", () => {
-    const filters = earlierImportFilters(["information/walk-may-2026", "gallery/home-photos"], ["gallery/home-photos"]);
+    const filters = earlierImportFilters(["information/walk-may-2026", "gallery/home-photos"], ["gallery/home-photos"], ["about/old-leaflet"]);
     expect(filters.pages.path.$nin).toEqual(["information/walk-may-2026", "gallery/home-photos"]);
     expect(filters.pages.path.$not.test("fragments/templates/self-service/child-index")).toBe(true);
-    expect(filters.pages.$or).toEqual([{debugLogs: {$exists: true}}, {path: /^gallery\//}]);
+    expect(filters.pages.$or).toEqual([{debugLogs: {$exists: true}}, {path: /^gallery\//}, {path: {$in: ["about/old-leaflet"]}}]);
     expect(filters.albums.name.$nin).toEqual(["gallery/home-photos"]);
     expect(filters.albums.name.$regex.test("gallery/2026/may/3-parks-walk-photos")).toBe(true);
     expect(filters.albums.name.$regex.test("committee/2025")).toBe(false);
@@ -684,6 +765,9 @@ The group walks every Sunday.`}]}
       .toBe("[Footpath Secretary](?contact-us&role=walks&redirect=information/footpaths)");
     expect(withContactUsLinks("[Get in touch](/index.php?option=com_contact&view=contact&id=2)", "contact-us"))
       .toBe("[Get in touch](?contact-us&role=contact-us&redirect=contact-us)");
+    const webmaster = "[Webmaster](/component/contact/contact/2-webmaster.html)";
+    expect(withContactUsLinks(webmaster, "about")).toBe("[Webmaster](?contact-us&role=webpage-editor&redirect=about)");
+    expect(withContactUsLinks(webmaster, "about", "webmaster")).toBe("[Webmaster](?contact-us&role=webmaster&redirect=about)");
     expect(withContactUsLinks("[Our walks](/walks.html)", "walks")).toBe("[Our walks](/walks.html)");
   });
 
@@ -844,6 +928,7 @@ The group walks every Sunday.`}]}
     expect(placed[3]).toEqual(pages[3]);
     expect(placed[4]).toEqual(pages[4]);
     expect(withIntroductionPhotos(pages, [])).toEqual(pages);
+    expect(withIntroductionPhotos(pages, albums.map(album => ({...album, sourcePagePath: "volunteering/path-work"})))).toEqual(pages);
   });
 
   it("repairs a gallery address that was saved after its query had been re-encoded", () => {

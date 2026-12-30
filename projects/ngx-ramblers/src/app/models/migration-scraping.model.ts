@@ -6,6 +6,13 @@ export interface ScrapedImage {
   alt: string;
 }
 
+export interface PhotoCluster {
+  title: string;
+  images: ScrapedImage[];
+  headings?: number;
+  textLength?: number;
+}
+
 export interface FlickrGroupPool {
   title: string;
   photos: ScrapedImage[];
@@ -46,7 +53,20 @@ export interface FlickrAlbumLink {
   pagePath: string;
 }
 
+export interface SourceRoute {
+  title: string;
+  description: string;
+  fileName: string;
+  url: string;
+}
+
+export interface SourceRouteLibrary {
+  pageUrl: string;
+  routes: SourceRoute[];
+}
+
 export interface MigrationResult {
+  routeLibraries?: SourceRouteLibrary[];
   pageContents: PageContent[];
   contentTextItems: ContentText[];
   albums: MigratedAlbum[];

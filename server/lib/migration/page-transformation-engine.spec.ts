@@ -1253,5 +1253,14 @@ describe("page-transformation-engine.one-per-item rows without columns", () => {
       "https://group.example/images/second.png"
     ]);
   });
+
+  it("removes a used caption only when it is the whole of the first line", () => {
+    const context = {segments: [seg("", img("https://site/imgs/pic.jpg", "Pic")), seg("text")], consumedCaptions: new Set(["Walk"])};
+    const remaining = (text: string) => (new PageTransformationEngine() as any).withoutUsedCaption(context, 1, text);
+    expect(remaining("Walkers gathered at the station")).toBe("Walkers gathered at the station");
+    expect(remaining("Walk along the river")).toBe("Walk along the river");
+    expect(remaining("Walk\n\nWe met at noon.")).toBe("We met at noon.");
+    expect(remaining("Walk")).toBe("");
+  });
 });
 

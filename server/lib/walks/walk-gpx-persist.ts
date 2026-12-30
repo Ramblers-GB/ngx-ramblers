@@ -3,7 +3,7 @@ import { dateTimeNowAsValue } from "../shared/dates";
 import { RootFolder } from "../../../projects/ngx-ramblers/src/app/models/system.model";
 import { ServerFileNameData } from "../../../projects/ngx-ramblers/src/app/models/aws-object.model";
 import { generateAwsFileName, createFileNameData, isAwsUploadErrorResponse } from "../aws/aws-utils";
-import { putBufferDirect } from "../aws/aws-controllers";
+import { putBufferDirect, S3ClientAndBucket } from "../aws/aws-controllers";
 import { hasFileExtension } from "../shared/string-utils";
 import { parseExportedGpx } from "../os-maps/exported-gpx-parser";
 import { envConfig } from "../env-config/env-config";
@@ -17,11 +17,13 @@ export async function persistGpxContent(
   originalFileName: string,
   content: string,
   title?: string,
-  walker?: RouteContributor
+  walker?: RouteContributor,
+  target?: S3ClientAndBucket,
+  storedName?: string
 ): Promise<ServerFileNameData> {
   const enrichedContent = await gpxWithHeights(content);
   const safeName = hasFileExtension(originalFileName, ".gpx") ? originalFileName : `${originalFileName}.gpx`;
-  const awsFileName = generateAwsFileName(safeName);
+  const awsFileName = storedName || generateAwsFileName(safeName);
   const resolvedTitle = title || safeName.replace(/\.gpx$/i, "");
   const fileNameData = createFileNameData(RootFolder.gpxRoutes, safeName, awsFileName, resolvedTitle);
   Object.assign(fileNameData, gpxAudit(walker));
@@ -46,7 +48,7 @@ export async function persistGpxContent(
     fileNameData.walkedByName = walker.name;
   }
   debugLog("Uploading GPX file:", safeName, "as", awsFileName, "with start point:", fileNameData.startLat, fileNameData.startLng);
-  const response = await putBufferDirect(RootFolder.gpxRoutes, awsFileName, Buffer.from(enrichedContent, "utf8"), "application/gpx+xml");
+  const response = await putBufferDirect(RootFolder.gpxRoutes, awsFileName, Buffer.from(enrichedContent, "utf8"), "application/gpx+xml", target);
   if (isAwsUploadErrorResponse(response)) {
     throw new Error(response.error || "Upload failed");
   } else {

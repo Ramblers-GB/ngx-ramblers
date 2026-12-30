@@ -188,13 +188,15 @@ function isHyphenWrap(previous: string, line: string): boolean {
 }
 
 const WRAPPED_LINE_MIN_LENGTH = 60;
+const UNFINISHED_PHRASE = /\b(a|an|and|at|by|for|from|in|of|on|or|the|to|with)$/;
 
-function shouldJoinToPrevious(previous: string, line: string): boolean {
-  const previousComplete = /[.!?:;)]$/.test(previous) || /^#{1,6}\s/.test(previous) || isEmphasisOnlyLine(previous);
+function shouldJoinToPrevious(previous: string, line: string, afterBlankLine: boolean): boolean {
+  const closesBracketMidSentence = /\)$/.test(previous) && /^[a-z]/.test(line);
+  const previousComplete = (/[.!?:;)]$/.test(previous) && !closesBracketMidSentence) || /^#{1,6}\s/.test(previous) || isEmphasisOnlyLine(previous);
   const lowercaseContinuation = /^[a-z0-9£$(]/.test(line);
-  const listContinuation = lowercaseContinuation || isHyphenWrap(previous, line);
+  const listContinuation = lowercaseContinuation || isHyphenWrap(previous, line) || UNFINISHED_PHRASE.test(previous);
   const wrappedContinuation = listContinuation || previous.length >= WRAPPED_LINE_MIN_LENGTH;
-  return !previousComplete && !startsNewBlock(line) && (startsNewBlock(previous) ? listContinuation : wrappedContinuation);
+  return !previousComplete && !startsNewBlock(line) && (startsNewBlock(previous) || afterBlankLine ? listContinuation : wrappedContinuation);
 }
 
 function preparedLine(rawLine: string): string {
@@ -210,12 +212,12 @@ function preparedLine(rawLine: string): string {
 }
 
 export function joinWrappedLines(text: string): string {
-  const paragraphs = text.split("\n").reduce((accumulated: string[], rawLine) => {
+  const paragraphs = text.split("\n").reduce((accumulated: string[], rawLine, lineIndex, rawLines) => {
     const line = preparedLine(rawLine);
     const previous = accumulated.length > 0 ? accumulated[accumulated.length - 1] : "";
     if (line.length === 0) {
       return accumulated;
-    } else if (previous !== "" && shouldJoinToPrevious(previous, line)) {
+    } else if (previous !== "" && shouldJoinToPrevious(previous, line, lineIndex > 0 && rawLines[lineIndex - 1].trim().length === 0)) {
       const joined = isHyphenWrap(previous, line) ? `${previous}${line}` : `${previous} ${line}`;
       return [...accumulated.slice(0, -1), joined];
     } else {

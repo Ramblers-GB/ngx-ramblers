@@ -1,12 +1,20 @@
 import expect from "expect";
 import { describe, it } from "mocha";
-import { seedDefaultLogoBanner } from "./seed-default-banner";
+import { seedDefaultLogoBanner, seedEmailBanner } from "./seed-default-banner";
 
-function fakeDb(state: {banners: any[]; system: any}) {
+function fakeDb(state: {banners: any[]; system: any; emails?: any[]}) {
   return {
     collection(name: string) {
       if (name === "config") {
         return {findOne: async () => state.system};
+      } else if (name === "notificationConfigs") {
+        return {
+          updateMany: async (query: {bannerId: {$in: any[]}}, update: {$set: any}) => {
+            const matched = state.emails.filter(email => query.bannerId.$in.includes(email.bannerId ?? null));
+            matched.forEach(email => Object.assign(email, update.$set));
+            return {modifiedCount: matched.length};
+          }
+        };
       } else {
         return {
           countDocuments: async () => state.banners.length,
@@ -62,5 +70,17 @@ describe("seedDefaultLogoBanner", () => {
     const result = await seedDefaultLogoBanner(fakeDb(state));
     expect(result.seeded).toBe(false);
     expect(state.banners[0].fileNameData).toBeUndefined();
+  });
+
+  it("selects a new banner on emails that have none, and leaves later choices alone", async () => {
+    const system = {key: "system", value: {group: {longName: "Hillside Park"}, logos: {images: [hillsideLogo]}, header: {selectedLogo: hillsideLogo.originalFileName}}};
+    const state = {banners: [], system, emails: [{bannerId: null}, {}, {bannerId: "chosen"}] as any[]};
+    const result = await seedEmailBanner(fakeDb(state));
+    expect(result.reason).toContain("selected for 2 email types");
+    expect(state.emails.map(email => email.bannerId)).toEqual(["new", "new", "chosen"]);
+    state.banners[0].fileNameData = {awsFileName: "a.jpeg"};
+    state.emails[0].bannerId = null;
+    expect((await seedEmailBanner(fakeDb(state))).seeded).toBe(false);
+    expect(state.emails[0].bannerId).toBe(null);
   });
 });

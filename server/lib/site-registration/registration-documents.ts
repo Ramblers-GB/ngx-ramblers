@@ -1,6 +1,6 @@
 import debug from "debug";
 import { envConfig } from "../env-config/env-config";
-import { convertBufferToMarkdown } from "../document-conversion/document-conversion";
+import { convertBufferToMarkdown, PdfImageUploader } from "../document-conversion/document-conversion";
 import { htmlToMarkdown } from "../migration/turndown-service-factory";
 import { fetchPublicSiteDocument, fetchPublicSiteHtml } from "./public-site-fetch";
 
@@ -45,7 +45,7 @@ export function withDocumentHeadings(markdown: string): string {
   }).join("\n\n");
 }
 
-export async function documentMarkdown(url: string): Promise<string> {
+export async function documentMarkdown(url: string, imageUploader?: PdfImageUploader): Promise<string> {
   const googleId = googleDocumentId(url);
   if (googleId) {
     const html = await fetchPublicSiteHtml(`https://docs.google.com/document/d/${googleId}/export?format=html`);
@@ -53,7 +53,7 @@ export async function documentMarkdown(url: string): Promise<string> {
     return withDocumentHeadings(withoutGoogleRedirects(htmlToMarkdown(html)));
   } else {
     const buffer = await fetchPublicSiteDocument(url);
-    const converted = await convertBufferToMarkdown(buffer, documentFileName(url));
+    const converted = await convertBufferToMarkdown(buffer, documentFileName(url), imageUploader);
     debugLog("converted %s to %s characters of markdown", url, converted.markdown?.length || 0);
     return withDocumentHeadings(withoutGoogleRedirects(converted.markdown || ""));
   }

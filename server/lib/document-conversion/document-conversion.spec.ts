@@ -101,6 +101,82 @@ describe("PDF conversion without an image destination", () => {
   });
 });
 
+describe("PDF conversion of articles", () => {
+  const line = (str: string, y: number, fontName = "regular", x = 70, width = 430) => ({str, fontName, height: 11, width, transform: [11, 0, 0, 11, x, y]});
+  const fonts: Record<string, string> = {regular: "ABCDEF+Lato", subset: "GHIJKL+Lato", bold: "MNOPQR+Lato,Bold"};
+  const photo = (name: string, height: number) => ({name, data: Buffer.from(name), width: 900, height});
+  const saveAndPaint = (name: string, bottom: number, height: number) => [[10, null], [12, [300, 0, 0, height, 70, bottom]], [85, [name, 1, 1]], [11, null]] as [number, any][];
+
+  async function converted(items: any[], operators: [number, any][] = [], images: any[] = []): Promise<{markdown: string; uploaded: string[]}> {
+    const sandbox = sinon.createSandbox();
+    const uploaded: string[] = [];
+    sandbox.stub(PDFParse.prototype, "getInfo").callsFake(async function () {
+      (this as any).doc = {numPages: 1, getPage: async () => ({
+        getTextContent: async () => ({items}),
+        getOperatorList: async () => ({fnArray: operators.map(item => item[0]), argsArray: operators.map(item => item[1])}),
+        commonObjs: {has: (name: string) => !!fonts[name], get: (name: string) => ({name: fonts[name]})}
+      })};
+      return {} as any;
+    });
+    sandbox.stub(PDFParse.prototype, "getImage").resolves({pages: [{pageNumber: 1, images}]} as any);
+    sandbox.stub(PDFParse.prototype, "destroy").resolves();
+    try {
+      const result = await convertBufferToMarkdown(Buffer.from("example"), "article.pdf", async image => {
+        uploaded.push(image.name);
+        return `photos/${image.name}.png`;
+      });
+      return {markdown: result.markdown, uploaded};
+    } finally {
+      sandbox.restore();
+    }
+  }
+
+  const article = [
+    line("Walkers enjoy a fine day out on the hills", 760),
+    line("Walkers from the group met at the station on Sunday morning for a long walk over the hills and", 730),
+    line("back along the river, stopping for lunch at the inn", 714),
+    line("‘It was a grand day out and everybody arrived home tired but happy’", 690),
+    line("Another walk is planned for the spring and all are welcome to come along and join the group for", 666),
+    line("the day.", 650)
+  ];
+
+  it("starts a new paragraph where the document leaves a wider gap, even after a closing quote", async () => {
+    expect((await converted(article)).markdown).toBe([
+      "# Walkers enjoy a fine day out on the hills",
+      "Walkers from the group met at the station on Sunday morning for a long walk over the hills and back along the river, stopping for lunch at the inn",
+      "‘It was a grand day out and everybody arrived home tired but happy’",
+      "Another walk is planned for the spring and all are welcome to come along and join the group for the day."
+    ].join("\n\n"));
+  });
+
+  it("only makes text bold when the typeface differs, not when the same one is stored twice", async () => {
+    const markdown = (await converted([...article,
+      line("“W", 626, "subset", 70, 14), line("e were pleased,” said", 626, "regular", 84, 110), line(" ", 626, "regular", 194, 3), line("the leader", 626, "bold", 197, 60)])).markdown;
+    expect(markdown).toContain("“We were pleased,” said **the leader**");
+  });
+
+  it("does not add a space inside a hyphenated word", async () => {
+    expect((await converted([...article, line("The ultra", 626, "regular", 70, 50), line("-", 626, "regular", 121.1, 4), line("marathon", 626, "regular", 125.3, 50)])).markdown).toContain("The ultra-marathon");
+  });
+
+  const drawing = () => sharp({create: {width: 900, height: 200, channels: 3, background: "#ffffff"}}).png().toBuffer();
+  const photograph = () => sharp({create: {width: 900, height: 200, channels: 3, background: "#808080", noise: {type: "gaussian", mean: 128, sigma: 50}}}).png().toBuffer();
+
+  it("keeps a wide photo at the top of the first page", async () => {
+    const {uploaded} = await converted(article, saveAndPaint("panorama", 790, 40), [{...photo("panorama", 200), data: await photograph()}]);
+    expect(uploaded).toEqual(["panorama"]);
+  });
+
+  it("puts each photo where it appears in the document and leaves out a letterhead", async () => {
+    const operators = [...saveAndPaint("letterhead", 790, 40), ...saveAndPaint("group", 698, 8), ...saveAndPaint("river", 300, 200)];
+    const {markdown, uploaded} = await converted(article, operators, [{...photo("letterhead", 200), data: await drawing()}, photo("group", 600), photo("river", 600)]);
+    expect(uploaded).toEqual(["group", "river"]);
+    expect(markdown.indexOf("![](photos/group.png)")).toBeGreaterThan(markdown.indexOf("lunch at the inn"));
+    expect(markdown.indexOf("![](photos/group.png)")).toBeLessThan(markdown.indexOf("‘It was a grand"));
+    expect(markdown.endsWith("![](photos/river.png)")).toBe(true);
+  });
+});
+
 describe("PDF conversion of borderless tables", () => {
   function textItem(str: string, fontName: string, x: number, y: number, width: number) {
     return {str, fontName, height: 11, width, transform: [11, 0, 0, 11, x, y]};
@@ -266,7 +342,7 @@ function minimalDocx(documentXml: string, relationshipsXml: string): Buffer {
 describe("replacePdfImagePlaceholders", () => {
   it("keeps a blank line either side of a table so the text around it stays outside", () => {
     const markdown = "Post holders\n\n| Post | Holder |\n| --- | --- |\n| Secretary | Alex Reed |\n\nAll appointees.\n\nNext item.";
-    expect(replacePdfImagePlaceholders(markdown, new Map())).toEqual("Post holders\n\n| Post | Holder |\n| --- | --- |\n| Secretary | Alex Reed |\n\nAll appointees.\nNext item.");
+    expect(replacePdfImagePlaceholders(markdown, new Map())).toEqual("Post holders\n\n| Post | Holder |\n| --- | --- |\n| Secretary | Alex Reed |\n\nAll appointees.\n\nNext item.");
   });
 
   it("replaces uploaded image placeholders with markdown image references", () => {

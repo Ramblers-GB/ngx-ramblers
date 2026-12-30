@@ -64,8 +64,8 @@ export class SiteRegistrationService {
     return firstValueFrom(this.http.post(`${this.base}/admin/${id}/approve`, {}));
   }
 
-  rediscover(id: string): Promise<unknown> {
-    return firstValueFrom(this.http.post(`${this.base}/admin/${id}/rediscover`, {}));
+  rediscover(id: string, website: string): Promise<unknown> {
+    return firstValueFrom(this.http.post(`${this.base}/admin/${id}/rediscover`, {website}));
   }
 
   retry(id: string): Promise<unknown> {

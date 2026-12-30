@@ -83,3 +83,20 @@ export async function seedDefaultLogoBanner(
   }
   return outcome;
 }
+
+export async function seedEmailBanner(
+  db: Db,
+  log: (message: string) => void = () => {},
+  pictureStore: BannerPictureStore | null = null
+): Promise<{seeded: boolean; reason: string}> {
+  const outcome = await seedDefaultLogoBanner(db, log, pictureStore);
+  const banner = outcome.seeded ? await db.collection(BANNERS_COLLECTION).findOne({}, {sort: {createdAt: 1}}) : null;
+  if (!banner) {
+    return outcome;
+  } else {
+    const {modifiedCount} = await db.collection("notificationConfigs").updateMany({bannerId: {$in: [null, ""]}}, {$set: {bannerId: banner._id.toString()}});
+    const reason = `${outcome.reason}, selected for ${pluraliseWithCount(modifiedCount, "email type")}`;
+    log(reason);
+    return {...outcome, reason};
+  }
+}

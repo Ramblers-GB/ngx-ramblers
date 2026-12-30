@@ -5,7 +5,7 @@ import { envConfig } from "../env-config/env-config";
 const debugLog = debug(envConfig.logNamespace("site-registration-content"));
 import {
   RegistrationMigrationTemplate, RegistrationNavbarPath, RegistrationNavbarTitle, RegistrationPage, RegistrationPageType,
-  RegistrationDiscoveryReporter, RegistrationSiteFlavour, StoredSiteRegistration
+  DiscoveredRegistrationLink, RegistrationMenuItem, RegistrationDiscoveryReporter, RegistrationSiteFlavour, StoredSiteRegistration
 } from "../../../projects/ngx-ramblers/src/app/models/site-registration.model";
 import { ParentPageMode, SiteMigrationConfig } from "../../../projects/ngx-ramblers/src/app/models/migration-config.model";
 import { createAllImagesLayoutTransformationConfig, createContactTransformationConfig, createDefaultTransformationConfig, ContentMatchType, PageTransformationConfig, TransformationActionType } from "../../../projects/ngx-ramblers/src/app/models/page-transformation.model";
@@ -23,8 +23,8 @@ import { dateTimeNow } from "../shared/dates";
 import { chunk, isEmpty } from "es-toolkit/compat";
 import { toKebabCase } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 import { humaniseFileStemFromUrl, titleCase } from "../shared/string-utils";
-import { CONTACT_US_TYPE } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
-import { assembleRegistrationPages, isRegistrationFeaturePath, proposedRegistrationNavigation, unusedRegistrationPath } from "../../../projects/ngx-ramblers/src/app/functions/registration-page-tree";
+import { CONTACT_US_TYPE, WEBPAGE_EDITOR_TYPE } from "../../../projects/ngx-ramblers/src/app/models/committee.model";
+import { assembleRegistrationPages, isRegistrationFeaturePath, proposedRegistrationNavigation, registrationPagesInMenuOrder, unusedRegistrationPath } from "../../../projects/ngx-ramblers/src/app/functions/registration-page-tree";
 import { Link } from "../../../projects/ngx-ramblers/src/app/models/page.model";
 import { isEventGalleryListingUrl, isGalleryPaginationPath, isQueryAlbumListingUrl } from "../migration/event-gallery";
 import { layoutImage } from "../migration/image-filter";
@@ -62,7 +62,7 @@ const contentSelectors: Record<RegistrationSiteFlavour, string> = {
 
 const COMMON_EXCLUDE_SELECTORS = [
   "script", "style", "nav", "header", "footer", ".cookie-notice", ".wp-block-navigation", ".site-header", ".site-footer",
-  "#navContainer", "#masthead", "#logo", "#logoImage", "#menu", "#menubar", "#sidebar", "aside", ".navbar", ".nav-menu", ".site-nav", "#pageHeader", ".breadcrumb"
+  "#navContainer", "#masthead", "#logo", "#logoImage", "#menu", "#menubar", "#sidebar", "aside", ".navbar", ".nav-menu", ".site-nav", "#pageHeader", ".breadcrumb", ".visually-hidden"
 ];
 
 const flavourExcludeSelectors: Partial<Record<RegistrationSiteFlavour, string[]>> = {
@@ -73,6 +73,7 @@ const MIN_PAGES_FOR_LAYOUT_IMAGE = 3;
 const LAYOUT_IMAGE_PAGE_SHARE = 0.75;
 const IMAGES_PER_ROW = 2;
 const HALF_WIDTH_COLUMNS = 6;
+const LONGEST_PAIRED_CAPTION = 100;
 
 const CONTACT_PAGE_LINK = /\[([^\]]+)\]\(([^)\s]*(?:component\/contact\/|option=com_contact)[^)\s]*)\)/gi;
 
@@ -83,7 +84,7 @@ const CONTACT_ROLE_KEYWORDS: {role: string; keywords: string[]}[] = [
   {role: "walks", keywords: ["walk", "footpath", "rights of way"]},
   {role: "social", keywords: ["social", "event"]},
   {role: "publicity", keywords: ["publicity", "press", "media"]},
-  {role: "webmaster", keywords: ["webmaster", "website", "web"]},
+  {role: WEBPAGE_EDITOR_TYPE, keywords: ["webmaster", "website", "web"]},
   {role: "secretary", keywords: ["secretary"]}
 ];
 
@@ -92,9 +93,10 @@ export function contactUsRoleFor(text: string): string {
   return CONTACT_ROLE_KEYWORDS.find(entry => entry.keywords.some(keyword => haystack.includes(keyword)))?.role || CONTACT_US_TYPE;
 }
 
-export function withContactUsLinks(text: string, redirectPath: string): string {
+export function withContactUsLinks(text: string, redirectPath: string, webpageEditorRole: string = WEBPAGE_EDITOR_TYPE): string {
   return (text || "").replace(CONTACT_PAGE_LINK, (match, label, href) => {
-    const role = contactUsRoleFor(`${label} ${href}`);
+    const contactRole = contactUsRoleFor(`${label} ${href}`);
+    const role = contactRole === WEBPAGE_EDITOR_TYPE ? webpageEditorRole : contactRole;
     const redirect = (redirectPath || "").replace(/^\/+/, "");
     return redirect ? `[${label}](?contact-us&role=${role}&redirect=${redirect})` : `[${label}](?contact-us&role=${role})`;
   });
@@ -104,9 +106,9 @@ export function isRamblersWalksListing(path: string, title = "", sourcePath = ""
   const leaf = path.split("/").pop() || "";
   const sourceLeaf = sourcePath.split("/").pop() || "";
   const normalisedTitle = title.trim().toLowerCase();
-  return /^(walks|walks-programme|walk-programme|walks-calendar|programme|our-walks|upcoming-walks)$/.test(leaf)
+  return !/\broutes?\b/.test(normalisedTitle) && (/^(walks|walks-programme|walk-programme|walks-calendar|programme|our-walks|upcoming-walks)$/.test(leaf)
     || /^(walks|walks-programme|walk-programme|walks-calendar|programme|our-walks|upcoming-walks)$/.test(sourceLeaf)
-    || /^(walks|walks programme|our walks|programme|walks calendar|walk calendar|upcoming walks)$/.test(normalisedTitle);
+    || /^(walks|walks programme|our walks|programme|walks calendar|walk calendar|upcoming walks)$/.test(normalisedTitle));
 }
 
 export function registrationPageType(path: string, title = "", sourcePath = ""): RegistrationPageType {
@@ -215,11 +217,6 @@ export function ramblersHostedDirectoryUrl(website: string): string | null {
   }
 }
 
-export function registrationPrefillWebsite(group: {url?: string; external_url?: string}): string {
-  const ownWebsite = group.external_url && !/^(https?:\/\/)?([^/]+\.)?ramblers\.org\.uk(\/|$)/i.test(group.external_url.trim()) ? group.external_url : null;
-  return ownWebsite || group.url || group.external_url || "";
-}
-
 function ramblersCanonicalUrl(document: Document, base: URL): URL {
   const raw = document.querySelector("link[rel='canonical']")?.getAttribute("href")
     || document.querySelector("meta[property='og:url']")?.getAttribute("content")
@@ -252,7 +249,7 @@ export function isCrawlableRegistrationPageUrl(url: URL): boolean {
     return false;
   } else if (/\.(jpe?g|png|gif|webp|svg|pdf|zip|docx?|xlsx?|ics|xml|json|rss)$/i.test(pathname)) {
     return false;
-  } else if (/task=ical|format=(feed|json|raw)|view=feed/.test(query)) {
+  } else if (/task=ical|format=(feed|json|raw)|view=(feed|reset|remind)\b/.test(query)) {
     return false;
   } else if (/\.(html?|php|aspx?)$/i.test(lastSegment)) {
     return true;
@@ -263,17 +260,55 @@ export function isCrawlableRegistrationPageUrl(url: URL): boolean {
   }
 }
 
+function inPageLink(link: HTMLAnchorElement): boolean {
+  return (link.getAttribute("href") || "").trim().startsWith("#");
+}
+
+function parentMenuLink(link: HTMLAnchorElement): HTMLAnchorElement | null {
+  const containingItem = (item: Element | null): Element | null => item?.parentElement?.closest("li") || null;
+  const linkOf = (item: Element | null): HTMLAnchorElement | null => item
+    ? item.querySelector<HTMLAnchorElement>(":scope > a[href]") || linkOf(containingItem(item))
+    : null;
+  return linkOf(containingItem(link.closest("li")));
+}
+
+function sourceSiteFlavour(document: Document, hostedPath: string): RegistrationSiteFlavour {
+  return document.querySelector(".BMenu") ? RegistrationSiteFlavour.RAMBLERSWEBS
+    : document.querySelector("main .type-group-hub, main .type-content") && hostedPath ? RegistrationSiteFlavour.RAMBLERS_HOSTED
+    : document.querySelector('meta[name="generator"][content*="WordPress"], link[href*="wp-content"]') ? RegistrationSiteFlavour.WORDPRESS : RegistrationSiteFlavour.GENERIC;
+}
+
+export function registrationSourceMenu(html: string, website: string): RegistrationMenuItem[] {
+  const document = jsdomFor(html, {url: website}).window.document;
+  document.querySelectorAll("br").forEach(lineBreak => lineBreak.replaceWith(" "));
+  const base = publicSiteUrl(website);
+  const flavour = sourceSiteFlavour(document, ramblersHostedGroupPath(base) || ramblersHostedGroupPath(ramblersCanonicalUrl(document, base)));
+  if (flavour === RegistrationSiteFlavour.RAMBLERS_HOSTED) {
+    return [];
+  } else {
+    const selector = flavour === RegistrationSiteFlavour.GENERIC ? "nav a[href], header a[href]" : menuSelectors[flavour];
+    return [...document.querySelectorAll<HTMLAnchorElement>(selector)]
+      .filter(link => !inPageLink(link) && !link.closest("footer") && !parentMenuLink(link) && URL.canParse(link.href))
+      .map(link => ({link, url: new URL(link.href), title: link.textContent?.replace(/\s+/g, " ").trim() || ""}))
+      .filter(item => item.title && item.url.origin === base.origin && isCrawlableRegistrationPageUrl(item.url))
+      .map(item => ({
+        url: registrationSourceUrl(item.url.href), title: item.title,
+        walksListing: isRamblersWalksListing("", item.title, item.url.pathname.replace(/\/+$/, "").replace(/\.(html?|php|aspx?)$/i, ""))
+      }))
+      .filter((item, index, all) => all.findIndex(other => other.url === item.url) === index);
+  }
+}
+
 export function discoverRegistrationPages(html: string, website: string): {pages: RegistrationPage[]; flavour: RegistrationSiteFlavour} {
   const document = jsdomFor(html, {url: website}).window.document;
   document.querySelectorAll("br").forEach(lineBreak => lineBreak.replaceWith(" "));
   const base = publicSiteUrl(website);
   const hostedPath = ramblersHostedGroupPath(base) || ramblersHostedGroupPath(ramblersCanonicalUrl(document, base));
-  const flavour = document.querySelector(".BMenu") ? RegistrationSiteFlavour.RAMBLERSWEBS
-    : document.querySelector("main .type-group-hub, main .type-content") && hostedPath ? RegistrationSiteFlavour.RAMBLERS_HOSTED
-    : document.querySelector('meta[name="generator"][content*="WordPress"], link[href*="wp-content"]') ? RegistrationSiteFlavour.WORDPRESS : RegistrationSiteFlavour.GENERIC;
+  const flavour = sourceSiteFlavour(document, hostedPath);
   const groupPath = hostedPath;
-  const discoveredLinks: {url: string; title: string; parentTitle: string; sourcePath: string}[] = [];
-  document.querySelectorAll<HTMLAnchorElement>(menuSelectors[flavour]).forEach(link => {
+  const discoveredLinks: DiscoveredRegistrationLink[] = [];
+  [...document.querySelectorAll<HTMLAnchorElement>(menuSelectors[flavour])].filter(link => !inPageLink(link)).forEach(link => {
+    const inMenu = !!link.closest("nav, header");
     try {
       const url = new URL(link.href, base);
       const samePublicHost = url.origin === base.origin && !url.username && !url.password && (!url.port || ["80", "443"].includes(url.port));
@@ -285,30 +320,33 @@ export function discoverRegistrationPages(html: string, website: string): {pages
         const ownPage = samePublicHost && url.pathname.startsWith(`${groupPath}/`);
         const sourceUrl = groupDocument ? url.href : registrationSourceUrl(url.href);
         if (title && (ownPage || groupDocument)) {
-          discoveredLinks.push({url: sourceUrl, title, parentTitle: "", sourcePath: ownPage ? url.pathname.slice(groupPath.length + 1) : toKebabCase(title.toLowerCase())});
+          discoveredLinks.push({url: sourceUrl, title, parentTitle: "", parentUrl: null, inMenu, sourcePath: ownPage ? url.pathname.slice(groupPath.length + 1) : toKebabCase(title.toLowerCase())});
         }
       } else if (samePublicHost) {
         const sourcePath = url.pathname.replace(/^\/+|\/+$/g, "").replace(/\.(html?|php|aspx?)$/i, "") || "home";
         const title = link.textContent?.replace(/\s+/g, " ").trim();
-        const parentLink = link.closest("li")?.parentElement?.closest("li")?.querySelector<HTMLAnchorElement>(":scope > a[href]");
+        const parentLink = parentMenuLink(link);
         const parentTitle = parentLink?.textContent?.replace(/\s+/g, " ").trim() || "";
+        const parentUrl = parentLink && !inPageLink(parentLink) ? registrationSourceUrl(new URL(parentLink.href, base).href) : null;
         const sourceUrl = registrationSourceUrl(url.href);
         if (title && !/\.(jpe?g|png|gif|webp|svg|pdf|zip|docx?|xlsx?)$/i.test(url.pathname) &&
           !/^(admin|login|wp-admin|wp-json)(\/|$)/i.test(sourcePath)) {
-          discoveredLinks.push({url: sourceUrl, title, parentTitle, sourcePath});
+          discoveredLinks.push({url: sourceUrl, title, parentTitle, parentUrl, inMenu, sourcePath});
         }
       }
     } catch (error) {
       debugLog("skipping source link %s: %s", link.href, error instanceof Error ? error.message : error);
     }
   });
-  const items = uniqueLinksByHref(discoveredLinks.map(item => ({href: item.url, text: item.title}))).map(link => {
-    const match = discoveredLinks.find(item => item.url === link.href);
+  const menuUrls = new Set(discoveredLinks.filter(item => item.inMenu).map(item => item.url));
+  const namingLinks = discoveredLinks.filter(item => item.inMenu || !menuUrls.has(item.url));
+  const items = uniqueLinksByHref(namingLinks.map(item => ({href: item.url, text: item.title}))).map(link => {
+    const match = namingLinks.find(item => item.url === link.href);
     const title = registrationTitleFromLink(link.text, link.href);
     return {...match, url: link.href, title, sourcePath: match?.sourcePath || toKebabCase(title.toLowerCase())};
   });
   if (flavour === RegistrationSiteFlavour.RAMBLERS_HOSTED && !items.some(item => item.sourcePath === "home")) {
-    items.unshift({url: registrationSourceUrl(base.href), title: "Home", parentTitle: "", sourcePath: "home"});
+    items.unshift({url: registrationSourceUrl(base.href), title: "Home", parentTitle: "", parentUrl: null, inMenu: false, sourcePath: "home"});
   }
   if (items.length > MAX_DISCOVERED_PAGES) {
     throw new Error(`The source page contains more than ${MAX_DISCOVERED_PAGES} internal page links. Reduce duplicate navigation before migration.`);
@@ -316,8 +354,10 @@ export function discoverRegistrationPages(html: string, website: string): {pages
   const used = new Set<string>();
   const pages = items.reduce((collected, item) => {
     const leaf = /^(index|home)?$/i.test(item.sourcePath) ? "home" : toKebabCase(item.title.toLowerCase()) || "page";
-    const parentLeaf = item.parentTitle && !isRamblersWalksListing("", item.parentTitle, "") ? toKebabCase(item.parentTitle) : "";
-    const parentPages = parentLeaf && parentLeaf !== leaf && !used.has(parentLeaf)
+    const underWalks = !!item.parentTitle && isRamblersWalksListing("", item.parentTitle, "");
+    const parentPage = item.parentUrl && item.parentUrl !== item.url ? collected.find(page => page.url === item.parentUrl && !page.proposed) : null;
+    const parentLeaf = underWalks ? RegistrationNavbarPath.WALKS : parentPage?.path || (item.parentTitle ? toKebabCase(item.parentTitle) : "");
+    const parentPages = !underWalks && parentLeaf && parentLeaf !== leaf && !used.has(parentLeaf)
       ? (used.add(parentLeaf), [{url: item.url, path: parentLeaf, title: item.parentTitle, type: RegistrationPageType.INDEX, selected: true, parentPath: null as string, proposed: true}])
       : [];
     const path = unusedRegistrationPath(used, parentLeaf && parentLeaf !== leaf ? `${parentLeaf}/${leaf}` : leaf);
@@ -415,7 +455,7 @@ export async function discoverRegistrationWebsite(website: string, groupCode = "
     const hasWalks = await groupHasRamblersEvents(groupCode, RamblersEventType.GROUP_WALK, true);
     const hasSocialEvents = await groupHasRamblersEvents(groupCode, RamblersEventType.GROUP_EVENT, false);
     await onProgress({message: "Arranging the pages into the navbar", pagesRead: 0, pagesFound: discovered.pages.length});
-    const navigationPages = assembleRegistrationPages(discovered.pages, hasWalks, hasSocialEvents);
+    const navigationPages = registrationPagesInMenuOrder(assembleRegistrationPages(discovered.pages, hasWalks, hasSocialEvents), registrationSourceMenu(initialHtml, initialUrl));
     return {flavour: discovered.flavour, pages: navigationPages, proposedNavigation: proposedRegistrationNavigation(navigationPages), website: initialUrl};
   }
 }
@@ -455,10 +495,23 @@ export function pagesFoundOn(knownPages: RegistrationPage[], foundOnUrl: string,
   if (!foundOn || foundOn.path === RegistrationNavbarPath.HOME) {
     return discovered;
   } else {
-    return discovered.filter(page => !page.proposed).map(page => knownPages.some(known => known.url === page.url) ? page : {
-      ...page, path: `${foundOn.path}/${page.path.split("/").pop()}`, parentPath: foundOn.path
+    return discovered.filter(page => !page.proposed).map(page => {
+      const parentPath = (sectionPageFor(knownPages, page.url) || foundOn).path;
+      return knownPages.some(known => known.url === page.url) ? page : {...page, path: `${parentPath}/${page.path.split("/").pop()}`, parentPath};
     });
   }
+}
+
+function sectionPageFor(knownPages: RegistrationPage[], url: string): RegistrationPage | null {
+  const {origin, pathname} = new URL(url);
+  const sectionAddress = (page: RegistrationPage): string => {
+    const known = page.url && !page.proposed ? new URL(page.url) : null;
+    const section = known?.origin === origin ? known.pathname.replace(/\.(html?|php|aspx?)$/i, "").replace(/\/+$/, "") : "";
+    return section ? `${section}/` : "";
+  };
+  return knownPages
+    .filter(page => sectionAddress(page) && pathname.startsWith(sectionAddress(page)))
+    .sort((left, right) => sectionAddress(right).length - sectionAddress(left).length)[0] || null;
 }
 
 export function mergeRegistrationPages(pages: RegistrationPage[]): RegistrationPage[] {
@@ -561,15 +614,20 @@ export function albumPhotoPaths(album: MigratedAlbum): string[] {
     .map(image => /^https?:\/\//i.test(image) ? image : `${album.album.rootFolder}/${album.album.name}/${image}`);
 }
 
+function photosForSection(path: string, albums: MigratedAlbum[]): string[] {
+  const section = path.split("/")[0];
+  return albums.filter(album => !album.sourcePagePath || album.sourcePagePath === RegistrationNavbarPath.HOME || album.sourcePagePath.split("/")[0] === section).flatMap(albumPhotoPaths);
+}
+
 export function withIntroductionPhotos(pages: PageContent[], albums: MigratedAlbum[]): PageContent[] {
-  const photos = albums.flatMap(albumPhotoPaths);
   const indexedChildPaths = new Set(pages
     .filter(page => (page.rows || []).some(row => row.type === PageContentType.ALBUM_INDEX))
     .flatMap(parent => pages.filter(child => child.path.startsWith(`${parent.path}/`) && child.path.split("/").length === parent.path.split("/").length + 1))
     .map(child => child.path));
-  return photos.length === 0 ? pages : pages.reduce((placed, page) => {
+  return pages.reduce((placed, page) => {
+    const photos = photosForSection(page.path, albums);
     const galleryLeaf = page.path.startsWith(`${RegistrationNavbarPath.PHOTOS}/`) && !(page.rows || []).some(row => row.type === PageContentType.ALBUM_INDEX);
-    if (indexedChildPaths.has(page.path) && !galleryLeaf && !rowsHaveImage(page.rows || [])) {
+    if (photos.length > 0 && indexedChildPaths.has(page.path) && !galleryLeaf && !rowsHaveImage(page.rows || [])) {
       return {pages: [...placed.pages, withPhotoUnderHeading(page, photos[placed.used % photos.length])], used: placed.used + 1};
     } else {
       return {pages: [...placed.pages, page], used: placed.used};
@@ -666,7 +724,7 @@ export function withoutEmptyRows(rows: PageContentRow[]): PageContentRow[] {
       return [row];
     } else {
       const columns = (row.columns || []).map(column => column.rows ? {...column, rows: withoutEmptyRows(column.rows)} : column)
-        .filter(column => (column.contentText || "").trim() || column.imageSource || column.rows?.length || column.href || column.title);
+        .filter(column => (column.contentText || "").trim() || column.imageSource || column.youtubeId || column.rows?.length || column.href || column.title);
       return columns.length ? [{...row, columns}] : [];
     }
   });
@@ -685,9 +743,9 @@ export function importedPagePath(pagePath: string, sourcePages: RegistrationPage
   return (exact || byUrl || bySegment)?.path || pagePath;
 }
 
-export function earlierImportFilters(pagePaths: string[], albumNames: string[]) {
+export function earlierImportFilters(pagePaths: string[], albumNames: string[], earlierPaths: string[] = []) {
   return {
-    pages: {path: {$nin: pagePaths, $not: /^fragments\//}, $or: [{debugLogs: {$exists: true}}, {path: /^gallery\//}]},
+    pages: {path: {$nin: pagePaths, $not: /^fragments\//}, $or: [{debugLogs: {$exists: true}}, {path: /^gallery\//}, {path: {$in: earlierPaths}}]},
     albums: {rootFolder: RootFolder.siteContent, name: {$nin: albumNames, $regex: /^gallery\//}}
   };
 }
@@ -737,7 +795,7 @@ function withoutSingleNestedRow(row: PageContentRow): PageContentRow {
 
 function imageOnlyRow(row: PageContentRow): boolean {
   const column = row.columns?.length === 1 ? row.columns[0] : null;
-  return !!column?.imageSource && !column.contentText && !column.rows?.length;
+  return !!column?.imageSource && (column.contentText || "").length <= LONGEST_PAIRED_CAPTION && !/^#|\n/m.test((column.contentText || "").trim()) && !column.rows?.length;
 }
 
 export function repeatedLayoutImagePaths(pages: RegistrationPage[]): string[] {
