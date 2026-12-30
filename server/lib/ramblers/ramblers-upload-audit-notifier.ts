@@ -79,9 +79,9 @@ export async function sendAudit<T>(ws: WebSocket, props: AuditRamblersUploadPara
       unfilteredAuditRecords.push(created);
     }
     const audits: RamblersUploadAudit[] = unfilteredAuditRecords.filter((item): item is RamblersUploadAudit => item !== null);
-    const response: RamblersUploadAuditProgressResponse = {audits};
+    const response: RamblersUploadAuditProgressResponse = {audits, walkUploadFailures: props.walkUploadFailures || null};
     if (props.messageType === MessageType.COMPLETE) {
-      await recordRamblersUploadOutcome(session.jobId, props.status).catch(error => debugLog("recording upload outcome failed:", error.message));
+      await recordRamblersUploadOutcome(session.jobId, props.status, props.walkUploadFailures).catch(error => debugLog("recording upload outcome failed:", error.message));
     }
     if (!session.personalJob) {
       broadcast(props.messageType, response);

@@ -85,6 +85,7 @@ import {
   shouldAutoLinkLeaderMatch
 } from "../../../functions/walks/walk-leader-member-match";
 import { firstWalkLeaderName } from "../../../functions/walks/joint-walk-leaders";
+import { clearDifferentCircularFinish } from "../../../functions/walks/walk-finish";
 import {
   PriorContactMemberMatch,
   WalkLeaderMatchConfidence,
@@ -983,6 +984,7 @@ export class WalkEditComponent implements OnInit, OnDestroy {
       this.displayedWalk.status = EventType.DELETED;
     }
     this.displayedWalk.walk = this.walkWithUserChanges();
+    clearDifferentCircularFinish(this.displayedWalk.walk?.groupEvent);
     if (this.persistedWalkWithoutHistory()) {
       this.displayedWalk.walk.events = [walkEventSnapshotEvent(
         this.persistedWalk,

@@ -1,11 +1,13 @@
 import { RamblersWalkSummary } from "../../../../models/ramblers-walk-summary";
 import { DeselectAllWalks } from "./deselect-all-walks";
 import { SelectAllWalks } from "./select-all-walks";
-import { SelectWalksNotPublishedCancelledOrWithIds } from "./select-walks-not-published-cancelled-or-with-ids";
 import { SelectWalksWithIds } from "./select-walks-with-ids";
 import { SelectWalksWithStatus } from "./select-walks-with-status";
-import { SelectWalksByDateAndTitle } from "./select-walks-by-date-and-title";
-import { WalkUploadInfo } from "../../../../../models/walk-upload-metadata";
+import { SelectDisplayedWalks } from "./select-displayed-walks";
+import { createdWalks, walksBeingReplaced, walksToDelete, walksToPublish } from "./upload-job-walks";
+import { WalkUploadFailure } from "../../../../../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
+import { UploadedWalkRow, WalkUploadInfo } from "../../../../../models/walk-upload-metadata";
+import { WalkRequestParameters } from "../../../../models/walk-request-parameters";
 import { lastItemFrom, pluraliseWithCount } from "../../../../../shared/string-utils";
 import debug from "debug";
 import { envConfig } from "../../../../../env-config/env-config";
@@ -31,16 +33,20 @@ export const WalkFilters = {
 
 export class SelectWalks {
 
-  static notPublishedOrWithIds(walkIds: string[]) {
-    return new SelectWalksNotPublishedCancelledOrWithIds(walkIds);
+  static toDeleteFor(job: WalkRequestParameters) {
+    return new SelectDisplayedWalks("#actor selects the walks this upload deletes or replaces", walks => walksToDelete(walks, job));
+  }
+
+  static createdBy(uploadedRows: UploadedWalkRow[], listedBefore: string[], failures: WalkUploadFailure[]) {
+    return new SelectDisplayedWalks("#actor selects the draft walks this upload created", walks => walksToPublish(createdWalks(walks, uploadedRows, listedBefore, true), uploadedRows, failures));
   }
 
   static withIds(...walkIds: string[]) {
     return new SelectWalksWithIds(walkIds);
   }
 
-  static byDateAndTitle(walks: WalkUploadInfo[]) {
-    return new SelectWalksByDateAndTitle(walks);
+  static beingReplacedBy(uploads: WalkUploadInfo[]) {
+    return new SelectDisplayedWalks(`#actor selects the ${pluraliseWithCount(uploads.length, "walk")} being replaced`, walks => walksBeingReplaced(walks, uploads));
   }
 
   static withStatus(...statuses: string[]) {

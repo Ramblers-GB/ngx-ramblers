@@ -1,4 +1,5 @@
 import {storedGridReference, formatConfiguredGridReference} from "../../functions/grid-reference";
+import { circularWalk } from "../../functions/walks/walk-finish";
 import {WalksConfigService} from "../system/walks-config.service";
 import { inject, Injectable } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
@@ -70,11 +71,14 @@ export class GpxProposalsService {
       values.startLocation ? this.proposal(WalkGpxField.START_LOCATION, "Start", this.locationSummary(current.start_location), this.locationSummary(values.startLocation)) : null,
       values.endLocation ? this.proposal(WalkGpxField.END_LOCATION, "Finish", this.locationSummary(current.end_location), this.locationSummary(values.endLocation)) : null
     ];
-    return all.filter(item => !!item && fields.includes(item.field) && item.currentValue !== item.proposedValue);
+    return all.filter(item => !!item && fields.includes(item.field) && item.currentValue !== item.proposedValue)
+      .map(item => item.field === WalkGpxField.END_LOCATION && circularWalk(current) ? {...item, apply: false} : item);
   }
 
   apply(proposals: WalkGpxFieldProposal[], values: GpxDerivedValues, target: Partial<GroupEvent>): WalkGpxFieldProposal[] {
-    const applied = proposals.filter(item => item.apply);
+    const selected = proposals.filter(item => item.apply);
+    const shape = selected.some(item => item.field === WalkGpxField.SHAPE) ? values.shape : target.shape;
+    const applied = selected.filter(item => item.field !== WalkGpxField.END_LOCATION || !circularWalk({shape}));
     applied.forEach(item => {
       if (item.field === WalkGpxField.SHAPE) {
         target.shape = values.shape.toLowerCase();

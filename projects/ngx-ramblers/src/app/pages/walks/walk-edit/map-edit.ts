@@ -129,6 +129,7 @@ export class MapEditComponent implements OnInit, OnDestroy, OnChanges {
   @Output() showPostcodeSelectChange = new EventEmitter<boolean>();
   @Output() locationChange = new EventEmitter<LocationDetails>();
   @Output() endLocationChange = new EventEmitter<LocationDetails>();
+  @Output() pinDraggingChange = new EventEmitter<boolean>();
   public locationDetails: LocationDetails;
   public notifyTarget: AlertTarget = {};
   public options: any;
@@ -384,7 +385,7 @@ export class MapEditComponent implements OnInit, OnDestroy, OnChanges {
         icon: markerIcon as any
       });
       if (!this.preview) {
-        this.startMarker.on("dragstart", () => this.startMarker?.closePopup());
+        this.startMarker.on("dragstart", () => this.onPinDragStart(this.startMarker));
         this.startMarker.on("drag", (event) => this.zone.run(() => this.previewPinLocation((event.target as L.Marker).getLatLng(), this.locationDetails)));
         this.startMarker.on("dragend", (event) => this.zone.run(() => this.onMarkerDragEnd(event)));
         this.bindLocationPopup(this.startMarker, this.locationDetails, this.primaryPinRole());
@@ -396,7 +397,7 @@ export class MapEditComponent implements OnInit, OnDestroy, OnChanges {
       this.endMarker = L.marker(endLatLng, {
         draggable: !this.readonly,
         icon: endMarkerIcon as any
-      }).on("dragstart", () => this.endMarker?.closePopup())
+      }).on("dragstart", () => this.onPinDragStart(this.endMarker))
         .on("drag", (event) => this.zone.run(() => this.previewPinLocation((event.target as L.Marker).getLatLng(), this.endLocationDetails)))
         .on("dragend", (event) => this.zone.run(() => this.onEndMarkerDragEnd(event)));
       this.bindLocationPopup(this.endMarker, this.endLocationDetails, this.endPinRole());
@@ -577,7 +578,13 @@ export class MapEditComponent implements OnInit, OnDestroy, OnChanges {
     }
   }
 
+  private onPinDragStart(marker: L.Marker | null): void {
+    marker?.closePopup();
+    this.zone.run(() => this.pinDraggingChange.emit(true));
+  }
+
   onMarkerDragEnd(event: L.DragEndEvent) {
+    this.pinDraggingChange.emit(false);
     if (!this.readonly) {
       const latlng = (event.target as L.Marker).getLatLng();
       this.zone.run(() => this.updateWalkLocation(latlng));
@@ -585,6 +592,7 @@ export class MapEditComponent implements OnInit, OnDestroy, OnChanges {
   }
 
   onEndMarkerDragEnd(event: L.DragEndEvent) {
+    this.pinDraggingChange.emit(false);
     if (!this.readonly && this.endLocationDetails) {
       const latlng = (event.target as L.Marker).getLatLng();
       this.zone.run(() => this.updateEndLocation(latlng));
@@ -615,7 +623,7 @@ export class MapEditComponent implements OnInit, OnDestroy, OnChanges {
     } else if (this.map) {
       const markerIcon = this.markerStyle.markerIcon(this.provider, this.providerStyle, this.walkStatus);
       this.startMarker = L.marker(latlng, {draggable: !this.readonly, icon: markerIcon as any})
-        .on("dragstart", () => this.startMarker?.closePopup())
+        .on("dragstart", () => this.onPinDragStart(this.startMarker))
         .on("drag", (event) => this.zone.run(() => this.previewPinLocation((event.target as L.Marker).getLatLng(), this.locationDetails)))
         .on("dragend", (event) => this.zone.run(() => this.onMarkerDragEnd(event)));
       this.bindLocationPopup(this.startMarker, this.locationDetails, this.primaryPinRole());
@@ -630,7 +638,7 @@ export class MapEditComponent implements OnInit, OnDestroy, OnChanges {
     } else if (this.map && this.endLocationDetails) {
       const markerIcon = this.markerStyle.markerIcon(this.provider, this.providerStyle, this.walkStatus);
       this.endMarker = L.marker(latlng, {draggable: !this.readonly, icon: markerIcon as any})
-        .on("dragstart", () => this.endMarker?.closePopup())
+        .on("dragstart", () => this.onPinDragStart(this.endMarker))
         .on("drag", (event) => this.zone.run(() => this.previewPinLocation((event.target as L.Marker).getLatLng(), this.endLocationDetails)))
         .on("dragend", (event) => this.zone.run(() => this.onEndMarkerDragEnd(event)));
       this.bindLocationPopup(this.endMarker, this.endLocationDetails, this.endPinRole());

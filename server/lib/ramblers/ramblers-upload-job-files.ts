@@ -2,6 +2,7 @@ import fs from "fs";
 import { stringify } from "csv-stringify/sync";
 import { RamblersUploadJob } from "../../../projects/ngx-ramblers/src/app/models/ramblers-upload-job.model";
 import { WalkUploadMetadata } from "../models/walk-upload-metadata";
+import { WalkUploadColumnHeading } from "../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
 import path from "node:path";
 import { downloadWalkImages } from "./ramblers-walk-image-downloader";
 
@@ -30,6 +31,8 @@ export async function prepareRamblersUploadJobFiles(job: RamblersUploadJob): Pro
     ramblersUser: job.data.ramblersUser,
     walkDeletions: job.data.walkIdDeletionList,
     walkUploads: job.data.walkIdUploadList || [],
+    uploadedRows: job.data.rows.map((row, index) => ({localWalkId: job.data.rowWalkIds?.[index] || null, date: row[WalkUploadColumnHeading.DATE], title: row[WalkUploadColumnHeading.TITLE]})),
+    existingWalks: job.data.existingWalks || [],
     walkImageUploads,
     walkCancellations: job.data.walkCancellations,
     walkUncancellations: job.data.walkUncancellations || []

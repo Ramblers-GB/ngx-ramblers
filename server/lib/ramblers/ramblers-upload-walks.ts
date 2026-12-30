@@ -13,6 +13,7 @@ import { Environment } from "../../../projects/ngx-ramblers/src/app/models/envir
 import { RamblersUploadJob } from "../../../projects/ngx-ramblers/src/app/models/ramblers-upload-job.model";
 import { RamblersUploadCredentials } from "../../../projects/ngx-ramblers/src/app/models/integration-worker.model";
 import { prepareRamblersUploadJobFiles, removeRamblersUploadJobFiles } from "./ramblers-upload-job-files";
+import { walkUploadFailuresFromJobPath } from "./walk-upload-failures-file";
 import { runsOnlyOnIntegrationWorker } from "./serenity-job-environment";
 
 const debugLog: debug.Debugger = debug(envConfig.logNamespace("ramblers-walk-upload"));
@@ -109,7 +110,8 @@ export async function executeRamblersUploadJob(ws: WebSocket, job: RamblersUploa
       messageType: MessageType.COMPLETE,
       auditMessage,
       parserFunction: auditParser.parseExit,
-      status
+      status,
+      walkUploadFailures: walkUploadFailuresFromJobPath(preparedFiles.jobPath)
     }, job.jobId);
     removeRamblersUploadJobFiles(preparedFiles.jobPath);
   });

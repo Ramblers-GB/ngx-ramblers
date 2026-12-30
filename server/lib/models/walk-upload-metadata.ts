@@ -5,10 +5,14 @@ export interface WalkCancellation {
   reason: string;
 }
 
-export interface WalkUploadInfo {
-  walkId: string;
+export interface UploadedWalkRow {
+  localWalkId?: string | null;
   date: string;
   title: string;
+}
+
+export interface WalkUploadInfo extends UploadedWalkRow {
+  walkId: string;
 }
 
 export interface WalkImageUpload {
@@ -32,6 +36,7 @@ export interface WalkImageDelta {
 }
 
 export interface WalkImagesUpload {
+  localWalkId?: string | null;
   date: string;
   images: WalkImageUpload[];
   walkId: string | null;
@@ -48,5 +53,7 @@ export interface WalkUploadMetadata {
   walkCancellations: WalkCancellation[];
   walkUncancellations: string[];
   walkUploads: WalkUploadInfo[];
+  uploadedRows: UploadedWalkRow[];
+  existingWalks: WalkUploadInfo[];
   walkImageUploads: WalkImagesUpload[];
 }

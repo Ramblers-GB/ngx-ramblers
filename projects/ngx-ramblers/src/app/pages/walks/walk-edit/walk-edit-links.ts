@@ -24,6 +24,7 @@ import { isBoolean, isNull, isUndefined } from "es-toolkit/compat";
 import { enumValues } from "../../../functions/enums";
 import { SectionToggle } from "../../../shared/components/section-toggle";
 import { StoredValue } from "../../../models/ui-actions.model";
+import { RamblersPublishStatusComponent } from "../ramblers-publish/ramblers-publish-status";
 import { OsMapsImportGpxButtonComponent } from "./os-maps-import-gpx-button";
 
 @Component({
@@ -36,6 +37,7 @@ import { OsMapsImportGpxButtonComponent } from "./os-maps-import-gpx-button";
     DisplayDatePipe,
     SectionToggle,
     OsMapsImportGpxButtonComponent,
+    RamblersPublishStatusComponent,
   ],
   template: `
     @if (displayedWalk?.walk?.fields) {
@@ -64,6 +66,7 @@ import { OsMapsImportGpxButtonComponent } from "./os-maps-import-gpx-button";
                       </p>
                     }
                   }
+                  <app-ramblers-publish-status [walk]="displayedWalk.walk"/>
                   @if (walkExportSignal().validationMessages.length > 0) {
                     <p>
                       {{ walkValidations() }}

@@ -93,6 +93,34 @@ describe("app-button-dropdown", () => {
     fixture.destroy();
   });
 
+  it("puts item tooltips on the side of the menu with more room", () => {
+    const button = document.createElement("div");
+    const instance = runInInjectionContext(Injector.create({providers: [{provide: ElementRef, useValue: new ElementRef(button)}]}), () => new ButtonDropdownComponent());
+    const placementFor = (left: number, right: number): string => {
+      vi.spyOn(button, "getBoundingClientRect").mockReturnValue({left, right, top: 0, bottom: 40} as DOMRect);
+      instance["onMenuShown"]();
+      return instance["itemTooltipPlacement"]({id: "publish", label: "Publish"});
+    };
+    expect(placementFor(20, 150)).toBe("right");
+    expect(placementFor(window.innerWidth - 150, window.innerWidth - 20)).toBe("left");
+    expect(instance["itemTooltipPlacement"]({id: "publish", label: "Publish", tooltipPlacement: "top"})).toBe("top");
+  });
+
+  it("leaves item tooltips out when the window has no room for one beside the menu", () => {
+    const button = document.createElement("div");
+    const instance = runInInjectionContext(Injector.create({providers: [{provide: ElementRef, useValue: new ElementRef(button)}]}), () => new ButtonDropdownComponent());
+    const item = {id: "publish", label: "Publish", tooltip: "Opens the export page"};
+    const tooltipIn = (width: number): string | null => {
+      vi.spyOn(window, "innerWidth", "get").mockReturnValue(width);
+      vi.spyOn(button, "getBoundingClientRect").mockReturnValue({left: 20, right: 150, top: 0, bottom: 40} as DOMRect);
+      instance["onMenuShown"]();
+      return instance["itemTooltip"](item);
+    };
+    expect(tooltipIn(420)).toBeNull();
+    expect(tooltipIn(1400)).toBe("Opens the export page");
+    vi.restoreAllMocks();
+  });
+
   it("keeps the button as a menu toggle when no default is set", () => {
     const instance: any = Object.create(ButtonDropdownComponent.prototype);
     instance.disabled = false;

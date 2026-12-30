@@ -15,16 +15,23 @@ const UNPAGINATED_RESULT_CAP = 1000;
 
 mongoose.set("strictQuery", false);
 
-export function create<T>(model: Model<T>, debugEnabled = false, atomicObjectPaths: string[] = []) {
+export function create<T>(model: Model<T>, debugEnabled = false, atomicObjectPaths: string[] = [], afterSave: (documents: T[], req: ControllerRequest) => Promise<void> = null) {
   const debugLog: debug.Debugger = debug(envConfig.logNamespace("database:" + model.modelName));
   debugLog.enabled = debugEnabled;
   const errorDebugLog = createErrorDebugLog("database:" + model.modelName);
+
+  async function notifySaved(documents: T[], req: ControllerRequest): Promise<void> {
+    if (afterSave) {
+      await afterSave(documents, req).catch(error => errorDebugLog("afterSave: " + model.modelName + " failed:", error));
+    }
+  }
 
   async function createOrUpdateAll(req: Request, res: Response): Promise<void> {
     const documents: T[] = req.body;
     const message = "Create or update of " + documents.length + " " + model.modelName;
     try {
       const response = await createOrUpdateAllDocuments(req);
+      await notifySaved(response, req);
       res.status(200).json({
         action: ApiAction.UPSERT,
         message,
@@ -127,6 +134,7 @@ export function create<T>(model: Model<T>, debugEnabled = false, atomicObjectPat
         )
       );
 
+      await notifySaved(updatedDocuments.map(doc => transforms.toObjectWithId(doc)), req);
       debugLog("updateMany:updated documents:", JSON.stringify(updatedDocuments, null, 2));
       res.status(200).json({
         action: ApiAction.UPDATE,
@@ -185,6 +193,7 @@ export function create<T>(model: Model<T>, debugEnabled = false, atomicObjectPat
     create: async (req: ControllerRequest, res: Response) => {
       try {
         const response = await createDocument(req);
+        await notifySaved([response], req);
         res.status(201).json({
           action: ApiAction.CREATE,
           response
@@ -200,6 +209,7 @@ export function create<T>(model: Model<T>, debugEnabled = false, atomicObjectPat
     update: async (req: ControllerRequest, res: Response) => {
       try {
         const response = await updateDocument(req);
+        await notifySaved([response], req);
         res.status(200).json({
           action: ApiAction.UPDATE,
           response

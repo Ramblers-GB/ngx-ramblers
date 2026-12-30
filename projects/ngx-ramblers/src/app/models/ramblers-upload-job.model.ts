@@ -18,6 +18,8 @@ export interface RamblersUploadJobData {
   walkUncancellations: string[];
   headings: string[];
   rows: WalkUploadRow[];
+  rowWalkIds?: string[];
+  existingWalks?: WalkUploadInfo[];
   ramblersUser: string;
   walkImageUploads: WalkImagesUpload[];
   feature: string;

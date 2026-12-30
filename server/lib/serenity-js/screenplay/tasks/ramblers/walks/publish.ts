@@ -5,6 +5,10 @@ import { Log } from "../common/log";
 import { SelectWalks } from "./select-walks";
 import { ClickWhenReady } from "../../common/click-when-ready";
 import { WaitFor } from "../common/wait-for";
+import { RequestParameterExtractor } from "../common/request-parameter-extractor";
+import { PublishUploadedWalks } from "./publish-uploaded-walks";
+import { WalksListedBeforeUpload } from "./walks-listed-before-upload";
+import { WalkUploadFailures } from "./walk-upload-failures";
 
 export class Publish {
 
@@ -12,6 +16,10 @@ export class Publish {
     return Task.where("#actor publishes selected walks",
       ClickWhenReady.on(WalksPageElements.publishSelected),
       WaitFor.successAlertToEventuallyContain("been published"));
+  }
+
+  static walksCreatedByUpload(listedBefore: WalksListedBeforeUpload, failures: WalkUploadFailures): Task {
+    return new PublishUploadedWalks(RequestParameterExtractor.extract().uploadedRows, listedBefore, failures);
   }
 
   static walksInDraftState(): Task {

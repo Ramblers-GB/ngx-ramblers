@@ -70,6 +70,20 @@ describe("Walk location coordinates", () => {
     }
   }
 
+  it("tells the page when a pin drag starts and ends", () => {
+    const dragging = vi.fn();
+    state.map.pinDraggingChange.subscribe(dragging);
+    state.map["onPinDragStart"](null);
+    drag(51.501, -0.102);
+    expect(dragging.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("removes the postcode comparison pin when the postcode warning is hidden", () => {
+    state.editor.comparisonPreview = {latitude: 51.5, longitude: -0.1, postcode: "AB1 2CD"};
+    state.editor.hidePostcodeCheckValue = true;
+    expect(state.editor.comparisonPreview).toBeNull();
+  });
+
   it("calculates the initial Google place grid from its exact coordinates without a postcode lookup", async () => {
     await state.editor.onVenueSelected({name: "Hillside Park car park", postcode: "AB1 2CD", lat: 51.501, lon: -0.102} as VenueWithUsageStats);
     expect(state.location.grid_reference_10).toBe(state.grid.fromLatLng(51.501, -0.102).gridReference10);

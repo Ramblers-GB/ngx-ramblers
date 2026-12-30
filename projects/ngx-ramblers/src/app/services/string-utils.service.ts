@@ -20,6 +20,7 @@ import { AlertMessage } from "../models/alert-target.model";
 import { Logger, LoggerFactory } from "./logger-factory.service";
 import { booleanOf as sharedBooleanOf, pluralise as sharedPluralise, pluraliseWithCount as sharedPluraliseWithCount, toKebabCase } from "../functions/strings";
 import he from "he";
+import { htmlToPlainText } from "../functions/html-text";
 
 @Injectable({
   providedIn: "root"
@@ -142,19 +143,7 @@ StringUtilsService {
   }
 
   htmlToPlainText(value: string): string {
-    if (!value) {
-      return "";
-    }
-    const withoutTags = value
-      .replace(/<br\s*\/?>/gi, " ")
-      .replace(/<\/(p|div|li|ul|ol|h[1-6]|tr|table)>/gi, " ")
-      .replace(/<[^>]+>/g, "");
-    return this.fullyDecoded(withoutTags).replace(/\s+/g, " ").trim();
-  }
-
-  private fullyDecoded(value: string): string {
-    const decoded = he.decode(value);
-    return decoded === value ? decoded : this.fullyDecoded(decoded);
+    return htmlToPlainText(value);
   }
 
   truncate(str: string, chars: number = 20) {

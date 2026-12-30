@@ -16,6 +16,7 @@ import {
 import { TOOLTIP_SHOW_DELAY_MS } from "../tooltip-config";
 
 const MENU_SCREEN_MARGIN_PX = 16;
+const MENU_WITH_TOOLTIP_WIDTH_PX = 700;
 
 @Component({
   selector: "app-button-dropdown",
@@ -350,21 +351,21 @@ const MENU_SCREEN_MARGIN_PX = 16;
                     <a class="dropdown-item" [class.text-danger]="item.danger"
                        [class.disabled]="item.disabled" [ngClass]="item.itemClass"
                        [routerLink]="item.routerLink" [queryParams]="item.queryParams"
-                       [tooltip]="item.tooltip" [placement]="item.tooltipPlacement || 'left'" container="body">
+                       [tooltip]="itemTooltip(item)" [placement]="itemTooltipPlacement(item)" container="body" boundariesElement="viewport">
                       <ng-container *ngTemplateOutlet="itemBody; context: {$implicit: item}"/>
                     </a>
                   } @else if (item.href) {
                     <a class="dropdown-item" [class.text-danger]="item.danger"
                        [class.disabled]="item.disabled" [ngClass]="item.itemClass"
                        [href]="item.href" [target]="item.target || '_self'" [attr.rel]="item.rel"
-                       [tooltip]="item.tooltip" [placement]="item.tooltipPlacement || 'left'" container="body">
+                       [tooltip]="itemTooltip(item)" [placement]="itemTooltipPlacement(item)" container="body" boundariesElement="viewport">
                       <ng-container *ngTemplateOutlet="itemBody; context: {$implicit: item}"/>
                     </a>
                   } @else {
                     <button type="button" class="dropdown-item"
                             [class.text-danger]="item.danger"
                             [ngClass]="item.itemClass" [disabled]="item.disabled"
-                            [tooltip]="item.tooltip" [placement]="item.tooltipPlacement || 'left'" container="body"
+                            [tooltip]="itemTooltip(item)" [placement]="itemTooltipPlacement(item)" container="body" boundariesElement="viewport"
                             (click)="inTree(item) ? openItem(item, $event) : choose(item)">
                       <ng-container *ngTemplateOutlet="itemBody; context: {$implicit: item}"/>
                     </button>
@@ -419,6 +420,8 @@ export class ButtonDropdownComponent {
   readonly menuShown = output<void>();
   private host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected menuMaxHeight: number = null;
+  protected roomierSide = "left";
+  protected roomForItemTooltips = true;
   private dropdown = viewChild(BsDropdownDirective);
   protected disabled = false;
   protected dropUp = false;
@@ -432,6 +435,14 @@ export class ButtonDropdownComponent {
   protected readonly faCheck = faCheck;
   protected readonly faChevronDown = faChevronDown;
   protected readonly faChevronRight = faChevronRight;
+
+  protected itemTooltip(item: ButtonDropdownItem): string | null {
+    return this.roomForItemTooltips ? item.tooltip : null;
+  }
+
+  protected itemTooltipPlacement(item: ButtonDropdownItem): string {
+    return item.tooltipPlacement || this.roomierSide;
+  }
 
   @Input("disabled") set disabledValue(value: boolean) {
     this.disabled = coerceBooleanProperty(value);
@@ -486,6 +497,8 @@ export class ButtonDropdownComponent {
   protected onMenuShown(): void {
     const button = this.host.nativeElement.getBoundingClientRect();
     this.menuMaxHeight = Math.max(window.innerHeight - button.bottom, button.top) - MENU_SCREEN_MARGIN_PX;
+    this.roomierSide = window.innerWidth - button.right > button.left ? "right" : "left";
+    this.roomForItemTooltips = Math.max(window.innerWidth - button.left, button.right) >= MENU_WITH_TOOLTIP_WIDTH_PX;
     this.menuShown.emit();
   }
 

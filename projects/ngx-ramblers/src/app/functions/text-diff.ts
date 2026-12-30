@@ -48,9 +48,38 @@ export function wordDiff(before: string, after: string): DiffSegment[] {
 export const DIFF_REMOVED_CLASS = "text-danger text-decoration-line-through";
 export const DIFF_ADDED_CLASS = "text-success";
 
+const REWRITTEN_BELOW_SHARED_PROPORTION = 0.6;
+
+function collapseWhitespace(text: string): string {
+  return (text || "").replace(/\s+/g, " ").trim();
+}
+
+function wordCount(text: string): number {
+  return text.split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word)).length;
+}
+
+export function mostlyRewritten(before: string, after: string): boolean {
+  const longest = Math.max(wordCount(before), wordCount(after));
+  const shared = wordDiff(before, after)
+    .filter(segment => segment.kind === DiffSegmentKind.SAME)
+    .reduce((total, segment) => total + wordCount(segment.text), 0);
+  return longest > 0 && shared / longest < REWRITTEN_BELOW_SHARED_PROPORTION;
+}
+
+export function textDifferenceHtml(before: string, after: string, beforeLabel: string, afterLabel: string): string {
+  const beforeText = collapseWhitespace(before);
+  const afterText = collapseWhitespace(after);
+  if (mostlyRewritten(beforeText, afterText)) {
+    return [{label: beforeLabel, text: beforeText}, {label: afterLabel, text: afterText}]
+      .map(item => `<div class="mt-1"><strong>${escapeHtml(item.label)}:</strong> ${escapeHtml(item.text || "(none)")}</div>`)
+      .join("");
+  } else {
+    return wordDiffHtml(beforeText, afterText);
+  }
+}
+
 export function wordDiffHtml(before: string, after: string): string {
-  const collapse = (text: string) => (text || "").replace(/\s+/g, " ").trim();
-  return wordDiff(collapse(before), collapse(after)).map(segment => {
+  return wordDiff(collapseWhitespace(before), collapseWhitespace(after)).map(segment => {
     if (segment.kind === DiffSegmentKind.REMOVED) {
       return `<span class="${DIFF_REMOVED_CLASS}">${escapeHtml(segment.text)}</span>`;
     } else if (segment.kind === DiffSegmentKind.ADDED) {

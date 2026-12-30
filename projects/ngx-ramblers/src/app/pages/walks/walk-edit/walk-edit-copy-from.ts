@@ -367,6 +367,7 @@ export class WalkEditCopyFromComponent implements OnInit, DoCheck, OnDestroy {
         this.applyTimeOfDayToTargetDate(copyFromEvent.groupEvent, GroupEventDateTimeField.END, targetDate);
         this.applyTimeOfDayToTargetDate(copyFromEvent.groupEvent, GroupEventDateTimeField.MEETING, targetDate);
         delete copyFromEvent.fields.migratedFromId;
+        delete copyFromEvent.fields.previousSlugs;
         copyFromEvent.fields.inputSource = InputSource.MANUALLY_CREATED;
         copyFromEvent.fields.links = (copyFromEvent.fields.links || []).filter(link => link.source !== LinkSource.RAMBLERS);
         copyFromEvent.fields.riskAssessment = [];

@@ -15,6 +15,7 @@ export interface WalkCancellation {
 }
 
 export interface WalkUploadInfo {
+  localWalkId?: string;
   walkId: string;
   date: string;
   title: string;
@@ -26,7 +27,15 @@ export interface WalkImageUploadSource {
   sourceUrl: string;
 }
 
+export interface WalkUploadFailure {
+  localWalkId: string | null;
+  date: string;
+  title: string;
+  problem: string;
+}
+
 export interface WalkImagesUpload {
+  localWalkId?: string;
   date: string;
   images: WalkImageUploadSource[];
   walkId: string | null;
@@ -43,6 +52,8 @@ export interface RamblersWalksUploadRequest {
   walkUncancellations: string[];
   headings: string[];
   rows: WalkUploadRow[];
+  rowWalkIds?: string[];
+  existingWalks?: WalkUploadInfo[];
   ramblersUser: string;
   walkImageUploads: WalkImagesUpload[];
   localWalkIds: string[];

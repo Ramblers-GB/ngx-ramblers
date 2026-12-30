@@ -240,6 +240,37 @@ export async function fetchMappedEvents(config: SystemConfig, fromDate: number, 
   return events.map(event => toExtendedGroupEvent(config, event));
 }
 
+export async function fetchRamblersWalkSummaries(config: SystemConfig, offset = 0): Promise<RamblersEventSummaryResponse[]> {
+  const defaultOptions = requestDefaults.createApiRequestOptions(config);
+  const parameters = [
+    optionalParameter("groups", uniqueCommaDelimitedList(config?.group?.groupCode)),
+    optionalParameter("types", ALL_EVENT_TYPES),
+    optionalParameter("limit", MAXIMUM_PAGE_SIZE),
+    optionalParameter("offset", offset)
+  ].filter(item => !isEmpty(item)).join("&");
+  const page = await httpRequest({
+    apiRequest: {
+      hostname: defaultOptions.hostname,
+      protocol: defaultOptions.protocol,
+      headers: defaultOptions.headers,
+      method: "get",
+      path: `/api/volunteers/walksevents?api-key=${config?.national?.walksManager?.apiKey}&${parameters}`
+    },
+    debug: noopDebugLog
+  }) as RamblersEventsApiResponse;
+  if (page.apiStatusCode !== 200 || !isArray(page.response?.data)) {
+    throw new Error(`Ramblers did not return its list of walks (status ${page.apiStatusCode})`);
+  } else {
+    const nextOffset = offset + MAXIMUM_PAGE_SIZE;
+    const total = page.response.summary?.total || 0;
+    if (page.response.data.length < Math.min(MAXIMUM_PAGE_SIZE, total - offset)) {
+      throw new Error("Ramblers returned only part of its list of walks");
+    }
+    const walks = transformEventsResponse(config)(page.response);
+    return nextOffset < total ? [...walks, ...await fetchRamblersWalkSummaries(config, nextOffset)] : walks;
+  }
+}
+
 export async function queryBasedOnExistingEvent(existingEvent: ExtendedGroupEvent, body: EventsListRequest, config: SystemConfig): Promise<RamblersEventsApiResponse> {
   const defaultOptions = requestDefaults.createApiRequestOptions(config);
   const parameters = [

@@ -19,7 +19,11 @@ import { TiptapMarkdownEditor } from "../../../modules/common/tiptap-editor/tipt
 import { WalkTextTidyComponent } from "../../../shared/components/walk-text-tidy";
 import { WalkTextTidyService } from "../../../services/ai/walk-text-tidy.service";
 import { Subscription } from "rxjs";
+import { walkEventIsWalksManagerSourced } from "../../../functions/walks/walk-leader-fields";
 import { textFingerprint } from "../../../functions/text-diff";
+import { addressMatchesTitle, eventSlug } from "../../../functions/walks/event-slug";
+import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
+import { faLink } from "@fortawesome/free-solid-svg-icons";
 import { TidyTextApplied, TidyTextItem, TidyTextKind } from "../../../models/ai.model";
 import { WalksConfigService } from "../../../services/system/walks-config.service";
 
@@ -32,7 +36,7 @@ import { WalksConfigService } from "../../../services/system/walks-config.servic
     TimePicker,
     EventDistanceEdit,
     ReactiveFormsModule,
-    TiptapMarkdownEditor, WalkTextTidyComponent],
+    TiptapMarkdownEditor, WalkTextTidyComponent, FontAwesomeModule],
   template: `
     @if (displayedWalk?.walk?.fields) {
     <div class="img-thumbnail thumbnail-admin-edit">
@@ -106,6 +110,14 @@ import { WalksConfigService } from "../../../services/system/walks-config.servic
               </app-walk-text-tidy>
               @if (displayedWalk.walk.groupEvent.title?.length > 100) {
                 <div class="text-danger">Title must not exceed 100 characters.</div>
+              }
+              @if (showUpdateAddress) {
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                  <span>Web address: {{ currentAddress }}</span>
+                  <button type="button" class="btn btn-sm btn-primary" (click)="updateAddress()">
+                    <fa-icon class="me-2" [icon]="faLink"/>Update address to match title
+                  </button>
+                </div>
               }
             </div>
           </div>
@@ -196,7 +208,28 @@ export class WalkEditMainDetailsComponent implements OnInit, OnDestroy {
   protected fb: FormBuilder = inject(FormBuilder);
   protected walkDate: Date;
 
+  protected readonly faLink = faLink;
+  private titleWhenOpened: string | null = null;
+
+  get showUpdateAddress(): boolean {
+    const walk = this.displayedWalk?.walk;
+    return !this.syncDisabled
+      && !walkEventIsWalksManagerSourced(walk)
+      && walk?.groupEvent?.title === this.titleWhenOpened
+      && !addressMatchesTitle(walk);
+  }
+
+  get currentAddress(): string {
+    return eventSlug(this.displayedWalk?.walk);
+  }
+
+  async updateAddress(): Promise<void> {
+    await this.afterTitleChange();
+    this.walkChanged(this.displayedWalk.walk.groupEvent.url);
+  }
+
   ngOnInit() {
+    this.titleWhenOpened = this.displayedWalk?.walk?.groupEvent?.title;
     this.walkTextTidy.enabled = this.walksConfigService.walksConfig()?.suggestTextTidyUps !== false
       && this.display.walkPopulationLocal()
       && !this.display.eventHasStarted(this.displayedWalk?.walk);
@@ -308,12 +341,12 @@ export class WalkEditMainDetailsComponent implements OnInit, OnDestroy {
   }
 
   async afterTitleChange() {
-    if (this.displayedWalk.walk.groupEvent.id) {
-      this.logger.info("afterTitleChange:walk already published to Ramblers (id:", this.displayedWalk.walk.groupEvent.id, "), URL will not be changed");
-      return;
+    if (walkEventIsWalksManagerSourced(this.displayedWalk.walk)) {
+      this.logger.info("afterTitleChange:walk is loaded from Walks Manager, URL will not be changed");
+    } else {
+      const url = await this.walksAndEventsService.urlFor(this.displayedWalk.walk);
+      this.logger.info("afterTitleChange:generated URL:", url);
+      this.displayedWalk.walk.groupEvent.url = url;
     }
-    const url = await this.walksAndEventsService.urlFor(this.displayedWalk.walk);
-    this.logger.info("afterTitleChange:generated URL:", url);
-    this.displayedWalk.walk.groupEvent.url = url;
   }
 }

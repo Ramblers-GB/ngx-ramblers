@@ -302,6 +302,8 @@ export enum StoredValue {
   PROXIMITY_LAT = "proximity-lat",
   PROXIMITY_LNG = "proximity-lng",
   PROXIMITY_RADIUS = "proximity-radius",
+  PUBLISH_QUEUE_SORT = "publish-queue-sort",
+  PUBLISH_QUEUE_SORT_ORDER = "publish-queue-sort-order",
   Q = "q",
   RAMBLERS_SLUG = "ramblers-slug",
   RANGE = "range",

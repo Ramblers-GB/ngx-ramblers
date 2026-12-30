@@ -108,6 +108,7 @@ import { Environment } from "../../projects/ngx-ramblers/src/app/models/environm
 import { mapRouteRoutes } from "./map-routes/map-route-routes";
 import { spatialFeaturesController } from "./map-routes/spatial-features-controller";
 import { scheduleWalksManagerSync } from "./cron/walks-manager-sync-job";
+import { scheduleRamblersPublishQueue } from "./cron/ramblers-publish-queue-job";
 import { scheduleBookingReminders } from "./cron/booking-reminder-job";
 import { scheduleBrevoUnsubscribesSync } from "./cron/brevo-unsubscribes-sync-job";
 import { scheduleTeamEmailsMemberSync } from "./cron/team-emails-member-sync-job";
@@ -447,6 +448,10 @@ async function startServer() {
 
       scheduleWalksManagerSync().catch(error => {
         debugLog("❌ Failed to schedule WALKS_MANAGER sync:", error);
+      });
+
+      scheduleRamblersPublishQueue().catch(error => {
+        debugLog("❌ Failed to schedule the Ramblers publish queue:", error);
       });
 
       scheduleBookingReminders().catch(error => {

@@ -204,8 +204,15 @@ export async function publicEventForSlug(slug: string): Promise<ExtendedGroupEve
     const byId = await extendedGroupEvent.findById(slug).select(EVENT_SEO_SELECT).lean().exec() as ExtendedGroupEvent;
     return eventIsPublic(byId) ? byId : null;
   } else {
-    return matching.find(eventIsPublic) || null;
+    return matching.find(eventIsPublic) || await publicEventForPreviousSlug(slug);
   }
+}
+
+async function publicEventForPreviousSlug(slug: string): Promise<ExtendedGroupEvent> {
+  const moved = await extendedGroupEvent.find({
+    [EventField.PREVIOUS_SLUGS]: slug.toLowerCase()
+  }).select(EVENT_SEO_SELECT).lean().exec() as ExtendedGroupEvent[];
+  return moved.find(eventIsPublic) || null;
 }
 
 async function eventSeoDescriptor(event: ExtendedGroupEvent): Promise<PageSeoDescriptor> {

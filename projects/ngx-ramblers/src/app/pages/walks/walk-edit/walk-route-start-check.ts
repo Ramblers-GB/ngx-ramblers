@@ -3,7 +3,7 @@ import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faCircleExclamation, faRoute } from "@fortawesome/free-solid-svg-icons";
 import { FileNameData } from "../../../models/aws-object.model";
 import { LocationDetails } from "../../../models/ramblers-walks-manager.model";
-import { ROUTE_START_COPY_NOTE, RouteStartAlignment } from "../../../models/route-follow.model";
+import { RouteStartAlignment } from "../../../models/route-follow.model";
 import { routeStartAdjustable, routeStartAlignment, routeStartAlignmentMessage, routeStartNeedsAttention, walkStartPoint } from "../../../functions/route-start-alignment";
 import { RouteFollowPayloadService } from "../../../services/maps/route-follow-payload.service";
 import { RouteFollowService } from "../../../services/maps/route-follow.service";
@@ -19,7 +19,6 @@ import { RouteFollowService } from "../../../services/maps/route-follow.service"
           <strong class="d-block">Route does not start at the walk's start</strong>
           {{ message }}
           @if (adjustable) {
-            <div class="small mt-1">Open the route editor to adjust it. {{ ROUTE_START_COPY_NOTE }}</div>
             <button type="button" class="btn btn-sm btn-primary mt-2" [disabled]="disabled" (click)="adjust.emit()">
               <fa-icon class="me-2" [icon]="faRoute"/>Adjust the route
             </button>
@@ -38,15 +37,18 @@ export class WalkRouteStartCheckComponent implements OnChanges {
   @Input() latitude: number | null = null;
   @Input() longitude: number | null = null;
   @Input() disabled = false;
+  @Input() paused = false;
   @Output() adjust = new EventEmitter<void>();
+  @Output() attentionChange = new EventEmitter<boolean>();
   protected readonly faCircleExclamation = faCircleExclamation;
   protected readonly faRoute = faRoute;
-  protected readonly ROUTE_START_COPY_NOTE = ROUTE_START_COPY_NOTE;
   protected alignment = signal<RouteStartAlignment | null>(null);
   private checkSequence = 0;
 
   ngOnChanges(): void {
-    void this.check();
+    if (!this.paused) {
+      void this.check();
+    }
   }
 
   get needsAttention(): boolean {
@@ -68,6 +70,7 @@ export class WalkRouteStartCheckComponent implements OnChanges {
     const points = this.gpxFile?.awsFileName && start ? await this.payloadService.routePoints(this.gpxFile) : [];
     if (sequence === this.checkSequence) {
       this.alignment.set(routeStartAlignment(points, start));
+      this.attentionChange.emit(this.needsAttention);
     }
   }
 }

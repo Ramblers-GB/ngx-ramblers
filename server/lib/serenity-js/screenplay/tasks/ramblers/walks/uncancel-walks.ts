@@ -4,6 +4,7 @@ import { Log } from "../common/log";
 import { WalksPageElements } from "../../../ui/ramblers/walks-page-elements";
 import { WaitFor } from "../common/wait-for";
 import { SelectWalks } from "./select-walks";
+import { WalksListReady } from "./walks-list-ready";
 import { isGreaterThan } from "@serenity-js/assertions";
 import { CountOfWalks } from "../../../questions/ramblers/count-of-walks";
 import { ClickWhenReady } from "../../common/click-when-ready";
@@ -28,6 +29,7 @@ export class UncancelWalksWithIds extends Task {
 
     return actor.attemptsTo(
       Log.message(`Uncancelling ${pluraliseWithCount(this.walkIds.length, "walk")}`),
+      WalksListReady.now(),
       SelectWalks.withIds(...this.walkIds),
       Check.whether(CountOfWalks.selected(), isGreaterThan(0))
         .andIfSo(

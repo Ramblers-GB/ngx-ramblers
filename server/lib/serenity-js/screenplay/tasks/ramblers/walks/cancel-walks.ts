@@ -3,6 +3,7 @@ import { Check, PerformsActivities, Task, Wait } from "@serenity-js/core";
 import { WalksPageElements } from "../../../ui/ramblers/walks-page-elements";
 import { RequestParameterExtractor } from "../common/request-parameter-extractor";
 import { SelectWalks } from "./select-walks";
+import { WalksListReady } from "./walks-list-ready";
 import { isGreaterThan, isPresent } from "@serenity-js/assertions";
 import { Log } from "../common/log";
 import { ClickWhenReady } from "../../common/click-when-ready";
@@ -38,7 +39,7 @@ export class CancelWalksWithReasons extends Task {
     for (const [reason, walkIds] of toPairs(groupedByReason)) {
       await actor.attemptsTo(
         Log.message(`Cancelling ${pluraliseWithCount(walkIds.length, "walk")} with reason: "${reason}"`),
-        Wait.until(WalksPageElements.walkListTable, isPresent()),
+        WalksListReady.now(),
         SelectWalks.withIds(...walkIds),
         Check.whether(CountOfWalks.selected(), isGreaterThan(0))
           .andIfSo(

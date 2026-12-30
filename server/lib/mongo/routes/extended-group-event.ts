@@ -8,8 +8,9 @@ import { EventSource, ExtendedGroupEvent } from "../../../../projects/ngx-ramble
 import { DocumentField, GroupEventField } from "../../../../projects/ngx-ramblers/src/app/models/walk.model";
 import { keys } from "es-toolkit/compat";
 import { createErrorDebugLog } from "../../shared/error-debug-log";
+import { queueSavedWalks } from "../../ramblers/ramblers-publish-queue-saves";
 
-const controller = crudController.create<ExtendedGroupEvent>(extendedGroupEvent, false, [GroupEventField.WALK_LEADER, GroupEventField.EVENT_ORGANISER]);
+const controller = crudController.create<ExtendedGroupEvent>(extendedGroupEvent, false, [GroupEventField.WALK_LEADER, GroupEventField.EVENT_ORGANISER], queueSavedWalks);
 const router = express.Router();
 const errorDebugLog = createErrorDebugLog("database:group-event-routes");
 

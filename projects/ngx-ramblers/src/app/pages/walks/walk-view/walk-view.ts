@@ -9,6 +9,7 @@ import { AuthService } from "../../../auth/auth.service";
 import { ALERT_WARNING, AlertTarget } from "../../../models/alert-target.model";
 import { LoginResponse } from "../../../models/member.model";
 import { StoredValue } from "../../../models/ui-actions.model";
+import { walkStatusFor } from "../../../functions/walks/walk-history";
 import { DisplayedWalk, EventType, MapDisplay, WalkExportTab, WalkShareMenuAction } from "../../../models/walk.model";
 import { ButtonDropdownComponent } from "../../../modules/common/button-dropdown/button-dropdown";
 import { ButtonDropdownItem } from "../../../models/button-dropdown.model";
@@ -80,6 +81,7 @@ import { DisplayDayPipe } from "../../../pipes/display-day.pipe";
 import { RelatedLinksPanelComponent } from "../../../modules/common/related-links/related-links-panel";
 import { ExtendedGroupEvent } from "../../../models/group-event.model";
 import { DisplayTimePipe } from "../../../pipes/display-time.pipe";
+import { RamblersPublishStatusComponent } from "../ramblers-publish/ramblers-publish-status";
 import { EM_DASH_WITH_SPACES } from "../../../models/content-text.model";
 import { PageService } from "../../../services/page.service";
 import { BookingFormComponent } from "../../admin/bookings/booking-form.component";
@@ -162,6 +164,7 @@ function walkViewQueryValue(paramMap: ParamMap, key: StoredValue): string | null
                 Time: {{ displayedWalk?.walk?.groupEvent?.start_date_time | displayTime }}{{ EM_DASH_WITH_SPACES }}
                 Estimated Finish Time: {{ displayedWalk?.walk?.groupEvent?.end_date_time | displayTime }}</h2>
             }
+            <app-ramblers-publish-status [walk]="displayedWalk.walk"/>
             <div class="event-description">
               @if (displayedWalk?.walk?.groupEvent?.description) {
                 <p class="list-arrow" markdown [data]="displayedWalk?.walk?.groupEvent?.description | normaliseMarkdown"></p>
@@ -406,7 +409,7 @@ function walkViewQueryValue(paramMap: ParamMap, key: StoredValue): string | null
             <div class="alert {{ALERT_WARNING.class}} walk-view-status-alert" [class.walk-view-status-alert-inline]="inline">
               <fa-icon [icon]="ALERT_WARNING.icon"></fa-icon>
               <strong>Walk Status</strong>
-              <span>This walk is awaiting approval from {{ display.walksCoordinatorName() }}</span>
+              <span>{{ walkStatusWarningMessage() }}</span>
             </div>
           </ng-template>
           <div class="walk-booking-form">
@@ -425,7 +428,7 @@ function walkViewQueryValue(paramMap: ParamMap, key: StoredValue): string | null
       </div>
     }`,
   styleUrls: ["./walk-view.sass"],
-  imports: [WalksManagerUpdateButton, WalkPanelExpanderComponent, TooltipDirective, MarkdownComponent, EventLeaderComponent, WalkFeaturesComponent, FontAwesomeModule, RouterLink, GroupEventImages, MapEditComponent, MaximisableMapComponent, FormsModule, WalkDetailsComponent, DisplayDayPipe, RelatedLinksPanelComponent, DisplayTimePipe, BookingFormComponent, NormaliseMarkdownPipe, WalkAlbumPanelComponent, NgTemplateOutlet, ButtonDropdownComponent, EventSocialPublishModalComponent, DrivingOrigin, WalkLeadEditButton]
+  imports: [RamblersPublishStatusComponent, WalksManagerUpdateButton, WalkPanelExpanderComponent, TooltipDirective, MarkdownComponent, EventLeaderComponent, WalkFeaturesComponent, FontAwesomeModule, RouterLink, GroupEventImages, MapEditComponent, MaximisableMapComponent, FormsModule, WalkDetailsComponent, DisplayDayPipe, RelatedLinksPanelComponent, DisplayTimePipe, BookingFormComponent, NormaliseMarkdownPipe, WalkAlbumPanelComponent, NgTemplateOutlet, ButtonDropdownComponent, EventSocialPublishModalComponent, DrivingOrigin, WalkLeadEditButton]
 })
 
 export class WalkViewComponent implements OnInit, OnDestroy {
@@ -644,8 +647,22 @@ export class WalkViewComponent implements OnInit, OnDestroy {
   showWalkStatusWarning(): boolean {
     return this.display.walkLeaderOrAdmin(this.displayedWalk?.walk)
       && this.display.walkPopulationLocal()
-      && !this.extendedGroupEventQueryService.approvedWalk(this.displayedWalk?.walk)
+      && !!this.walkStatusWarningMessage()
       && !!this.notifyTarget.showAlert;
+  }
+
+  walkStatusWarningMessage(): string {
+    const walk = this.displayedWalk?.walk;
+    const status = walkStatusFor(walk);
+    if (status === EventType.AWAITING_LEADER) {
+      return "This walk is awaiting a walk leader";
+    } else if (status === EventType.AWAITING_WALK_DETAILS) {
+      return `This walk is awaiting details from ${walk?.fields?.contactDetails?.displayName || "the walk leader"}`;
+    } else if (status === EventType.AWAITING_APPROVAL) {
+      return `This walk is awaiting approval from ${this.display.walksCoordinatorName()}`;
+    } else {
+      return "";
+    }
   }
 
   public readonly publishBlockedTooltip = "Cannot be published until it's approved.";
@@ -713,7 +730,7 @@ export class WalkViewComponent implements OnInit, OnDestroy {
       });
     if (publishStatus?.publish && this.displayedWalk?.walk?.id === walk.id) {
       this.showPublishToRamblers = true;
-      this.publishTooltip = publishStatus.messages.join(" ");
+      this.publishTooltip = publishStatus.messages.map(message => message.replace(/ difference:.*$/s, " is different")).join(". ");
     }
   }
 

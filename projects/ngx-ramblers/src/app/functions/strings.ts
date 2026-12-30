@@ -245,6 +245,15 @@ export function normalisedForComparison(value: string): string {
   return (value || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+export function withPlainPunctuation(value: string): string {
+  return (value || "")
+    .replace(/[\u2018\u2019\u201B\u0060\u00B4]/g, "'")
+    .replace(/[\u201C\u201D\u201F]/g, "\"")
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .replace(/&amp;/gi, "&")
+    .replace(/\u00A0/g, " ");
+}
+
 export function endsWithEllipsis(value: string): boolean {
   return TRAILING_ELLIPSIS.test((value || "").trim());
 }

@@ -80,7 +80,8 @@ async function applyWorkerResult(request: IntegrationWorkerResultCallbackRequest
       messageType: MessageType.COMPLETE,
       auditMessage: request.payload || "Upload completed",
       parserFunction: auditParser.parseExit,
-      status: (request.status as Status) || Status.INFO
+      status: (request.status as Status) || Status.INFO,
+      walkUploadFailures: request.walkUploadFailures
     }, request.jobId);
     downloadStatusManager.completeDownload(request.status === Status.SUCCESS ? ServerDownloadStatusType.COMPLETED : ServerDownloadStatusType.ERROR);
     debugLog("POST /result forwarded to session for jobId:", request.jobId, "reportKeyPrefix:", request.reportKeyPrefix);

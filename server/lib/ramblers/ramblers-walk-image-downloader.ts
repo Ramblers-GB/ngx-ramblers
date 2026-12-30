@@ -11,6 +11,7 @@ export async function downloadWalkImages(uploads: WalkImagesUploadSource[], dire
     await fs.mkdir(walkDirectory, { recursive: true });
     const fileNames = uniqueFileNames(upload.images.map(image => image.fileName));
     return {
+      localWalkId: upload.localWalkId || null,
       date: upload.date,
       images: await Promise.all(upload.images.map(async (image, imageIndex) => ({
         alternativeText: image.alternativeText,

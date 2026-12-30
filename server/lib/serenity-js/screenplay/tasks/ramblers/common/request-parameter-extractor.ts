@@ -32,6 +32,8 @@ export class RequestParameterExtractor {
         walkCount: metadata.walkCount,
         walkDeletions: metadata.walkDeletions,
         walkUploads: metadata.walkUploads || [],
+        uploadedRows: metadata.uploadedRows || [],
+        existingWalks: metadata.existingWalks || [],
         walkImageUploads: metadata.walkImageUploads || [],
         walkCancellations: metadata.walkCancellations,
         walkUncancellations: metadata.walkUncancellations,

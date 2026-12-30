@@ -111,6 +111,15 @@ export function requireMemberAdmin(req: Request, res: Response, next: NextFuncti
   }
 }
 
+export function requireWalkAdmin(req: Request, res: Response, next: NextFunction): void {
+  const user = req.user as Partial<Member>;
+  if (user?.walkAdmin) {
+    next();
+  } else {
+    res.status(403).json({error: "Walk admin access required"});
+  }
+}
+
 export function requireFileOrMemberAdmin(req: Request, res: Response, next: NextFunction) {
   const user = req.user as Partial<Member>;
   if (!user?.fileAdmin && !user?.memberAdmin) {

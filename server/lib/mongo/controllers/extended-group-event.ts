@@ -71,13 +71,8 @@ export async function findBySlug(slugOrTitle: string): Promise<{ slug: string; d
   const queriedSlug = identifierMatchesSlugFormat(slugOrTitle) ? slugOrTitle : kebabCaseSlug;
   const regex = slugRegexFor(queriedSlug);
   debugLog("findBySlug: requested:", slugOrTitle, "queriedSlug:", queriedSlug, "regex:", regex);
-  const document = await controller.findOneDocument({
-    criteria: {
-      [GroupEventField.URL]: {
-        $regex: regex
-      }
-    }
-  });
+  const document = await controller.findOneDocument({criteria: {[GroupEventField.URL]: {$regex: regex}}})
+    || await controller.findOneDocument({criteria: {[EventField.PREVIOUS_SLUGS]: queriedSlug.toLowerCase()}});
   debugLog("findBySlug: result for queriedSlug:", queriedSlug, "document:", document?.groupEvent?.url, "id:", document?.id);
   if (document || (kebabCaseSlug === slugOrTitle)) {
     debugLog("findBySlug:queriedSlug", queriedSlug, "document:", document);

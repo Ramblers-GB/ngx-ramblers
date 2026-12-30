@@ -14,7 +14,11 @@ export class NavigateWithDomLoaded extends Interaction {
     return new NavigateWithDomLoaded(url, timeoutMs);
   }
 
-  constructor(private readonly url: string, private readonly timeoutMs: number | null = null) {
+  static reloading(url: string): NavigateWithDomLoaded {
+    return new NavigateWithDomLoaded(url, null, true);
+  }
+
+  constructor(private readonly url: string, private readonly timeoutMs: number | null = null, private readonly alwaysLoad = false) {
     super(`#actor navigates to ${ url } (waiting for DOMContentLoaded only)`);
   }
 
@@ -23,7 +27,7 @@ export class NavigateWithDomLoaded extends Interaction {
     const native: NativePage = await currentPage.nativePage();
     const current = new URL(native.url());
     const target = new URL(this.url, native.url());
-    if (current.origin === target.origin && current.pathname === target.pathname) {
+    if (!this.alwaysLoad && current.origin === target.origin && current.pathname === target.pathname) {
       debugLog("already at", this.url);
     } else {
       debugLog("navigating to", this.url);

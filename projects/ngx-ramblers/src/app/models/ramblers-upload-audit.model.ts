@@ -1,10 +1,12 @@
 import { ApiResponse, Identifiable } from "./api-response.model";
 import { MessageType } from "./websocket.model";
+import { WalkUploadFailure } from "./ramblers-walks-manager.model";
 
 export interface AuditRamblersUploadParams<T> {
   messageType: MessageType;
   auditMessage: T;
   status?: Status,
+  walkUploadFailures?: WalkUploadFailure[] | null;
   parserFunction: (auditMessage: T, status?: Status) => ParsedRamblersUploadAudit[];
 }
 

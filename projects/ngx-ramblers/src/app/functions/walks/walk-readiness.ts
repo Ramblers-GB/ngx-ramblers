@@ -6,6 +6,7 @@ import { WalkRiskAssessmentSection, WalksConfig } from "../../models/walks-confi
 import { WalkReadinessIssue, WalkReadinessIssueKey, WalkReadinessOptions } from "../../models/walk-readiness.model";
 import { enumValueForKey } from "../enums";
 import { storedGridReference } from "../grid-reference";
+import { circularFinishDiffersFromStart } from "./walk-finish";
 import { configuredRiskAssessmentSections, riskAssessmentWarningMessage, unconfirmedRiskAssessmentSections } from "./risk-assessment";
 
 export function walkReadinessOptions(config: Partial<WalksConfig> | null, riskAssessmentSections?: WalkRiskAssessmentSection[]): WalkReadinessOptions {
@@ -48,7 +49,7 @@ function finishLocationMessage(walk: ExtendedGroupEvent): string | null {
   const walkType = enumValueForKey(WalkType, groupEvent?.shape);
   if (walkType === WalkType.LINEAR && isEmpty(storedGridReference(groupEvent?.end_location))) {
     return `Walk is ${WalkType.LINEAR} but no finish postcode has been entered in the Walk Details tab`;
-  } else if (walkType === WalkType.CIRCULAR && !isEmpty(groupEvent?.end_location?.postcode) && groupEvent?.end_location?.postcode !== groupEvent?.start_location?.postcode) {
+  } else if (circularFinishDiffersFromStart(groupEvent)) {
     return `Walk is ${WalkType.CIRCULAR} but the finish postcode ${groupEvent?.end_location?.postcode} does not match the Starting Postcode ${groupEvent?.start_location?.postcode} in the Walk Details tab`;
   } else {
     return null;

@@ -33,6 +33,7 @@ export interface AdminAlertEmailRequest {
   htmlContent: string;
   category?: string;
   audiences?: AdminAlertAudience[];
+  recipients?: AdminAlertRecipient[];
 }
 
 export interface AdminIncidentEmail {
@@ -110,12 +111,13 @@ async function currentSiteDescription(): Promise<string> {
   return url ? `${name} (${url})` : name;
 }
 
-export async function notifyAdminIncident(request: AdminIncidentEmail & { subject: string; category: string; audiences?: AdminAlertAudience[] }): Promise<boolean> {
+export async function notifyAdminIncident(request: AdminIncidentEmail & { subject: string; category: string; audiences?: AdminAlertAudience[]; recipients?: AdminAlertRecipient[] }): Promise<boolean> {
   return sendAdminAlertEmail({
     subject: request.subject,
     htmlContent: buildAdminIncidentHtml({...request, site: request.site ?? await currentSiteDescription()}),
     category: request.category,
-    audiences: request.audiences
+    audiences: request.audiences,
+    recipients: request.recipients
   });
 }
 
@@ -195,8 +197,8 @@ async function alertSenderFor(client: BrevoClient): Promise<EmailAddress> {
   }
 }
 
-async function adminAlertRecipients(audiences: AdminAlertAudience[]): Promise<Brevo.SendTransacEmailRequest["to"]> {
-  const recipients = await alertRecipientsFor(audiences);
+async function adminAlertRecipients(request: AdminAlertEmailRequest): Promise<Brevo.SendTransacEmailRequest["to"]> {
+  const recipients = request.recipients?.length ? request.recipients : await alertRecipientsFor(request.audiences?.length ? request.audiences : [AdminAlertAudience.OPERATIONS]);
   return recipients.map(recipient => recipient.name ? {email: recipient.email, name: recipient.name} : {email: recipient.email});
 }
 
@@ -204,7 +206,7 @@ export async function sendAdminAlertEmail(request: AdminAlertEmailRequest): Prom
   const category = request.category || "general";
   try {
     const subject = siteTaggedSubject(request.subject, await currentSiteName());
-    const recipients = await adminAlertRecipients(request.audiences?.length ? request.audiences : [AdminAlertAudience.OPERATIONS]);
+    const recipients = await adminAlertRecipients(request);
     if (!envConfig.production) {
       debugLog(`Skipping admin alert (${category}) - ${envConfig.env} server, alerts are only emailed from deployed environments: ${subject}`);
       return false;

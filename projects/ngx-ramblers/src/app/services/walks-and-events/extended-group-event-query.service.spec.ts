@@ -26,6 +26,11 @@ describe("ExtendedGroupEventQueryService", () => {
     expect(matches("example-woodland-walk-2026", "https://example.com/group-walks/example-woodland-walk-2026/")).toBe(true);
   });
 
+  it("also looks for an event that used to have the address", () => {
+    const criteria = TestBed.inject(ExtendedGroupEventQueryService).eventIdCriteriaFor("example-woodland-walk") as any;
+    expect(criteria.$or).toContainEqual({"fields.previousSlugs": "example-woodland-walk"});
+  });
+
   it("does not open an event when only part of its address matches", () => {
     expect(matches("2026", "https://example.com/group-walks/example-woodland-walk-2026")).toBe(false);
     expect(matches("2026", "https://example.com/group-walks/example-2026-woodland-walk")).toBe(false);

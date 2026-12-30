@@ -1,5 +1,6 @@
 import { EventArea } from "../../../projects/ngx-ramblers/src/app/models/system.model";
 import { ConfigKey } from "../../../projects/ngx-ramblers/src/app/models/config.model";
+import { EventField } from "../../../projects/ngx-ramblers/src/app/models/walk.model";
 import debug from "debug";
 import { envConfig } from "../env-config/env-config";
 import type { PageContent, PageContentPatch } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
@@ -313,7 +314,8 @@ export async function groupEventsByCriteria(baseUrl: string, criteria: any): Pro
 
 export async function groupEventBySlug(baseUrl: string, slug: string): Promise<any | null> {
   const events = await groupEventsByCriteria(baseUrl, { "groupEvent.url": { $regex: slugPatternFor(slug), $options: "i" } });
-  return events[0] || null;
+  const moved = events.length > 0 ? events : await groupEventsByCriteria(baseUrl, {[EventField.PREVIOUS_SLUGS]: (slug || "").toLowerCase()});
+  return moved[0] || null;
 }
 
 export async function urlFromTitle(auth: CMSAuth, title: string): Promise<string> {

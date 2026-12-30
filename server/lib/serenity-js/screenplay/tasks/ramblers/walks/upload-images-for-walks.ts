@@ -1,25 +1,28 @@
-import { AnswersQuestions, PerformsActivities, Task, UsesAbilities, Wait } from "@serenity-js/core";
-import { isGreaterThan, isPresent } from "@serenity-js/assertions";
+import { AnswersQuestions, PerformsActivities, Task, UsesAbilities } from "@serenity-js/core";
 import { Attribute, BrowseTheWeb } from "@serenity-js/web";
 import debug from "debug";
 import { envConfig } from "../../../../../env-config/env-config";
-import { WalkImagesUpload } from "../../../../../models/walk-upload-metadata";
+import { UploadedWalkRow, WalkImagesUpload } from "../../../../../models/walk-upload-metadata";
+import { WalkImagesContext } from "../../../../models/walk-images-context";
 import { RamblersWalkSummary } from "../../../../models/ramblers-walk-summary";
 import { RamblersWalkSummaries } from "../../../questions/ramblers/ramblers-walks-summaries";
 import { WalksPageElements } from "../../../ui/ramblers/walks-page-elements";
 import { NavigateWithDomLoaded } from "../../common/navigate-with-dom-loaded";
 import { RequestParameterExtractor } from "../common/request-parameter-extractor";
-import { normalizeWalkDate } from "./select-walks-by-date-and-title";
-import { matchesAllowingTruncation } from "../../../../../../../projects/ngx-ramblers/src/app/functions/strings";
+import { createdWalks, datesListedFor, normalizeWalkDate, walkForImages, WALK_LOOKUP_ATTEMPTS, WALKS_MANAGER_BASE_URL, walksListUrlFor } from "./upload-job-walks";
+import { WalksListedBeforeUpload } from "./walks-listed-before-upload";
+import { WalksListReady } from "./walks-list-ready";
+import { WalkUploadFailures } from "./walk-upload-failures";
 import { SynchroniseWalkImages } from "./synchronise-walk-images";
 import { ApplyWalkFieldChanges } from "./apply-walk-field-changes";
 import { changesForStep } from "./edit-walk-details";
 import { WalkEditStep, WalkFieldChange } from "../../../../../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
 import { ClickWhenReady } from "../../common/click-when-ready";
-import { WalkFilters } from "./select-walks";
 import { Accept } from "../common/accept-cookie-prompt";
 import { AllowNavigationAwayFromEdit } from "./allow-navigation-away-from-edit";
 import { SaveAndContinue } from "./save-and-continue";
+import { dateTimeNowAsValue } from "../../../../../shared/dates";
+import { WALK_IMAGES_TIME_LIMIT } from "../../../../config/serenity-timeouts";
 import { pluraliseWithCount } from "../../../../../shared/string-utils";
 import { walkEditFormExpired } from "../../../questions/ramblers/walk-edit-form";
 
@@ -28,31 +31,41 @@ const WIZARD_STEPS: WalkEditStep[] = [WalkEditStep.BASIC_INFORMATION, WalkEditSt
 const debugLog = debug(envConfig.logNamespace("UploadImagesForWalks"));
 debugLog.enabled = true;
 
-const WALKS_MANAGER_BASE_URL = "https://walks-manager.ramblers.org.uk";
-const WALK_LOOKUP_ATTEMPTS = 5;
-
 export class UploadImagesForWalks extends Task {
 
-  static requested(): UploadImagesForWalks {
-    return new UploadImagesForWalks(RequestParameterExtractor.extract().walkImageUploads);
+  static requested(listedBefore: WalksListedBeforeUpload, failures: WalkUploadFailures, startedAt: number): UploadImagesForWalks {
+    const {walkImageUploads, uploadedRows} = RequestParameterExtractor.extract();
+    return new UploadImagesForWalks(walkImageUploads, uploadedRows, listedBefore, failures, startedAt);
   }
 
-  constructor(private readonly uploads: WalkImagesUpload[]) {
+  constructor(private readonly uploads: WalkImagesUpload[], private readonly uploadedRows: UploadedWalkRow[], private readonly listedBefore: WalksListedBeforeUpload, private readonly failures: WalkUploadFailures, private readonly startedAt: number) {
     super(`#actor synchronises ${pluraliseWithCount(uploads.length, "walk")} with Ramblers`);
   }
 
   async performAs(actor: PerformsActivities & UsesAbilities & AnswersQuestions): Promise<void> {
-    const walksListUrl = listUrlFor(this.uploads);
+    const walksListUrl = walksListUrlFor(this.uploads.flatMap(upload => datesListedFor(upload)));
+    const context: WalkImagesContext = {walksListUrl, uploadedRows: this.uploadedRows, listedBefore: this.listedBefore.walkIds()};
     await this.uploads.reduce(async (previousUploads: Promise<void>, upload: WalkImagesUpload) => {
       await previousUploads;
-      await editWalkInPlace(actor, upload, walksListUrl);
+      if (dateTimeNowAsValue() - this.startedAt > WALK_IMAGES_TIME_LIMIT.inMilliseconds()) {
+        this.failures.add(upload, "There was no time left to update this walk, because the walks before it took too long");
+      } else {
+        await this.updateWalk(actor, upload, context);
+      }
     }, Promise.resolve());
+  }
 
-    await actor.attemptsTo(NavigateWithDomLoaded.to(walksListUrl));
+  private async updateWalk(actor: PerformsActivities & UsesAbilities & AnswersQuestions, upload: WalkImagesUpload, context: WalkImagesContext): Promise<void> {
+    try {
+      await editWalkInPlace(actor, upload, context);
+    } catch (error) {
+      debugLog(`"${upload.title}" on ${upload.date} could not be updated, carrying on with the other walks:`, (error as Error).message);
+      this.failures.add(upload, (error as Error).message);
+    }
   }
 }
 
-async function editWalkInPlace(actor: PerformsActivities & UsesAbilities & AnswersQuestions, upload: WalkImagesUpload, walksListUrl: string): Promise<void> {
+async function editWalkInPlace(actor: PerformsActivities & UsesAbilities & AnswersQuestions, upload: WalkImagesUpload, context: WalkImagesContext): Promise<void> {
   const fieldSteps: WalkEditStep[] = WIZARD_STEPS.filter(step => changesForStep(upload.fieldChanges, step).length > 0);
   const includeImages: boolean = !!upload.imagesChanged;
   const stepsToVisit: WalkEditStep[] = WIZARD_STEPS.filter(step => fieldSteps.includes(step) || (step === WalkEditStep.DESCRIPTION && includeImages));
@@ -64,13 +77,13 @@ async function editWalkInPlace(actor: PerformsActivities & UsesAbilities & Answe
     return;
   }
 
-  await openWalkForEditing(actor, upload, walksListUrl);
+  await openWalkForEditing(actor, upload, context);
   try {
     await applyWalkEditSteps(actor, upload, stepsToVisit, shouldPublish);
   } catch (error) {
     if (walkEditFormExpired(error)) {
       debugLog(`Walks Manager cancelled a stale edit form for "${upload.title}", opening the walk again`);
-      await openWalkForEditing(actor, upload, walksListUrl);
+      await openWalkForEditing(actor, upload, context);
       await applyWalkEditSteps(actor, upload, stepsToVisit, shouldPublish);
     } else {
       throw error;
@@ -127,8 +140,8 @@ async function publishEditedWalk(actor: PerformsActivities & UsesAbilities & Ans
   }
 }
 
-async function openWalkForEditing(actor: PerformsActivities & AnswersQuestions & UsesAbilities, upload: WalkImagesUpload, walksListUrl: string): Promise<void> {
-  const walk: RamblersWalkSummary = await findWalk(actor, upload, walksListUrl);
+async function openWalkForEditing(actor: PerformsActivities & AnswersQuestions & UsesAbilities, upload: WalkImagesUpload, context: WalkImagesContext): Promise<void> {
+  const walk: RamblersWalkSummary = await findWalk(actor, upload, context);
   await actor.attemptsTo(
     ClickWhenReady.on(WalksPageElements.hrefForRow(walk.tableRow)),
     Accept.dismissCookieBanners());
@@ -140,7 +153,7 @@ async function openWalkForEditing(actor: PerformsActivities & AnswersQuestions &
     AllowNavigationAwayFromEdit.now());
 }
 
-async function findWalk(actor: PerformsActivities & AnswersQuestions & UsesAbilities, upload: WalkImagesUpload, walksListUrl: string): Promise<RamblersWalkSummary> {
+async function findWalk(actor: PerformsActivities & AnswersQuestions & UsesAbilities, upload: WalkImagesUpload, context: WalkImagesContext): Promise<RamblersWalkSummary> {
   const attempts: number[] = Array.from({length: WALK_LOOKUP_ATTEMPTS}, (_value, index) => index);
   const matchedWalk: RamblersWalkSummary = await attempts.reduce(async (previousAttempt: Promise<RamblersWalkSummary>, attempt: number) => {
     const alreadyMatched = await previousAttempt;
@@ -148,11 +161,11 @@ async function findWalk(actor: PerformsActivities & AnswersQuestions & UsesAbili
       return alreadyMatched;
     }
     await actor.attemptsTo(
-      NavigateWithDomLoaded.to(walksListUrl),
-      Wait.until(WalksPageElements.walkListTable, isPresent()),
-      Wait.until(WalksPageElements.walkListTableRows.count(), isGreaterThan(0)));
+      NavigateWithDomLoaded.reloading(context.walksListUrl),
+      WalksListReady.now());
     const displayedWalks: RamblersWalkSummary[] = await RamblersWalkSummaries.displayed().answeredBy(actor);
-    const walk: RamblersWalkSummary = matchingWalk(displayedWalks, upload);
+    const walk: RamblersWalkSummary = walkForImages(displayedWalks, upload, context.uploadedRows,
+      createdWalks(displayedWalks, context.uploadedRows, context.listedBefore, attempt === WALK_LOOKUP_ATTEMPTS - 1));
     if (!walk && attempt < WALK_LOOKUP_ATTEMPTS - 1) {
       debugLog(`walk "${upload.title}" on ${upload.date} not listed on attempt ${attempt + 1} of ${WALK_LOOKUP_ATTEMPTS}: reloading the walks list`);
     }
@@ -172,18 +185,3 @@ async function findWalk(actor: PerformsActivities & AnswersQuestions & UsesAbili
   return matchedWalk;
 }
 
-function matchingWalk(displayedWalks: RamblersWalkSummary[], upload: WalkImagesUpload): RamblersWalkSummary {
-  const walksOnDate: RamblersWalkSummary[] = displayedWalks.filter(walk => normalizeWalkDate(walk.walkDate) === normalizeWalkDate(upload.date));
-  const matchedById: RamblersWalkSummary = upload.walkId ? displayedWalks.find(walk => WalkFilters.withIds(walk, upload.walkId)) : null;
-  const matchedByTitle: RamblersWalkSummary = matchedById || walksOnDate.find(walk => matchesAllowingTruncation(walk.title, upload.title));
-  const matched: RamblersWalkSummary = matchedByTitle || (walksOnDate.length === 1 ? walksOnDate[0] : null);
-  if (matched) {
-    debugLog(`matched Ramblers walk "${matched.title}" on ${matched.walkDate} for local walk "${upload.title}" on ${upload.date}`);
-  }
-  return matched || null;
-}
-
-function listUrlFor(uploads: WalkImagesUpload[]): string {
-  const earliestDate = uploads.map(upload => normalizeWalkDate(upload.date)).filter(date => !!date).sort()[0] || "";
-  return `${WALKS_MANAGER_BASE_URL}/walks-manager/all-walks-events?search=&items_per_page=All&d[min]=${earliestDate}&d[max]=&rauid=all`;
-}

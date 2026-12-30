@@ -17,6 +17,8 @@ export function buildRamblersUploadJob(request: RamblersWalksUploadRequest): Ram
     walkUncancellations: request.walkUncancellations || [],
     headings: request.headings,
     rows: request.rows,
+    rowWalkIds: request.rowWalkIds || [],
+    existingWalks: request.existingWalks || [],
     ramblersUser: request.ramblersUser,
     walkImageUploads: request.walkImageUploads || [],
     feature: SerenityFeature.WALKS_UPLOAD

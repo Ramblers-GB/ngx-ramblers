@@ -23,6 +23,7 @@ import {
 import { uploadFinishedMessage } from "../../../projects/ngx-ramblers/src/app/functions/integration-worker";
 import { prepareRamblersUploadJobFiles, removeRamblersUploadJobFiles } from "./ramblers-upload-job-files";
 import { applyOsMapsExportEnvironment, applyWalksManagerAccessEnvironment, isOsDataHubApiKeyJob, isOsMapsExportJob, isOsMapsListJob, isOsMapsWorkerJob, isWalksManagerAccessJob, runsOnlyOnIntegrationWorker } from "./serenity-job-environment";
+import { walkUploadFailuresFromJobPath } from "./walk-upload-failures-file";
 import { walksManagerAccessFromJobPath } from "./walks-manager-access-store";
 import { osDataHubApiKeyFromJobPath } from "../os-maps/os-data-hub-api-key-store";
 import { OsMapsListedRoute } from "../../../projects/ngx-ramblers/src/app/models/os-maps-export.model";
@@ -450,7 +451,8 @@ async function finishJob(
     listedRoutes: isOsMapsListJob(job) ? listedRoutesFromJobPath(jobPath) : undefined,
     exportedGpx: isOsMapsExportJob(job) ? exportedGpxFromJobPath(jobPath) : undefined,
     osDataHubApiKey: isOsDataHubApiKeyJob(job) ? osDataHubApiKeyFromJobPath(jobPath) : undefined,
-    walksManagerAccess: isWalksManagerAccessJob(job) ? walksManagerAccessFromJobPath(jobPath) : undefined
+    walksManagerAccess: isWalksManagerAccessJob(job) ? walksManagerAccessFromJobPath(jobPath) : undefined,
+    walkUploadFailures: walkUploadFailuresFromJobPath(jobPath)
   });
 }
 

@@ -44,10 +44,24 @@ describe("walk route start check", () => {
     fixture.componentInstance.adjust.subscribe(adjust);
     const text = fixture.nativeElement.textContent;
     expect(text).toContain("Route does not start at the walk's start");
-    expect(text).toContain("starts 1.1 km from the walk's starting point (White Lion)");
-    expect(text).toContain("The original route file is not changed");
+    expect(text).toContain("starts 1.1 km from White Lion");
     fixture.nativeElement.querySelector("button").click();
     expect(adjust).toHaveBeenCalled();
+  });
+
+  it("does not recheck while the pin is being dragged, then reports the dropped position", async () => {
+    const fixture = await render(offset(1000, 500));
+    const routePoints = vi.mocked(TestBed.inject(RouteFollowPayloadService).routePoints);
+    const attention = vi.fn();
+    fixture.componentInstance.attentionChange.subscribe(attention);
+    fixture.componentRef.setInput("paused", true);
+    fixture.componentRef.setInput("startLocation", offset(0, 0) as LocationDetails);
+    fixture.detectChanges();
+    expect(routePoints).toHaveBeenCalledTimes(1);
+    fixture.componentRef.setInput("paused", false);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(attention).toHaveBeenCalledWith(false));
+    expect(routePoints).toHaveBeenCalledTimes(2);
   });
 
   it("says nothing when the route starts at the walk's start", async () => {
@@ -57,7 +71,7 @@ describe("walk route start check", () => {
 
   it("warns without an adjust button when the route never goes near the start", async () => {
     const fixture = await render(offset(500, 500));
-    expect(fixture.nativeElement.textContent).toContain("does not pass the starting point");
+    expect(fixture.nativeElement.textContent).toContain("Check the route and the starting point");
     expect(fixture.nativeElement.querySelector("button")).toBeNull();
   });
 });

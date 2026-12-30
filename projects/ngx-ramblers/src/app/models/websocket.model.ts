@@ -1,3 +1,4 @@
+import { WalkUploadFailure } from "./ramblers-walks-manager.model";
 import WebSocket from "ws";
 import { RamblersUploadAudit } from "./ramblers-upload-audit.model";
 
@@ -19,6 +20,7 @@ export interface ProgressResponse {
 
 export interface RamblersUploadAuditProgressResponse {
   audits: RamblersUploadAudit[];
+  walkUploadFailures?: WalkUploadFailure[] | null;
 }
 
 export enum EventType {

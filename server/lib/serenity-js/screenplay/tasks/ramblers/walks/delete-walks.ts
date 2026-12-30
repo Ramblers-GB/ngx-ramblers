@@ -1,10 +1,9 @@
-import { PerformsActivities, Task, Wait } from "@serenity-js/core";
-import { WalksPageElements } from "../../../ui/ramblers/walks-page-elements";
+import { PerformsActivities, Task } from "@serenity-js/core";
 import { RequestParameterExtractor } from "../common/request-parameter-extractor";
 import { DeleteAllWalks } from "./delete-all-walks";
 import { Delete } from "./delete-selected-walks";
 import { SelectWalks } from "./select-walks";
-import { isPresent } from "@serenity-js/assertions";
+import { WalksListReady } from "./walks-list-ready";
 
 export class DeleteWalks {
 
@@ -12,29 +11,28 @@ export class DeleteWalks {
     return new DeleteAllWalks("Delete all walks");
   }
 
-  static unpublishedOrWithIdsSupplied(): Task {
-    return new DeleteUnpublishedOrWalksWithIds(RequestParameterExtractor.extract().walkDeletions);
+  static forUpload(): Task {
+    return new DeleteWalksSelectedBy("#actor deletes only the walks this upload deletes or replaces", SelectWalks.toDeleteFor(RequestParameterExtractor.extract()));
   }
 
-  static withIds(...walkIds: string[]) {
-    return new DeleteUnpublishedOrWalksWithIds(walkIds);
+  static withIds(...walkIds: string[]): Task {
+    return new DeleteWalksSelectedBy(`#actor deletes walks with ids ${walkIds.join(", ")}`, SelectWalks.withIds(...walkIds));
   }
 
 }
 
-export class DeleteUnpublishedOrWalksWithIds extends Task {
+export class DeleteWalksSelectedBy extends Task {
 
-  constructor(private walkIds: string[]) {
-    super(`#actor deletes unpublished walks ${walkIds.length > 0 ? `and those with ids ${walkIds}` : ``}`);
+  constructor(description: string, private selection: Task) {
+    super(description);
   }
 
   performAs(actor: PerformsActivities): Promise<void> {
     return actor.attemptsTo(
-      Wait.until(WalksPageElements.walkListTable, isPresent()),
-      SelectWalks.notPublishedOrWithIds(this.walkIds),
+      WalksListReady.now(),
+      this.selection,
       Delete.selectedWalks()
     );
   }
-
 
 }

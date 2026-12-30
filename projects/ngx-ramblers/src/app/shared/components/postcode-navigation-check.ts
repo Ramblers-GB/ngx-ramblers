@@ -1,15 +1,13 @@
 import { Component, EventEmitter, inject, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges } from "@angular/core";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
-import { faCircleExclamation, faMapLocationDot, faMapPin, faSpinner } from "@fortawesome/free-solid-svg-icons";
+import { faCircleExclamation, faMapLocationDot, faMapPin } from "@fortawesome/free-solid-svg-icons";
 import { ReplaySubject, Subscription } from "rxjs";
 import { debounceTime, distinctUntilChanged, switchMap } from "rxjs/operators";
 import { LocationDetails } from "../../models/ramblers-walks-manager.model";
-import { AlertPanelVariant } from "../../models/alert-panel.model";
-import { PostcodeNavigationCheck, PostcodeNavigationStatus, PostcodeRoadCheckStatus } from "../../models/postcode-navigation.model";
+import { PostcodeNavigationCheck, PostcodeNavigationStatus } from "../../models/postcode-navigation.model";
 import { StoredValue } from "../../models/ui-actions.model";
 import { DistanceUnit } from "../../models/walk.model";
 import { encodedLocatePoints, locatePageUrl } from "../../functions/locate";
-import { AlertPanelComponent } from "../../modules/common/alert-panel/alert-panel";
 import { MemberLoginService } from "../../services/member/member-login.service";
 import { PostcodeNavigationService } from "../../services/maps/postcode-navigation.service";
 import { RouteFollowService } from "../../services/maps/route-follow.service";
@@ -17,46 +15,27 @@ import { UiActionsService } from "../../services/ui-actions.service";
 
 @Component({
   selector: "app-postcode-navigation-check",
-  imports: [FontAwesomeModule, AlertPanelComponent],
-  styles: [`
-    .btn
-      width: auto
-      flex: 0 0 auto
-      white-space: nowrap
-  `],
+  imports: [FontAwesomeModule],
   template: `
-    @if (pending && !result) {
-      <div class="small text-muted my-2" role="status"><fa-icon [icon]="faSpinner" [animation]="'spin'" class="me-2"/>Checking postcode destination…</div>
-    }
     @if (result && warning) {
-      <app-alert-panel class="my-2" [title]="title" [icon]="faCircleExclamation"
-                       [variant]="AlertPanelVariant.WARNING">
-        <div>{{ message }}</div>
-        @if (result.roadStatus === PostcodeRoadCheckStatus.CHECKING) {
-          <div class="small mt-1"><fa-icon [icon]="faSpinner" [animation]="'spin'" class="me-1"/>Checking the driving route from the postcode to the pin…</div>
-        } @else if (result.roadStatus === PostcodeRoadCheckStatus.FOUND) {
-          <div class="small mt-1">Mapped driving distance from the postcode to the pin: {{ distance(result.drivingMetres) }}. The route may end on the nearest mapped road; this does not confirm the entrance.</div>
-        } @else if (result.roadStatus === PostcodeRoadCheckStatus.UNAVAILABLE) {
-          <div class="small mt-1">A driving route could not be verified. This does not prove there is no road access.</div>
-        }
-        <div class="small mt-1">Directions use the exact pin coordinates. The postcode does not move the pin.</div>
-        @if (comparisonActive) {
-          <div class="small mt-1">The extra pin shows where this postcode would send someone. It is a preview only and will not be saved with this walk.</div>
-        }
-        <div alertActions class="d-flex flex-nowrap gap-2">
+      <div class="alert alert-warning d-flex align-items-start gap-2 mt-2 mb-0" role="status">
+        <fa-icon class="mt-1" [icon]="faCircleExclamation"/>
+        <div>
+          <strong class="d-block">{{ title }}</strong>
+          {{ message }}
           @if (comparisonUrl) {
-            @if (compareInPlace) {
-              @if (comparisonActive) {
-                <button type="button" class="btn btn-quiet text-nowrap" (click)="clearComparison.emit()"><fa-icon [icon]="faMapPin" class="me-2"/>Show walk pin only</button>
+            <div class="mt-2">
+              @if (!compareInPlace) {
+                <a class="btn btn-sm btn-primary" [href]="comparisonUrl" target="_blank" rel="noopener"><fa-icon [icon]="faMapLocationDot" class="me-2"/>Compare pin and postcode</a>
+              } @else if (comparisonActive) {
+                <button type="button" class="btn btn-sm btn-primary" (click)="clearComparison.emit()"><fa-icon [icon]="faMapPin" class="me-2"/>Show walk pin only</button>
               } @else {
-                <button type="button" class="btn btn-primary text-nowrap" (click)="compare.emit(result)"><fa-icon [icon]="faMapLocationDot" class="me-2"/>Show both points on map</button>
+                <button type="button" class="btn btn-sm btn-primary" (click)="compare.emit(result)"><fa-icon [icon]="faMapLocationDot" class="me-2"/>Show both points on map</button>
               }
-            } @else {
-              <a class="btn btn-primary text-nowrap" [href]="comparisonUrl" target="_blank" rel="noopener"><fa-icon [icon]="faMapLocationDot" class="me-2"/>Compare pin and postcode</a>
-            }
+            </div>
           }
         </div>
-      </app-alert-panel>
+      </div>
     }
   `
 })
@@ -66,6 +45,7 @@ export class PostcodeNavigationCheckComponent implements OnInit, OnChanges, OnDe
   @Input() postcode: string | null = null;
   @Input() compareInPlace = false;
   @Input() comparisonActive = false;
+  @Input() paused = false;
   @Output() compare = new EventEmitter<PostcodeNavigationCheck>();
   @Output() clearComparison = new EventEmitter<void>();
   private navigation = inject(PostcodeNavigationService);
@@ -75,17 +55,12 @@ export class PostcodeNavigationCheckComponent implements OnInit, OnChanges, OnDe
   private locations = new ReplaySubject<LocationDetails>(1);
   private subscriptions: Subscription[] = [];
   result: PostcodeNavigationCheck | null = null;
-  pending = false;
   protected readonly faCircleExclamation = faCircleExclamation;
-  protected readonly faSpinner = faSpinner;
   protected readonly faMapLocationDot = faMapLocationDot;
   protected readonly faMapPin = faMapPin;
-  protected readonly PostcodeRoadCheckStatus = PostcodeRoadCheckStatus;
-  protected readonly AlertPanelVariant = AlertPanelVariant;
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes["latitude"] || changes["longitude"] || changes["postcode"]) {
-      this.pending = Number.isFinite(this.latitude) && Number.isFinite(this.longitude);
+    if (!this.paused && (changes["latitude"] || changes["longitude"] || changes["postcode"] || changes["paused"])) {
       this.locations.next({latitude: this.latitude, longitude: this.longitude, postcode: this.postcode,
         description: null, grid_reference_6: null, grid_reference_8: null, grid_reference_10: null, w3w: null});
     }
@@ -99,7 +74,6 @@ export class PostcodeNavigationCheckComponent implements OnInit, OnChanges, OnDe
     ).subscribe(result => {
       if (!result || (result.location.latitude === this.latitude && result.location.longitude === this.longitude && result.location.postcode === this.postcode)) {
         this.result = result;
-        this.pending = false;
       }
     }));
   }
@@ -115,24 +89,21 @@ export class PostcodeNavigationCheckComponent implements OnInit, OnChanges, OnDe
 
   get title(): string {
     switch (this.result?.status) {
-      case PostcodeNavigationStatus.CLOSE: return "Postcode destination is close to the pin";
-      case PostcodeNavigationStatus.DETOUR: return "Direct postcode navigation would guide to a different location";
-      case PostcodeNavigationStatus.SEPARATED: return "Postcode directions alone are inaccurate";
-      case PostcodeNavigationStatus.INVALID: return "Postcode format needs correcting";
-      case PostcodeNavigationStatus.MISSING: return "Use the exact pin for directions";
-      default: return "Postcode destination could not be checked";
+      case PostcodeNavigationStatus.DETOUR:
+      case PostcodeNavigationStatus.SEPARATED: return "Postcode is away from the pin";
+      case PostcodeNavigationStatus.INVALID: return "Postcode is not complete";
+      case PostcodeNavigationStatus.MISSING: return "No postcode";
+      default: return "Postcode could not be checked";
     }
   }
 
   get message(): string {
     switch (this.result?.status) {
-      case PostcodeNavigationStatus.CLOSE:
-      case PostcodeNavigationStatus.DETOUR:
-      case PostcodeNavigationStatus.SEPARATED:
-        return `Entering ${this.result.postcode} alone places the destination ${this.distance(this.result.separationMetres)} from the pin in a straight line. ${this.warning ? "Use the exact-pin directions rather than relying on this postcode alone." : "A close postcode does not confirm road access."}`;
-      case PostcodeNavigationStatus.INVALID: return "Enter a complete UK postcode. Walks Manager needs a postcode as well as the pin.";
-      case PostcodeNavigationStatus.MISSING: return "No postcode is set. The pin and grid reference still identify the precise location; add approach directions for people using postcode-only sat-navs.";
-      default: return "The pin is unchanged. Use the exact-pin directions; the postcode destination has not been verified.";
+      case PostcodeNavigationStatus.DETOUR: return `${this.result.postcode} is ${this.distance(this.result.drivingMetres)} from the pin by road.`;
+      case PostcodeNavigationStatus.SEPARATED: return `${this.result.postcode} is ${this.distance(this.result.separationMetres)} from the pin.`;
+      case PostcodeNavigationStatus.INVALID: return "Enter a full UK postcode.";
+      case PostcodeNavigationStatus.MISSING: return "Add the nearest postcode to the pin.";
+      default: return "Check that it is right for this pin.";
     }
   }
 

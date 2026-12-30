@@ -17,6 +17,7 @@ describe("downloadWalkImages", () => {
     global.fetch = async url => new Response(new TextEncoder().encode(String(url)));
 
     const result = await downloadWalkImages([{
+      localWalkId: "walk-1",
       date: "15/07/2026",
       walkId: null,
       imagesChanged: false,
@@ -29,6 +30,7 @@ describe("downloadWalkImages", () => {
     }], testDirectory);
 
     expect(result).toEqual([{
+      localWalkId: "walk-1",
       date: "15/07/2026",
       walkId: null,
       imagesChanged: false,

@@ -54,6 +54,7 @@ import { TooltipDirective } from "ngx-bootstrap/tooltip";
 import { WalkRouteStartCheckComponent } from "./walk-route-start-check";
 import { WalksAndEventsService } from "../../../services/walks-and-events/walks-and-events.service";
 import { sameRouteFile, withRouteFile } from "../../../functions/walks/walk-route";
+import { clearDifferentCircularFinish } from "../../../functions/walks/walk-finish";
 
 @Component({
   selector: "app-walk-edit-details",
@@ -250,13 +251,6 @@ import { sameRouteFile, withRouteFile } from "../../../functions/walks/walk-rout
                 @if (uploadError) {
                   <small class="text-danger">{{ uploadError }}</small>
                 }
-                <app-walk-route-start-check [gpxFile]="displayedWalk?.walk?.fields?.gpxFile"
-                                            [awsFileName]="displayedWalk?.walk?.fields?.gpxFile?.awsFileName"
-                                            [startLocation]="displayedWalk?.walk?.groupEvent?.start_location"
-                                            [latitude]="displayedWalk?.walk?.groupEvent?.start_location?.latitude"
-                                            [longitude]="displayedWalk?.walk?.groupEvent?.start_location?.longitude"
-                                            [disabled]="inputDisabled || !canOpenFollowEditor"
-                                            (adjust)="openFollowEditor()"/>
                 <app-gpx-proposals id="walk" [proposals]="gpxProposals" [loading]="gpxProposalsLoading" (applied)="applyGpxProposals()" (dismissed)="gpxProposals = []"/>
               </div>
             </div>
@@ -295,6 +289,8 @@ import { sameRouteFile, withRouteFile } from "../../../functions/walks/walk-rout
                                           [routeWeight]="displayedWalk?.walk?.fields?.routeWeight"
                                           [routeOpacity]="displayedWalk?.walk?.fields?.routeOpacity"
                                           [disabled]="syncDisabled"
+                                          [hidePostcodeCheck]="routeStartNeedsAttention"
+                                          (pinDraggingChange)="startPinDragging = $event"
                                           [notify]="notify"/>
                 </div>
                 @if (enumValueForKey(WalkType, displayedWalk?.walk?.groupEvent?.shape) === WalkType.LINEAR) {
@@ -313,6 +309,15 @@ import { sameRouteFile, withRouteFile } from "../../../functions/walks/walk-rout
                 }
               </div>
             }
+            <app-walk-route-start-check [gpxFile]="displayedWalk?.walk?.fields?.gpxFile"
+                                        [awsFileName]="displayedWalk?.walk?.fields?.gpxFile?.awsFileName"
+                                        [startLocation]="displayedWalk?.walk?.groupEvent?.start_location"
+                                        [latitude]="displayedWalk?.walk?.groupEvent?.start_location?.latitude"
+                                        [longitude]="displayedWalk?.walk?.groupEvent?.start_location?.longitude"
+                                        [disabled]="inputDisabled || !canOpenFollowEditor"
+                                        [paused]="startPinDragging"
+                                        (attentionChange)="routeStartNeedsAttention = $event"
+                                        (adjust)="openFollowEditor()"/>
             <div class="row mt-3">
               <div class="col-sm-12">
                 <div class="form-check">
@@ -451,6 +456,8 @@ export class WalkEditDetailsComponent implements OnInit, AfterViewInit, OnDestro
   @Input() allowDetailView = false;
   @Input() notify!: AlertInstance;
   public showCombinedMap = false;
+  public routeStartNeedsAttention = false;
+  public startPinDragging = false;
   public hasSeparateMeetingPoint = false;
   public meetingTimeValidationMessage: string | null = null;
 
@@ -742,11 +749,11 @@ export class WalkEditDetailsComponent implements OnInit, AfterViewInit, OnDestro
     const slug = this.display.walkSlug(this.displayedWalk?.walk);
     if (slug && this.canOpenFollowEditor) {
       try {
-        const savedWalk = await this.walksAndEventsService.queryById(slug);
-        if (sameRouteFile(savedWalk?.fields?.gpxFile, this.displayedWalk.walk.fields?.gpxFile)) {
-          this.showFollowEditor(slug);
+        const savedWalk = await this.walksAndEventsService.queryById(this.displayedWalk.walk.id || slug);
+        if (savedWalk && sameRouteFile(savedWalk.fields?.gpxFile, this.displayedWalk.walk.fields?.gpxFile)) {
+          this.showFollowEditor(this.display.walkSlug(savedWalk));
         } else {
-          this.notify.warning({title: "Save the walk first", message: "You have changed the route on this walk. Save the walk, then come back here to edit the new route."});
+          this.notify.warning({title: "Save the walk first", message: "This walk has changes that have not been saved. Save the walk, then come back here to edit its route."});
         }
       } catch (error) {
         this.logger.error("openFollowEditor failed", error);
@@ -887,6 +894,7 @@ export class WalkEditDetailsComponent implements OnInit, AfterViewInit, OnDestro
     if (enumValueForKey(WalkType, this.displayedWalk?.walk?.groupEvent?.shape) === WalkType.LINEAR && !this.displayedWalk?.walk?.groupEvent.end_location) {
       this.displayedWalk.walk.groupEvent.end_location = cloneDeep(INITIALISED_LOCATION);
     }
+    clearDifferentCircularFinish(this.displayedWalk?.walk?.groupEvent);
   }
 
   swapStartAndEndLocations() {

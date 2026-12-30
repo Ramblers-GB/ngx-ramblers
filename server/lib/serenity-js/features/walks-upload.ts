@@ -13,13 +13,18 @@ import { SelectWalks } from "../screenplay/tasks/ramblers/walks/select-walks";
 import { afterEach, beforeEach, describe, it } from "@serenity-js/playwright-test";
 import debug from "debug";
 import { envConfig } from "../../env-config/env-config";
-import { dateTimeNow } from "../../shared/dates";
+import { dateTimeNow, dateTimeNowAsValue } from "../../shared/dates";
 import { DateFormat } from "../../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
 import { CheckAndReportOn } from "../screenplay/tasks/ramblers/walks/check-and-report-on";
 import { SaveBrowserSource } from "../screenplay/tasks/common/save-browser-source";
 import { RequestParameterExtractor } from "../screenplay/tasks/ramblers/common/request-parameter-extractor";
 import { RequestParameters } from "../screenplay/questions/ramblers/request-parameters";
 import { UploadImagesForWalks } from "../screenplay/tasks/ramblers/walks/upload-images-for-walks";
+import { WalksListedBeforeUpload } from "../screenplay/tasks/ramblers/walks/walks-listed-before-upload";
+import { WalksListReady } from "../screenplay/tasks/ramblers/walks/walks-list-ready";
+import { WalkUploadFailures } from "../screenplay/tasks/ramblers/walks/walk-upload-failures";
+import { ReportUnlistedWalks } from "../screenplay/tasks/ramblers/walks/report-unlisted-walks";
+import { WALKS_UPLOAD_TIMEOUT } from "../config/serenity-timeouts";
 import { resolveSerenityActorName } from "../resolve-actor-name";
 
 const debugLog = debug(envConfig.logNamespace("serenity-walks-upload"));
@@ -29,6 +34,8 @@ const actor = resolveSerenityActorName();
 debugLog("About to run Walks Upload scenario for", actor);
 
 describe("Walks Upload", () => {
+  it.setTimeout(WALKS_UPLOAD_TIMEOUT.inMilliseconds());
+
   afterEach(async ({ actorCalled }) => {
     await actorCalled(actor).attemptsTo(SaveBrowserSource.toFile("after-all.html"));
   });
@@ -37,21 +44,29 @@ describe("Walks Upload", () => {
     const today = dateTimeNow().startOf("day").toFormat(DateFormat.WALKS_MANAGER_API);
     const params = RequestParameterExtractor.extract();
     const walksAdmin = actorCalled(actor);
+    const listedBefore = new WalksListedBeforeUpload();
+    const failures = new WalkUploadFailures();
+    const startedAt = dateTimeNowAsValue();
 
     await walksAdmin.attemptsTo(
       Start.onWalksAndEventsManager(),
       Login.toRamblers(),
       NavigateWithDomLoaded.to(`https://walks-manager.ramblers.org.uk/walks-manager/all-walks-events?search=&items_per_page=All&d[min]=${today}&d[max]=&rauid=all`),
+      WalksListReady.now(),
+      listedBefore.noted(params),
+      ReportUnlistedWalks.toDelete(failures),
       Check.whether(RequestParameters.hasWalkUploads(), equals(true))
         .andIfSo(
-          SelectWalks.byDateAndTitle(params.walkUploads),
+          SelectWalks.beingReplacedBy(params.walkUploads),
           Unpublish.selectedWalks()
         ),
       Check.whether(RequestParameters.hasWalkDeletionsOrCount(), equals(true))
         .andIfSo(
-          DeleteWalks.unpublishedOrWithIdsSupplied()
+          DeleteWalks.forUpload()
         ),
+      ReportUnlistedWalks.toCancel(failures),
       CancelWalks.withIdsSupplied(),
+      ReportUnlistedWalks.toUncancel(failures),
       UncancelWalks.withIdsSupplied(),
       Check.whether(RequestParameters.hasWalkCount(), equals(true))
         .andIfSo(
@@ -59,9 +74,10 @@ describe("Walks Upload", () => {
           CheckAndReportOn.uploadErrors()
         ),
       Check.whether(RequestParameters.hasWalkImageUploads(), equals(true))
-        .andIfSo(UploadImagesForWalks.requested()),
+        .andIfSo(UploadImagesForWalks.requested(listedBefore, failures, startedAt)),
       Check.whether(RequestParameters.hasWalkCount(), equals(true))
-        .andIfSo(Publish.walksInDraftState())
+        .andIfSo(Publish.walksCreatedByUpload(listedBefore, failures)),
+      failures.reported()
     );
   });
 });

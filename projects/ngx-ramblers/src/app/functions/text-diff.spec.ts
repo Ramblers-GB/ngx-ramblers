@@ -1,4 +1,4 @@
-import { textFingerprint, wordDiff, wordDiffHtml } from "./text-diff";
+import { textDifferenceHtml, textFingerprint, wordDiff, wordDiffHtml } from "./text-diff";
 import { DiffSegmentKind } from "../models/text-diff.model";
 
 describe("wordDiff", () => {
@@ -40,6 +40,22 @@ describe("wordDiff", () => {
       "We <span class=\"text-danger text-decoration-line-through\">starting</span><span class=\"text-success\">start</span> and end"
     );
     expect(wordDiffHtml("a <b> c", "a <b> c")).toEqual("a &lt;b&gt; c");
+  });
+
+  it("shows both versions whole when most of the words have changed", () => {
+    expect(textDifferenceHtml("Circular walk from Hillside Park", "Riverside, Woodland and <Meadow>", "Before", "After")).toEqual(
+      "<div class=\"mt-1\"><strong>Before:</strong> Circular walk from Hillside Park</div>" +
+      "<div class=\"mt-1\"><strong>After:</strong> Riverside, Woodland and &lt;Meadow&gt;</div>"
+    );
+  });
+
+  it("marks the changed words when most of the text is the same", () => {
+    expect(textDifferenceHtml("We starting and end at the pub", "We start and end at the pub", "Before", "After"))
+      .toEqual(wordDiffHtml("We starting and end at the pub", "We start and end at the pub"));
+  });
+
+  it("says when one version is empty", () => {
+    expect(textDifferenceHtml("", "New words", "Before", "After")).toContain("<strong>Before:</strong> (none)");
   });
 
   it("copes with empty text", () => {

@@ -56,7 +56,8 @@ import { ContentMetadataService } from "../../../services/content-metadata.servi
 import { WalkDisplayService } from "../walk-display.service";
 import { DisplayedWalk, EventStartDateDescending, EventType, FALLBACK_MEDIA, GroupEventField, LinkSource } from "../../../models/walk.model";
 import { ExtendedGroupEvent } from "../../../models/group-event.model";
-import { RootFolder } from "../../../models/system.model";
+import { EventPopulation, RootFolder } from "../../../models/system.model";
+import { RamblersPublishMode } from "../../../models/ramblers-publish-queue.model";
 import { PageComponent } from "../../../page/page.component";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { FormsModule } from "@angular/forms";
@@ -176,6 +177,52 @@ const QUERY_SPECS: QueryParamSpecs = {
                     </div>
                   </div>
                   </div>
+                  @if (walkPopulationLocal) {
+                    <div class="thumbnail-heading-frame">
+                      <div class="thumbnail-heading">Publish to Ramblers</div>
+                      <div class="row">
+                        <div class="col-md-6">
+                          <div class="form-group mb-3">
+                            <label for="ramblers-publish-mode">When walks are published</label>
+                            <select [(ngModel)]="walksConfig.ramblersPublish.mode"
+                                    class="form-control input-sm"
+                                    id="ramblers-publish-mode">
+                              <option [ngValue]="RamblersPublishMode.MANUAL">Manually</option>
+                              <option [ngValue]="RamblersPublishMode.AUTOMATIC">When a walk is approved, and after every later change</option>
+                            </select>
+                            <small class="form-text text-muted">Only walks with Publish to Ramblers ticked are published. Walk Export can still be used at any time.</small>
+                            @if (walksConfig.ramblersPublish.mode === RamblersPublishMode.AUTOMATIC) {
+                              <small class="form-text text-muted d-block">Image Migration doesn't publish walks. Any walk it changes is published the next time that walk is saved.</small>
+                            }
+                          </div>
+                          @if (walksConfig.ramblersPublish.mode === RamblersPublishMode.AUTOMATIC) {
+                            <div class="form-check">
+                              <input [(ngModel)]="walksConfig.ramblersPublish.emailOnFailure"
+                                     type="checkbox" class="form-check-input" id="ramblers-publish-email">
+                              <label class="form-check-label" for="ramblers-publish-email">Email the Walks Co-ordinator if a walk can't be published</label>
+                            </div>
+                          }
+                        </div>
+                        @if (walksConfig.ramblersPublish.mode === RamblersPublishMode.AUTOMATIC) {
+                          <div class="col-md-6">
+                            <div class="form-group mb-3">
+                              <label for="ramblers-publish-wait">Minutes to wait after the last change</label>
+                              <input [(ngModel)]="walksConfig.ramblersPublish.waitMinutes"
+                                     type="number" min="0" max="1440" step="1"
+                                     class="form-control input-sm" id="ramblers-publish-wait">
+                            </div>
+                            <div class="form-group mb-3">
+                              <label for="ramblers-publish-retries">Times to try again if an upload fails</label>
+                              <input [(ngModel)]="walksConfig.ramblersPublish.retries"
+                                     type="number" min="0" max="10" step="1"
+                                     class="form-control input-sm" id="ramblers-publish-retries">
+                              <small class="form-text text-muted">A walk that Ramblers doesn't list yet is tried again after an hour, so that it isn't published twice.</small>
+                            </div>
+                          </div>
+                        }
+                      </div>
+                    </div>
+                  }
                   <div class="thumbnail-heading-frame">
                     <div class="thumbnail-heading">Walk leader self-service</div>
                     <div class="row">
@@ -851,6 +898,8 @@ export class WalkConfigComponent implements OnInit, OnDestroy {
     {value: CalendarColourBy.LEADER, label: "Leader"}
   ];
   protected walkRelatedLinksShown = true;
+  protected walkPopulationLocal = false;
+  protected readonly RamblersPublishMode = RamblersPublishMode;
 
   ngOnInit() {
     this.logger.debug("ngOnInit");
@@ -862,6 +911,7 @@ export class WalkConfigComponent implements OnInit, OnDestroy {
     this.walksConfig = this.walksConfigService.default();
     this.subscriptions.push(this.systemConfigService.events().subscribe(config => {
       this.walkRelatedLinksShown = config?.group?.showWalkRelatedLinks !== false;
+      this.walkPopulationLocal = config?.group?.walkPopulation === EventPopulation.LOCAL;
     }));
     this.subscriptions.push(this.walksConfigService.events().subscribe(config => {
       this.walksConfig = config;

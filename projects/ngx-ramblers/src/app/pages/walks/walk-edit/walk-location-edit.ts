@@ -172,10 +172,6 @@ import { GridReferenceService } from "../../../services/maps/grid-reference.serv
           </div>
         </div>
       </div>
-      <app-postcode-navigation-check [latitude]="locationDetails.latitude" [longitude]="locationDetails.longitude"
-        [postcode]="locationDetails.postcode" [compareInPlace]="true"
-        [comparisonActive]="!!comparisonPreview" (compare)="showPostcodeComparison($event)"
-        (clearComparison)="hidePostcodeComparison()"/>
       @if (!hideMap) {
       <div class="row mt-3">
         <div class="col-sm-12">
@@ -230,12 +226,19 @@ import { GridReferenceService } from "../../../services/maps/grid-reference.serv
                 [notify]="notify"
                 (postcodeOptionsChange)="handlePostcodeOptions($event)"
                 (showPostcodeSelectChange)="showPostcodeSelect = $event"
+                (pinDraggingChange)="onPinDragging($event)"
                 (locationChange)="onMapLocationChange()">
               </div>
             </div>
           }
         </div>
       </div>
+      }
+      @if (!hidePostcodeCheck) {
+        <app-postcode-navigation-check [latitude]="locationDetails.latitude" [longitude]="locationDetails.longitude"
+          [postcode]="locationDetails.postcode" [paused]="pinDragging" [compareInPlace]="true"
+          [comparisonActive]="!!comparisonPreview" (compare)="showPostcodeComparison($event)"
+          (clearComparison)="hidePostcodeComparison()"/>
       }
       }
     }`,
@@ -286,10 +289,19 @@ export class WalkLocationEditComponent implements OnInit, OnDestroy {
   @Input() showLocationOnly = false;
   @Input() hideLocationDropdown = false;
   @Input() hideMap = false;
+  public hidePostcodeCheck = false;
+  @Input("hidePostcodeCheck") set hidePostcodeCheckValue(hide: boolean) {
+    this.hidePostcodeCheck = hide;
+    if (hide) {
+      this.hidePostcodeComparison();
+    }
+  }
   @Output() locationDetailsChange = new EventEmitter<LocationDetails>();
   @Output() placeChosen = new EventEmitter<VenueWithUsageStats>();
+  @Output() pinDraggingChange = new EventEmitter<boolean>();
 
   public showLeafletView = false;
+  public pinDragging = false;
   public disabled: boolean;
   public locationDetails: LocationDetails;
   public showPostcodeSelect = false;
@@ -441,6 +453,11 @@ export class WalkLocationEditComponent implements OnInit, OnDestroy {
       this.notify?.clearBusy();
     }
     this.gridReferenceInput$.next(compact);
+  }
+
+  onPinDragging(dragging: boolean): void {
+    this.pinDragging = dragging;
+    this.pinDraggingChange.emit(dragging);
   }
 
   onMapLocationChange(): void {

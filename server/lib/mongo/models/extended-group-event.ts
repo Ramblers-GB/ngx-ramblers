@@ -6,7 +6,8 @@ import { notification } from "./social-event";
 import { fileNameData } from "./banner";
 import { EventSource, ExtendedGroupEvent } from "../../../../projects/ngx-ramblers/src/app/models/group-event.model";
 import { WalkStatus } from "../../../../projects/ngx-ramblers/src/app/models/ramblers-walks-manager.model";
-import { EventType, GroupEventField, DocumentField } from "../../../../projects/ngx-ramblers/src/app/models/walk.model";
+import { EventField, EventType, GroupEventField, DocumentField } from "../../../../projects/ngx-ramblers/src/app/models/walk.model";
+import { recordPreviousSlugs } from "../../walks/previous-slugs";
 import { get, isArray, isEmpty, keys, set, values } from "es-toolkit/compat";
 
 const groupEvent = new Schema({
@@ -95,6 +96,7 @@ const meetup = new Schema({
 
 const fields = new Schema({
   migratedFromId: {type: String},
+  previousSlugs: {type: [String], default: undefined},
   attachment: fileNameData,
   attendees: [{type: Object}],
   contactDetails: contactDetailsSchema,
@@ -129,7 +131,8 @@ const fields = new Schema({
   ramblersUpload: {
     fileName: {type: String},
     succeeded: {type: Boolean},
-    at: {type: Number}
+    at: {type: Number},
+    removed: {type: Boolean}
   }
 }, {_id: false});
 
@@ -150,6 +153,7 @@ groupEvent.index({start_date_time: 1, item_type: 1, title: 1, group_code: 1}, {u
 extendedGroupEventSchema.index({[DocumentField.SOURCE]: 1, [DocumentField.RAMBLERS_ID]: 1});
 extendedGroupEventSchema.index({[DocumentField.RAMBLERS_ID]: 1}, {unique: true, sparse: true});
 extendedGroupEventSchema.index({[DocumentField.LAST_SYNCED_AT]: 1});
+extendedGroupEventSchema.index({[EventField.PREVIOUS_SLUGS]: 1}, {sparse: true});
 extendedGroupEventSchema.index({[GroupEventField.START_DATE]: 1});
 extendedGroupEventSchema.index({[GroupEventField.WALK_LEADER_ID]: 1});
 extendedGroupEventSchema.index({[GroupEventField.START_LOCATION_COORDINATES]: "2dsphere"});
@@ -162,6 +166,7 @@ extendedGroupEventSchema.pre("save", function(next) {
 
 extendedGroupEventSchema.pre("findOneAndUpdate", async function(next) {
   const update = this.getUpdate() as any;
+  await recordPreviousSlugs(update, () => this.model.findOne(this.getQuery()).select([GroupEventField.URL, EventField.PREVIOUS_SLUGS].join(" ")).lean<ExtendedGroupEvent>().exec());
   await normaliseNullParentSetUpdates(this, update);
   if (update?.events) {
     const doc = {events: update.events, groupEvent: update.groupEvent || {}};

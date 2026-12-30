@@ -82,6 +82,7 @@ export type BookingEmailOverrides = Partial<Record<BookingEmailType, string>>;
 
 export interface ExtendedFields {
   migratedFromId: string;
+  previousSlugs?: string[];
   attachment?: FileNameData;
   attendees: Identifiable[];
   contactDetails: ContactDetails;

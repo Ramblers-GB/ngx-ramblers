@@ -51,6 +51,18 @@ describe("opening a newly created album from its own URL", () => {
     expect(component["eventView"].eventView).toBe(EventViewDispatch.DYNAMIC_CONTENT);
   });
 
+  it("replaces a walk's previous address with its current one", async () => {
+    const navigate = vi.fn();
+    TestBed.overrideProvider(Router, {useValue: {url: "/walks/hillside-park?tab=map", events, navigate}});
+    TestBed.overrideProvider(WalkDisplayService, {useValue: {toDisplayedWalk: vi.fn()}});
+    const event = {groupEvent: {url: "riverside-loop"}, fields: {previousSlugs: ["hillside-park"]}};
+    eventView.mockResolvedValue({eventView: EventViewDispatch.VIEW, event: Promise.resolve(event)});
+    const component = TestBed.runInInjectionContext(() => new WalksViewSelector());
+    components.push(component);
+    await component.ngOnInit();
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(["/walks/riverside-loop"], {replaceUrl: true, queryParamsHandling: "preserve", preserveFragment: true});
+  });
+
   it("does not reload an open album when selecting an individual photo", async () => {
     eventView.mockResolvedValue({eventView: EventViewDispatch.DYNAMIC_CONTENT});
     const component = TestBed.runInInjectionContext(() => new WalksViewSelector());

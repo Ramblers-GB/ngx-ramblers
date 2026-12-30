@@ -1,13 +1,11 @@
-import { cloneDeep, get, isArray, isNull, isObject, isString, isUndefined, keys, take } from "es-toolkit/compat";
-import { AUDITED_FIELDS, WalkEvent } from "../../models/walk-event.model";
+import { cloneDeep, isArray, take } from "es-toolkit/compat";
+import { WalkEvent } from "../../models/walk-event.model";
 import { AuditDeltaChangedItemsPipePipe } from "../../pipes/audit-delta-changed-items.pipe";
 import { ChangedItem, DescribedChangedItem, NotificationChangedItem } from "../../models/changed-item.model";
 import { CurrentPreviousData } from "../../models/walk-notification.model";
 import { DateUtilsService } from "../date-utils.service";
-import { EventField, EventType, GroupEventField } from "../../models/walk.model";
-import { ExtendedGroupEvent, InputSource } from "../../models/group-event.model";
-import { RamblersEventType } from "../../models/ramblers-walks-manager.model";
-import { eventHasWalkWorkflow } from "../../models/walk-programme.model";
+import { EventField, EventType } from "../../models/walk.model";
+import { ExtendedGroupEvent } from "../../models/group-event.model";
 import { Logger, LoggerFactory } from "../logger-factory.service";
 import { MemberLoginService } from "../member/member-login.service";
 import { NgxLoggerLevel } from "ngx-logger";
@@ -21,7 +19,16 @@ import { WalkNotificationLocationFormat } from "../../models/walk-notification-f
 import { WalkNotificationValueService } from "./walk-notification-value.service";
 import { changedFieldValues, mapFieldChangeValues } from "../../functions/field-change";
 import { walkChangeFieldIsSelected, walkChangeLocationFormat } from "../../functions/walk-change-intro";
-import { normalisedWalkLeaderName, walkLeaderNamesMatch } from "../../functions/walks/joint-walk-leaders";
+import {
+  changedWalkItems,
+  defaultWalkStatus,
+  latestPublishedToRamblersData,
+  latestWalkEventOfType,
+  latestWalkEventWithStatusChange,
+  priorWalkLeaderContactName,
+  walkLeaderContactNameFromData,
+  walkStatusFor
+} from "../../functions/walks/walk-history";
 
 @Injectable({
   providedIn: "root"
@@ -36,21 +43,11 @@ export class GroupEventService {
   private notificationValue = inject(WalkNotificationValueService);
 
   public latestEventWithStatusChange(extendedGroupEvent: ExtendedGroupEvent): WalkEvent {
-    const eventType = this.eventsLatestFirst(extendedGroupEvent).find((event) => {
-      const walkEventType = this.walksReferenceService.toWalkEventType(event.eventType);
-      return walkEventType && walkEventType.statusChange;
-    });
-    this.logger.debug("latestEventWithStatusChange:extendedGroupEvent", extendedGroupEvent?.id, "eventType =>", eventType);
-    return eventType;
+    return latestWalkEventWithStatusChange(extendedGroupEvent);
   }
 
   public statusFor(extendedGroupEvent: ExtendedGroupEvent): EventType {
-    const latestEventWithStatusChange = this.latestEventWithStatusChange(extendedGroupEvent);
-    if (latestEventWithStatusChange) {
-      return latestEventWithStatusChange.eventType;
-    } else {
-      return this.defaultStatus(extendedGroupEvent);
-    }
+    return walkStatusFor(extendedGroupEvent);
   }
 
   public statusAtOrBefore(extendedGroupEvent: ExtendedGroupEvent, date: number): EventType {
@@ -58,24 +55,13 @@ export class GroupEventService {
       const walkEventType = this.walksReferenceService.toWalkEventType(event.eventType);
       return event.date <= date && walkEventType && walkEventType.statusChange;
     });
-    if (previous) {
-      return previous.eventType;
-    } else {
-      return this.defaultStatus(extendedGroupEvent);
-    }
-  }
-
-  private defaultStatus(extendedGroupEvent: ExtendedGroupEvent): EventType {
-    const importedWalk = [InputSource.WALKS_MANAGER_CACHE, InputSource.FILE_IMPORT].includes(extendedGroupEvent?.fields?.inputSource);
-    if (!eventHasWalkWorkflow(extendedGroupEvent?.groupEvent?.item_type)) {
-      return EventType.APPROVED;
-    } else {
-      return importedWalk ? EventType.APPROVED : EventType.AWAITING_WALK_DETAILS;
-    }
+    return previous?.eventType || defaultWalkStatus(extendedGroupEvent);
   }
 
   public walkDataAuditFor(extendedGroupEvent: ExtendedGroupEvent, status: EventType, basedOnUnsavedData: boolean): WalkDataAudit {
-    if (extendedGroupEvent) {
+    if (!extendedGroupEvent) {
+      return undefined;
+    } else {
       if (!isArray(extendedGroupEvent?.events)) {
         this.logger.warn("events array is not initialised", extendedGroupEvent);
         extendedGroupEvent.events = [];
@@ -85,7 +71,7 @@ export class GroupEventService {
         currentData,
         previousData
       } = this.currentPreviousData(eventsLatestFirst, extendedGroupEvent, basedOnUnsavedData);
-      const changedItems = this.calculateChangedItems(currentData, previousData);
+      const changedItems = changedWalkItems(currentData, previousData);
       const notificationChangedItems = this.notificationChangedItems(changedItems);
       const eventExists = this.latestEventWithStatusChangeIs(extendedGroupEvent, status);
       const dataChanged = changedItems.length > 0;
@@ -158,42 +144,25 @@ export class GroupEventService {
   }
 
   public latestEventOfType(extendedGroupEvent: ExtendedGroupEvent, eventType: EventType): WalkEvent {
-    return this.eventsLatestFirst(extendedGroupEvent).find(event => event.eventType === eventType) || null;
+    return latestWalkEventOfType(extendedGroupEvent, eventType);
   }
 
   public latestPublishedToRamblersData(extendedGroupEvent: ExtendedGroupEvent): object {
-    const publishedEvent = this.latestEventOfType(extendedGroupEvent, EventType.PUBLISHED_TO_RAMBLERS);
-    return normaliseWalkEventSnapshot(publishedEvent?.data) || null;
+    return latestPublishedToRamblersData(extendedGroupEvent);
   }
 
   public walkLeaderContactNameFromData(data: object): string {
-    if (!data) {
-      return "";
-    }
-    const contactName = get(data, EventField.PUBLISHING_RAMBLERS_CONTACT_NAME)
-      || get(data, GroupEventField.WALK_LEADER_NAME)
-      || "";
-    return normalisedWalkLeaderName(contactName || "");
+    return walkLeaderContactNameFromData(data);
   }
 
   public priorWalkLeaderContactName(extendedGroupEvent: ExtendedGroupEvent, currentWalkLeaderName: string): string {
-    const publishedData = this.latestPublishedToRamblersData(extendedGroupEvent);
-    const fromPublished = this.walkLeaderContactNameFromData(publishedData);
-    if (fromPublished) {
-      return fromPublished;
-    }
-    const current = normalisedWalkLeaderName(currentWalkLeaderName || "");
-    const priorEvent = this.eventsLatestFirst(extendedGroupEvent).find(event => {
-      const priorName = this.walkLeaderContactNameFromData(event?.data as object);
-      return !!priorName && !walkLeaderNamesMatch(current, priorName);
-    });
-    return priorEvent ? this.walkLeaderContactNameFromData(priorEvent.data as object) : "";
+    return priorWalkLeaderContactName(extendedGroupEvent, currentWalkLeaderName);
   }
 
   public changedItemsBetween(currentData: object, previousData: object): ChangedItem[] {
     const current = currentData || {};
     const previous = previousData || {};
-    return this.calculateChangedItems(current, previous);
+    return changedWalkItems(current, previous);
   }
 
   public notificationChangedItems(changedItems: ChangedItem[]): NotificationChangedItem[] {
@@ -242,15 +211,6 @@ export class GroupEventService {
     return events;
   }
 
-  private calculateChangedItems(currentData: object, previousData: object): ChangedItem[] {
-    const candidates: ChangedItem[] = AUDITED_FIELDS.map(field => ({
-      field,
-      from: get(previousData, field.split(".")),
-      to: get(currentData, field.split("."))
-    }));
-    return changedFieldValues(candidates, change => this.valuesEqual(change.from, change.to));
-  }
-
   private describedChangedItemFor(changedItem: ChangedItem, locationFormat: WalkNotificationLocationFormat | null): DescribedChangedItem[] {
     const descriptor = WALK_NOTIFICATION_FIELDS[changedItem.field];
     if (!descriptor) {
@@ -259,58 +219,6 @@ export class GroupEventService {
       const formatted = mapFieldChangeValues(changedItem, value => this.notificationValue.format(changedItem.field, value, locationFormat));
       return [{...formatted, label: descriptor.label}];
     }
-  }
-
-  private valuesEqual(previousValue: any, currentValue: any): boolean {
-    if (previousValue === currentValue) {
-      return true;
-    }
-    const previousNullish = isNull(previousValue) || isUndefined(previousValue) || (isArray(previousValue) && previousValue.length === 0);
-    const currentNullish = isNull(currentValue) || isUndefined(currentValue) || (isArray(currentValue) && currentValue.length === 0);
-    if (previousNullish && (isString(currentValue) && currentValue.trim().length === 0)) {
-      return true;
-    }
-    if (currentNullish && (isString(previousValue) && previousValue.trim().length === 0)) {
-      return true;
-    }
-    if (previousNullish && currentNullish) {
-      return true;
-    }
-    if (isString(previousValue) && isString(currentValue) && this.isoDateTimePattern().test(previousValue) && this.isoDateTimePattern().test(currentValue)) {
-      return this.dateUtils.asValue(previousValue) === this.dateUtils.asValue(currentValue);
-    }
-    if (isArray(previousValue) && isArray(currentValue)) {
-      if (previousValue.length !== currentValue.length) {
-        return false;
-      }
-      return previousValue.every((item, index) => this.valuesEqual(item, currentValue[index]));
-    }
-    if (isObject(previousValue) && isObject(currentValue)) {
-      const currKeys = keys(currentValue);
-      const prevKeys = keys(previousValue);
-      const allKeys = new Set([...currKeys, ...prevKeys]);
-      for (const key of allKeys) {
-        const prevVal = previousValue[key];
-        const currVal = currentValue[key];
-        const prevNullish = isNull(prevVal) || isUndefined(prevVal);
-        const currNullish = isNull(currVal) || isUndefined(currVal);
-        if (prevNullish && currNullish) {
-          continue;
-        }
-        if (prevNullish !== currNullish) {
-          return false;
-        }
-        if (!this.valuesEqual(prevVal, currVal)) {
-          return false;
-        }
-      }
-      return true;
-    }
-    return false;
-  }
-
-  private isoDateTimePattern(): RegExp {
-    return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/;
   }
 
 }

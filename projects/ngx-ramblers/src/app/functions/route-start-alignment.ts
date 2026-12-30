@@ -52,15 +52,15 @@ export function routeStartNeedsAttention(alignment: RouteStartAlignment | null):
 }
 
 export function routeStartAlignmentMessage(alignment: RouteStartAlignment, startName: string, formatDistance: (metres: number) => string): string {
-  const away = `This route starts ${formatDistance(alignment.routeStartMetres)} from the walk's starting point (${startName}).`;
+  const away = `The route starts ${formatDistance(alignment.routeStartMetres)} from ${startName}.`;
   if (alignment.kind === RouteStartAlignmentKind.LOOP_PASSES_START) {
-    return `${away} It is a circular route that passes the starting point ${formatDistance(alignment.passesAtMetres)} in, so it can be adjusted to start and finish there.`;
+    return `${away} It passes there ${formatDistance(alignment.passesAtMetres)} in, so it can be adjusted to start and finish there.`;
   } else if (alignment.kind === RouteStartAlignmentKind.FINISHES_AT_START) {
-    return `${away} It finishes at the starting point, so it may have been recorded the other way round and can be reversed.`;
+    return `${away} It finishes there, so it can be reversed.`;
   } else if (alignment.kind === RouteStartAlignmentKind.PASSES_START) {
-    return `${away} It passes the starting point ${formatDistance(alignment.passesAtMetres)} in, but it is not a circular route, so it cannot be adjusted automatically. Check the route and the starting point.`;
+    return `${away} It passes there ${formatDistance(alignment.passesAtMetres)} in. Check the route and the starting point.`;
   } else {
-    return `${away} It does not pass the starting point, so either the route or the starting point may be wrong.`;
+    return `${away} Check the route and the starting point.`;
   }
 }
 

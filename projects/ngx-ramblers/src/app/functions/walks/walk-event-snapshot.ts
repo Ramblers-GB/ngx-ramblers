@@ -47,6 +47,12 @@ export function applyWalkEventSnapshot(walk: ExtendedGroupEvent, snapshot: objec
   });
 }
 
+export function walkAsRecorded(walk: ExtendedGroupEvent, snapshot: object): ExtendedGroupEvent {
+  const recorded = cloneDeep(walk);
+  AUDITED_FIELDS.map(fieldName => fieldName.split(".")).forEach(fieldPath => set(recorded, fieldPath, cloneDeep(get(snapshot, fieldPath))));
+  return recorded;
+}
+
 export function walkEventSnapshotEvent(event: ExtendedGroupEvent, eventType: EventType, date: number, memberId: string, reason: string): WalkEvent {
   return {
     data: walkEventDataSnapshot(event),

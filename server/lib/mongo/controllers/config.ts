@@ -83,6 +83,7 @@ const configAccessPolicy: Record<ConfigKey, ConfigAccess> = {
   [ConfigKey.RELEASE_NOTE_UPDATE]: ConfigAccess.ADMIN_ONLY,
   [ConfigKey.LEGACY_REDIRECT]: ConfigAccess.PUBLIC_WITH_REDACTION,
   [ConfigKey.RAMBLERS_AREAS_CACHE]: ConfigAccess.PUBLIC_WITH_REDACTION,
+  [ConfigKey.RAMBLERS_PUBLISH_QUEUE]: ConfigAccess.ADMIN_ONLY,
   [ConfigKey.SALESFORCE]: ConfigAccess.ADMIN_ONLY,
   [ConfigKey.MEMBER_SYNC_POLICY]: ConfigAccess.PUBLIC_WITH_REDACTION,
   [ConfigKey.PLATFORM_SEND_CONTROL]: ConfigAccess.ADMIN_ONLY,

@@ -15,6 +15,7 @@ export enum ConfigKey {
   MIGRATION = "migration",
   RELEASE_NOTE_UPDATE = "release-note-update",
   RAMBLERS_AREAS_CACHE = "ramblers-areas-cache",
+  RAMBLERS_PUBLISH_QUEUE = "ramblers-publish-queue",
   SALESFORCE = "salesforce",
   MEMBER_SYNC_POLICY = "member-sync-policy",
   PLATFORM_SEND_CONTROL = "platform-send-control",

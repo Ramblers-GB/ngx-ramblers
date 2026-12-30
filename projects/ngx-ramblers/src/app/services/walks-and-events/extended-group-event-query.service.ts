@@ -141,6 +141,7 @@ export class ExtendedGroupEventQueryService {
           }
         },
         {[GroupEventField.URL]: {$regex: `(?:^|/)${slug}/?$`, $options: "i"}},
+        {[EventField.PREVIOUS_SLUGS]: slug},
         {
           $expr: {
             $eq: [

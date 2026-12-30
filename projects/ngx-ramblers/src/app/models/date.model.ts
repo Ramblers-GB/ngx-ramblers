@@ -1,3 +1,4 @@
+import { DateTime } from "luxon";
 import { DateDirection, RelativeDateRange, SelectablePreset } from "./search.model";
 
 export interface DateValue {
@@ -56,3 +57,10 @@ export interface EventTimesProps {
   noTimes?: boolean
 }
 
+
+export type DateInput = string | number | Date | DateValue | DateTime;
+
+export interface TimeOfDay {
+  hours: number;
+  minutes: number;
+}

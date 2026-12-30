@@ -41,7 +41,7 @@ describe("Postcode navigation feedback", () => {
     await vi.advanceTimersByTimeAsync(400);
     fixture.changeDetectorRef.markForCheck();
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain("Postcode directions alone are inaccurate");
+    expect(fixture.nativeElement.textContent).toContain("Postcode is away from the pin");
     expect(fixture.nativeElement.textContent).toContain("0.8 miles");
     expect(fixture.nativeElement.textContent).not.toContain("Omit postcode");
     const url = new URL(fixture.componentInstance.comparisonUrl, "https://group.example.org.uk");
@@ -69,6 +69,25 @@ describe("Postcode navigation feedback", () => {
     fixture.destroy();
   });
 
+  it("waits until the pin is dropped before checking its postcode", async () => {
+    const fixture = TestBed.createComponent(PostcodeNavigationCheckComponent);
+    fixture.componentRef.setInput("latitude", 51.5);
+    fixture.componentRef.setInput("longitude", -0.1);
+    fixture.componentRef.setInput("postcode", "AB1 2CD");
+    fixture.componentRef.setInput("paused", true);
+    fixture.detectChanges();
+    fixture.componentRef.setInput("latitude", 51.501);
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(check).not.toHaveBeenCalled();
+    fixture.componentRef.setInput("paused", false);
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(check.mock.calls[0][0].latitude).toBe(51.501);
+    fixture.destroy();
+  });
+
   it("ignores old results while a newer pin is waiting for its debounced check", async () => {
     const pending = new Subject<PostcodeNavigationCheck>();
     check.mockReturnValue(pending);
@@ -82,7 +101,6 @@ describe("Postcode navigation feedback", () => {
     fixture.detectChanges();
     pending.next(result);
     expect(fixture.componentInstance.result).toBeNull();
-    expect(fixture.componentInstance.pending).toBe(true);
     fixture.destroy();
   });
 });

@@ -5,6 +5,7 @@ import { ContentMetadata, ContentMetadataItem, ContentMetadataResizeRequest } fr
 import { ApiAction } from "./api-response.model";
 import { ExportedGpxSummary, OsMapsListedRoute } from "./os-maps-export.model";
 import { OsDataHubApiKey } from "./os-data-hub-api-key.model";
+import { WalkUploadFailure } from "./ramblers-walks-manager.model";
 import { WalksManagerAccess } from "./walks-manager-access.model";
 import {
   ContentMigrationProgress,
@@ -88,6 +89,7 @@ export interface IntegrationWorkerResultCallbackRequest {
   exportedGpx?: ExportedGpxSummary[];
   osDataHubApiKey?: OsDataHubApiKey;
   walksManagerAccess?: WalksManagerAccess;
+  walkUploadFailures?: WalkUploadFailure[] | null;
 }
 
 export interface PublicSiteFetchRelay {

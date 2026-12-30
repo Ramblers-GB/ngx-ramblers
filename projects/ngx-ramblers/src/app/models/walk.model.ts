@@ -147,6 +147,16 @@ export interface LocalAndRamblersWalk {
   ramblersWalk: RamblersEventSummaryResponse;
 }
 
+export interface UploadedWalkDeletions {
+  fileName: string;
+  walkIds: string[];
+}
+
+export interface RamblersWalkIdentity {
+  title: string;
+  startDate: string;
+}
+
 export interface ExtendedGroupEventWithLabel extends ExtendedGroupEvent, HasNgSelectAttributes {
 
 }
@@ -164,6 +174,7 @@ export interface RamblersUploadOutcome {
   fileName: string;
   succeeded: boolean;
   at: number;
+  removed?: boolean;
 }
 
 export interface ImageConfig {
@@ -394,6 +405,7 @@ export enum EventField {
   MIGRATED_FROM_ID = "fields.migratedFromId",
   MILES_PER_HOUR = "fields.milesPerHour",
   NOTIFICATIONS = "fields.notifications",
+  PREVIOUS_SLUGS = "fields.previousSlugs",
   PUBLISHING = "fields.publishing",
   PUBLISHING_MEETUP = "fields.publishing.meetup",
   PUBLISHING_MEETUP_PUBLISH = "fields.publishing.meetup.publish",
@@ -617,7 +629,8 @@ export interface ServerDownloadStatus {
 
 export enum WalkExportTab {
   WALK_UPLOAD_SELECTION = "walk-upload-selection",
-  WALK_UPLOAD_AUDIT = "walk-upload-audit"
+  WALK_UPLOAD_AUDIT = "walk-upload-audit",
+  PUBLISH_QUEUE = "publish-queue"
 }
 
 export enum RelatedLinksTab {

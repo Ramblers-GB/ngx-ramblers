@@ -5,6 +5,7 @@ import { Logger, LoggerFactory } from "./logger-factory.service";
 import { ExtendedFields, ExtendedGroupEvent } from "../models/group-event.model";
 import { GoogleMapsService } from "./google-maps.service";
 import { UrlService } from "./url.service";
+import { linksWith, linksWithout, linkWithSourceFrom } from "../functions/walks/event-links";
 
 @Injectable({
   providedIn: "root"
@@ -15,7 +16,7 @@ export class LinksService {
   public googleMapsService = inject(GoogleMapsService);
   private urlService = inject(UrlService);
   public deleteLink(extendedFields: ExtendedFields, linkSource: LinkSource) {
-    extendedFields.links = extendedFields.links.filter(item => item.source !== linkSource);
+    extendedFields.links = linksWithout(extendedFields.links, linkSource);
   }
 
   public linkExists(extendedFields: ExtendedFields, linkSource: LinkSource): boolean {
@@ -23,16 +24,11 @@ export class LinksService {
   }
 
   public linkWithSourceFrom(extendedFields: ExtendedFields, linkSource: LinkSource): LinkWithSource {
-    return extendedFields?.links?.find(item => item.source === linkSource);
+    return linkWithSourceFrom(extendedFields, linkSource);
   }
 
   public createOrUpdateLink(extendedFields: ExtendedFields, linkWithSource: LinkWithSource) {
-    const existing = extendedFields.links.findIndex(item => item.source === linkWithSource.source);
-    if (existing >= 0) {
-      extendedFields.links[existing] = linkWithSource;
-    } else {
-      extendedFields.links.push(linkWithSource);
-    }
+    extendedFields.links = linksWith(extendedFields.links, linkWithSource);
   }
 
   linksFrom(extendedGroupEvent: ExtendedGroupEvent): Links {

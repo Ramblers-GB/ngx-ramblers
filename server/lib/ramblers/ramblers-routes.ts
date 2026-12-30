@@ -7,11 +7,13 @@ import { walkLeaders } from "./list-walk-leaders";
 import { lookupLibraryRoute } from "./library-route-lookup";
 
 import { walksManagerUpdateRoutes } from "./walks-manager-update-routes";
+import { ramblersPublishQueueRoutes } from "./ramblers-publish-queue-routes";
 import { refuseWhenInsightHubMemberImportOff } from "../salesforce/salesforce-config";
 
 const router = express.Router();
 
 router.use("/walks-manager/events", walksManagerUpdateRoutes);
+router.use("/publish-queue", ramblersPublishQueueRoutes);
 router.get("/library-route", lookupLibraryRoute);
 router.post("/walks-manager/list-events", walksAndEvents.listEvents);
 router.post("/walks-manager/list-groups", groups.listGroups);

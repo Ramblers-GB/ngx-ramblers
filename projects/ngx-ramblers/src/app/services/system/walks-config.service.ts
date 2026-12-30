@@ -7,6 +7,8 @@ import { BroadcastService } from "../broadcast-service";
 import { ConfigService } from "../config.service";
 import { Logger, LoggerFactory } from "../logger-factory.service";
 import { DEFAULT_GRID_REFERENCE_DIGITS, DEFAULT_REGULAR_WALK_DAY, DEFAULT_WALK_RISK_ASSESSMENT_SECTIONS, DEFAULT_WALK_START_TIME, WalkAlbumPanelStyle, WalkDetailsImageStyle, WalkDetailsMapProvider, WalkRiskAssessmentSection, WalksConfig } from "../../models/walks-config.model";
+import { DEFAULT_RAMBLERS_PUBLISH_CONFIG } from "../../models/ramblers-publish-queue.model";
+import { ramblersPublishConfigFrom } from "../../functions/walks/ramblers-publish-config";
 import { AccessLevel } from "../../models/member-resource.model";
 
 @Injectable({
@@ -71,7 +73,8 @@ export class WalksConfigService {
       ...config,
       riskAssessmentSections: config?.riskAssessmentSections?.length
         ? config.riskAssessmentSections
-        : defaults.riskAssessmentSections
+        : defaults.riskAssessmentSections,
+      ramblersPublish: ramblersPublishConfigFrom(config)
     };
   }
 
@@ -82,6 +85,7 @@ export class WalksConfigService {
   default(): WalksConfig {
     return {
       milesPerHour: 2.13,
+      ramblersPublish: {...DEFAULT_RAMBLERS_PUBLISH_CONFIG},
       mapZoomOutLevels: 2,
       requireRiskAssessment: true,
       riskAssessmentSections: DEFAULT_WALK_RISK_ASSESSMENT_SECTIONS,

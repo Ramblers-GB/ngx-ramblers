@@ -2,18 +2,16 @@ import { Time } from "@angular/common";
 import { friendlyDurationBetween } from "../functions/durations";
 import { inject, Injectable } from "@angular/core";
 import { range } from "es-toolkit";
-import { isNumber, isString } from "es-toolkit/compat";
+import { isNumber } from "es-toolkit/compat";
 import { DateTime, ToRelativeUnit } from "luxon";
 import { NgxLoggerLevel } from "ngx-logger";
-import { DateValue } from "../models/date.model";
+import { DateInput, DateValue } from "../models/date.model";
 import { Logger, LoggerFactory } from "./logger-factory.service";
 import { NumberUtilsService } from "./number-utils.service";
-import { isDateValue } from "./type-guards";
 import { ExtendedGroupEvent } from "../models/group-event.model";
 import { RamblersWalksManagerDateFormat, TYPED_DATE_INPUT_FORMATS, UIDateFormat } from "../models/date-format.model";
 import { asNumber } from "../functions/numbers";
-
-type DateInput = string | number | Date | DateValue | DateTime;
+import { asDateTime, dateAndTimeValue, formattedDate, parseTimeOfDay } from "../functions/dates";
 
 
 @Injectable({
@@ -66,41 +64,7 @@ export class DateUtilsService {
   }
 
   asDateTime(dateValue?: DateInput, inputFormat?: string): DateTime {
-    if (DateTime.isDateTime(dateValue)) {
-      return dateValue.setZone("Europe/London");
-    }
-    if (isDateValue(dateValue)) {
-      return DateTime.fromMillis(dateValue.value).setZone("Europe/London");
-    }
-    if (dateValue instanceof Date) {
-      return DateTime.fromObject({
-        year: dateValue.getFullYear(),
-        month: dateValue.getMonth() + 1,
-        day: dateValue.getDate(),
-        hour: dateValue.getHours(),
-        minute: dateValue.getMinutes(),
-        second: dateValue.getSeconds(),
-        millisecond: dateValue.getMilliseconds()
-      }, { zone: "Europe/London" });
-    }
-    if (isString(dateValue)) {
-      let input = dateValue;
-      if (inputFormat && /HH[\s]*mm/.test(inputFormat) && /\d+\.\d+/.test(input)) {
-        const parts = input.split(".");
-        const hours = parts[0].padStart(2, "0");
-        const minutes = parts[1].padStart(2, "0");
-        input = `${hours} ${minutes}`;
-      }
-      if (inputFormat) {
-        return DateTime.fromFormat(input, inputFormat, { zone: "Europe/London" });
-      } else {
-        return DateTime.fromISO(input, { zone: "Europe/London" });
-      }
-    }
-    if (isNumber(dateValue)) {
-      return DateTime.fromMillis(dateValue).setZone("Europe/London");
-    }
-    return DateTime.now().setZone("Europe/London");
+    return asDateTime(dateValue, inputFormat);
   }
 
   dateTimeNow(): DateTime {
@@ -118,13 +82,7 @@ export class DateUtilsService {
   }
 
   asString(dateValue, inputFormat, outputFormat): string {
-    if (!dateValue) return undefined;
-    const formatted = this.asDateTime(dateValue, inputFormat).toFormat(outputFormat);
-    return this.convertToLowercaseAmPm(formatted);
-  }
-
-  private convertToLowercaseAmPm(formatted: string): string {
-    return formatted.replace(/\bAM\b/g, "am").replace(/\bPM\b/g, "pm");
+    return formattedDate(dateValue, inputFormat, outputFormat);
   }
 
   asValue(dateValue: DateInput, inputFormat?: string): number {
@@ -297,14 +255,7 @@ export class DateUtilsService {
   }
 
   calculateWalkDateAndTimeValue(walkDateTime: DateTime, startTime: Time): number {
-    let walkDateAndTime = walkDateTime.plus({ hours: startTime?.hours, minutes: startTime?.minutes });
-    if (walkDateTime.isInDST && !walkDateAndTime.isInDST) {
-      walkDateAndTime = walkDateAndTime.plus({ hours: 1 });
-    }
-    if (!walkDateTime.isInDST && walkDateAndTime.isInDST) {
-      walkDateAndTime = walkDateAndTime.minus({ hours: 1 });
-    }
-    return walkDateAndTime.toMillis();
+    return dateAndTimeValue(walkDateTime, startTime);
   }
 
   public parseCsvDate(dateValue: string, timeValue: string) {
@@ -314,21 +265,7 @@ export class DateUtilsService {
   }
 
   public parseTime(startTime: string): Time {
-    const parsedTime = (startTime || "10:00 am")?.replace(".", ":");
-    const timeValues = parsedTime?.split(":");
-    if (timeValues) {
-      let hours = this.numberUtils.asNumber(timeValues[0]);
-      const minutes = this.numberUtils.asNumber(timeValues[1]);
-      if (parsedTime.toLowerCase().includes("pm") && hours < 12) {
-        hours += 12;
-      }
-      const returnValue = {hours, minutes};
-      this.logger.off("parseTime:startTime", startTime, "parsedTime:", parsedTime, "timeValues:", timeValues, "returnValue:", returnValue);
-      return returnValue;
-    } else {
-      this.logger.off("parseTime:startTime", startTime, "parsedTime:", parsedTime, "timeValues:", timeValues, "returnValue:", null);
-      return null;
-    }
+    return parseTimeOfDay(startTime);
   }
 
   public startTimeFrom(startTimeAsString: string, eventDate: number): string {

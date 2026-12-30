@@ -21,6 +21,7 @@ import { filter } from "rxjs/operators";
 import { GroupEventViewPage } from "../../group-events/group-event-view-page/group-event-view-page";
 import { CommitteeDocumentPage } from "../../committee/document/committee-document-page";
 import { StoredValue } from "../../../models/ui-actions.model";
+import { eventHasPreviousSlug, eventSlug } from "../../../functions/walks/event-slug";
 import { QUERY_BOOLEAN, QUERY_ID, QueryParamSpecs, queryValueFrom } from "../../../functions/query-params";
 
 const QUERY_SPECS: QueryParamSpecs = {
@@ -122,6 +123,16 @@ export class WalksViewSelector implements OnInit, OnDestroy {
         this.displayedWalk = this.display.toDisplayedWalk(event);
       }
       this.logger.info(`Event resolved:`, this.groupEvent);
+      await this.replacePreviousAddress(event);
+    }
+  }
+
+  private async replacePreviousAddress(event: ExtendedGroupEvent): Promise<void> {
+    const segments = this.currentPath.split("/");
+    if (eventHasPreviousSlug(event, segments.at(-1))) {
+      const officialPath = [...segments.slice(0, -1), eventSlug(event)].join("/");
+      this.currentPath = officialPath;
+      await this.router.navigate([officialPath], {replaceUrl: true, queryParamsHandling: "preserve", preserveFragment: true});
     }
   }
 }

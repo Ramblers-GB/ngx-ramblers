@@ -1,3 +1,4 @@
+import { asDateTime } from "../../functions/dates";
 import { TestBed } from "@angular/core/testing";
 import { LoggerTestingModule } from "ngx-logger/testing";
 import { RamblersWalksAndEventsService } from "./ramblers-walks-and-events.service";
@@ -97,6 +98,65 @@ describe("RamblersWalksAndEventsService", () => {
   it("should be created", () => {
     const service: RamblersWalksAndEventsService = TestBed.inject(RamblersWalksAndEventsService);
     expect(service).toBeTruthy();
+  });
+
+  describe("reconcileWithRamblers", () => {
+    const localWalk = (title: string, id: string = null): any => ({
+      groupEvent: {title, start_date_time: "2030-08-02T10:00:00+01:00", ...(id ? {id} : {})},
+      fields: {links: []}
+    });
+    const ramblersWalk = (id: string, title: string): any => ({
+      id, title, url: `https://www.example.org.uk/walks/${id}`, startDate: "Friday, 2 August 2030", media: []
+    });
+
+    it("matches two walks on the same date to their own Ramblers entries", () => {
+      const service: RamblersWalksAndEventsService = TestBed.inject(RamblersWalksAndEventsService);
+      const hill = localWalk("Hill walk");
+      const river = localWalk("River walk");
+      service.reconcileWithRamblers([ramblersWalk("2", "River walk"), ramblersWalk("1", "Hill walk")], [hill, river]);
+      expect([hill.groupEvent.id, river.groupEvent.id]).toEqual(["1", "2"]);
+    });
+
+    it("leaves a walk with its own Ramblers entry alone when another is added on the same date", () => {
+      const service: RamblersWalksAndEventsService = TestBed.inject(RamblersWalksAndEventsService);
+      const hill = localWalk("Hill walk", "1");
+      const river = localWalk("River walk");
+      service.reconcileWithRamblers([ramblersWalk("2", "River walk"), ramblersWalk("1", "Hill walk")], [hill, river]);
+      expect([hill.groupEvent.id, river.groupEvent.id]).toEqual(["1", "2"]);
+    });
+  });
+
+  describe("walks sent for replacement and deletion", () => {
+    const exported = (groupEvent: object, publish = true, overrides: object = {}): any => ({
+      selected: true, editInPlace: false, ramblersUrl: "https://walks.example.org.uk/walks/900", ramblersStatus: "confirmed",
+      displayedWalk: {walk: {
+        id: "walk-1",
+        groupEvent: {id: "900", url: "hill-walk", title: "Hill walk", start_date_time: "2030-08-02T10:00:00+01:00", status: "confirmed", ...groupEvent},
+        fields: {links: [{source: LinkSource.RAMBLERS, href: "https://www.example.org.uk/walks/900"}], publishing: {ramblers: {publish}}}
+      }},
+      ...overrides
+    });
+
+    it("does not list a cancelled or reinstated walk for replacement", () => {
+      const service: RamblersWalksAndEventsService = TestBed.inject(RamblersWalksAndEventsService);
+      expect(service.walkUploadList([exported({})])).toHaveLength(1);
+      expect(service.walkUploadList([exported({status: "cancelled"})])).toEqual([]);
+      expect(service.walkUploadList([exported({}, true, {ramblersStatus: "cancelled"})])).toEqual([]);
+    });
+
+    it("deletes only unticked walks", () => {
+      const service: RamblersWalksAndEventsService = TestBed.inject(RamblersWalksAndEventsService);
+      expect(service.walksBeingDeleted([exported({}), exported({}, false)])).toHaveLength(1);
+    });
+
+    it("clears the Ramblers id and link after a deletion but keeps the walk's own address", () => {
+      const service: RamblersWalksAndEventsService = TestBed.inject(RamblersWalksAndEventsService);
+      const cleared = service.withoutRamblersEntry(exported({}, false).displayedWalk.walk, "export.csv");
+      expect(cleared.groupEvent.id).toBeNull();
+      expect(cleared.groupEvent.url).toBe("hill-walk");
+      expect(cleared.fields.links).toEqual([]);
+      expect(cleared.fields.ramblersUpload).toMatchObject({fileName: "export.csv", removed: true});
+    });
   });
 
   describe("needsRamblersPublish from walk history", () => {
@@ -930,6 +990,42 @@ describe("RamblersWalksAndEventsService", () => {
       const walkExport = service.toWalkExport(publishedWalk({end_location: {postcode: "CT3 3CC"}}, {end_location: null}) as any);
 
       expect(walkExport.locationChanged).toBe(false);
+    });
+
+    describe("choosing walks again after an upload that partly failed", () => {
+      const exportAfterUpload = (succeeded: boolean, minutesAgo: number, onRamblers: boolean) => {
+        const service: RamblersWalksAndEventsService = TestBed.inject(RamblersWalksAndEventsService);
+        vi.spyOn(TestBed.inject(WalkDisplayService), "walkPopulationLocal").mockReturnValue(true);
+        const {localWalk, ramblersWalk} = publishedWalk({}) as any;
+        const uploaded = {...localWalk, events: [{eventType: "approved", date: 1, memberId: "member-1", data: {}}], fields: {...localWalk.fields, ramblersUpload: {fileName: "walks.csv", succeeded, at: asDateTime().toMillis() - minutesAgo * 60000}}};
+        return service.toWalkExport({localWalk: uploaded, ramblersWalk: onRamblers ? ramblersWalk : null} as any);
+      };
+
+      it("chooses the walk that failed", () => {
+        expect(exportAfterUpload(false, 5, true).selected).toBe(true);
+      });
+
+      it("does not choose a walk that was published but is not listed yet", () => {
+        const walkExport = exportAfterUpload(true, 5, false);
+        expect(walkExport.selected).toBe(false);
+        expect(walkExport.publishStatus.publish).toBe(false);
+      });
+
+      it("does not choose a walk that was deleted within the last hour, although Ramblers still lists it", () => {
+        const service: RamblersWalksAndEventsService = TestBed.inject(RamblersWalksAndEventsService);
+        const exportAfterDeletion = (minutesAgo: number) => {
+          const {localWalk, ramblersWalk} = publishedWalk({}) as any;
+          const ramblersUpload = {fileName: "walks.csv", succeeded: true, removed: true, at: asDateTime().toMillis() - minutesAgo * 60000};
+          return service.toWalkExport({localWalk: {...localWalk, fields: {...localWalk.fields, publishing: {ramblers: {publish: false, contactName: "Jenny Brown"}}, ramblersUpload}}, ramblersWalk} as any);
+        };
+        expect(exportAfterDeletion(5).selected).toBe(false);
+        expect(exportAfterDeletion(5).publishStatus.messages[0]).toContain("Deleted from Ramblers on");
+        expect(exportAfterDeletion(61).selected).toBe(true);
+      });
+
+      it("chooses a published walk again if Ramblers still does not list it after an hour", () => {
+        expect(exportAfterUpload(true, 61, false).selected).toBe(true);
+      });
     });
 
     it("replaces the walk through CSV when its start postcode has changed, because the form cannot geocode it", async () => {

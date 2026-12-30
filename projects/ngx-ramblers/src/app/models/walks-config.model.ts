@@ -1,4 +1,5 @@
 import { AccessLevel } from "./member-resource.model";
+import { RamblersPublishConfig } from "./ramblers-publish-queue.model";
 
 export enum WalkDetailsImageStyle {
   CROPPED = "cropped",
@@ -94,6 +95,7 @@ export interface WalksConfig {
   allowCalendarDragToReschedule?: boolean;
   programmeOverviewDefaultWeeks?: number;
   calendarDefaultColourBy?: CalendarColourBy;
+  ramblersPublish?: RamblersPublishConfig;
 }
 
 export const DEFAULT_WALK_START_TIME = "10:30";

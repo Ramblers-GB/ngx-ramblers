@@ -32,10 +32,7 @@ export class WalksPageElements {
   public static itemsPerPagePopup = PageElement.located(By.css("_lstPageSize-button > span.ui-selectmenu-status"))
     .describedAs("items per page popup");
 
-  public static walkListTable = PageElement.located(By.css("#views-form-ramled-all-walks-events-all-walks-events table"))
-    .describedAs("walk list view table");
-
-  public static walkListTableRows = PageElements.located(By.css("#views-form-ramled-all-walks-events-all-walks-events table tbody tr"))
+  public static walkListTableRows = PageElements.located(By.css("#views-form-ramled-all-walks-events-all-walks-events table tbody tr:has(.views-field-ramled-title-field a)"))
     .describedAs("ramblers walk table rows");
 
   public static showAllWalks = PageElement.located(By.css("_lstPageSize-button > span.ui-selectmenu-status"))

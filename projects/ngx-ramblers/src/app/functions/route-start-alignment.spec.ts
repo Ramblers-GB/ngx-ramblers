@@ -62,13 +62,13 @@ describe("route start alignment", () => {
     expect(alignment.kind).toBe(RouteStartAlignmentKind.AWAY_FROM_START);
     expect(alignment.startPoint).toBeNull();
     expect(routeStartAdjustable(alignment)).toBe(false);
-    expect(routeStartAlignmentMessage(alignment, "White Lion", metres)).toContain("does not pass the starting point");
+    expect(routeStartAlignmentMessage(alignment, "White Lion", metres)).toContain("Check the route and the starting point");
   });
 
   it("describes a circular route that passes the start", () => {
     const alignment = routeStartAlignment(loop, offset(1000, 500));
     expect(routeStartAlignmentMessage(alignment, "White Lion", metres))
-      .toBe("This route starts 1.1 km from the walk's starting point (White Lion). It is a circular route that passes the starting point 1.5 km in, so it can be adjusted to start and finish there.");
+      .toBe("The route starts 1.1 km from White Lion. It passes there 1.5 km in, so it can be adjusted to start and finish there.");
   });
 
   it("does nothing without a start location or a route", () => {

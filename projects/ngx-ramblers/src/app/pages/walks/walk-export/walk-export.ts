@@ -23,8 +23,10 @@ import {
   ServerDownloadStatusType,
   WalkExportActionCounts,
   WalkExportData,
+  UploadedWalkDeletions,
   WalkExportTab,
 } from "../../../models/walk.model";
+import { walkIdsDeletedBy } from "../../../functions/walks/ramblers-upload-completion";
 import { SerenityReportButtonComponent } from "../../../modules/common/serenity-report-button/serenity-report-button";
 import { DisplayDatePipe } from "../../../pipes/display-date.pipe";
 import { DateUtilsService } from "../../../services/date-utils.service";
@@ -50,7 +52,6 @@ import { sortBy } from "../../../functions/arrays";
 import { ASCENDING, DESCENDING } from "../../../models/table-filtering.model";
 import { DisplayTimeWithSecondsPipe } from "../../../pipes/display-time.pipe-with-seconds";
 import { EventType, MessageType, RamblersUploadAuditProgressResponse } from "../../../models/websocket.model";
-import { ApiResponse } from "../../../models/api-response.model";
 import { WebSocketClientService } from "../../../services/websockets/websocket-client.service";
 import { StatusIconComponent } from "../../admin/status-icon";
 import { UploadSessionSelectorComponent } from "../../../modules/common/upload-session-selector/upload-session-selector";
@@ -69,6 +70,7 @@ import { JointLeaderNamesPipe } from "../../../pipes/joint-leader-names.pipe";
 import { SortableTableComponent } from "../../../modules/common/sortable-table/sortable-table.component";
 import { SortableTableCellDirective } from "../../../modules/common/sortable-table/sortable-table-cell.directive";
 import { SortableTableColumn, SortableTableSortState } from "../../../modules/common/sortable-table/sortable-table.model";
+import { RamblersPublishQueueComponent } from "../ramblers-publish/ramblers-publish-queue";
 import { WalkProgrammePageComponent } from "../walk-programme-view-selector/walk-programme-page";
 
 const AUDIT_SORT_FIELD_MAPPING: Record<string, string> = {
@@ -387,6 +389,16 @@ function walkExportQueryValue(params: Params, key: StoredValue): string | null {
             </div>
           </div>
         </tab>
+        @if (display.walkPopulationLocal()) {
+          <tab [active]="activeTabId === WalkExportTab.PUBLISH_QUEUE"
+               (selectTab)="selectTab(WalkExportTab.PUBLISH_QUEUE)" heading="Publish queue">
+            <div class="img-thumbnail thumbnail-admin-edit">
+              @if (activeTabId === WalkExportTab.PUBLISH_QUEUE) {
+                <app-ramblers-publish-queue/>
+              }
+            </div>
+          </tab>
+        }
       </tabset>
     </app-walk-programme-page>`,
   styles: [`
@@ -438,7 +450,7 @@ function walkExportQueryValue(params: Params, key: StoredValue): string | null {
 
   `],
   styleUrls: ["./walk-export.sass"],
-  imports: [SerenityReportButtonComponent, UploadSessionSelectorComponent, WalkProgrammePageComponent, TabsetComponent, TabDirective, CsvExportComponent, FontAwesomeModule, FormsModule, RelatedLinkComponent, TooltipDirective, DisplayTimeWithSecondsPipe, ValueOrDefaultPipe, StatusIconComponent, EventDatesAndTimesPipe, JointLeaderNamesPipe, SortableTableComponent, SortableTableCellDirective]
+  imports: [RamblersPublishQueueComponent, SerenityReportButtonComponent, UploadSessionSelectorComponent, WalkProgrammePageComponent, TabsetComponent, TabDirective, CsvExportComponent, FontAwesomeModule, FormsModule, RelatedLinkComponent, TooltipDirective, DisplayTimeWithSecondsPipe, ValueOrDefaultPipe, StatusIconComponent, EventDatesAndTimesPipe, JointLeaderNamesPipe, SortableTableComponent, SortableTableCellDirective]
 })
 
 export class WalkExport implements OnInit, OnDestroy {
@@ -499,7 +511,7 @@ export class WalkExport implements OnInit, OnDestroy {
   public confirmOverrideRequested = false;
   public confirmCancelRequested = false;
   sessionDurations: { [fileName: string]: string } = {};
-  private deletionsCleared = false;
+  private uploadedDeletions: UploadedWalkDeletions = null;
   private actionableMap: { [id: string]: boolean } = {};
   private auditRefreshIntervalId: ReturnType<typeof setInterval> | null = null;
 
@@ -574,22 +586,18 @@ export class WalkExport implements OnInit, OnDestroy {
         await this.renderInitialView();
       }))
     ;
-    this.subscriptions.push(this.webSocketClientService.receiveMessages(MessageType.COMPLETE).subscribe(async (message: ApiResponse) => {
+    this.subscriptions.push(this.webSocketClientService.receiveMessages<RamblersUploadAuditProgressResponse>(MessageType.COMPLETE).subscribe(async (message: RamblersUploadAuditProgressResponse) => {
         this.exportInProgress = false;
       this.stopAuditRefreshLoop();
       const hasCompletionErrors = this.audits.filter(item =>
         item.status === Status.ERROR &&
         item.type === AuditType.SUMMARY
       ).length > 0;
-      this.fileName.status = hasCompletionErrors ? Status.ERROR : Status.SUCCESS;
+      if (this.fileName) {
+        this.fileName.status = hasCompletionErrors ? Status.ERROR : Status.SUCCESS;
+      }
         this.logger.info(`Task completed:`, message, "set file status:", this.fileName);
-        if (!hasCompletionErrors) {
-          try {
-            if (!this.deletionsCleared) {
-              await this.clearLocalRamblersFieldsForDeletions();
-            }
-          } catch {}
-        }
+        await this.clearLocalRamblersFieldsForDeletions(walkIdsDeletedBy(this.uploadedDeletions, message?.audits, message?.walkUploadFailures));
         await this.renderInitialView();
         this.broadcastService.broadcast(NamedEvent.named(NamedEventType.REFRESH));
         this.changeDetectorRef.detectChanges();
@@ -626,10 +634,13 @@ export class WalkExport implements OnInit, OnDestroy {
     this.audits = [];
     this.exportInProgress = true;
     this.startAuditRefreshLoop();
-    this.deletionsCleared = false;
     this.downloadConflict = { allowed: true };
 
     const ramblersWalksUploadRequest: RamblersWalksUploadRequest = await this.ramblersWalksAndEventsService.createWalksUploadRequest(this.walksForExport);
+    this.uploadedDeletions = {
+      fileName: ramblersWalksUploadRequest.fileName,
+      walkIds: this.ramblersWalksAndEventsService.walksBeingDeleted(this.walksForExport).map(walkExport => walkExport.displayedWalk.walk.id)
+    };
     this.webSocketClientService.connect().then(() => {
       this.webSocketClientService.sendMessage(EventType.RAMBLERS_WALKS_UPLOAD, ramblersWalksUploadRequest);
       this.fileName = {fileName: ramblersWalksUploadRequest.fileName, status: Status.ACTIVE};
@@ -660,33 +671,20 @@ export class WalkExport implements OnInit, OnDestroy {
     });
   }
 
-  private async clearLocalRamblersFieldsForDeletions(): Promise<void> {
-    const deletions = new Set(this.ramblersWalksAndEventsService.walkDeletionList(this.exportableWalks()));
-    if (deletions.size === 0) {
-      this.deletionsCleared = true;
-      return;
-    }
-    const updates: Promise<any>[] = [];
-    for (const walkExport of this.walksForExport || []) {
-      const local = walkExport?.displayedWalk?.walk;
-      const rmUrl = walkExport?.ramblersUrl;
-      const localUrl = local?.groupEvent?.url ? (this.ramblersWalksAndEventsService as any)["transformUrl"](local) : null;
-      const match = (localUrl && deletions.has(localUrl)) || (rmUrl && deletions.has(rmUrl));
-      if (match && (local?.groupEvent?.id || local?.groupEvent?.url)) {
-        local.groupEvent.id = null;
-        local.groupEvent.url = null;
-        updates.push(this.walksAndEventsService.createOrUpdate(local));
-      }
-    }
-    if (updates.length > 0) {
+  private async clearLocalRamblersFieldsForDeletions(walkIds: string[]): Promise<void> {
+    if (walkIds.length > 0) {
+      const fileName = this.uploadedDeletions.fileName;
+      this.uploadedDeletions = null;
+      const deleted = this.walksForExport
+        .map(walkExport => walkExport.displayedWalk?.walk)
+        .filter(walk => walkIds.includes(walk?.id));
       try {
-        await Promise.all(updates);
-        this.logger.info("Cleared Ramblers id/url locally for", updates.length, "walks after deletion");
-      } catch (e) {
-        this.logger.error("Failed to clear Ramblers fields after deletion:", e);
+        await Promise.all(deleted.map(walk => this.walksAndEventsService.createOrUpdate(this.ramblersWalksAndEventsService.withoutRamblersEntry(walk, fileName))));
+        this.logger.info("Cleared the Ramblers id and link from", deleted.length, "walks after deletion");
+      } catch (error) {
+        this.logger.error("Failed to clear Ramblers fields after deletion:", error);
       }
     }
-    this.deletionsCleared = true;
   }
 
   public newActionsDisabled(): boolean {
@@ -995,15 +993,8 @@ export class WalkExport implements OnInit, OnDestroy {
     for (const w of this.walksForExport || []) {
       const key = w?.displayedWalk?.walk?.id || w?.displayedWalk?.walk?.groupEvent?.url || w?.displayedWalk?.walk?.groupEvent?.title || "";
       if (!key) { continue; }
-      const selectedClone: WalkExportData = { ...w, selected: true } as WalkExportData;
-      const single = [selectedClone];
       try {
-        const uploads = await this.ramblersWalksAndEventsService.walkUploadRows(single);
-        const cancels = this.ramblersWalksAndEventsService.walkCancellationList(single).length;
-        const deletes = this.ramblersWalksAndEventsService.walkDeletionList(single).length;
-        const uncancels = this.ramblersWalksAndEventsService.walkUncancellationList(single).length;
-        const walkUpdates = this.ramblersWalksAndEventsService.walkImageUploads(single).length;
-        map[key] = (uploads.length + cancels + deletes + uncancels + walkUpdates) > 0;
+        map[key] = await this.ramblersWalksAndEventsService.uploadActionCount(w) > 0;
       } catch {
         map[key] = false;
       }

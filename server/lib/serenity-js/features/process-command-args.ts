@@ -14,7 +14,7 @@ describe("Walks and Events Manager", function () {
       Start.onWalksAndEventsManager(),
       Login.toRamblers(),
       FilterWalks.toShowAll(),
-      DeleteWalks.unpublishedOrWithIdsSupplied(),
+      DeleteWalks.forUpload(),
       UploadWalks.requested(),
     );
   });
