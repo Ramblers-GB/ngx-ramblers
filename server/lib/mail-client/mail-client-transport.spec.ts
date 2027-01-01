@@ -97,7 +97,7 @@ describe("mail client transport", () => {
     expect(listen.firstCall.args[0]).toEqual(1587);
   });
 
-  it("retains proxy TLS on mail ports in the default deployment configuration", () => {
+  it("passes the mail ports straight to the site so mail apps reach its own certificate", () => {
     const configuration = readFileSync(resolveClientPath("fly.toml"), "utf8");
     const services = configuration.split("[[services]]").slice(1);
     expect(services).toHaveLength(2);
@@ -105,6 +105,6 @@ describe("mail client transport", () => {
     expect(services[0]).toMatch(/\bport\s*=\s*465/);
     expect(services[1]).toMatch(/internal_port\s*=\s*1993/);
     expect(services[1]).toMatch(/\bport\s*=\s*993/);
-    services.forEach(service => expect(service).toMatch(/handlers\s*=\s*\["tls"\]/));
+    services.forEach(service => expect(service).toMatch(/handlers\s*=\s*\[\]/));
   });
 });

@@ -30,7 +30,7 @@ processes = ["app"]
 
   [[services.ports]]
   port = 465
-  handlers = ["tls"]
+  handlers = []
 
 [[services]]
 protocol = "tcp"
@@ -42,4 +42,4 @@ processes = ["app"]
 
   [[services.ports]]
   port = 993
-  handlers = ["tls"]
+  handlers = []

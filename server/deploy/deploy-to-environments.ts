@@ -1,5 +1,4 @@
 import { withFlyAppConfiguration } from "../lib/fly/fly-app-config";
-import { Environment } from "../../projects/ngx-ramblers/src/app/models/environment.model";
 import { dateTimeNowAsValue } from "../lib/shared/dates";
 import debug from "debug";
 import {
@@ -16,7 +15,7 @@ import os from "os";
 import path from "path";
 import { keys } from "es-toolkit/compat";
 import { DeploymentConfig, EnvironmentConfig, RuntimeConfig } from "./deploy.model";
-import { booleanOf, pluraliseWithCount } from "../lib/shared/string-utils";
+import { pluraliseWithCount } from "../lib/shared/string-utils";
 import { envConfig } from "../lib/env-config/env-config";
 import { buildSecretsContent, loadSecretsForEnvironmentFromDatabase, parseSecretsFile } from "../lib/shared/secrets";
 import { configuredEnvironments, estateDeployEnvironments } from "../lib/environments/environments-config";
@@ -44,7 +43,6 @@ deployToEnvironments(config.targetEnvironments).then(() => process.exit(0)).catc
 function buildDeploymentConfig(dbConfig: EnvironmentsConfig): DeploymentConfig {
   const environments = estateDeployEnvironments(dbConfig).map(env => ({
     name: env.environment,
-    nativeMailTls: booleanOf(env.secrets?.[Environment.MAIL_CLIENT_NATIVE_TLS]),
     flyMachines: env.flyMachines || FlyMachineMode.ALWAYS_ON,
     apiKey: env.flyio?.apiKey || "",
     appName: env.flyio?.appName || `ngx-ramblers-${env.environment}`,
@@ -200,7 +198,7 @@ async function deployToEnvironments(environmentsFilter: string[]): Promise<void>
     debugLog("Deploying to", pluraliseWithCount(environmentsToDeploy.length, "environment") + ":", environmentNamesFrom(environmentsToDeploy));
   }
   for (const environmentConfig of environmentsToDeploy) {
-    await withFlyAppConfiguration(flyTomlPath, {nativeMailTls: environmentConfig.nativeMailTls, flyMachines: environmentConfig.flyMachines, memory: environmentConfig.memory}, async environmentFlyTomlPath => {
+    await withFlyAppConfiguration(flyTomlPath, {flyMachines: environmentConfig.flyMachines, memory: environmentConfig.memory}, async environmentFlyTomlPath => {
       configureEnvironment(environmentConfig, config);
       debugLog(`Deploying ${config.dockerImage} to ${environmentConfig.appName} (Fly machines: ${environmentConfig.flyMachines})`);
       deleteVolumeIfExists(environmentConfig.appName, config.region);

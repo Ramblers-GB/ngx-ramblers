@@ -18,7 +18,6 @@ export interface EnvironmentConfig {
   memory: string;
   scaleCount: number;
   organisation: string;
-  nativeMailTls?: boolean;
   flyMachines?: FlyMachineMode;
   mongo?: MongoConfig;
 }

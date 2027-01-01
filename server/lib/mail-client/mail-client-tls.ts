@@ -1,4 +1,3 @@
-import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { Request, Response } from "express";
 import { SecureContextOptions } from "tls";
 import debug from "debug";
@@ -8,7 +7,6 @@ import { dateTimeFromJsDate, dateTimeNow } from "../shared/dates";
 import { decryptJsonConfig, encryptJsonConfig } from "../shared/config-crypto";
 import { isLocalMailClientHost } from "../../../projects/ngx-ramblers/src/app/functions/mail-client-connection";
 import { MailClientTlsCredentials } from "./mail-client-tls.model";
-import { booleanOf } from "../shared/string-utils";
 import { acquireMailClientCertificateLease, expireMailClientChallenge, mailClientChallenge, releaseMailClientCertificateLease, saveMailClientCertificate, saveMailClientChallenge, storedMailClientCertificate } from "./mail-client-tls-store";
 
 const debugLog = debug(envConfig.logNamespace("mail-client:tls"));
@@ -31,7 +29,7 @@ export async function serveMailClientAcmeChallenge(req: Request, res: Response):
 
 export async function mailClientTlsOptions(): Promise<SecureContextOptions | null> {
   const hostname = await mailClientHostname();
-  if (isLocalMailClientHost(hostname) || !booleanOf(envConfig.value(Environment.MAIL_CLIENT_NATIVE_TLS))) {
+  if (isLocalMailClientHost(hostname)) {
     return null;
   } else {
     const stored = await storedMailClientCertificate(hostname);

@@ -1,4 +1,3 @@
-import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
 import expect from "expect";
 import sinon from "sinon";
 import { afterEach, beforeEach, describe, it } from "mocha";
@@ -20,7 +19,6 @@ describe("native mail TLS certificates", () => {
   beforeEach(() => {
     sandbox.stub(system, "systemConfig").resolves({group: {href: "https://group.example.org.uk"}} as any);
     sandbox.stub(envConfig, "auth").returns({secret} as any);
-    sandbox.stub(envConfig, "value").withArgs(Environment.MAIL_CLIENT_NATIVE_TLS).returns("true");
     sandbox.stub(store, "storedMailClientCertificate").resolves(null);
     sandbox.stub(store, "saveMailClientCertificate").resolves();
     sandbox.stub(store, "acquireMailClientCertificateLease").resolves("fictional-lease");
@@ -48,24 +46,10 @@ describe("native mail TLS certificates", () => {
     expect((store.storedMailClientCertificate as sinon.SinonStub).called).toBe(false);
   });
 
-  it("preserves proxy TLS on environments that have not enabled native TLS", async () => {
-    (envConfig.value as sinon.SinonStub).withArgs(Environment.MAIL_CLIENT_NATIVE_TLS).returns("");
-    expect(await mailClientTlsOptions()).toBeNull();
-    expect((store.storedMailClientCertificate as sinon.SinonStub).called).toBe(false);
-  });
-
   it("reuses a valid encrypted certificate without contacting the certificate authority", async () => {
     existing(60);
     expect(await mailClientTlsOptions()).toEqual({key: credentials.privateKey, cert: credentials.certificate});
     expect((Client.prototype.auto as sinon.SinonStub).called).toBe(false);
-  });
-
-  it("accepts the shared boolean formats for the native TLS flag", async () => {
-    existing(60);
-    for (const value of ["TRUE", " yes ", "1"]) {
-      (envConfig.value as sinon.SinonStub).withArgs(Environment.MAIL_CLIENT_NATIVE_TLS).returns(value);
-      expect(await mailClientTlsOptions()).toEqual({key: credentials.privateKey, cert: credentials.certificate});
-    }
   });
 
   it("publishes expiring HTTP challenges and persists only encrypted private credentials", async () => {

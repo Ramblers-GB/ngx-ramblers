@@ -28,8 +28,6 @@ import * as flyPublicIps from "./fly-public-ips";
 import { stripTrailingSlash } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 import { holdMemoryWatchdogRestart, releaseMemoryWatchdogRestart } from "../health/memory-watchdog";
 import { withFlyAppConfiguration } from "./fly-app-config";
-import { booleanOf } from "../shared/string-utils";
-import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
 
 const debugLog = debug(envConfig.logNamespace("fly-org-migration"));
 debugLog.enabled = true;
@@ -179,7 +177,7 @@ async function importSecretsAndDeploy(
       }
     }
     report(`Deploying image to ${appName}`);
-    await withFlyAppConfiguration(flyTomlPath, {nativeMailTls: booleanOf(secrets[Environment.MAIL_CLIENT_NATIVE_TLS]), flyMachines, memory}, configurationPath =>
+    await withFlyAppConfiguration(flyTomlPath, {flyMachines, memory}, configurationPath =>
       deployFlyApp({appName, configPath: configurationPath, image: dockerImage, memory, scaleCount}, options.onDeployOutput));
     report(`Deployed ${appName}`, SetupStepStatus.Completed);
   }

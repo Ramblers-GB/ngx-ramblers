@@ -358,18 +358,16 @@ export async function resolveSecretsForMigration(environmentName: string, appNam
       ...STATIC_SECRET_DEFAULTS,
       ...original,
       ...configured.secrets,
-      AUTH_SECRET: original.AUTH_SECRET,
-      MAIL_CLIENT_NATIVE_TLS: original.MAIL_CLIENT_NATIVE_TLS || "false"
+      AUTH_SECRET: original.AUTH_SECRET
     };
     const missing = REQUIRED_SECRETS.filter(key => !secrets[key]);
     if (missing.length > 0) {
       throw new Error(`Cannot migrate ${environmentName}: missing required source secrets [${missing.join(", ")}]. The source app has not been changed.`);
     } else {
       const { persistEnvironmentSecret } = await import("../environments/environments-config");
-      for (const key of keys(original).filter(key => key !== "MAIL_CLIENT_NATIVE_TLS" && (!configured.secrets[key] || key === "AUTH_SECRET"))) {
+      for (const key of keys(original).filter(key => (!configured.secrets[key] || key === "AUTH_SECRET"))) {
         await persistEnvironmentSecret(environmentName, key, secrets[key]);
       }
-      await persistEnvironmentSecret(environmentName, "MAIL_CLIENT_NATIVE_TLS", secrets.MAIL_CLIENT_NATIVE_TLS);
       return secrets;
     }
   }

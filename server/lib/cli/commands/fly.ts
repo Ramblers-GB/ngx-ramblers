@@ -1,5 +1,4 @@
 import { withFlyAppConfiguration } from "../../fly/fly-app-config";
-import { booleanOf } from "../../shared/string-utils";
 import { Environment } from "../../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { Command } from "commander";
 import debug from "debug";
@@ -184,7 +183,7 @@ export async function deployToFlyio(config: FlyDeployConfig, onProgressOrOptions
 
     const description = needsInitialDeploy ? `Deploying ${config.appName} (initial deploy)` : `Redeploying ${config.appName}`;
     report(onDeployOutput ? `${description} (streaming output)...` : description);
-    await withFlyAppConfiguration(flyTomlPath, {nativeMailTls: booleanOf(config.secrets?.[Environment.MAIL_CLIENT_NATIVE_TLS]), flyMachines: config.flyMachines || FlyMachineMode.ALWAYS_ON, memory: normaliseMemory(config.memory)}, configurationPath =>
+    await withFlyAppConfiguration(flyTomlPath, {flyMachines: config.flyMachines || FlyMachineMode.ALWAYS_ON, memory: normaliseMemory(config.memory)}, configurationPath =>
       deployFlyApp({
         appName: config.appName,
         configPath: configurationPath,
