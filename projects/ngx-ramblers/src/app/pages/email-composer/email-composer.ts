@@ -197,6 +197,7 @@ import {
   composerRecipientAddressesArePrivate,
   composerRecipientCount,
   composerSendProgressDescription,
+  composerRecipientsFromStorage,
   composerSharesRecipientHeaders,
   defaultAddresseeTypeForBranding,
   defaultEmailComposerState,
@@ -2604,6 +2605,9 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       if (clearRecipients) {
         this.recipients.clearRecipientSelection();
       } else {
+        if (previousMode !== mode) {
+          this.recipients.keepListPeoplePrivate();
+        }
         this.recipients.ensureSelectedListIsOnTo();
       }
       if (this.stepperActiveTab === EmailComposerStepKey.EVENTS) {
@@ -4483,9 +4487,9 @@ export class EmailComposer implements OnInit, DoCheck, OnDestroy, ComposerLeaveC
       ? RecipientAddressMode.COMMITTEE_ROLE
       : RecipientAddressMode.PERSONAL;
     this.recipients.recipientAddressModeTouched = true;
-    restored.externalRecipients = restored.externalRecipients ?? [];
-    restored.ccRecipients = restored.ccRecipients ?? [];
-    restored.bccRecipients = restored.bccRecipients ?? [];
+    restored.externalRecipients = composerRecipientsFromStorage(restored.externalRecipients, restored.narrowListId);
+    restored.ccRecipients = composerRecipientsFromStorage(restored.ccRecipients, restored.narrowListId);
+    restored.bccRecipients = composerRecipientsFromStorage(restored.bccRecipients, restored.narrowListId);
     restored.selectedMemberIds = restored.selectedMemberIds ?? [];
     restored.signoffRoles = restored.signoffRoles ?? [];
     restored.attachments = restored.attachments ?? [];

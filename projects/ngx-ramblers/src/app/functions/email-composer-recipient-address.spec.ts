@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AddresseeType, EmailCompositionKind, RecipientAddressMode, RecipientMode } from "../models/email-composer.model";
+import { AddresseeType, ComposerExternalRecipient, EmailCompositionKind, RecipientAddressMode, RecipientMode } from "../models/email-composer.model";
 import { BrandingMode, MemberSelection } from "../models/mail.model";
 import {
   appendUniqueRecipients,
@@ -28,6 +28,7 @@ import {
   composerRecipientMarkedDoNotEmail,
   composerMemberIdentityRecipients,
   composerRecipientForStorage,
+  composerRecipientsFromStorage,
   composerRecipientFromSuggestion,
   composerRecipientIsSamePerson,
   composerCommitteeRecipientForEmail,
@@ -36,6 +37,7 @@ import {
   composerShouldKeepRecipientQuery,
   composerSuggestionShowsEmail,
   defaultAddresseeTypeForBranding,
+  defaultEmailComposerState,
   memberIsCoveredByComposerHeaders,
   recipientsWithoutEmails,
   syncedRecipientAddressMode,
@@ -277,8 +279,25 @@ describe("composerRecipientForStorage", () => {
       committeeRoleLabel: "Chair",
       saveForReuse: false,
       listId: 4,
-      listCount: 137
+      listCount: 137,
+      fromBulkAudience: false
     });
+  });
+
+  it("keeps people from a mailing list private after a draft is saved and opened again", () => {
+    const narrowListId = 3;
+    const reopened = (externalRecipients: ComposerExternalRecipient[]) => ({
+      ...defaultEmailComposerState(),
+      brandingMode: BrandingMode.UNBRANDED,
+      recipientMode: RecipientMode.SELECTED_MEMBERS,
+      narrowListId,
+      externalRecipients: composerRecipientsFromStorage(externalRecipients, narrowListId)
+    });
+    const fromList = {email: "alex.reed@example.com", fromBulkAudience: true};
+    const chosen = {email: "sam@example.com"};
+    expect(composerSharesRecipientHeaders(reopened([fromList, chosen].map(composerRecipientForStorage)), false)).toBe(false);
+    expect(composerSharesRecipientHeaders(reopened([chosen].map(composerRecipientForStorage)), false)).toBe(true);
+    expect(composerSharesRecipientHeaders(reopened([chosen]), false)).toBe(false);
   });
 });
 
@@ -352,6 +371,17 @@ describe("composerSharesRecipientHeaders", () => {
     };
     expect(composerSharesRecipientHeaders(chosen, false, true)).toBe(true);
     expect(composerSharesRecipientHeaders(chosen, false, false)).toBe(true);
+  });
+
+  it("shares hand-picked people when a mailing list was only used earlier to choose from", () => {
+    const state = {
+      ...defaultEmailComposerState(),
+      ...options,
+      narrowListId: 3,
+      externalRecipients: [{email: "alex.reed@example.com"}, {email: "sam@example.com"}]
+    };
+    expect(composerSharesRecipientHeaders(state, false)).toBe(true);
+    expect(composerSharesRecipientHeaders({...state, externalRecipients: [{email: "alex.reed@example.com", fromBulkAudience: true}, {email: "sam@example.com"}]}, false)).toBe(false);
   });
 
   it("shares unbranded sends even when a newsletter type is still selected", () => {

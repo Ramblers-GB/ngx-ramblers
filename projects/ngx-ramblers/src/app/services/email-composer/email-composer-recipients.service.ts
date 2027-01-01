@@ -576,6 +576,15 @@ export class EmailComposerRecipientsService {
         this.setRecipientMode(RecipientMode.SELECTED_MEMBERS);
         this.session.syncStateToUrl({[StoredValue.LIST_ID]: null}, EMAIL_COMPOSER_RECIPIENT_QUERY_SPECS);
     }
+    keepListPeoplePrivate(): void {
+        if (this.session.state.narrowListId !== null) {
+            const marked = (list: ComposerExternalRecipient[] | null): ComposerExternalRecipient[] =>
+                (list ?? []).map(recipient => ({...recipient, fromBulkAudience: true}));
+            this.session.state.externalRecipients = marked(this.session.state.externalRecipients);
+            this.session.state.ccRecipients = marked(this.session.state.ccRecipients);
+            this.session.state.bccRecipients = marked(this.session.state.bccRecipients);
+        }
+    }
     clearUnsupportedUnbrandedBulkRecipients(): void {
         const allowedListIds = new Set(this.pool.unbrandedCommitteeLists().map(list => list.id));
         const strip = (list: ComposerExternalRecipient[] | null): ComposerExternalRecipient[] => (list ?? []).filter(recipient =>
@@ -722,7 +731,8 @@ export class EmailComposerRecipientsService {
             await this.pool.ensureMembers(ids);
         }
         if (token === this.filteredIdsToken && !(ids.length === current.length && ids.every((id, index) => id === current[index]))) {
-        const recipients = showsPeople ? this.resolver.memberRecipientsForIds(ids) : [];
+        const people = showsPeople ? this.resolver.memberRecipientsForIds(ids) : [];
+        const recipients = this.session.state.brandingMode === BrandingMode.UNBRANDED ? people.map(person => ({...person, fromBulkAudience: true})) : people;
         const recipientCount = showsPeople ? recipients.length : ids.length;
         const listId = this.session.state.recipientMode === RecipientMode.ENTIRE_LIST
             ? this.session.state.selectedListId

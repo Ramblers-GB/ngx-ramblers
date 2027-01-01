@@ -41,7 +41,7 @@ import {
 } from "../models/email-composer.model";
 import { releaseNoteUpdatePeriodFromStored } from "./release-note-update-window";
 import { ReleaseNoteUpdateDraft } from "../models/ai.model";
-import { isArray, isNumber, isString, values } from "es-toolkit/compat";
+import { isArray, isNumber, isString, isUndefined, values } from "es-toolkit/compat";
 
 export function dividerHtml(style: SectionDividerStyle, marginCss: string = "6px 0"): string {
   const option = SECTION_DIVIDER_OPTIONS.find(opt => opt.key === style);
@@ -412,10 +412,10 @@ export function composerMailAllowsSharedRecipientHeaders(brandingMode: BrandingM
 }
 
 export function composerAudienceIncludesMailingListOrFilter(
-  options: Pick<BatchTransactionalSendRequest, "recipientMode" | "externalRecipients" | "ccRecipients" | "bccRecipients" | "recipientListIds" | "narrowListId" | "preFilterKey">
+  options: Pick<BatchTransactionalSendRequest, "recipientMode" | "externalRecipients" | "ccRecipients" | "bccRecipients" | "recipientListIds" | "preFilterKey">
 ): boolean {
   return options.recipientMode === RecipientMode.ENTIRE_LIST
-    || !!options.recipientListIds?.length || options.narrowListId != null || options.preFilterKey != null
+    || !!options.recipientListIds?.length || options.preFilterKey != null
     || [...(options.externalRecipients || []), ...(options.ccRecipients || []), ...(options.bccRecipients || [])]
       .some(recipient => !!recipient && (recipient.fromBulkAudience || composerRecipientIsExpandableSet(recipient)));
 }
@@ -994,8 +994,15 @@ export function composerRecipientForStorage(recipient: ComposerExternalRecipient
     ...(recipient.saveForReuse !== undefined ? {saveForReuse: recipient.saveForReuse} : {}),
     ...(isNumber(recipient.listId) ? {listId: recipient.listId} : {}),
     ...(isNumber(recipient.listCount) ? {listCount: recipient.listCount} : {}),
-    ...(recipient.filterKey ? {filterKey: recipient.filterKey} : {})
+    ...(recipient.filterKey ? {filterKey: recipient.filterKey} : {}),
+    fromBulkAudience: !!recipient.fromBulkAudience
   };
+}
+
+export function composerRecipientsFromStorage(recipients: ComposerExternalRecipient[] | null | undefined, narrowListId: number | null | undefined): ComposerExternalRecipient[] {
+  return (recipients ?? []).map(recipient => narrowListId != null && isUndefined(recipient.fromBulkAudience)
+    ? {...recipient, fromBulkAudience: true}
+    : recipient);
 }
 
 export function defaultAddresseeTypeForBranding(mode: BrandingMode, brandedType = AddresseeType.FIRST_NAME): AddresseeType {

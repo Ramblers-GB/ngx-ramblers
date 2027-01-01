@@ -255,6 +255,12 @@ describe("composer batch delivery and sent inbox headers", () => {
     });
   });
 
+  it("sends one shared unbranded email to hand-picked people when a mailing list was only used earlier to choose from", async () => {
+    const sent = await send({narrowListId: 3});
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to.map(recipient => recipient.email)).toEqual(to.map(recipient => recipient.email));
+  });
+
   it("sends one shared unbranded email with a retained newsletter type", async () => {
     const sent = await send({compositionKind: EmailCompositionKind.NEWSLETTER});
     expect(sent).toHaveLength(1);
@@ -272,7 +278,7 @@ describe("composer batch delivery and sent inbox headers", () => {
   });
 
   [
-    {label: "an expanded list", overrides: {externalRecipients: [{...to[0], fromBulkAudience: true}, to[1]]}},
+    {label: "an expanded list", overrides: {narrowListId: 3, externalRecipients: [{...to[0], fromBulkAudience: true}, to[1]]}},
     {label: "a member filter", overrides: {preFilterKey: MemberSelection.RECENTLY_ADDED}}
   ].forEach(({label, overrides}) => {
     it(`sends private copies to To, Cc and Bcc when shared headers are requested for ${label}`, async () => {

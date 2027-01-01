@@ -23,7 +23,7 @@ describe("composer branding mode", () => {
       goToStepKey: vi.fn(),
       sender: {loggedInMemberRecord: null},
       fragmentEditor: {ensureUnbrandedMessage: vi.fn()},
-      recipients: {recipientsPanelExpanded: false, ensureSelectedListIsOnTo: vi.fn(), syncRecipientAddressMode: vi.fn(), clearRecipientSelection: vi.fn()},
+      recipients: {recipientsPanelExpanded: false, ensureSelectedListIsOnTo: vi.fn(), keepListPeoplePrivate: vi.fn(), syncRecipientAddressMode: vi.fn(), clearRecipientSelection: vi.fn()},
       recipientResolution: {committeeOnlyAudience: () => false},
       uiActions: {saveValueFor: vi.fn()},
       session: {
@@ -84,6 +84,7 @@ describe("composer branding mode", () => {
   it("restoring unbranded mode preserves the saved recipients, list, template and copy", () => {
     const instance = composer();
     instance.setBrandingMode(BrandingMode.UNBRANDED, true);
+    expect(instance.recipients.keepListPeoplePrivate).toHaveBeenCalledOnce();
     expect(instance.session.state.brandingMode).toEqual(BrandingMode.UNBRANDED);
     expect(instance.fragmentEditor.ensureUnbrandedMessage).toHaveBeenCalledWith(instance.session.state);
     expect(instance.recipients.syncRecipientAddressMode).toHaveBeenCalledOnce();

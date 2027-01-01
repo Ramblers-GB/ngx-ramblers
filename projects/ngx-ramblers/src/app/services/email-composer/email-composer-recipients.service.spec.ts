@@ -567,4 +567,16 @@ describe("recipient selection without every member in the browser", () => {
     expect(state.selectedMemberIds).toEqual(["member-0", "member-1", "member-2"]);
     expect(state.externalRecipients.map(recipient => recipient.memberId)).toEqual(["member-0", "member-1", "member-2"]);
   });
+
+  it("keeps people from a mailing list private when a branded email becomes unbranded", () => {
+    const {state, service, list} = recipientsService(many.slice(0, 2), composerState => {
+      composerState.externalRecipients = [{email: "member-0@example.com"}, {email: "member-1@example.com"}];
+    });
+    state.brandingMode = BrandingMode.UNBRANDED;
+    service.keepListPeoplePrivate();
+    expect(composerSharesRecipientHeaders(state, false)).toBe(true);
+    state.narrowListId = list.id;
+    service.keepListPeoplePrivate();
+    expect(composerSharesRecipientHeaders(state, false)).toBe(false);
+  });
 });
