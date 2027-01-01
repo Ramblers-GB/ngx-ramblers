@@ -538,6 +538,8 @@ export const ROUTE_SAVE_STATE_LABELS: Record<RouteSaveState, string> = {
 
 export const ROUTE_SUGGESTED_SECTIONS = ["Getting there", "Parking", "Refreshments", "Points of interest", "Directions"];
 
+export const ROUTE_FOLLOW_ACTION = "follow";
+
 export interface RouteDownload {
   label: string;
   url: string;

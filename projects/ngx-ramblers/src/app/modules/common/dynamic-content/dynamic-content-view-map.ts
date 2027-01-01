@@ -31,6 +31,7 @@ import {
   GeocodeResult,
   MapProvider,
   MapRouteViewModel,
+  PATH_NETWORK_MIN_FEATURES,
   RouteGpxData,
   TrackWithBounds
 } from "../../../models/map.model";
@@ -47,8 +48,10 @@ import { PageContentActionsService } from "../../../services/page-content-action
 import { StringUtilsService } from "../../../services/string-utils.service";
 import { AsyncPipe, NgTemplateOutlet } from "@angular/common";
 import { ActivatedRoute, Router } from "@angular/router";
-import { faDownload, faExclamationTriangle, faSearch, faTimes } from "@fortawesome/free-solid-svg-icons";
-import { BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective } from "ngx-bootstrap/dropdown";
+import { faExclamationTriangle, faSearch, faTimes } from "@fortawesome/free-solid-svg-icons";
+import { ButtonDropdownComponent } from "../button-dropdown/button-dropdown";
+import { routeListActions } from "../../../functions/route-list-actions";
+import { downloadFile } from "../../../functions/file-download";
 import { mapGesturesFor } from "../../../services/maps/map-gestures";
 import { MaximisableMapComponent, MaximisableMapState } from "../maximisable-map/maximisable-map";
 import { UiActionsService } from "../../../services/ui-actions.service";
@@ -62,7 +65,7 @@ import { milesFromStart, ROUTE_STEP_POPUP_OPTIONS, routeStepPopupHtml } from "..
 import { travelAlongRoute } from "../../../services/maps/route-travel";
 import { distanceAlongRouteMetres } from "../../../functions/route-directions";
 import { cumulativeDistances, nearestPointIndex, snapToRoute } from "../../../functions/route-geometry";
-import { RouteBranch, ROUTE_ALTERNATIVE_TRACK_COLOURS, ROUTE_ALTERNATIVE_TRACK_DASH, ROUTE_ALTERNATIVE_TRACK_OPACITY, RouteTrackOption, ROUTE_FULLSCREEN_FIT_PADDING, ROUTE_FULLSCREEN_SETTLE_MS, ROUTE_FIT_PADDING, ROUTE_RESIZE_SETTLE_MS, ROUTE_AUTOSAVE_DELAY_MS, RouteWaypointKind, ROUTE_GUIDE_DEFAULT_HEIGHT, ROUTE_GUIDE_MAX_HEIGHT, ROUTE_GUIDE_MIN_HEIGHT, ROUTE_GUIDE_DEFAULT_WIDTH, ROUTE_GUIDE_MAP_MIN_WIDTH, ROUTE_GUIDE_MIN_WIDTH, RouteSaveState, RouteDownload, ROUTE_STEP_SPEED_DEFAULT, RouteFollowPoint, RouteGuidePanelPosition } from "../../../models/route-follow.model";
+import { RouteBranch, ROUTE_FOLLOW_ACTION, ROUTE_ALTERNATIVE_TRACK_COLOURS, ROUTE_ALTERNATIVE_TRACK_DASH, ROUTE_ALTERNATIVE_TRACK_OPACITY, RouteTrackOption, ROUTE_FULLSCREEN_FIT_PADDING, ROUTE_FULLSCREEN_SETTLE_MS, ROUTE_FIT_PADDING, ROUTE_RESIZE_SETTLE_MS, ROUTE_AUTOSAVE_DELAY_MS, RouteWaypointKind, ROUTE_GUIDE_DEFAULT_HEIGHT, ROUTE_GUIDE_MAX_HEIGHT, ROUTE_GUIDE_MIN_HEIGHT, ROUTE_GUIDE_DEFAULT_WIDTH, ROUTE_GUIDE_MAP_MIN_WIDTH, ROUTE_GUIDE_MIN_WIDTH, RouteSaveState, RouteDownload, ROUTE_STEP_SPEED_DEFAULT, RouteFollowPoint, RouteGuidePanelPosition } from "../../../models/route-follow.model";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { AlertModule } from "ngx-bootstrap/alert";
 import { FormsModule } from "@angular/forms";
@@ -182,25 +185,6 @@ import { escapeHtml } from "../../../functions/strings";
       font-weight: 600
       border-radius: 999px
       padding: 0.35rem 0.75rem
-
-    .route-download-btn
-      display: inline-flex
-      align-items: center
-      justify-content: center
-      padding: 0.4rem 0.85rem
-      min-width: 0
-      background-color: var(--ramblers-colour-sunrise)
-      border-color: var(--ramblers-colour-sunrise)
-      color: #3c2a00
-      font-weight: 600
-      line-height: 1
-
-    .route-download-btn:hover,
-    .route-download-btn:focus
-      background-color: var(--ramblers-colour-sunrise)
-      border-color: var(--ramblers-colour-sunrise)
-      color: #3c2a00
-      filter: brightness(0.92)
 
     .route-name
       font-size: 0.875rem
@@ -462,8 +446,8 @@ import { escapeHtml } from "../../../functions/strings";
                       <div class="col-md-6 d-flex align-items-center gap-2 text-dark">
                         <h6 class="mb-0">Routes</h6>
                       </div>
-                      <div class="col-md-3 text-md-center">Visibility</div>
-                      <div class="col-md-3 text-md-end">Downloads</div>
+                      <div class="col-6 col-md-3 text-md-center">Visibility</div>
+                      <div class="col-6 col-md-3 text-end">Actions</div>
                     </div>
                     @for (route of allRoutes; track route.id) {
                       <div class="route-panel-row row align-items-center gy-2">
@@ -472,7 +456,7 @@ import { escapeHtml } from "../../../functions/strings";
                                [style.backgroundColor]="route.color || roseColor"></div>
                           <div class="fw-semibold flex-grow-1">
                             {{ route.name }}
-                            @if (route.featureCount && route.featureCount > 100) {
+                            @if (route.featureCount && route.featureCount > PATH_NETWORK_MIN_FEATURES) {
                               <span class="badge badge-mintcake ms-2">
                                 @if (useViewportFiltering && routeVisibleCounts.has(route.id)) {
                                   {{ routeVisibleCounts.get(route.id)!.toLocaleString() }} of {{ route.featureCount.toLocaleString() }} in view
@@ -485,7 +469,7 @@ import { escapeHtml } from "../../../functions/strings";
                             }
                           </div>
                         </div>
-                        <div class="col-md-3 d-flex justify-content-md-center">
+                        <div class="col-6 col-md-3 d-flex justify-content-md-center">
                           <div class="form-check m-0">
                             <input class="form-check-input"
                                    type="checkbox"
@@ -497,27 +481,20 @@ import { escapeHtml } from "../../../functions/strings";
                             </label>
                           </div>
                         </div>
-                        <div class="col-md-3 text-md-end">
-                          @if (downloadsFor(route).length > 0) {
-                            <div class="btn-group" dropdown container="body" placement="bottom right">
-                              <a class="btn btn-sm route-download-btn"
-                                 [href]="downloadsFor(route)[0].url"
-                                 [download]="downloadsFor(route)[0].fileName">
-                                <fa-icon [icon]="faDownload" class="me-2"/>{{ downloadsFor(route)[0].label }}
-                              </a>
-                              @if (downloadsFor(route).length > 1) {
-                                <button type="button" class="btn btn-sm route-download-btn dropdown-toggle dropdown-toggle-split" dropdownToggle aria-label="Other download formats"></button>
-                                <ul *dropdownMenu class="dropdown-menu dropdown-menu-end" role="menu">
-                                  @for (download of downloadsFor(route); track download.label) {
-                                    <li role="menuitem">
-                                      <a class="dropdown-item" [href]="download.url" [download]="download.fileName">{{ download.label }}</a>
-                                    </li>
-                                  }
-                                </ul>
-                              }
-                            </div>
+                        <div class="col-6 col-md-3 text-end">
+                          @if (route.actions.length > 0) {
+                            <app-button-dropdown compact
+                                                 [label]="route.actions[0].label"
+                                                 [icon]="route.actions[0].icon"
+                                                 [ariaLabel]="route.actions[0].label + ' ' + route.name"
+                                                 buttonClass="btn btn-primary btn-sm"
+                                                 container="body"
+                                                 placement="bottom right"
+                                                 [defaultItemId]="route.actions[0].id"
+                                                 [items]="route.actions"
+                                                 (itemSelect)="onRouteAction($event, route)"/>
                           } @else {
-                            <span class="text-muted small">No download available</span>
+                            <span class="text-muted small">Not available</span>
                           }
                         </div>
                       </div>
@@ -539,7 +516,7 @@ import { escapeHtml } from "../../../functions/strings";
     }
   `,
   providers: [RouteGuideEditSession],
-  imports: [LeafletModule, MaximisableMapComponent, NgTemplateOutlet, MapControls, MapOverlay, MapLoadingOverlay, MarkdownComponent, FontAwesomeModule, AlertModule, FormsModule, NgSelectComponent, AsyncPipe, NgOptionTemplateDirective, RouteStepControls, RouteGuidePanel, ResizerComponent, BsDropdownDirective, BsDropdownMenuDirective, BsDropdownToggleDirective]
+  imports: [LeafletModule, MaximisableMapComponent, NgTemplateOutlet, MapControls, MapOverlay, MapLoadingOverlay, MarkdownComponent, FontAwesomeModule, AlertModule, FormsModule, NgSelectComponent, AsyncPipe, NgOptionTemplateDirective, RouteStepControls, RouteGuidePanel, ResizerComponent, ButtonDropdownComponent]
 })
 export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCheck {
   @Input() row!: PageContentRow;
@@ -603,7 +580,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
     }
   });
   @ViewChild("routeMap") private routeMap?: MaximisableMapComponent;
-  protected readonly faDownload = faDownload;
+  protected readonly PATH_NETWORK_MIN_FEATURES = PATH_NETWORK_MIN_FEATURES;
   protected headingUp = this.uiActions.initialBooleanValueFor(StoredValue.MAP_HEADING_UP, false);
   protected guideWidth = Number(this.uiActions.initialValueFor(StoredValue.ROUTE_GUIDE_WIDTH)) || ROUTE_GUIDE_DEFAULT_WIDTH;
   protected guideHeight = Number(this.uiActions.initialValueFor(StoredValue.ROUTE_GUIDE_HEIGHT)) || ROUTE_GUIDE_DEFAULT_HEIGHT;
@@ -931,7 +908,7 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
       if (!this.routeVisibility.has(route.id)) {
         this.routeVisibility.set(route.id, route.visible !== false);
       }
-      return {...route, gpxFileUrl: this.routeUrl(route)};
+      return {...route, gpxFileUrl: this.routeUrl(route), actions: routeListActions(route, this.downloadsFor(route))};
     });
     this.hasRoutePanel = this.allRoutes.length > 0;
     this.lastRoutesSignature = signature ?? this.routesSignature();
@@ -1940,10 +1917,23 @@ export class DynamicContentViewMap implements OnInit, OnChanges, OnDestroy, DoCh
     }
   }
 
+  onRouteAction(action: string, route: MapRouteViewModel): void {
+    if (action === ROUTE_FOLLOW_ACTION) {
+      this.followRoute(route, null);
+    } else {
+      const download = this.downloadsFor(route).find(item => item.label === action);
+      downloadFile(download.url, download.fileName);
+    }
+  }
+
   openFollow(): void {
     const route = (this.row.map?.routes || []).find(item => item.visible !== false && item.gpxFile?.awsFileName);
+    this.followRoute(route, this.selectedTrack);
+  }
+
+  private followRoute(route: MapRoute, track: number | null): void {
     const queryParams = pickBy(encodedQueryParams({
-      [StoredValue.TRACK]: this.selectedTrack > 0 ? this.selectedTrack : null,
+      [StoredValue.TRACK]: track > 0 ? track : null,
       [StoredValue.FOLLOW_PATH]: this.pageContent?.path || null,
       [StoredValue.ROUTE_ID]: route?.id || null
     }, ROUTE_FOLLOW_QUERY_SPECS), value => !isNil(value));

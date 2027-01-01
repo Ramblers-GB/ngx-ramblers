@@ -1,3 +1,4 @@
+import { ButtonDropdownItem } from "./button-dropdown.model";
 import type { Point, Polyline } from "leaflet";
 import { MapRoute } from "./content-text.model";
 import { GeocodeMatchType } from "./address.model";
@@ -193,8 +194,11 @@ export interface RouteGpxData {
   totalFeatures: number;
 }
 
+export const PATH_NETWORK_MIN_FEATURES = 100;
+
 export interface MapRouteViewModel extends MapRoute {
   gpxFileUrl?: string;
+  actions?: ButtonDropdownItem[];
 }
 
 export interface GeocodeResult {
