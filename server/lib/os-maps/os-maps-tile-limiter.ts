@@ -12,12 +12,15 @@ export const OS_TILE_PER_MINUTE = 1200;
 export const OS_TILE_PER_DAY = 20000;
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const REFUSAL_LOG_INTERVAL_MS = 60 * 60 * 1000;
+const USER_AGENT_MAX_LENGTH = 300;
 
 export interface TileAllowance {
   allowed: boolean;
   retryAfterSeconds: number;
   dayCount: number;
   crossedDailyAlert: boolean;
+  refusalToLog: boolean;
 }
 
 interface TileBucket {
@@ -26,6 +29,7 @@ interface TileBucket {
   dayStart: number;
   dayCount: number;
   alertedForDay: number;
+  refusalLoggedAt: number | null;
 }
 
 const buckets = new Map<string, TileBucket>();
@@ -50,22 +54,26 @@ export function takeTileAllowance(clientKey: string): TileAllowance {
     ? (now - existing.windowStart < MINUTE_MS
       ? existing
       : {...existing, windowStart: now, windowCount: 0})
-    : {windowStart: now, windowCount: 0, dayStart: now, dayCount: 0, alertedForDay: 0};
+    : {windowStart: now, windowCount: 0, dayStart: now, dayCount: 0, alertedForDay: 0, refusalLoggedAt: null};
+  const refusalToLog = bucket.refusalLoggedAt === null || now - bucket.refusalLoggedAt >= REFUSAL_LOG_INTERVAL_MS;
+  const refusedBucket: TileBucket = {...bucket, refusalLoggedAt: refusalToLog ? now : bucket.refusalLoggedAt};
   if (bucket.windowCount >= OS_TILE_PER_MINUTE) {
-    buckets.set(clientKey, bucket);
+    buckets.set(clientKey, refusedBucket);
     return {
       allowed: false,
       retryAfterSeconds: Math.max(1, Math.ceil((MINUTE_MS - (now - bucket.windowStart)) / 1000)),
       dayCount: bucket.dayCount,
-      crossedDailyAlert: false
+      crossedDailyAlert: false,
+      refusalToLog
     };
   } else if (bucket.dayCount >= OS_TILE_PER_DAY) {
-    buckets.set(clientKey, bucket);
+    buckets.set(clientKey, refusedBucket);
     return {
       allowed: false,
       retryAfterSeconds: Math.max(1, Math.ceil((DAY_MS - (now - bucket.dayStart)) / 1000)),
       dayCount: bucket.dayCount,
-      crossedDailyAlert: false
+      crossedDailyAlert: false,
+      refusalToLog
     };
   } else {
     const next: TileBucket = {
@@ -82,9 +90,18 @@ export function takeTileAllowance(clientKey: string): TileAllowance {
       allowed: true,
       retryAfterSeconds: 0,
       dayCount: next.dayCount,
-      crossedDailyAlert
+      crossedDailyAlert,
+      refusalToLog: false
     };
   }
+}
+
+export function userAgentFromRequest(req: Request): string {
+  return (req.headers["user-agent"] || "unknown").slice(0, USER_AGENT_MAX_LENGTH);
+}
+
+export function logTileRefusal(clientKey: string, userAgent: string, dayCount: number): void {
+  warnLog("OS tile limit reached for client %s: %d tiles today, browser: %s", clientKey, dayCount, userAgent);
 }
 
 export async function warnHighTileUse(clientKey: string, dayCount: number): Promise<void> {

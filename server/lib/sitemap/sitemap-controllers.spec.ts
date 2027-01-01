@@ -46,6 +46,12 @@ describe("sitemap controllers", () => {
     expect(body).toContain("Sitemap: https://group.example.org.uk/sitemap.xml");
   });
 
+  it("keeps crawlers off the map tiles, which count against the Ordnance Survey allowance", async () => {
+    siteHiddenFromSearchEngines(false);
+    const {body} = await responseFrom(robotsTxt);
+    expect(body.split("\n")).toContain("Disallow: /api/os-maps/tiles/");
+  });
+
   it("lets search engines read a hidden site, so they see it is not to be indexed, without naming a sitemap", async () => {
     siteHiddenFromSearchEngines(true);
     const {body} = await responseFrom(robotsTxt);

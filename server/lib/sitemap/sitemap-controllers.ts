@@ -59,6 +59,7 @@ async function robotsLines(): Promise<string[]> {
     "Disallow: /admin",
     "Disallow: /login",
     "Disallow: /logout",
+    "Disallow: /api/os-maps/tiles/",
     "Allow: /"
   ];
   return baseUrl ? lines.concat(["", `Sitemap: ${baseUrl}/sitemap.xml`]) : lines;

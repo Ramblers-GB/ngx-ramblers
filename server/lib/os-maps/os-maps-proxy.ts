@@ -4,7 +4,7 @@ import debug from "debug";
 import https from "https";
 import { envConfig } from "../env-config/env-config";
 import * as systemConfig from "../config/system-config";
-import { clientKeyFromRequest, takeTileAllowance, warnHighTileUse } from "./os-maps-tile-limiter";
+import { clientKeyFromRequest, logTileRefusal, takeTileAllowance, userAgentFromRequest, warnHighTileUse } from "./os-maps-tile-limiter";
 
 const debugLog: debug.Debugger = debug(envConfig.logNamespace("os-maps-proxy"));
 debugLog.enabled = false;
@@ -68,6 +68,10 @@ export async function tileProxy(req: Request, res: Response) {
         res.status(500).json({error: "Failed to fetch map tile"});
       }
     }
+  }
+
+  if (allowance.refusalToLog) {
+    logTileRefusal(clientKey, userAgentFromRequest(req), allowance.dayCount);
   }
 
   if (allowance.crossedDailyAlert) {
