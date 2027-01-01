@@ -1,7 +1,11 @@
 import expect from "expect";
-import { describe, it } from "mocha";
-import { S3Client } from "@aws-sdk/client-s3";
-import { createS3Bucket, pickAwsConfigForBucket, readOnlyBucketPolicy, s3RegionFromError, s3RegionFromLocationConstraint } from "./aws-setup";
+import { afterEach, describe, it } from "mocha";
+import sinon from "sinon";
+import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { envConfig } from "../env-config/env-config";
+import { config } from "../mongo/models/config";
+import { pageContent } from "../mongo/models/page-content";
+import { copyStandardAssets, createS3Bucket, pickAwsConfigForBucket, readOnlyBucketPolicy, s3RegionFromError, s3RegionFromLocationConstraint } from "./aws-setup";
 
 describe("s3RegionFromLocationConstraint", () => {
   it("maps an empty constraint to us-east-1", () => {
@@ -57,7 +61,35 @@ describe("pickAwsConfigForBucket", () => {
   });
 
   it("returns null when no credentials own the bucket", () => {
-    expect(pickAwsConfigForBucket([{aws: hillside}], running, "ngx-ramblers-demo-staging")).toBe(null);
+    expect(pickAwsConfigForBucket([{aws: hillside}], running, "unknown-bucket")).toBe(null);
+  });
+});
+
+describe("copyStandardAssets", () => {
+  const sandbox = sinon.createSandbox();
+
+  afterEach(() => sandbox.restore());
+
+  it("copies the running site's assets from the running site's own bucket", async () => {
+    const running = {bucket: "running-bucket", region: "eu-west-2", accessKeyId: "RUN", secretAccessKey: "run-secret", uploadUrl: "https://running-bucket.example.org"};
+    const hillside = {bucket: "ngx-ramblers-hillside-eu-west-2", region: "eu-west-2", accessKeyId: "HILL", secretAccessKey: "hill-secret"};
+    const sent: (GetObjectCommand | PutObjectCommand)[] = [];
+    sandbox.stub(envConfig, "aws").returns(running);
+    sandbox.stub(config, "findOne").resolves({toObject: () => ({_id: "system", key: "system", value: {icons: {images: [{awsFileName: "icons/walk.png"}]}}})} as any);
+    sandbox.stub(pageContent, "find").returns({lean: () => ({exec: async () => []})} as any);
+    sandbox.stub(S3Client.prototype, "send").callsFake(async (command: any) => {
+      sent.push(command);
+      return command instanceof GetObjectCommand ? {Body: {transformToByteArray: async () => new Uint8Array([1])}, ContentType: "image/png"} : {};
+    });
+
+    const result = await copyStandardAssets(hillside);
+
+    expect(result.failures).toEqual([]);
+    expect(result.icons.map(icon => icon.awsFileName)).toEqual(["icons/walk.png"]);
+    expect(sent.map(command => [command.constructor.name, command.input.Bucket])).toEqual([
+      ["GetObjectCommand", "running-bucket"],
+      ["PutObjectCommand", "ngx-ramblers-hillside-eu-west-2"]
+    ]);
   });
 });
 

@@ -20,13 +20,11 @@ import {
 import { groupDetails, listGroupsByAreaCode, resolvedRamblersApiKey, validateRamblersApiKey } from "./ramblers-api-client";
 import {
   adminConfigFromEnvironment,
-  awsConfigForBucket,
   bannerPictureStoreFor,
   copyAllS3Objects,
   copyRamblersDirectoryLogo,
   copyStandardAssets,
   generateAwsCredentialsResult,
-  STANDARD_ASSETS,
   setupAwsForCustomer,
   validateAwsAdminCredentials
 } from "./aws-setup";
@@ -450,11 +448,7 @@ export async function createEnvironment(
         });
       } else if (request.options.copyStandardAssets) {
         await runOptionalStep(SetupStep.COPY_STANDARD_ASSETS, "Copying standard assets to S3 bucket", async () => {
-          const sourceAws = await awsConfigForBucket(STANDARD_ASSETS.sourceBucket);
-          if (!sourceAws) {
-            throw new Error(`No AWS credentials found for standard-assets source bucket ${STANDARD_ASSETS.sourceBucket}`);
-          }
-          const copyResult = await copyStandardAssets(sourceAws, awsCredentials);
+          const copyResult = await copyStandardAssets(awsCredentials);
           copiedAssets = {
             icons: copyResult.icons,
             logos: copyResult.logos,

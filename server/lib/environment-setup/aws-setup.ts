@@ -655,10 +655,6 @@ export function generateAwsCredentialsResult(
   };
 }
 
-export const STANDARD_ASSETS = {
-  sourceBucket: "ngx-ramblers-demo-staging"
-};
-
 async function listBucketKeys(s3Client: S3Client, bucket: string, continuationToken?: string): Promise<string[]> {
   const page = await s3Client.send(new ListObjectsV2Command({
     Bucket: bucket,
@@ -687,11 +683,8 @@ export async function copyAllS3Objects(
   return { copied: keys.length };
 }
 
-export async function copyStandardAssets(
-  sourceAws: AwsConfig,
-  destAws: AwsConfig
-): Promise<CopyAssetsResult> {
-  const source = s3CopyEndpoint(sourceAws);
+export async function copyStandardAssets(destAws: AwsConfig): Promise<CopyAssetsResult> {
+  const source = s3CopyEndpoint(envConfig.aws());
   const dest = s3CopyEndpoint(destAws);
   const result: CopyAssetsResult = {
     icons: [],

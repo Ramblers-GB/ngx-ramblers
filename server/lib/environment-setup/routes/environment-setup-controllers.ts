@@ -16,7 +16,7 @@ import {
   validateMongoConnection,
   wireNotificationConfigsToProcesses
 } from "../database-initialiser";
-import { adminConfigFromEnvironment, awsConfigForBucket, bannerPictureStoreFor, copyStandardAssets, STANDARD_ASSETS, validateAwsAdminCredentials } from "../aws-setup";
+import { adminConfigFromEnvironment, bannerPictureStoreFor, copyStandardAssets, validateAwsAdminCredentials } from "../aws-setup";
 import { seedEmailBanner } from "../../mongo/migrations/shared/seed-default-banner";
 import { managedAtlasClusters } from "../atlas-clusters";
 import { createEnvironment, listSessions, sessionStatus, validateSetupRequest } from "../environment-setup-service";
@@ -761,16 +761,13 @@ export async function copyAssetsRequest(req: Request, res: Response) {
 
     const bucket = envConfigData.aws?.bucket;
     const destAws = envConfigData.aws;
-    const sourceAws = await awsConfigForBucket(STANDARD_ASSETS.sourceBucket);
     if (!bucket) {
       res.status(400).json({ error: `No S3 bucket configured for environment ${environmentName}` });
     } else if (!destAws?.accessKeyId || !destAws?.secretAccessKey) {
       res.status(400).json({ error: `No AWS credentials configured for environment ${environmentName}` });
-    } else if (!sourceAws) {
-      res.status(400).json({ error: `No AWS credentials found for standard-assets source bucket ${STANDARD_ASSETS.sourceBucket}` });
     } else {
     debugLog("Copying standard assets to bucket:", bucket);
-    const copyResult = await copyStandardAssets(sourceAws, destAws);
+    const copyResult = await copyStandardAssets(destAws);
     const totalCopied = copyResult.icons.length + copyResult.logos.length + copyResult.backgrounds.length;
     const totalFailed = copyResult.failures.length;
 
