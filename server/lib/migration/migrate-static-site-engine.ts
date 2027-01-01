@@ -18,7 +18,7 @@ import {
   PageContentType,
   StringMatch,
   MIGRATED_IMAGE_HEIGHT,
-  DEFAULT_GRID_OPTIONS
+  NEW_ALBUM_GRID_OPTIONS
 } from "../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import * as mongooseClient from "../mongo/mongoose-client";
 import { pageContent as pageContentModel } from "../mongo/models/page-content";
@@ -662,7 +662,7 @@ function eventGalleryCarousel(name: string, title: string, sourceUrl = ""): Albu
   return {
     ...migratedAlbumCarousel(name, title, "", false, AlbumView.GRID),
     allowSwitchView: false,
-    gridViewOptions: {...DEFAULT_GRID_OPTIONS, showTitles: false, showDates: false, gap: 0.25},
+    gridViewOptions: {...NEW_ALBUM_GRID_OPTIONS, showTitles: false, showDates: false, gap: 0.25},
     eventDate: date ? dateTimeFromObject({year: date.year, month: date.month || 1, day: date.day || 1}).toMillis() : null
   };
 }
@@ -924,7 +924,7 @@ async function albumFromImages(ctx: Ctx, title: string, images: ScrapedImage[], 
       type: PageContentType.ALBUM,
       columns: [{columns: 12, accessLevel: AccessLevel.PUBLIC, imageSource: files[0]?.image || null}],
       carousel: albumView === AlbumView.GRID
-        ? {...migratedAlbumCarousel(name, title, "", false, albumView), allowSwitchView: false, gridViewOptions: {...DEFAULT_GRID_OPTIONS, showTitles: false, showDates: false, gap: 0.25}}
+        ? {...migratedAlbumCarousel(name, title, "", false, albumView), allowSwitchView: false, gridViewOptions: {...NEW_ALBUM_GRID_OPTIONS, showTitles: false, showDates: false, gap: 0.25}}
         : migratedAlbumCarousel(name, title, "", false, albumView)
     }]
   };

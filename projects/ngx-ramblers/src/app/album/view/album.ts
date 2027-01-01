@@ -4,23 +4,7 @@ import { Location } from "@angular/common";
 import { StoredValue } from "../../models/ui-actions.model";
 import { LoggerFactory } from "../../services/logger-factory.service";
 import { NgxLoggerLevel } from "ngx-logger";
-import { take } from "es-toolkit/compat";
-import {
-  faArrowsLeftRightToLine,
-  faBorderAll,
-  faCircleExclamation,
-  faGripVertical,
-  faImage,
-  faImages,
-  faMountainSun,
-  faPhotoFilm,
-  faRectangleAd,
-  faSearch,
-  faTableCells,
-  faTableCellsLarge,
-  faTableColumns,
-  faTimeline
-} from "@fortawesome/free-solid-svg-icons";
+import { faCircleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { AlbumData, AlbumView, DEFAULT_GRID_OPTIONS, GridLayoutMode, GridViewOptions } from "../../models/content-text.model";
 import { coerceBooleanProperty } from "@angular/cdk/coercion";
 import { ContentMetadataService } from "../../services/content-metadata.service";
@@ -37,8 +21,7 @@ import { LazyLoadingMetadataService } from "../../services/lazy-loading-metadata
 import { ImageDuplicatesService } from "../../services/image-duplicates-service";
 import { BroadcastService } from "../../services/broadcast-service";
 import { NamedEvent, NamedEventType } from "../../models/broadcast.model";
-import { BadgeButtonComponent } from "../../modules/common/badge-button/badge-button";
-import { BadgeStepperComponent } from "../../modules/common/badge-button/badge-stepper";
+import { AlbumToolbarComponent } from "./album-toolbar";
 import { AlbumGalleryComponent } from "./album-gallery";
 import { AlbumGridComponent } from "./album-grid";
 import { AlbumTimelineComponent } from "./album-timeline";
@@ -62,56 +45,19 @@ const ALBUM_QUERY_SPECS: QueryParamSpecs = {
       <div class="row h-100">
         @if (album.allowSwitchView || preview) {
           <div class="col-sm-12">
-            <div class="album-toolbar d-flex flex-wrap gap-1 mb-1">
+            <app-album-toolbar [albumView]="albumView"
+                               [layoutMode]="gridViewOptions?.layoutMode"
+                               [columns]="effectiveColumns()"
+                               [gap]="effectiveGap()"
+                               [showTitles]="!!gridViewOptions?.showTitles"
+                               [optionsOpen]="!!preview"
+                               (albumViewChange)="switchToView($event)"
+                               (layoutModeChange)="layoutModeChanged($event)"
+                               (columnsChange)="columnsChanged($event)"
+                               (gapChange)="gapChanged($event)"
+                               (showTitlesChange)="showTitlesChanged($event)">
               <ng-content/>
-              @if (album.allowSwitchView || preview) {
-                <app-badge-button [tooltip]="'view as backgrounds slideshow'" [active]="albumView===AlbumView.BACKGROUNDS"
-                                  [icon]="faMountainSun" noRightMargin
-                                  (click)="switchToView(AlbumView.BACKGROUNDS)" caption="backgrounds"/>
-                <app-badge-button [tooltip]="'view as carousel'" [active]="albumView===AlbumView.CAROUSEL"
-                                  [icon]="faImage" noRightMargin
-                                  (click)="switchToView(AlbumView.CAROUSEL)" caption="carousel"/>
-                <app-badge-button [tooltip]="'view as gallery'" [active]="albumView===AlbumView.GALLERY"
-                                  [icon]="faPhotoFilm" noRightMargin
-                                  (click)="switchToView(AlbumView.GALLERY)" caption="gallery"/>
-                <app-badge-button [tooltip]="'view as grid'" [active]="albumView===AlbumView.GRID"
-                                  [icon]="faTableCells" noRightMargin
-                                  (click)="switchToView(AlbumView.GRID)" caption="grid"/>
-                <app-badge-button [tooltip]="'view as timeline'" [active]="albumView===AlbumView.TIMELINE"
-                                  [icon]="faTimeline" noRightMargin
-                                  (click)="switchToView(AlbumView.TIMELINE)" caption="timeline"/>
-                @if (albumView === AlbumView.GRID) {
-                  <app-badge-button [tooltip]="'toggle titles'"
-                                    [active]="gridViewOptions?.showTitles" [icon]="faRectangleAd"
-                                    noRightMargin
-                                    (click)="toggleShowTitles()"
-                                    [caption]="gridViewOptions?.showTitles? 'hide titles':'show titles'"/>
-                  <app-badge-button [tooltip]="layoutModeTooltip()"
-                                    [active]="isMasonryLayout() || isJustifiedLayout()"
-                                    [icon]="layoutModeIcon()"
-                                    noRightMargin
-                                    (click)="toggleLayoutMode()"
-                                    [caption]="layoutModeCaption()"/>
-                  <app-badge-stepper [tooltip]="isJustifiedLayout() ? 'target columns (varies by image shape)' : 'adjust columns'"
-                                     [icon]="faTableColumns"
-                                     [value]="effectiveColumns()"
-                                     [min]="1"
-                                     [max]="6"
-                                     unit="col"
-                                     noRightMargin
-                                     (valueChange)="columnsChanged($event)"/>
-                  <app-badge-stepper [tooltip]="'adjust gap between photos'"
-                                     [icon]="faArrowsLeftRightToLine"
-                                     [value]="effectiveGap()"
-                                     [min]="0"
-                                     [max]="1.75"
-                                     [step]="0.25"
-                                     [labels]="gapLabels"
-                                     noRightMargin
-                                     (valueChange)="gapChanged($event)"/>
-                }
-              }
-            </div>
+            </app-album-toolbar>
           </div>
         }
         <div class="col-sm-12">
@@ -135,6 +81,7 @@ const ALBUM_QUERY_SPECS: QueryParamSpecs = {
           }
           @if (albumView === AlbumView.GALLERY) {
             <app-album-gallery [lazyLoadingMetadata]="lazyLoadingMetadata"
+                               [photoCount]="lazyLoadingMetadata?.availableSlides?.length"
                                [album]="album"
                                [preview]="preview"/>
           }
@@ -163,7 +110,7 @@ const ALBUM_QUERY_SPECS: QueryParamSpecs = {
         </div>
       </div>
     `,
-  imports: [BadgeButtonComponent, BadgeStepperComponent, AlbumBackgroundsComponent, AlbumGalleryComponent, AlbumGridComponent, AlbumTimelineComponent, CarouselComponent, FontAwesomeModule]
+  imports: [AlbumToolbarComponent, AlbumBackgroundsComponent, AlbumGalleryComponent, AlbumGridComponent, AlbumTimelineComponent, CarouselComponent, FontAwesomeModule]
 })
 export class AlbumComponent implements OnInit {
 
@@ -193,7 +140,7 @@ export class AlbumComponent implements OnInit {
   }
 
   @Input("albumView") set albumViewValue(albumView: AlbumView) {
-    this.albumView = albumView;
+    this.showView(albumView);
   }
 
   @Input()
@@ -207,15 +154,6 @@ export class AlbumComponent implements OnInit {
   public album: AlbumData;
   public preview: boolean;
   public albumView: AlbumView;
-  protected readonly take = take;
-  protected readonly faPhotoFilm = faPhotoFilm;
-  protected readonly faImages = faImages;
-  protected readonly faImage = faImage;
-  protected readonly faRectangleAd = faRectangleAd;
-  protected readonly faTableCells = faTableCells;
-  protected readonly faTimeline = faTimeline;
-  protected readonly faSearch = faSearch;
-  protected readonly faMountainSun = faMountainSun;
   get gridViewOptions(): GridViewOptions {
     return this.album?.gridViewOptions;
   }
@@ -224,23 +162,6 @@ export class AlbumComponent implements OnInit {
   public runtimeGap: number | null = null;
   protected readonly AlbumView = AlbumView;
   protected readonly faCircleExclamation = faCircleExclamation;
-  protected readonly faGripVertical = faGripVertical;
-  protected readonly faBorderAll = faBorderAll;
-  protected readonly faTableCellsLarge = faTableCellsLarge;
-  protected readonly faTableColumns = faTableColumns;
-  protected readonly faArrowsLeftRightToLine = faArrowsLeftRightToLine;
-  protected readonly gapLabels: Record<number, string> = {
-    0: "none",
-    0.25: "small",
-    0.5: "medium",
-    0.75: "normal",
-    1: "large",
-    1.25: "bigger",
-    1.5: "huge",
-    1.75: "massive",
-    2: "extreme"
-  };
-
   ngOnInit() {
     this.logger.info("ngOnInit:album:", this.album);
     this.album.gridViewOptions = {...DEFAULT_GRID_OPTIONS, ...this.album.gridViewOptions};
@@ -270,13 +191,17 @@ export class AlbumComponent implements OnInit {
   private applyContentMetadata(contentMetadata: ContentMetadata, complete = true) {
     this.duplicateImages = this.imageDuplicatesService.populateFrom(contentMetadata);
     this.lazyLoadingMetadata = this.lazyLoadingMetadataService.initialise(contentMetadata);
-    const slideCount = this.lazyLoadingMetadata?.contentMetadata?.files?.length || 0;
-    this.lazyLoadingMetadataService.initialiseAvailableSlides(this.lazyLoadingMetadata, SlideInitialisation.COMPONENT_INIT, this.duplicateImages, this.initialImageTag(), slideCount);
+    this.selectSlides();
     if (complete) {
       this.noImages = !contentMetadata?.files?.length;
     }
     this.lazyLoadingMetadataChange.emit(this.lazyLoadingMetadata);
-    this.logger.info("initialised with", slideCount, "slides in total", "lazyLoadingMetadata:", this.lazyLoadingMetadata, "duplicateImages:", this.duplicateImages);
+    this.logger.info("initialised with", contentMetadata?.files?.length, "slides in total", "lazyLoadingMetadata:", this.lazyLoadingMetadata, "duplicateImages:", this.duplicateImages);
+  }
+
+  private selectSlides() {
+    const slideCount = this.lazyLoadingMetadata?.contentMetadata?.files?.length || 0;
+    this.lazyLoadingMetadataService.initialiseAvailableSlides(this.lazyLoadingMetadata, SlideInitialisation.COMPONENT_INIT, this.duplicateImages, this.initialImageTag(), slideCount);
   }
 
   private extendContentMetadata(contentMetadata: ContentMetadata) {
@@ -292,7 +217,7 @@ export class AlbumComponent implements OnInit {
   }
 
   switchToView(albumView: AlbumView) {
-    this.albumView = albumView;
+    this.showView(albumView);
     this.logger.info("switching to", albumView, "view");
     if (this.preview) {
       this.album.albumView = albumView;
@@ -300,65 +225,26 @@ export class AlbumComponent implements OnInit {
     this.updateUrlParams();
   }
 
+  private showView(albumView: AlbumView) {
+    const leavingFilteredView = this.albumView !== albumView && !!this.lazyLoadingMetadata;
+    this.albumView = albumView;
+    if (leavingFilteredView) {
+      this.selectSlides();
+    }
+  }
+
   private initialImageTag() {
     return this.albumView === AlbumView.TIMELINE ? RECENT_PHOTOS : ALL_PHOTOS;
   }
 
-  toggleShowTitles() {
-    this.gridViewOptions.showTitles = !this.gridViewOptions.showTitles;
-    if (this.preview) {
-      this.album.gridViewOptions.showTitles = this.gridViewOptions.showTitles;
-    }
+  showTitlesChanged(showTitles: boolean) {
+    this.gridViewOptions.showTitles = showTitles;
     this.updateUrlParams();
   }
 
-  isMasonryLayout(): boolean {
-    return this.gridViewOptions?.layoutMode === GridLayoutMode.MASONRY;
-  }
-
-  isJustifiedLayout(): boolean {
-    return this.gridViewOptions?.layoutMode === GridLayoutMode.JUSTIFIED;
-  }
-
-  private static readonly layoutCycle: GridLayoutMode[] = [
-    GridLayoutMode.MASONRY,
-    GridLayoutMode.JUSTIFIED,
-    GridLayoutMode.FIXED_ASPECT
-  ];
-
-  toggleLayoutMode() {
-    if (this.gridViewOptions) {
-      const current = this.gridViewOptions.layoutMode;
-      const idx = AlbumComponent.layoutCycle.indexOf(current);
-      this.gridViewOptions.layoutMode = AlbumComponent.layoutCycle[(idx + 1) % AlbumComponent.layoutCycle.length];
-      if (this.preview) {
-        this.album.gridViewOptions.layoutMode = this.gridViewOptions.layoutMode;
-      }
-      this.updateUrlParams();
-    }
-  }
-
-  layoutModeTooltip(): string {
-    const next = this.nextLayoutMode();
-    return `switch to ${next}`;
-  }
-
-  layoutModeCaption(): string {
-    return this.gridViewOptions?.layoutMode || "masonry";
-  }
-
-  layoutModeIcon() {
-    switch (this.gridViewOptions?.layoutMode) {
-      case GridLayoutMode.MASONRY: return this.faGripVertical;
-      case GridLayoutMode.JUSTIFIED: return this.faBorderAll;
-      default: return this.faTableCellsLarge;
-    }
-  }
-
-  private nextLayoutMode(): string {
-    const current = this.gridViewOptions?.layoutMode;
-    const idx = AlbumComponent.layoutCycle.indexOf(current);
-    return AlbumComponent.layoutCycle[(idx + 1) % AlbumComponent.layoutCycle.length];
+  layoutModeChanged(layoutMode: GridLayoutMode) {
+    this.gridViewOptions.layoutMode = layoutMode;
+    this.updateUrlParams();
   }
 
   effectiveColumns(): number {

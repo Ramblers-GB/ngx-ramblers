@@ -1,68 +1,83 @@
+import { NgTemplateOutlet } from "@angular/common";
 import { Component, inject, Input } from "@angular/core";
-import { Gallery } from "ng-gallery";
+import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
+import { faSpinner } from "@fortawesome/free-solid-svg-icons";
+import { delay } from "es-toolkit";
 import { ContentMetadataItem, imageAlt, LazyLoadingMetadata } from "../../models/content-metadata.model";
-import { PageService } from "../../services/page.service";
-import { ContentMetadataService } from "../../services/content-metadata.service";
 import { UrlService } from "../../services/url.service";
 import { LoggerFactory } from "../../services/logger-factory.service";
 import { NgxLoggerLevel } from "ngx-logger";
-import { take } from "es-toolkit/compat";
 import { DateUtilsService } from "../../services/date-utils.service";
-import { faImages, faSearch } from "@fortawesome/free-solid-svg-icons";
-import { AlbumData, DEFAULT_GRID_OPTIONS, GridLayoutMode, GridViewOptions } from "../../models/content-text.model";
+import { AlbumData, BalancedItem, DEFAULT_GRID_OPTIONS, GridLayoutMode, GridViewOptions } from "../../models/content-text.model";
 import { cardClasses } from "../../services/card-utils";
 import { coerceBooleanProperty } from "@angular/cdk/coercion";
-import { LazyLoadingMetadataService } from "../../services/lazy-loading-metadata.service";
-import { BadgeButtonComponent } from "../../modules/common/badge-button/badge-button";
-import { TooltipDirective } from "ngx-bootstrap/tooltip";
-import { imageTracker } from "../../functions/trackers";
-import { LazyLoadDirective } from "../../notifications/common/lazy-load.directive";
+import { balancedItems, ROW_WRAP_ALLOWANCE, TYPICAL_PHOTO_ASPECT_RATIO, YOUTUBE_ASPECT_RATIO } from "./album-balanced-layout";
+import { masonryColumns } from "./album-masonry-layout";
+import { VisibilityObserverDirective } from "../../notifications/common/visibility-observer.directive";
 import { YoutubeEmbed } from "../../modules/common/youtube-embed/youtube-embed";
+
+const ROWS_PER_REVEAL = 3;
+const SLOWEST_PHOTO_MILLIS = 10000;
 
 @Component({
     selector: "app-album-grid",
     styleUrls: ["./album-grid.sass"],
     template: `
+      @let slides = slidesInView();
+      @let balanced = balancedItemsFor(slides);
       <div [class]="containerClasses()" [style]="containerStyles()">
-        @for (image of lazyLoadingMetadata?.selectedSlides; track image._id) {
-          <div [class]="cardColumnClasses()" [style]="itemStyle(image)">
-            <div [class]="cardClasses()" [style.border-radius.px]="effectiveBorderRadius()">
-              @if (hasYoutubeVideo(image)) {
-                <div class="album-media card-img-top" [style.border-radius.px]="effectiveBorderRadius()">
-                  <app-youtube-embed
-                    [youtubeId]="image.youtubeId"
-                    [title]="image.text || 'YouTube video'"/>
-                </div>
-              } @else {
-                <div class="album-media card-img-top" [style.border-radius.px]="effectiveBorderRadius()">
-                  <img
-                    (load)="loaded($event, image)"
-                    lazyLoad="{{ urlService.imageSourceFor(image, lazyLoadingMetadata?.contentMetadata) }}"
-                    [alt]="imageAlt(image)">
-                </div>
-              }
-              @if (gridViewOptions.showTitles) {
-                <div class="card-body">
-                  <h5 class="card-title">{{ image.text }}</h5>
-                  @if (gridViewOptions.showDates) {
-                    <p class="card-text">
-                      <small class="text-muted">{{ dateUtils.displayDate(image.date) }}
-                        <span class="ms-2 float-end">{{ slideNumber(image) }}</span></small></p>
-                  }
+        @if (isMasonryLayout()) {
+          @for (column of masonryColumnsFor(slides); track $index) {
+            <div class="masonry-column">
+              @for (image of column; track image._id) {
+                <div class="masonry-item">
+                  <ng-container [ngTemplateOutlet]="photo" [ngTemplateOutletContext]="{image}"/>
                 </div>
               }
             </div>
-          </div>
+          }
+        } @else {
+          @for (image of slides; track image._id) {
+            <div [class]="cardColumnClasses()" [style]="itemStyle(image, balanced[$index])">
+              <ng-container [ngTemplateOutlet]="photo" [ngTemplateOutletContext]="{image}"/>
+            </div>
+          }
         }
       </div>
-      @if (lazyLoadingMetadata?.availableSlides?.length > lazyLoadingMetadata?.selectedSlides?.length) {
-        <app-badge-button class="float-end mt-2" noRightMargin
-                          [tooltip]="'load more images'"
-                          [icon]="faSearch"
-                          (click)="viewMoreImages()" caption="load more images"/>
+      @if (moreToReveal()) {
+        @for (position of [revealPosition()]; track position) {
+          <div class="reveal-more" role="status" app-visibility-observer="more album photos"
+               [rootMargin]="REVEAL_AHEAD" (visible)="revealMore()">
+            <fa-icon [icon]="faSpinner" animation="spin"/>
+            <span class="visually-hidden">Loading more photos</span>
+          </div>
+        }
       }
+      <ng-template #photo let-image="image">
+        <div [class]="cardClasses()" [style.border-radius.px]="effectiveBorderRadius()">
+          <div class="album-media card-img-top" [style.border-radius.px]="effectiveBorderRadius()">
+            @if (hasYoutubeVideo(image)) {
+              <app-youtube-embed
+                [youtubeId]="image.youtubeId"
+                [title]="image.text || 'YouTube video'"/>
+            } @else {
+              <img [src]="imageSource(image)" decoding="async" [alt]="imageAlt(image)">
+            }
+          </div>
+          @if (gridViewOptions.showTitles) {
+            <div class="card-body">
+              <h5 class="card-title">{{ image.text }}</h5>
+              @if (gridViewOptions.showDates) {
+                <p class="card-text">
+                  <small class="text-muted">{{ dateUtils.displayDate(image.date) }}
+                    <span class="ms-2 float-end">{{ slideNumber(image) }}</span></small></p>
+              }
+            </div>
+          }
+        </div>
+      </ng-template>
     `,
-  imports: [BadgeButtonComponent, TooltipDirective, LazyLoadDirective, YoutubeEmbed]
+  imports: [FontAwesomeModule, NgTemplateOutlet, VisibilityObserverDirective, YoutubeEmbed]
 })
 export class AlbumGridComponent {
   protected readonly imageAlt = imageAlt;
@@ -76,7 +91,13 @@ export class AlbumGridComponent {
   private logger = this.loggerFactory.createLogger("AlbumGridComponent", NgxLoggerLevel.ERROR);
   public preview: boolean;
 
-  @Input()
+  @Input("lazyLoadingMetadata") set lazyLoadingMetadataValue(lazyLoadingMetadata: LazyLoadingMetadata) {
+    this.lazyLoadingMetadata = lazyLoadingMetadata;
+    this.revealedCount = 0;
+    this.albumsShown++;
+    this.revealing = null;
+  }
+
   public lazyLoadingMetadata: LazyLoadingMetadata;
   @Input()
   album: AlbumData;
@@ -86,41 +107,107 @@ export class AlbumGridComponent {
   runtimeColumns: number | null = null;
   @Input()
   runtimeGap: number | null = null;
-  public lazyLoadingMetadataService: LazyLoadingMetadataService = inject(LazyLoadingMetadataService);
-  public gallery: Gallery = inject(Gallery);
-  public pageService: PageService = inject(PageService);
   public dateUtils: DateUtilsService = inject(DateUtilsService);
-  public contentMetadataService: ContentMetadataService = inject(ContentMetadataService);
   public urlService: UrlService = inject(UrlService);
-  protected readonly take = take;
-  protected readonly faImages = faImages;
-  protected readonly faSearch = faSearch;
+  protected readonly faSpinner = faSpinner;
+  protected readonly REVEAL_AHEAD = "1000px";
+  protected revealedCount = 0;
+  private albumsShown = 0;
+  private revealing: Promise<void> | null = null;
 
-  viewMoreImages() {
-    this.lazyLoadingMetadataService.add(this.lazyLoadingMetadata, 5);
+  slidesInView(): ContentMetadataItem[] {
+    return this.availableSlides().slice(0, this.revealedCount);
+  }
+
+  revealPosition(): string {
+    return `${this.albumsShown}-${this.revealedCount}`;
+  }
+
+  moreToReveal(): boolean {
+    return this.revealedCount < this.availableSlides().length;
+  }
+
+  revealMore(): Promise<void> {
+    if (!this.revealing) {
+      const nextSlides = this.availableSlides().slice(this.revealedCount, this.revealedCount + this.effectiveColumns() * ROWS_PER_REVEAL);
+      const revealing = Promise.all(nextSlides.map(slide => this.fetchPhoto(slide))).then(() => {
+        if (this.revealing === revealing) {
+          this.revealing = null;
+          this.revealedCount += nextSlides.length;
+        }
+      });
+      this.revealing = revealing;
+    }
+    return this.revealing;
+  }
+
+  private availableSlides(): ContentMetadataItem[] {
+    return this.lazyLoadingMetadata?.availableSlides || [];
+  }
+
+  private fetchPhoto(slide: ContentMetadataItem): Promise<void> {
+    return this.hasYoutubeVideo(slide) || this.aspectRatios.has(this.imageSource(slide))
+      ? Promise.resolve()
+      : Promise.race([this.photoAspectRatio(this.imageSource(slide)), delay(SLOWEST_PHOTO_MILLIS)])
+        .then(aspectRatio => {
+          if (aspectRatio) {
+            this.aspectRatios.set(this.imageSource(slide), aspectRatio);
+          }
+        });
+  }
+
+  private photoAspectRatio(source: string): Promise<number | void> {
+    return new Promise(resolve => {
+      const photo = new Image();
+      photo.onload = () => resolve(photo.naturalWidth / photo.naturalHeight);
+      photo.onerror = () => resolve();
+      photo.src = source;
+    });
+  }
+
+  imageSource(image: ContentMetadataItem): string {
+    return this.urlService.imageSourceFor(image, this.lazyLoadingMetadata?.contentMetadata);
   }
 
   slideNumber(image: ContentMetadataItem): string {
-    return `${this.lazyLoadingMetadata?.selectedSlides.indexOf(image) + 1} of ${this.lazyLoadingMetadata?.selectedSlides.length}`;
+    return `${this.availableSlides().indexOf(image) + 1} of ${this.availableSlides().length}`;
   }
 
-  aspectRatios = new Map<string, number>();
+  private aspectRatios = new Map<string, number>();
 
-  loaded(event: Event, item: ContentMetadataItem) {
-    const img = event.target as HTMLImageElement;
-    if (img.naturalWidth && img.naturalHeight) {
-      this.aspectRatios.set(item._id, img.naturalWidth / img.naturalHeight);
-    }
-    this.logger.info("loadedevent:", imageTracker(item), "index position:", this.lazyLoadingMetadata?.selectedSlides.indexOf(item));
+  balancedItemsFor(slides: ContentMetadataItem[]): BalancedItem[] {
+    return this.isBalancedLayout() ? balancedItems(slides.map(image => this.aspectRatioFor(image)), this.effectiveColumns()) : [];
   }
 
-  itemStyle(image: ContentMetadataItem): string {
-    if (!this.isJustifiedLayout()) {
+  masonryColumnsFor(slides: ContentMetadataItem[]): ContentMetadataItem[][] {
+    return masonryColumns(slides, this.effectiveColumns(), image => this.aspectRatioFor(image));
+  }
+
+  private aspectRatioFor(image: ContentMetadataItem): number {
+    return this.hasYoutubeVideo(image) ? YOUTUBE_ASPECT_RATIO : this.aspectRatios.get(this.imageSource(image)) || TYPICAL_PHOTO_ASPECT_RATIO;
+  }
+
+  itemStyle(image: ContentMetadataItem, balancedItem: BalancedItem): string {
+    if (balancedItem) {
+      return this.balancedItemStyle(balancedItem);
+    } else if (this.isJustifiedLayout()) {
+      return this.justifiedItemStyle(image);
+    } else {
       return "";
     }
-    const ar = this.aspectRatios.get(image._id) || 1.5;
+  }
+
+  private balancedItemStyle(item: BalancedItem): string {
+    const gaps = (item.rowLength - 1) * this.effectiveGap();
+    const width = `calc((${item.rowWidth * 100}% - ${gaps}rem) * ${item.rowShare * ROW_WRAP_ALLOWANCE})`;
+    const grow = item.rowWidth === 1 ? item.rowShare : 0;
+    return `flex-grow: ${grow}; width: ${width}; --balanced-aspect-ratio: ${item.aspectRatio};`;
+  }
+
+  private justifiedItemStyle(image: ContentMetadataItem): string {
+    const ar = this.aspectRatioFor(image);
     const targetCols = this.effectiveColumns();
-    const normalAr = 1.5;
+    const normalAr = TYPICAL_PHOTO_ASPECT_RATIO;
     const gap = this.effectiveGap();
     const basePct = (ar / normalAr) * (100 / targetCols);
     return `flex-grow: ${ar}; flex-basis: calc(${basePct}% - ${gap}rem);`;
@@ -138,6 +225,10 @@ export class AlbumGridComponent {
     return this.gridViewOptions?.layoutMode === GridLayoutMode.JUSTIFIED;
   }
 
+  isBalancedLayout(): boolean {
+    return this.gridViewOptions?.layoutMode === GridLayoutMode.BALANCED;
+  }
+
   effectiveColumns(): number {
     if (this.runtimeColumns !== null) {
       return this.runtimeColumns;
@@ -146,25 +237,21 @@ export class AlbumGridComponent {
   }
 
   containerClasses(): string {
-    const mode = this.gridViewOptions?.layoutMode;
-    if (mode === GridLayoutMode.JUSTIFIED) {
-      const colsClass = `cols-${this.effectiveColumns()}`;
-      const zeroGapClass = this.effectiveGap() === 0 ? "zero-gap" : "";
+    const colsClass = `cols-${this.effectiveColumns()}`;
+    const zeroGapClass = this.effectiveGap() === 0 ? "zero-gap" : "";
+    if (this.isBalancedLayout()) {
+      return "album-grid-container balanced-layout";
+    } else if (this.isJustifiedLayout()) {
       return `album-grid-container justified-layout ${colsClass} ${zeroGapClass}`.trim();
+    } else if (this.isMasonryLayout()) {
+      return `album-grid-container masonry-layout ${zeroGapClass}`.trim();
+    } else {
+      return "album-grid-container fixed-aspect-layout row g-3";
     }
-    if (mode === GridLayoutMode.MASONRY) {
-      const colsClass = `cols-${this.effectiveColumns()}`;
-      const zeroGapClass = this.effectiveGap() === 0 ? "zero-gap" : "";
-      return `album-grid-container masonry-layout ${colsClass} ${zeroGapClass}`.trim();
-    }
-    return `album-grid-container fixed-aspect-layout row g-3`;
   }
 
   cardColumnClasses(): string {
-    if (this.isMasonryLayout() || this.isJustifiedLayout()) {
-      return "";
-    }
-    return cardClasses(this.effectiveColumns());
+    return this.isJustifiedLayout() || this.isBalancedLayout() ? "" : cardClasses(this.effectiveColumns());
   }
 
   cardClasses(): string {
@@ -187,15 +274,16 @@ export class AlbumGridComponent {
 
   containerStyles(): string {
     const gapRem = this.effectiveGap();
-    const radius = this.effectiveBorderRadius();
-    const radiusVar = `--grid-border-radius: ${radius}px;`;
+    const radiusVar = `--grid-border-radius: ${this.effectiveBorderRadius()}px;`;
     if (this.isMasonryLayout()) {
-      return `column-gap: ${gapRem}rem; --masonry-gap: ${gapRem}rem; ${radiusVar}`;
-    }
-    if (this.isJustifiedLayout()) {
+      return `--masonry-gap: ${gapRem}rem; ${radiusVar}`;
+    } else if (this.isBalancedLayout()) {
+      return `gap: ${gapRem}rem; ${radiusVar}`;
+    } else if (this.isJustifiedLayout()) {
       return `gap: ${gapRem}rem; --justified-gap: ${gapRem}rem; ${radiusVar}`;
+    } else {
+      return `--bs-gutter-x: ${gapRem}rem; --bs-gutter-y: ${gapRem}rem; ${radiusVar}`;
     }
-    return `--bs-gutter-x: ${gapRem}rem; --bs-gutter-y: ${gapRem}rem; ${radiusVar}`;
   }
 
 }

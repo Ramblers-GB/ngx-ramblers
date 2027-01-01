@@ -886,6 +886,7 @@ export enum ImageFit {
 }
 
 export enum GridLayoutMode {
+  BALANCED = "balanced",
   FIXED_ASPECT = "fixed-aspect",
   MASONRY = "masonry",
   JUSTIFIED = "justified"
@@ -931,6 +932,18 @@ export interface GridViewOptions extends HasColumnRange {
   imageFit?: ImageFit;
   gap?: number;
   borderRadius?: number;
+}
+
+export interface BalancedItem {
+  aspectRatio: number;
+  rowShare: number;
+  rowWidth: number;
+  rowLength: number;
+}
+
+export interface MasonryColumn<T> {
+  height: number;
+  items: T[];
 }
 
 export enum TimelinePalette {
@@ -1037,6 +1050,11 @@ export const DEFAULT_GRID_OPTIONS: GridViewOptions = {
   imageFit: ImageFit.CONTAIN,
   gap: 0.25,
   borderRadius: 6
+};
+
+export const NEW_ALBUM_GRID_OPTIONS: GridViewOptions = {
+  ...DEFAULT_GRID_OPTIONS,
+  layoutMode: GridLayoutMode.BALANCED
 };
 
 export const DEFAULT_TIMELINE_OPTIONS: TimelineViewOptions = {

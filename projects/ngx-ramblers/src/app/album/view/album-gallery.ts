@@ -1,5 +1,5 @@
 import { Component, inject, Input, OnDestroy, OnInit } from "@angular/core";
-import { Gallery, GalleryComponent, GalleryImageDef, GalleryRef, GalleryState, ImageItem, IframeItem } from "ng-gallery";
+import { Gallery, GalleryComponent, GalleryImageDef, GalleryRef, GalleryThumbDef, ImageItem, IframeItem } from "ng-gallery";
 import { ContentMetadata, ContentMetadataItem, imageAlt, LazyLoadingMetadata } from "../../models/content-metadata.model";
 import { PageService } from "../../services/page.service";
 import { ContentMetadataService } from "../../services/content-metadata.service";
@@ -9,10 +9,11 @@ import { NgxLoggerLevel } from "ngx-logger";
 import { DateUtilsService } from "../../services/date-utils.service";
 import { AlbumData, AlbumView, ImageFit, LoadingStrategy, ThumbPosition, ThumbView, VerticalPosition } from "../../models/content-text.model";
 import { coerceBooleanProperty } from "@angular/cdk/coercion";
-import { LazyLoadingMetadataService } from "../../services/lazy-loading-metadata.service";
 import { StringUtilsService } from "../../services/string-utils.service";
 import { YouTubeService } from "../../services/youtube.service";
 import { YouTubeQuality } from "../../models/youtube.model";
+
+const BLANK_THUMBNAIL = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 
 @Component({
     selector: "app-album-gallery",
@@ -30,7 +31,7 @@ import { YouTubeQuality } from "../../models/youtube.model";
                  [thumb]="!album.galleryViewOptions?.thumb"
                  [loadingStrategy]="album.galleryViewOptions?.loadingStrategy || LoadingStrategy.LAZY"
                  [dots]="album?.galleryViewOptions?.dots||true"
-                 (indexChange)="indexChange($event)"
+                 (indexChange)="indexChange()"
                  [dotsPosition]="album?.galleryViewOptions?.dotsPosition || VerticalPosition.BOTTOM">
           <ng-container *galleryImageDef="let item; let active = active">
             @if (active) {
@@ -39,9 +40,12 @@ import { YouTubeQuality } from "../../models/youtube.model";
               </div>
             }
           </ng-container>
+          <img *galleryThumbDef="let item; let index = index" class="gallery-thumb-photo" alt="" loading="lazy" decoding="async"
+               [src]="thumbnailFor(mediaItems[index])"
+               [style.object-fit]="album.galleryViewOptions?.thumbImageSize || ImageFit.COVER">
         </gallery>
       }`,
-    imports: [GalleryComponent, GalleryImageDef]
+    imports: [GalleryComponent, GalleryImageDef, GalleryThumbDef]
 })
 
 export class AlbumGalleryComponent implements OnInit, OnDestroy {
@@ -65,6 +69,12 @@ export class AlbumGalleryComponent implements OnInit, OnDestroy {
     this.initialiseMetadata();
   }
 
+  @Input("photoCount") set photoCountValue(photoCount: number) {
+    if (this.galleryRef && photoCount > this.photosLoaded) {
+      this.addRemainingPhotos();
+    }
+  }
+
   @Input()
   public index: number;
   public lazyLoadingMetadata: LazyLoadingMetadata;
@@ -75,7 +85,6 @@ export class AlbumGalleryComponent implements OnInit, OnDestroy {
   public dateUtils: DateUtilsService = inject(DateUtilsService);
   public contentMetadataService: ContentMetadataService = inject(ContentMetadataService);
   protected urlService: UrlService = inject(UrlService);
-  private lazyLoadingMetadataService: LazyLoadingMetadataService = inject(LazyLoadingMetadataService);
   private youtubeService: YouTubeService = inject(YouTubeService);
   public contentMetadata: ContentMetadata;
   public galleryId: string;
@@ -83,6 +92,7 @@ export class AlbumGalleryComponent implements OnInit, OnDestroy {
   public albumView: AlbumView = AlbumView.GRID;
   public showGallery = false;
   private autoPlayEnabled = true;
+  private photosLoaded = 0;
   protected readonly ImageFit = ImageFit;
   protected readonly ThumbPosition = ThumbPosition;
   protected readonly ThumbView = ThumbView;
@@ -114,14 +124,13 @@ export class AlbumGalleryComponent implements OnInit, OnDestroy {
   }
 
   private initialiseMetadata() {
-    if (this.lazyLoadingMetadata?.selectedSlides && this.album) {
+    if (this.lazyLoadingMetadata?.availableSlides && this.album) {
       if (this.album.albumView) {
         this.albumView = this.album.albumView;
       }
       this.showGallery = false;
       this.galleryId = this.stringUtils.kebabCase(this.album.name);
       this.galleryDomId = `${this.galleryId}-${this.dateUtils.dateTimeNowAsValue()}`;
-      const items = this.mediaItems.map(item => this.toGalleryItem(item));
       setTimeout(() => {
         this.showGallery = true;
         this.galleryRef = this.gallery.ref(this.galleryDomId);
@@ -135,8 +144,8 @@ export class AlbumGalleryComponent implements OnInit, OnDestroy {
         } else {
           this.logger.info("initialiseMetadata:not resetting galleryRef:", this.galleryRef);
         }
-        this.logger.info("initialiseMetadata:lazyLoadingMetadata:", this.lazyLoadingMetadata, "loading items:", items);
-        this.galleryRef.load(items);
+        this.logger.info("initialiseMetadata:lazyLoadingMetadata:", this.lazyLoadingMetadata);
+        this.loadPhotos();
         this.youtubeService.triggerIframeTracking();
       });
     } else {
@@ -144,36 +153,44 @@ export class AlbumGalleryComponent implements OnInit, OnDestroy {
     }
   }
 
+  private loadPhotos() {
+    this.photosLoaded = this.mediaItems.length;
+    this.galleryRef.load(this.mediaItems.map(item => this.toGalleryItem(item)));
+  }
+
+  private addRemainingPhotos() {
+    const remaining = this.mediaItems.slice(this.photosLoaded);
+    this.photosLoaded = this.mediaItems.length;
+    remaining.forEach(item => this.galleryRef.add(this.toGalleryItem(item)));
+  }
+
   private toGalleryItem(item: ContentMetadataItem): ImageItem | IframeItem {
-    if (item.youtubeId) {
-      return new IframeItem({
+    return item.youtubeId
+      ? new IframeItem({
         src: this.youtubeService.embedUrl(item.youtubeId, true),
-        thumb: this.youtubeService.thumbnailUrl(item.youtubeId, YouTubeQuality.HQ)
+        thumb: BLANK_THUMBNAIL
+      })
+      : new ImageItem({
+        alt: imageAlt(item),
+        src: this.urlService.imageSourceFor(item, this.lazyLoadingMetadata?.contentMetadata),
+        thumb: BLANK_THUMBNAIL
       });
-    }
-    return new ImageItem({
-      alt: imageAlt(item),
-      src: this.urlService.imageSourceFor(item, this?.lazyLoadingMetadata.contentMetadata),
-      thumb: this.urlService.imageSourceFor(item, this?.lazyLoadingMetadata.contentMetadata)
-    });
+  }
+
+  thumbnailFor(item: ContentMetadataItem): string {
+    return item?.youtubeId ? this.youtubeService.thumbnailUrl(item.youtubeId, YouTubeQuality.HQ)
+      : this.urlService.imageSourceFor(item, this.lazyLoadingMetadata?.contentMetadata);
   }
 
   get mediaItems(): ContentMetadataItem[] {
-    return this.lazyLoadingMetadata?.selectedSlides || [];
+    return this.lazyLoadingMetadata?.availableSlides || [];
   }
 
   get hasMediaItems(): boolean {
     return this.mediaItems.length > 0;
   }
 
-  indexChange(galleryState: GalleryState) {
-    this.logger.debug("itemsChange:", galleryState, "selectedSlides:", this.lazyLoadingMetadata?.selectedSlides);
-    const slideNumber = galleryState.currIndex + 1;
-    if (slideNumber >= this.lazyLoadingMetadata?.selectedSlides?.length - 2) {
-      this.lazyLoadingMetadataService.add(this.lazyLoadingMetadata, 1, "active slide change");
-    } else {
-      this.logger.info("Not adding new item as slide number is", slideNumber, "selectedSlide count:", this.lazyLoadingMetadata.selectedSlides.length);
-    }
+  indexChange() {
     this.youtubeService.triggerIframeTracking();
   }
 

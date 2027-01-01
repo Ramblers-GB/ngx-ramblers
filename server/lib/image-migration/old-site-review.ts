@@ -9,8 +9,8 @@ import {
   AlbumData,
   AlbumView,
   DEFAULT_GALLERY_OPTIONS,
-  DEFAULT_GRID_OPTIONS,
   DEFAULT_TIMELINE_OPTIONS,
+  NEW_ALBUM_GRID_OPTIONS,
   PageContent,
   PageContentRow,
   PageContentType
@@ -83,7 +83,7 @@ function albumFor(name: string, title: string): AlbumData {
     showPreAlbumText: false,
     preAlbumText: null,
     albumView: AlbumView.GRID,
-    gridViewOptions: {...DEFAULT_GRID_OPTIONS, showTitles: true, minColumns: 2, maxColumns: 4},
+    gridViewOptions: {...NEW_ALBUM_GRID_OPTIONS, showTitles: true, minColumns: 2, maxColumns: 4},
     galleryViewOptions: {...DEFAULT_GALLERY_OPTIONS},
     timelineViewOptions: {...DEFAULT_TIMELINE_OPTIONS},
     allowSwitchView: true,

@@ -1,3 +1,20 @@
+.reveal-more
+  padding: 1.5rem 0
+  text-align: center
+  color: var(--ramblers-colour-sunrise)
+  font-size: 1.5rem
+
+.album-grid-container img
+  animation: photo-reveal 0.35s ease-out
+
+@keyframes photo-reveal
+  from
+    opacity: 0
+
+@media (prefers-reduced-motion: reduce)
+  .album-grid-container img
+    animation: none
+
 .album-grid-container
   --grid-border-radius: 6px
 
@@ -30,6 +47,38 @@
         width: 100%
         height: 100%
         object-fit: cover
+
+  &.balanced-layout
+    display: flex
+    flex-wrap: wrap
+    align-items: flex-start
+
+    > div
+      flex-shrink: 0
+      min-width: 0
+
+    .card
+      border: none
+      background: transparent
+
+    .album-media
+      position: relative
+      width: 100%
+      aspect-ratio: var(--balanced-aspect-ratio)
+
+      app-youtube-embed
+        position: absolute
+        inset: 0
+
+      img
+        position: absolute
+        inset: 0
+        width: 100%
+        height: 100%
+        object-fit: cover
+
+    .card-body
+      padding: 0.5rem 0.75rem
 
   &.justified-layout
     --justified-gap: 0.25rem
@@ -106,25 +155,16 @@
 
   &.masonry-layout
     --masonry-gap: 1rem
-    column-fill: balance
+    display: flex
+    align-items: flex-start
+    gap: var(--masonry-gap)
 
-    &.cols-1
-      column-count: 1
-    &.cols-2
-      column-count: 2
-    &.cols-3
-      column-count: 3
-    &.cols-4
-      column-count: 4
-    &.cols-5
-      column-count: 5
-    &.cols-6
-      column-count: 6
-
-    > div
-      break-inside: avoid
-      margin-bottom: var(--masonry-gap)
-      display: block
+    .masonry-column
+      display: flex
+      flex-direction: column
+      flex: 1 1 0
+      min-width: 0
+      gap: var(--masonry-gap)
 
     .card
       display: block
@@ -151,13 +191,6 @@
         display: block
 
     &.zero-gap
-      column-gap: 0
-
-      > div
-        margin: 0
-        padding: 0
-        display: block
-
       .card
         margin: 0
         padding: 0

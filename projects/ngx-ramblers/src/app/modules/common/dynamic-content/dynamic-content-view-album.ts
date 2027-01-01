@@ -52,52 +52,6 @@ const QUERY_SPECS: QueryParamSpecs = {
       background: linear-gradient(180deg, rgba(255, 255, 255, 0.97) 70%, rgba(255, 255, 255, 0.88) 100%)
       backdrop-filter: blur(8px)
 
-    .share-toggle-btn
-      display: inline-flex
-      align-items: center
-      justify-content: center
-      gap: 10px
-      min-height: 44px
-      padding: 0 18px
-      border: 1px solid rgba(217, 156, 10, 0.45)
-      border-radius: 999px
-      background: linear-gradient(135deg, #fff8e6 0%, #fff 100%)
-      color: #1a1a1a
-      font-weight: 700
-      font-size: 0.95rem
-      line-height: 1.1
-      cursor: pointer
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06)
-      transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease
-
-    .share-toggle-btn:hover
-      background: linear-gradient(135deg, #f9b104 0%, #d99c0a 100%)
-      border-color: #d99c0a
-      box-shadow: 0 2px 8px rgba(217, 156, 10, 0.28)
-
-    .share-toggle-btn.open
-      background: linear-gradient(135deg, #f9b104 0%, #d99c0a 100%)
-      border-color: #d99c0a
-      box-shadow: 0 2px 8px rgba(217, 156, 10, 0.28)
-
-    .share-toggle-btn:focus-visible
-      outline: 2px solid #d99c0a
-      outline-offset: 2px
-
-    .share-toggle-icon
-      display: inline-flex
-      align-items: center
-      justify-content: center
-      width: 28px
-      height: 28px
-      border-radius: 50%
-      background: rgba(217, 156, 10, 0.18)
-      font-size: 0.85rem
-
-    .share-toggle-btn.open .share-toggle-icon,
-    .share-toggle-btn:hover .share-toggle-icon
-      background: rgba(0, 0, 0, 0.08)
-
     .share-panel-shell
       margin-bottom: 1.25rem
 
@@ -106,7 +60,7 @@ const QUERY_SPECS: QueryParamSpecs = {
         align-items: stretch
         gap: 8px
 
-      .share-toggle-btn
+      .gold-pill-btn
         width: 100%
   `],
   template: `
@@ -148,8 +102,8 @@ const QUERY_SPECS: QueryParamSpecs = {
           <div class="col-sm-12">
             <div class="share-toggle-bar">
               @if (contributeButtonVisible()) {
-                <button type="button" class="share-toggle-btn" (click)="openWorkflow()">
-                  <span class="share-toggle-icon" aria-hidden="true">
+                <button type="button" class="gold-pill-btn" (click)="openWorkflow()">
+                  <span class="gold-pill-icon" aria-hidden="true">
                     <fa-icon [icon]="faImages"/>
                   </span>
                   {{ contributeButtonCaption() }}
@@ -157,11 +111,11 @@ const QUERY_SPECS: QueryParamSpecs = {
               }
               @if (canShareAlbum) {
                 <button type="button"
-                        class="share-toggle-btn"
+                        class="gold-pill-btn"
                         [class.open]="shareExpanded"
                         [attr.aria-expanded]="shareExpanded"
                         (click)="toggleShare()">
-                  <span class="share-toggle-icon" aria-hidden="true">
+                  <span class="gold-pill-icon" aria-hidden="true">
                     <fa-icon [icon]="faShareNodes"/>
                   </span>
                   {{ shareExpanded ? "Hide social sharing" : "Share to social" }}

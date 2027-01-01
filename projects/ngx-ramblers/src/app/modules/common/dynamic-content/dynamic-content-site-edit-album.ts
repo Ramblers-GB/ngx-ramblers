@@ -617,10 +617,10 @@ const SITE_EDIT_ALBUM_QUERY_SPECS: QueryParamSpecs = {
                          [album]="row?.carousel"
                          [albumView]="row?.carousel?.albumView"
                          [index]="actions.carouselOrAlbumIndex(row, pageContent)">
-                <app-badge-button [icon]="faPencil"
-                                  (click)="actions.toggleEditMode(rowIndex)"
-                                  [caption]="albumEditCaption" noRightMargin>
-                </app-badge-button>
+                <button type="button" class="gold-pill-btn" (click)="actions.toggleEditMode(rowIndex)">
+                  <span class="gold-pill-icon" aria-hidden="true"><fa-icon [icon]="faPencil"/></span>
+                  {{ albumEditCaption }}
+                </button>
               </app-album>
             </div>
           }

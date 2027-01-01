@@ -1,6 +1,6 @@
 import { TestBed } from "@angular/core/testing";
 import { PageContentActionsService } from "./page-content-actions.service";
-import { DEFAULT_GRID_OPTIONS, PageContent, PageContentRow, PageContentType } from "../models/content-text.model";
+import { DEFAULT_GRID_OPTIONS, GridLayoutMode, PageContent, PageContentRow, PageContentType } from "../models/content-text.model";
 import { LoggerTestingModule } from "ngx-logger/testing";
 import { UrlService } from "./url.service";
 import { MapDefaultsService } from "./maps/map-defaults.service";
@@ -28,6 +28,8 @@ describe("PageContentActionsService", () => {
         expect(existingAlbum.gridViewOptions.gap).toBe(1.75);
         expect(DEFAULT_GRID_OPTIONS.gap).toBe(0.25);
         expect(existingAlbum.autoHideStoryNavigator).toBe(false);
+        expect(template.carousel.gridViewOptions.layoutMode).toBe(GridLayoutMode.BALANCED);
+        expect(DEFAULT_GRID_OPTIONS.layoutMode).toBe(GridLayoutMode.MASONRY);
     });
 
     it("stretches multi-column rows that use text-style cards", () => {

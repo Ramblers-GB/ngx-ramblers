@@ -86,7 +86,7 @@ import { ResizerComponent, ResizerOrientation, ResizerVariant } from "../../modu
                       (activeSlideChange)="activeSlideChange(false, $event)">
               @for (slide of lazyLoadingMetadata?.selectedSlides; track imageSourceFor(slide)) {
                 <slide>
-                  @if (slide) {
+                  @if (slide && slideWanted($index)) {
                     @if (hasYoutubeVideo(slide)) {
                       <div class="youtube-embed-container" [ngStyle]="{'height.px': album.height || DEFAULT_HEIGHT}">
                         <app-youtube-embed
@@ -177,6 +177,7 @@ export class CarouselComponent implements OnInit, OnDestroy {
   public preview = false;
   public FALLBACK_MEDIA = FALLBACK_MEDIA;
   private currentTag: ImageTag = ALL_PHOTOS;
+  private viewedSlides = new Set<number>([0]);
 
   @Input("preview") set previewValue(value: boolean) {
     this.preview = coerceBooleanProperty(value);
@@ -317,7 +318,12 @@ export class CarouselComponent implements OnInit, OnDestroy {
     });
   }
 
+  slideWanted(slideIndex: number): boolean {
+    return this.viewedSlides.has(slideIndex) || Math.abs(slideIndex - (this.lazyLoadingMetadata?.activeSlideIndex || 0)) <= 1;
+  }
+
   activeSlideChange(force: boolean, $event: number) {
+    this.viewedSlides.add($event);
     this.logger.debug("activeSlideChange:force", force, "$event:", $event, "activeSlideIndex:", this.lazyLoadingMetadata?.activeSlideIndex || 0);
     if (this.videoIsPlaying) {
       this.videoIsPlaying = false;
@@ -377,6 +383,7 @@ export class CarouselComponent implements OnInit, OnDestroy {
 
   tagChanged(imageTag: ImageTag) {
     this.currentTag = imageTag;
+    this.viewedSlides = new Set([0]);
     this.lazyLoadingMetadataService.initialiseAvailableSlides(this.lazyLoadingMetadata, SlideInitialisation.TAG_CHANGE, this.duplicateImages, imageTag);
     if (this.album?.autoHideStoryNavigator) {
       this.clearStoryHideTimer();

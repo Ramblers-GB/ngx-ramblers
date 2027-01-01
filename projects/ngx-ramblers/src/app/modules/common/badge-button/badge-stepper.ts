@@ -1,56 +1,50 @@
-import { Component, EventEmitter, inject, Input, Output } from "@angular/core";
-import { IconDefinition } from "@fortawesome/fontawesome-common-types";
-import { coerceBooleanProperty } from "@angular/cdk/coercion";
-import { NgClass, NgStyle } from "@angular/common";
-import { TooltipDirective } from "ngx-bootstrap/tooltip";
+import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faMinus, faPlus } from "@fortawesome/free-solid-svg-icons";
-import { StringUtilsService } from "../../../services/string-utils.service";
 
 @Component({
   selector: "app-badge-stepper",
-  styleUrls: ["./badge-stepper.sass"],
+  styles: [`
+    .control-pill
+      max-width: 100%
+
+    .control-pill-icon
+      flex: none
+
+    .stepper-value
+      flex: 1 1 76px
+      min-width: 62px
+      padding: 6px 4px
+      text-align: center
+  `],
   template: `
-    <div [ngClass]="{'badge-stepper': true, 'me-0': noRightMargin}"
-         delay=500 [tooltip]="tooltip" [ngStyle]="{'height.px': height}">
-      <button type="button" class="stepper-btn stepper-minus"
+    <div class="control-pill" role="group" [attr.aria-label]="label">
+      <button type="button" class="control-pill-btn control-pill-icon"
+              [attr.aria-label]="'Decrease ' + label"
               [disabled]="!canDecrease"
               (click)="decrease()">
-        <fa-icon [icon]="faMinus"></fa-icon>
+        <fa-icon [icon]="faMinus"/>
       </button>
-      @if (icon) {
-        <fa-icon class="stepper-icon" [icon]="icon"></fa-icon>
-      }
-      <span class="stepper-value">{{ formattedValue() }}</span>
-      <button type="button" class="stepper-btn stepper-plus"
+      <span class="control-pill-text stepper-value" aria-live="polite">{{ formattedValue() }}</span>
+      <button type="button" class="control-pill-btn control-pill-icon"
+              [attr.aria-label]="'Increase ' + label"
               [disabled]="!canIncrease"
               (click)="increase()">
-        <fa-icon [icon]="faPlus"></fa-icon>
+        <fa-icon [icon]="faPlus"/>
       </button>
     </div>`,
-  imports: [NgClass, TooltipDirective, NgStyle, FontAwesomeModule]
+  imports: [FontAwesomeModule]
 })
 
 export class BadgeStepperComponent {
-  private stringUtils: StringUtilsService = inject(StringUtilsService);
-
-  @Input() public tooltip: string;
-  @Input() public height: number;
+  @Input() public label: string;
   @Input() public value: number = 0;
   @Input() public min: number = 0;
   @Input() public max: number = 10;
   @Input() public step: number = 1;
-  @Input() public unit: string;
-  @Input() public icon: IconDefinition;
   @Input() public labels: Record<number, string>;
 
   @Output() valueChange = new EventEmitter<number>();
-
-  @Input("noRightMargin") set noRightMarginValue(value: boolean) {
-    this.noRightMargin = coerceBooleanProperty(value);
-  }
-
-  public noRightMargin: boolean;
 
   protected readonly faMinus = faMinus;
   protected readonly faPlus = faPlus;
@@ -89,26 +83,11 @@ export class BadgeStepperComponent {
   }
 
   formattedValue(): string {
-    if (this.labels && this.labels[this.value] !== undefined) {
-      return this.labels[this.value];
-    }
-    const displayValue = this.formatNumber(this.value);
-    if (!this.unit) {
-      return displayValue;
-    }
-    if (this.shouldPluralise()) {
-      return this.stringUtils.pluraliseWithCount(this.value, this.unit);
-    }
-    return `${displayValue} ${this.unit}`;
+    return this.labels?.[this.value] ?? this.formatNumber(this.value);
   }
 
   private formatNumber(value: number): string {
     return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, "");
-  }
-
-  private shouldPluralise(): boolean {
-    const nonPluralUnits = ["rem", "px", "em", "%", "gap"];
-    return !nonPluralUnits.includes(this.unit?.toLowerCase() || "");
   }
 
 }

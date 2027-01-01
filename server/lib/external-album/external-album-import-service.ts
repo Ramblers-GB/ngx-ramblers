@@ -54,7 +54,7 @@ const EXTERNAL_ALBUM_GRID_OPTIONS: GridViewOptions = {
   showDates: true,
   minColumns: 1,
   maxColumns: 2,
-  layoutMode: GridLayoutMode.MASONRY,
+  layoutMode: GridLayoutMode.BALANCED,
   imageFit: ImageFit.CONTAIN,
   gap: 0
 };
