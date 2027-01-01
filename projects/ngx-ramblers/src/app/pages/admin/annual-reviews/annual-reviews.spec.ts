@@ -39,4 +39,14 @@ describe("managing Annual Reviews", () => {
     await page.createPdf(page.reviews()[1].review);
     expect(page.reviews().map(content => content.review.pdfFile)).toEqual([undefined, "site-content/one.pdf"]);
   });
+
+  it("asks once before unsaved front page changes are lost", () => {
+    const page = component();
+    vi.spyOn(window, "scrollTo").mockImplementation(() => null);
+    expect(page.confirmNavigationAway()).toBe(true);
+    Object.defineProperty(page, "frontPageEditor", {value: () => ({anyUnsaved: () => true, changes: () => null})});
+    expect(page.confirmNavigationAway()).toBe(false);
+    expect(page.leaving()).toBe(true);
+    expect(page.confirmNavigationAway()).toBe(true);
+  });
 });

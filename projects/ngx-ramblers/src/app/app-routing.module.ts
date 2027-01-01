@@ -8,6 +8,7 @@ import { Logger, LoggerFactory } from "./services/logger-factory.service";
 import { AnnualReviewPath, AnnualReviewRouteParam } from "./models/annual-review.model";
 import { hasDynamicPath, hasEditSubPath, hasEmailComposerPath, hasSendNotificationPath, hasTrailingEditPath, hasTrailingNewPath, hasUnsubscribePath, hasViewSubPath, hasWalksAreaSubPath } from "./services/path-matchers";
 import { contactUsGuard } from "./pages/contact-us/contact-us.guard";
+import { ComposerLeaveGuard } from "./guards/composer-leave-guard";
 import { AreaExistsGuard } from "./guards/area-exists-guard";
 import { EmailComposerAuthGuard } from "./guards/email-composer-auth-guard";
 import { GroupEventAuthGuard } from "./guards/group-event-auth-guard";
@@ -114,7 +115,8 @@ const routes: Routes = [
     path: `${AnnualReviewPath.ROOT}/${AnnualReviewPath.CONTRIBUTE}/:${AnnualReviewRouteParam.TOKEN}`,
     loadComponent: () => import("./pages/annual-review/annual-review-contribute-page")
       .then(m => m.AnnualReviewContributePageComponent),
-    canActivate: [SystemHealthyGuard]
+    canActivate: [SystemHealthyGuard],
+    canDeactivate: [ComposerLeaveGuard]
   },
   {
     path: LEGACY_VERSION_PAGE_PATH, redirectTo: VERSION_PAGE_PATH, pathMatch: "full"

@@ -88,6 +88,7 @@ export interface AnnualReview extends Identifiable {
   deadline?: number;
   pdfFile?: string;
   booklets?: AnnualReviewBooklet[];
+  filesNeededAt?: number;
   filesStartedAt?: number | null;
   filesCreatedAt?: number;
   filesError?: string | null;
@@ -96,6 +97,11 @@ export interface AnnualReview extends Identifiable {
   contentWidth?: number | null;
   fullScreen?: boolean;
   updatedAt?: number;
+}
+
+export interface AnnualReviewFrontPageEdit {
+  basedOn: number | null;
+  changes: Partial<AnnualReview>;
 }
 
 export interface AnnualReviewContribution {
@@ -161,6 +167,7 @@ export interface AnnualReviewChapterContent {
 export interface AnnualReviewVenue {
   sectionId: string;
   postcode: string;
+  wording: string;
 }
 
 export interface AnnualReviewVenueMap {

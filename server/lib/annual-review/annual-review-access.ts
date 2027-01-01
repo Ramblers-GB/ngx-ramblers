@@ -124,3 +124,7 @@ export function sectionForNewReview(section: AnnualReviewSection, reviewId: stri
     token: annualReviewToken()
   };
 }
+
+export function cleanPath(path: unknown): string {
+  return isString(path) ? path.trim().toLowerCase().replace(/^\/+|\/+$/g, "") : "";
+}

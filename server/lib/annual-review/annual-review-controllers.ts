@@ -1,5 +1,5 @@
 import debug from "debug";
-import { isBoolean, isNull, isNumber, isString, pick, values } from "es-toolkit/compat";
+import { has, isBoolean, isNull, isNumber, isString, pick, values } from "es-toolkit/compat";
 import { NextFunction, Request, Response } from "express";
 import { envConfig } from "../env-config/env-config";
 import { annualReview } from "../mongo/models/annual-review";
@@ -36,9 +36,9 @@ import {
   AnnualReviewSectionStatus,
   AnnualReviewStatus
 } from "../../../projects/ngx-ramblers/src/app/models/annual-review.model";
-import { refreshFilesSoon, startFiles } from "./annual-review-files";
+import { catchUpFiles, refreshFilesSoon, startFiles } from "./annual-review-files";
 import { sectionsWithLogos } from "./annual-review-logos";
-import { annualReviewToken, approvedContent, contributionFrom, figuresFrom, photosFrom, previewContent, publicReview, publicSection, publishedContent, sectionForNewReview } from "./annual-review-access";
+import { annualReviewToken, approvedContent, cleanPath, contributionFrom, figuresFrom, photosFrom, previewContent, publicReview, publicSection, publishedContent, sectionForNewReview } from "./annual-review-access";
 
 const debugLog: debug.Debugger = debug(envConfig.logNamespace("annual-review"));
 debugLog.enabled = true;
@@ -76,10 +76,6 @@ async function sectionsFor(reviewId: string): Promise<AnnualReviewSection[]> {
   return (await annualReviewSection.find({reviewId}).sort({order: 1}).exec()).map(sectionFrom);
 }
 
-function cleanPath(path: unknown): string {
-  return isString(path) ? path.trim().toLowerCase().replace(/^\/+|\/+$/g, "") : "";
-}
-
 function reviewFields(review: Partial<AnnualReview>, existing: AnnualReview | null): Partial<AnnualReview> {
   const supplied = pick(review, ["year", "title", "organisation", "introduction", "eventText", "credits", "deadline"]) as Partial<AnnualReview>;
   return {
@@ -109,6 +105,7 @@ export const reviewForPath = handled(async (req, res) => {
     notFound(res, "There is no annual review for this page");
   } else {
     const content = reviewFrom(review);
+    catchUpFiles(content);
     res.json({response: publishedContent(content, await sectionsFor(content.id))});
   }
 });
@@ -138,6 +135,7 @@ export const draftReviews = handled(async (_req, res) => {
 
 export const allReviews = handled(async (_req, res) => {
   const reviews = (await annualReview.find({}).sort({year: -1}).exec()).map(reviewFrom);
+  reviews.forEach(catchUpFiles);
   const response = await Promise.all(reviews.map(async review => ({review, sections: await sectionsFor(review.id)})));
   res.json({response});
 });
@@ -177,6 +175,8 @@ export const updateReview = handled(async (req, res) => {
   const existing = await annualReview.findById(req.params.id).exec();
   if (!existing) {
     notFound(res, "Annual review not found");
+  } else if (has(req.body, "title") && !(isString(req.body.title) && req.body.title.trim())) {
+    res.status(400).json({error: "Give the Annual Review a title"});
   } else {
     const updated = await annualReview.findOneAndUpdate(
       {_id: req.params.id, updatedAt: req.body?.updatedAt ?? null},
@@ -184,7 +184,7 @@ export const updateReview = handled(async (req, res) => {
       {new: true}
     ).exec();
     if (updated) {
-      refreshFilesSoon(req.params.id);
+      await refreshFilesSoon(req.params.id);
       res.json({response: reviewFrom(updated)});
     } else {
       res.status(409).json({error: "Someone else has saved the front page since you opened it. Copy any new wording you want to keep, then reload the page."});
@@ -260,13 +260,14 @@ export const createSection = handled(async (req, res) => {
     res.status(409).json({error: `There is already a section called ${title}`});
   } else {
     const chapter = values(AnnualReviewChapter).find(candidate => candidate === req.body?.chapter) || AnnualReviewChapter.GROUPS;
+    const last = await annualReviewSection.findOne({reviewId, chapter}).sort({order: -1}).exec();
     const created = await annualReviewSection.create({
       reviewId,
       slug,
       title,
       chapter,
       layout: AnnualReviewLayout.STORY,
-      order: await annualReviewSection.countDocuments({reviewId, chapter}),
+      order: last ? last.order + 1 : 0,
       contributorName: req.body?.contributorName || "",
       contributorEmail: req.body?.contributorEmail || "",
       status: AnnualReviewSectionStatus.NOT_STARTED,
@@ -291,7 +292,7 @@ export const updateSection = handled(async (req, res) => {
   const unchanged = changes.status ? {updatedAt: req.body.updatedAt ?? null} : {};
   const updated = await annualReviewSection.findOneAndUpdate({_id: req.params.sectionId, ...unchanged}, {$set: changes}, {new: true}).exec();
   if (updated) {
-    refreshFilesSoon(updated.reviewId);
+    await refreshFilesSoon(updated.reviewId);
     res.json({response: groupChanged ? (await sectionsWithLogos([sectionFrom(updated)]))[0] : sectionFrom(updated)});
   } else if (existing) {
     res.status(409).json({error: "This section has been changed since you opened this page. Reload the page and read the new version first."});
@@ -312,7 +313,7 @@ export const replaceSectionLink = handled(async (req, res) => {
 export const deleteSection = handled(async (req, res) => {
   const deleted = await annualReviewSection.findByIdAndDelete(req.params.sectionId).exec();
   if (deleted) {
-    refreshFilesSoon(deleted.reviewId);
+    await refreshFilesSoon(deleted.reviewId);
     res.json({response: sectionFrom(deleted)});
   } else {
     notFound(res, "Section not found");
@@ -382,7 +383,7 @@ export const saveContribution = handled(async (req, res) => {
   ).exec();
   if (updated) {
     if (statusKept) {
-      refreshFilesSoon(review.id);
+      await refreshFilesSoon(review.id);
     }
     res.json({response: contributionForm(review, sectionFrom(updated), true)});
   } else {

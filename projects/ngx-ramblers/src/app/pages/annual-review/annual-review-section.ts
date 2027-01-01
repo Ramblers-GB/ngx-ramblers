@@ -1,7 +1,7 @@
 import { booleanAttribute, Component, computed, inject, input, signal } from "@angular/core";
 import { sumBy } from "es-toolkit/compat";
 import { MarkdownComponent } from "ngx-markdown";
-import { AnnualReviewLayout, AnnualReviewPhoto, AnnualReviewSection } from "../../models/annual-review.model";
+import { AnnualReviewLayout, AnnualReviewPhoto, AnnualReviewSection, AnnualReviewVenue } from "../../models/annual-review.model";
 import { ANNUAL_REVIEW_CHAPTER_TITLES, annualReviewBody, partsForBooklet, partsWithPullQuote, photoFillsScreen, photoIsPortrait, photoRows, quoteWords, readingMinutes, storyIsShort, wordsForPaper } from "../../functions/annual-review";
 import { apexHostFromUrl } from "../../functions/hosts";
 import { UrlService } from "../../services/url.service";
@@ -61,7 +61,7 @@ import { SvgComponent } from "../../modules/common/svg/svg";
         </div>
       </div>
       @if (showVenue()) {
-        <app-annual-review-venue [postcode]="venuePostcode()" (missing)="venueMissing.set(true)"/>
+        <app-annual-review-venue [postcode]="venue().postcode" [wording]="venue().wording" (missing)="venueMissing.set(true)"/>
       }
       @if (section().figures?.length) {
         <dl class="story-figures">
@@ -73,8 +73,8 @@ import { SvgComponent } from "../../modules/common/svg/svg";
           }
         </dl>
       }
-      @if (venuePostcode() && printing()) {
-        <app-annual-review-venue [postcode]="venuePostcode()" printing/>
+      @if (venue() && printing()) {
+        <app-annual-review-venue [postcode]="venue().postcode" [wording]="venue().wording" printing/>
       }
       <div class="story-body">
         @for (part of parts(); track $index; let first = $first) {
@@ -135,9 +135,9 @@ export class AnnualReviewSectionComponent {
   readonly section = input.required<AnnualReviewSection>();
   readonly printing = input(false, {transform: booleanAttribute});
   readonly anchors = input<Record<string, string>>({});
-  readonly venuePostcode = input<string | null>(null);
+  readonly venue = input<AnnualReviewVenue | null>(null);
   readonly venueMissing = signal(false);
-  readonly showVenue = computed(() => !!this.venuePostcode() && !this.printing() && !this.venueMissing());
+  readonly showVenue = computed(() => !!this.venue() && !this.printing() && !this.venueMissing());
   readonly lead = computed(() => this.showVenue() ? null : this.body().lead);
   readonly body = computed(() => annualReviewBody(this.section()));
   readonly closingPhotos = computed(() => this.body().gallery.length === 1 && this.section().layout !== AnnualReviewLayout.GALLERY ? this.body().gallery : []);

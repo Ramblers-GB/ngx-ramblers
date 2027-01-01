@@ -1,6 +1,7 @@
 import express from "express";
 import * as authConfig from "../../auth/auth-config";
 import { pageContent } from "../models/page-content";
+import { keepReviewWithItsPage } from "../../annual-review/annual-review-page";
 import * as crudController from "../controllers/crud-controller";
 import { PageContent, PageContentType } from "../../../../projects/ngx-ramblers/src/app/models/content-text.model";
 import { Request, Response } from "express";
@@ -37,6 +38,11 @@ async function createWithValidation(req: Request, res: Response): Promise<void> 
   }
 }
 
+async function updateKeepingReview(req: Request, res: Response): Promise<void> {
+  const previous = await pageContent.findById(req.params.id).lean().exec().catch(() => null) as PageContent | null;
+  await crudController.create<PageContent>(pageContent, false, [], async ([saved]) => keepReviewWithItsPage(previous, saved)).update(req, res);
+}
+
 async function migrationNoteCount(req: Request, res: Response): Promise<void> {
   const pages = await pageContent.countDocuments({"rows.type": PageContentType.MIGRATION_NOTE});
   res.json({action: ApiAction.QUERY, response: {pages}});
@@ -52,7 +58,7 @@ router.get("", controller.findByConditions);
 router.get("/all", controller.all);
 router.get("/migration-notes", authConfig.authenticate(), migrationNoteCount);
 router.delete("/migration-notes", authConfig.authenticate(), removeMigrationNotes);
-router.put("/:id", authConfig.authenticate(), controller.update);
+router.put("/:id", authConfig.authenticate(), updateKeepingReview);
 router.get("/:id", controller.findById);
 router.delete("/:id", authConfig.authenticate(), controller.deleteOne);
 

@@ -162,6 +162,18 @@ export class CommitteeDisplayService {
     }
   }
 
+  emailedFileOpensInBrowser(committeeFile: CommitteeFile): boolean {
+    return !this.fileUrlDownloads(committeeFile) || this.isBrowserViewable(committeeFile);
+  }
+
+  emailedFileUrl(committeeFile: CommitteeFile, sourcePagePath?: string): string {
+    if (this.fileUrlDownloads(committeeFile) && this.isBrowserViewable(committeeFile)) {
+      return this.pdfViewUrl(committeeFile, "Fit");
+    } else {
+      return this.fileUrl(committeeFile, sourcePagePath);
+    }
+  }
+
   viewUrl(committeeFile: CommitteeFile, sourcePagePath?: string) {
     if (committeeFile?.id && this.canViewInBrowser(committeeFile)) {
       return this.documentPageUrl(committeeFile, sourcePagePath);
@@ -184,9 +196,13 @@ export class CommitteeDisplayService {
     if (this.isOfficeViewable(committeeFile)) {
       return officeViewerEmbedUrl(this.committeeFileUrl(committeeFile, undefined, this.urlService.publicBaseUrl()));
     } else {
-      const url = this.committeeFileUrl(committeeFile, FileServeDisposition.INLINE);
-      return url && this.fileExtensionIs(committeeFile?.fileNameData?.awsFileName, ["pdf"]) ? `${url}#view=FitH` : url;
+      return this.pdfViewUrl(committeeFile, "FitH");
     }
+  }
+
+  private pdfViewUrl(committeeFile: CommitteeFile, view: string): string {
+    const url = this.committeeFileUrl(committeeFile, FileServeDisposition.INLINE);
+    return url && this.fileExtensionIs(committeeFile?.fileNameData?.awsFileName, ["pdf"]) ? `${url}#view=${view}` : url;
   }
 
   canViewInBrowser(committeeFile: CommitteeFile): boolean {

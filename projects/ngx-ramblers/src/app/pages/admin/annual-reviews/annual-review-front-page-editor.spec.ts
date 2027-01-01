@@ -76,4 +76,25 @@ describe("the Annual Review front page editor", () => {
     context.fixture.detectChanges();
     expect(context.fixture.componentInstance.draft().introduction).toBe("Another year");
   });
+
+  it("keeps each year's unsaved wording while another year is looked at", () => {
+    const editor = context.fixture.componentInstance;
+    editor.change({introduction: "Unsaved"});
+    context.fixture.componentRef.setInput("review", {...review, id: "review-2", introduction: "Another year"});
+    context.fixture.detectChanges();
+    expect(editor.unsaved()).toBe(false);
+    expect(editor.anyUnsaved()).toBe(true);
+    context.fixture.componentRef.setInput("review", review);
+    context.fixture.detectChanges();
+    expect(editor.draft().introduction).toBe("Unsaved");
+  });
+
+  it("can take the deadline away again", async () => {
+    context.fixture.componentRef.setInput("review", {...review, deadline: 1000});
+    context.fixture.detectChanges();
+    service.update.mockResolvedValue({...review, deadline: null, updatedAt: 6});
+    context.fixture.componentInstance.deadlineChanged(null);
+    await context.fixture.componentInstance.save();
+    expect(service.update).toHaveBeenCalledExactlyOnceWith("review-1", {deadline: null, updatedAt: 5});
+  });
 });

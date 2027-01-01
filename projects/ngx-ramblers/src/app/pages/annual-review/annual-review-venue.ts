@@ -3,6 +3,7 @@ import { RouterLink } from "@angular/router";
 import { FontAwesomeModule } from "@fortawesome/angular-fontawesome";
 import { faArrowRight } from "@fortawesome/free-solid-svg-icons";
 import { NgxLoggerLevel } from "ngx-logger";
+import { meetingPageFrom } from "../../functions/annual-review";
 import { googleDrivingDirectionsUrl, osMapsUrl } from "../../functions/locate";
 import { AnnualReviewVenueMap } from "../../models/annual-review.model";
 import { PageContent, PageContentRow, PageContentType } from "../../models/content-text.model";
@@ -74,6 +75,7 @@ export class AnnualReviewVenueComponent {
   private readonly pageContentService = inject(PageContentService);
   private readonly addressQueryService = inject(AddressQueryService);
   readonly postcode = input.required<string>();
+  readonly wording = input.required<string>();
   readonly printing = input(false, {transform: booleanAttribute});
   readonly missing = output<void>();
   readonly code = signal<string | null>(null);
@@ -83,11 +85,11 @@ export class AnnualReviewVenueComponent {
   readonly venue = signal<AnnualReviewVenueMap | null>(null);
 
   constructor() {
-    effect(() => void this.find(this.postcode()));
+    effect(() => void this.find(this.postcode(), this.wording()));
   }
 
-  private async find(postcode: string): Promise<void> {
-    const venue = await this.fromMeetingPage(postcode)
+  private async find(postcode: string, wording: string): Promise<void> {
+    const venue = await this.fromMeetingPage(postcode, wording)
       .then(found => found || this.fromPostcode(postcode))
       .catch(error => {
         this.logger.warn("venue not found for", postcode, error);
@@ -113,9 +115,9 @@ export class AnnualReviewVenueComponent {
     }
   }
 
-  private async fromMeetingPage(postcode: string): Promise<AnnualReviewVenueMap | null> {
+  private async fromMeetingPage(postcode: string, wording: string): Promise<AnnualReviewVenueMap | null> {
     const pages = await this.pageContentService.all({criteria: {"rows.location.start.postcode": postcode}, sort: {path: -1}});
-    const page = pages.find(candidate => this.mapRow(candidate) && candidate.rows.some(row => row.location?.start?.latitude));
+    const page = meetingPageFrom(pages.filter(candidate => this.mapRow(candidate) && candidate.rows.some(row => row.location?.start?.latitude)), wording);
     const start = page?.rows.find(row => row.location?.start?.latitude)?.location.start;
     return page ? {latitude: start.latitude, longitude: start.longitude, description: start.description || postcode, row: this.mapRow(page), page} : null;
   }

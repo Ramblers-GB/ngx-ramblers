@@ -219,6 +219,7 @@ export class AnnualReviewContributePageComponent implements OnInit, OnDestroy {
   readonly draft = signal<AnnualReviewSection | null>(null);
   readonly unsaved = signal(false);
   readonly saving = signal(false);
+  private readonly leaving = signal(false);
   readonly removing = signal<number | null>(null);
   readonly savedMessage = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
@@ -249,6 +250,15 @@ export class AnnualReviewContributePageComponent implements OnInit, OnDestroy {
     }
   }
 
+  confirmNavigationAway(): boolean {
+    const allowed = !this.unsaved() || this.leaving();
+    if (!allowed) {
+      this.leaving.set(true);
+      this.errorMessage.set("Your changes are not saved. Save them first, or choose the link again to leave without them.");
+    }
+    return allowed;
+  }
+
   ngOnInit(): void {
     this.subscriptions.push(this.activatedRoute.paramMap.subscribe(params => {
       this.token.set(params.get(AnnualReviewRouteParam.TOKEN));
@@ -265,6 +275,7 @@ export class AnnualReviewContributePageComponent implements OnInit, OnDestroy {
     if (changed) {
       this.draft.update(draft => ({...draft, ...change}));
       this.unsaved.set(true);
+      this.leaving.set(false);
       this.errorMessage.set(null);
     }
   }

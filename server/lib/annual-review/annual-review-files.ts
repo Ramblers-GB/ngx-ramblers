@@ -15,7 +15,7 @@ import { AnnualReview, AnnualReviewBooklet, AnnualReviewPath, AnnualReviewSectio
 import { Environment } from "../../../projects/ngx-ramblers/src/app/models/environment.model";
 import { RootFolder } from "../../../projects/ngx-ramblers/src/app/models/system.model";
 import { StoredValue } from "../../../projects/ngx-ramblers/src/app/models/ui-actions.model";
-import { annualReviewFilesBeingMade } from "../../../projects/ngx-ramblers/src/app/functions/annual-review";
+import { annualReviewFilesBeingMade, annualReviewFilesInterrupted } from "../../../projects/ngx-ramblers/src/app/functions/annual-review";
 import { stripTrailingSlash } from "../../../projects/ngx-ramblers/src/app/functions/strings";
 import { sectionsWithLogos } from "./annual-review-logos";
 
@@ -23,6 +23,7 @@ const debugLog: debug.Debugger = debug(envConfig.logNamespace("annual-review-fil
 debugLog.enabled = true;
 const SITE_ADDRESS_TIMEOUT_MS = 10000;
 const QUIET_TIME_MS = 60000;
+const OVERDUE_AFTER_MS = 2 * QUIET_TIME_MS;
 const READY_SELECTOR = "[data-annual-review-ready]";
 const waiting = new Map<string, NodeJS.Timeout>();
 
@@ -66,6 +67,9 @@ export async function createFiles(review: AnnualReview): Promise<void> {
     debugLog("files not created:", (error as Error).message);
     const filesError = error instanceof PdfRenderError ? error.message : PDF_FAILURE_MESSAGES[PdfFailure.FAILED];
     await annualReview.updateOne({_id: review.id}, {$set: {filesStartedAt: null, filesError}}).exec();
+    if (filesError === PDF_FAILURE_MESSAGES[PdfFailure.BUSY] && review.status === AnnualReviewStatus.PUBLISHED) {
+      await refreshFilesSoon(review.id);
+    }
   }
 }
 
@@ -74,9 +78,15 @@ export async function startFiles(reviewId: string): Promise<AnnualReview | null>
   if (!review || annualReviewFilesBeingMade(review, dateTimeNowAsValue())) {
     return review;
   } else {
-    const started = toObjectWithId(await annualReview.findByIdAndUpdate(reviewId, {$set: {filesStartedAt: dateTimeNowAsValue(), filesError: null}}, {new: true}).exec()) as AnnualReview;
-    createFiles(started).catch(error => debugLog("files not recorded:", (error as Error).message));
-    return started;
+    const started = toObjectWithId(await annualReview.findOneAndUpdate(
+      {_id: reviewId, filesStartedAt: review.filesStartedAt ?? null},
+      {$set: {filesStartedAt: dateTimeNowAsValue(), filesError: null}},
+      {new: true}
+    ).exec()) as AnnualReview;
+    if (started) {
+      createFiles(started).catch(error => debugLog("files not recorded:", (error as Error).message));
+    }
+    return started || toObjectWithId(await annualReview.findById(reviewId).exec()) as AnnualReview;
   }
 }
 
@@ -84,14 +94,14 @@ async function startFilesWhenPublished(reviewId: string): Promise<void> {
   const review = toObjectWithId(await annualReview.findById(reviewId).exec()) as AnnualReview;
   if (review?.status === AnnualReviewStatus.PUBLISHED) {
     if (annualReviewFilesBeingMade(review, dateTimeNowAsValue())) {
-      refreshFilesSoon(reviewId);
+      scheduleFiles(reviewId);
     } else {
       await startFiles(reviewId);
     }
   }
 }
 
-export function refreshFilesSoon(reviewId: string): void {
+function scheduleFiles(reviewId: string): void {
   clearTimeout(waiting.get(reviewId));
   const timer = setTimeout(() => {
     waiting.delete(reviewId);
@@ -99,4 +109,23 @@ export function refreshFilesSoon(reviewId: string): void {
   }, QUIET_TIME_MS);
   timer.unref();
   waiting.set(reviewId, timer);
+}
+
+export async function refreshFilesSoon(reviewId: string): Promise<void> {
+  scheduleFiles(reviewId);
+  await annualReview.updateOne({_id: reviewId, status: AnnualReviewStatus.PUBLISHED}, {$set: {filesNeededAt: dateTimeNowAsValue()}}).exec()
+    .catch(error => debugLog("files needed not recorded:", (error as Error).message));
+}
+
+export function filesOverdue(review: AnnualReview, now: number): boolean {
+  const waited = now - (review.filesNeededAt || 0) > OVERDUE_AFTER_MS && (review.filesNeededAt || 0) > (review.filesCreatedAt || 0);
+  const canRetry = !review.filesError || review.filesError === PDF_FAILURE_MESSAGES[PdfFailure.BUSY];
+  return review.status === AnnualReviewStatus.PUBLISHED && canRetry && !annualReviewFilesBeingMade(review, now)
+    && (waited || annualReviewFilesInterrupted(review, now));
+}
+
+export function catchUpFiles(review: AnnualReview): void {
+  if (!waiting.has(review.id) && filesOverdue(review, dateTimeNowAsValue())) {
+    startFiles(review.id).catch(error => debugLog("overdue files not started:", (error as Error).message));
+  }
 }

@@ -15,6 +15,7 @@ const annualReviewSchema = new mongoose.Schema({
   deadline: {type: Number},
   pdfFile: {type: String},
   booklets: [{type: Object}],
+  filesNeededAt: {type: Number},
   filesStartedAt: {type: Number},
   filesCreatedAt: {type: Number},
   filesError: {type: String},

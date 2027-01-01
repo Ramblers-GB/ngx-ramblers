@@ -201,7 +201,8 @@ const rp = adminRelativePath;
       path: rp(AdminContentPath.ANNUAL_REVIEWS),
       loadComponent: () => import("../../pages/admin/annual-reviews/annual-reviews")
         .then(m => m.AnnualReviewsComponent),
-      canActivate: [SystemHealthyGuard, AnnualReviewsFeatureGuard, AnnualReviewAdminAuthGuard]
+      canActivate: [SystemHealthyGuard, AnnualReviewsFeatureGuard, AnnualReviewAdminAuthGuard],
+      canDeactivate: [ComposerLeaveGuard]
     },
     {
       path: rp(AdminContentPath.LEGACY_REDIRECTS),

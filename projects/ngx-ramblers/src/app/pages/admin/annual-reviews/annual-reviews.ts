@@ -1,4 +1,4 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from "@angular/core";
+import { Component, computed, HostListener, inject, linkedSignal, OnDestroy, OnInit, signal, viewChild } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { FormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
@@ -102,6 +102,9 @@ const FILES_CHECK_MS = 5000;
         </div>
         @if (message()) {
           <div class="alert alert-success d-flex align-items-start" role="status"><fa-icon [icon]="faCircleCheck" class="me-2"/><div><strong class="d-block">Done</strong>{{ message() }}</div></div>
+        }
+        @if (leaving()) {
+          <div class="alert alert-warning d-flex align-items-start" role="alert"><fa-icon [icon]="faCircleExclamation" class="me-2"/><div><strong class="d-block">Your front page changes are not saved</strong>Save them on the Front page tab, or choose the link again to leave without them.</div></div>
         }
         @if (errorMessage()) {
           <div class="alert alert-warning d-flex align-items-start" role="alert"><fa-icon [icon]="faCircleExclamation" class="me-2"/><div><strong class="d-block">That did not work</strong>{{ errorMessage() }}</div></div>
@@ -334,6 +337,8 @@ export class AnnualReviewsComponent implements OnInit, OnDestroy {
   readonly loaded = signal(false);
   readonly busy = signal(false);
   private readonly checkedAt = signal(0);
+  private readonly frontPageEditor = viewChild(AnnualReviewFrontPageEditorComponent);
+  readonly leaving = linkedSignal<Partial<AnnualReview>, boolean>({source: () => this.frontPageEditor()?.changes(), computation: () => false});
   readonly message = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
   readonly reviews = signal<AnnualReviewContent[]>([]);
@@ -391,6 +396,22 @@ export class AnnualReviewsComponent implements OnInit, OnDestroy {
   protected readonly faUpload = faUpload;
   protected readonly faXmark = faXmark;
   protected readonly rowOpen = (row: AnnualReviewSectionRow): boolean => row.section.id === this.openSectionId();
+
+  @HostListener("window:beforeunload", ["$event"])
+  beforeUnload(event: BeforeUnloadEvent): void {
+    if (this.frontPageEditor()?.anyUnsaved()) {
+      event.preventDefault();
+    }
+  }
+
+  confirmNavigationAway(): boolean {
+    const allowed = !this.frontPageEditor()?.anyUnsaved() || this.leaving();
+    if (!allowed) {
+      this.leaving.set(true);
+      window.scrollTo({top: 0});
+    }
+    return allowed;
+  }
 
   ngOnInit(): void {
     this.checkedAt.set(this.dateUtils.dateTimeNowAsValue());

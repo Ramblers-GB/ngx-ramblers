@@ -75,7 +75,7 @@ const QUERY_SPECS: QueryParamSpecs = {
           </nav>
         }
         @if (selected() && !printing()) {
-          <app-annual-review-section [section]="selected()" [printing]="printingStory()" [venuePostcode]="venue()?.sectionId === selected().id ? venue().postcode : null"/>
+          <app-annual-review-section [section]="selected()" [printing]="printingStory()" [venue]="venue()?.sectionId === selected().id ? venue() : null"/>
           <ng-container [ngTemplateOutlet]="readingStrip"/>
         } @else {
           <div class="cover">
@@ -189,7 +189,7 @@ const QUERY_SPECS: QueryParamSpecs = {
                   </div>
                 }
                 @for (section of chapter.sections; track section.id) {
-                  <app-annual-review-section [id]="'story-' + section.id" [section]="section" [anchors]="anchors()" [venuePostcode]="venue()?.sectionId === section.id ? venue().postcode : null" printing/>
+                  <app-annual-review-section [id]="'story-' + section.id" [section]="section" [anchors]="anchors()" [venue]="venue()?.sectionId === section.id ? venue() : null" printing/>
                 }
               </div>
             }
@@ -250,7 +250,7 @@ export class AnnualReviewViewComponent implements OnDestroy {
   readonly ordered = computed(() => sectionsInOrder(this.content()?.sections));
   readonly chapters = computed(() => chaptersFrom(this.content()?.sections));
   readonly anchors = computed(() => Object.fromEntries(this.ordered().map(section => [section.slug, this.printAnchor(section)])));
-  readonly venue = computed(() => reviewVenue(this.ordered()));
+  readonly venue = computed(() => reviewVenue(this.ordered(), this.content()?.review.eventText));
   readonly summaries = computed(() => new Map(this.ordered().map(section => [section.id, sectionSummary(section)])));
   readonly selected = computed(() => this.ordered().find(section => section.slug === this.slug()) || null);
   readonly previous = computed(() => this.neighbour(-1));

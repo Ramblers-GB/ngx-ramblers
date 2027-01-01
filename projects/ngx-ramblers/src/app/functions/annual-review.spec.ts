@@ -17,6 +17,7 @@ import {
   photoPlacement,
   photoRows,
   reviewProgress,
+  meetingPageFrom,
   reviewVenue,
   sectionSummary,
   storyIsShort,
@@ -109,8 +110,17 @@ describe("annual review functions", () => {
     const agenda = meeting("agenda", "The meeting is at The Hall, Anytown, AB1 2CD. The agenda follows, with reports, elections and any other business.");
     const venue = meeting("venue", "The Hall, Anytown, AB1 2CD");
     const group = meeting("group", "AB1 2CD", AnnualReviewChapter.GROUPS);
-    expect(reviewVenue([agenda, venue, group])).toEqual({sectionId: "venue", postcode: "AB1 2CD"});
-    expect(reviewVenue([group])).toBeNull();
+    expect(reviewVenue([agenda, venue, group], "Saturday 6 February 2031")).toMatchObject({sectionId: "venue", postcode: "AB1 2CD"});
+    expect(reviewVenue([agenda, venue, group], "Saturday 6 February 2031").wording).toContain("6 February 2031");
+    expect(reviewVenue([group], null)).toBeNull();
+  });
+
+  it("opens the meeting page for the date the review gives, not a later meeting at the same venue", () => {
+    const pages = ["events/agm/2032-02-07", "events/agm/2031-02-06", "events/agm/2030-02-02"].map(path => ({path, rows: []}));
+    expect(meetingPageFrom(pages, "Saturday 6 February 2031 at 10am, with the minutes of 2 February 2030").path).toBe("events/agm/2031-02-06");
+    expect(meetingPageFrom(pages, "Saturday 6th February 2031").path).toBe("events/agm/2031-02-06");
+    expect(meetingPageFrom(pages, "Sunday 16 February 2031")).toBeNull();
+    expect(meetingPageFrom([...pages, {path: "events/agm", rows: []}], "The Hall, AB1 2CD").path).toBe("events/agm");
   });
 
   it("widens the text and photos with the screen, within comfortable limits", () => {

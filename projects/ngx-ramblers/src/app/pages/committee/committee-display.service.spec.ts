@@ -47,7 +47,8 @@ describe("committee file email link wording", () => {
   function service(publicTypes: string[]): CommitteeDisplayService {
     const display = Object.create(CommitteeDisplayService.prototype) as CommitteeDisplayService;
     display.committeeReferenceData = {isPublic: (fileType: string) => publicTypes.includes(fileType)} as unknown as typeof display.committeeReferenceData;
-    display["urlService"] = {isRemoteUrl: (url: string) => !!url?.startsWith("https://")} as unknown as typeof display["urlService"];
+    display["committeeFileBaseUrl"] = "api/aws/s3/committeeFiles";
+    display["urlService"] = {baseUrl: () => "https://group.example.org.uk", isRemoteUrl: (url: string) => !!url?.startsWith("https://")} as unknown as typeof display["urlService"];
     return display;
   }
 
@@ -64,5 +65,18 @@ describe("committee file email link wording", () => {
 
   it("treats a file that is not public as opening on the document page", () => {
     expect(service([]).fileUrlDownloads(stored)).toBe(false);
+  });
+
+  it("opens an emailed public PDF in the browser, filling the window", () => {
+    const display = service(["Council Agenda"]);
+    expect(display.emailedFileUrl(stored)).toBe("https://group.example.org.uk/api/aws/s3/committeeFiles/agenda.pdf?inline=Agenda.pdf#view=Fit");
+    expect(display.emailedFileOpensInBrowser(stored)).toBe(true);
+  });
+
+  it("still downloads an emailed public file that a browser cannot show", () => {
+    const display = service(["Council Agenda"]);
+    const spreadsheet = {...stored, fileNameData: {awsFileName: "figures.xlsx", originalFileName: "Figures.xlsx"}} as CommitteeFile;
+    expect(display.emailedFileUrl(spreadsheet)).toBe("https://group.example.org.uk/api/aws/s3/committeeFiles/figures.xlsx?download=Figures.xlsx");
+    expect(display.emailedFileOpensInBrowser(spreadsheet)).toBe(false);
   });
 });

@@ -101,7 +101,7 @@ export class EmailComposerDocumentsService {
       const key = this.emailedAccessKeyById.get(file.id);
       return key && this.committeeDisplayService.fileUrlOpensDocumentPage(file)
         ? this.committeeDisplayService.documentPageUrl(file, sourcePagePath, this.urlService.baseUrl(), {[StoredValue.ACCESS]: key})
-        : this.committeeDisplayService.fileUrl(file, sourcePagePath);
+        : this.committeeDisplayService.emailedFileUrl(file, sourcePagePath);
     }
 
   committeeFilePagePathById = new Map<string, string>();
@@ -244,7 +244,7 @@ export class EmailComposerDocumentsService {
 
   committeeFileLinkLabel(file: CommitteeFile): string {
       const fileType = (file.fileType ?? "").trim();
-      const action = this.committeeDisplayService.fileUrlDownloads(file) ? "Download" : "View";
+      const action = this.committeeDisplayService.emailedFileOpensInBrowser(file) ? "View" : "Download";
       return fileType ? `${action} ${fileType}` : action;
     }
 

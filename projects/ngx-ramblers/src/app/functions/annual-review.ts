@@ -1,3 +1,4 @@
+import { DateTime } from "luxon";
 import { chunk, clamp, findLastIndex, isNull, maxBy, minBy, values } from "es-toolkit/compat";
 import {
   ANNUAL_REVIEW_MAX_WIDTH,
@@ -19,8 +20,12 @@ import {
   AnnualReviewStatus,
   AnnualReviewVenue
 } from "../models/annual-review.model";
+import { PageContent } from "../models/content-text.model";
 import { StoredValue } from "../models/ui-actions.model";
 
+const DATE_IN_PATH = /\b\d{4}-\d{2}-\d{2}\b/;
+const DATE_IN_WORDS = "d MMMM yyyy";
+const DAY_ENDING = /\b(\d{1,2})(?:st|nd|rd|th)\b/g;
 const POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b/;
 const PHOTO_MARKER = /^[ \t]*\\?\[photo (\d+)\\?\][ \t]*$/gim;
 const FEATURE_WIDTH = 1500;
@@ -143,6 +148,10 @@ export function annualReviewFilesBeingMade(review: AnnualReview | null, now: num
   return !!review?.filesStartedAt && now - review.filesStartedAt < LONGEST_TIME_MAKING_FILES_MS;
 }
 
+export function annualReviewFilesInterrupted(review: AnnualReview | null, now: number): boolean {
+  return !!review?.filesStartedAt && !annualReviewFilesBeingMade(review, now);
+}
+
 export function annualReviewName(review: AnnualReview): string {
   return [review.organisation, review.title, review.year].filter(Boolean).join(" ");
 }
@@ -155,9 +164,17 @@ export function reviewBelongsOnPage(review: AnnualReview, path: string): boolean
   return !!path && (review.path === path || review.path.replace(/\/[^/]+$/, "") === path);
 }
 
-export function reviewVenue(sections: AnnualReviewSection[]): AnnualReviewVenue | null {
-  const venue = minBy((sections || []).filter(section => section.chapter === AnnualReviewChapter.MEETING && POSTCODE.test(section.body || "")), section => section.body.length);
-  return venue ? {sectionId: venue.id, postcode: venue.body.match(POSTCODE)[0]} : null;
+export function reviewVenue(sections: AnnualReviewSection[], eventText: string | null): AnnualReviewVenue | null {
+  const meeting = (sections || []).filter(section => section.chapter === AnnualReviewChapter.MEETING);
+  const venue = minBy(meeting.filter(section => POSTCODE.test(section.body || "")), section => section.body.length);
+  return venue ? {sectionId: venue.id, postcode: venue.body.match(POSTCODE)[0], wording: [eventText, ...meeting.map(section => section.body)].filter(Boolean).join("\n")} : null;
+}
+
+export function meetingPageFrom(pages: PageContent[], wording: string): PageContent | null {
+  const words = wording.replace(DAY_ENDING, "$1");
+  const dated = pages.map(page => ({page, date: page.path.match(DATE_IN_PATH)?.[0]}));
+  const named = dated.find(item => item.date && new RegExp(`\\b${DateTime.fromISO(item.date).toFormat(DATE_IN_WORDS)}\\b`).test(words));
+  return (named || dated.find(item => !item.date))?.page || null;
 }
 
 export function photoIsPortrait(photo: AnnualReviewPhoto | null): boolean {

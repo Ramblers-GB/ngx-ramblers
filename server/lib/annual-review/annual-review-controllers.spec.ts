@@ -9,9 +9,9 @@ import { Environment } from "../../../projects/ngx-ramblers/src/app/models/envir
 import { PDF_FAILURE_MESSAGES, PdfFailure } from "../models/pdf-render.model";
 import { annualReview } from "../mongo/models/annual-review";
 import { annualReviewSection } from "../mongo/models/annual-review-section";
-import { AnnualReviewSectionStatus, AnnualReviewStatus, BookletSize } from "../../../projects/ngx-ramblers/src/app/models/annual-review.model";
-import { createFiles } from "./annual-review-files";
-import { changeReviewFullScreen, changeReviewWidth, createPdf, publishedReviews, reviewForPath, reviewPreview, saveContribution, updateReview, updateSection } from "./annual-review-controllers";
+import { AnnualReview, AnnualReviewSectionStatus, AnnualReviewStatus, BookletSize } from "../../../projects/ngx-ramblers/src/app/models/annual-review.model";
+import { createFiles, filesOverdue } from "./annual-review-files";
+import { changeReviewFullScreen, changeReviewWidth, createPdf, createSection, publishedReviews, reviewForPath, reviewPreview, saveContribution, updateReview, updateSection } from "./annual-review-controllers";
 
 const review = {_id: "review-1", path: "annual-reviews/2030", year: 2030, title: "Annual Review", organisation: "Example Area", introduction: "Not ready yet", credits: "Alex Reed", pdfFile: "site-content/review.pdf", previewToken: "private-preview", status: AnnualReviewStatus.COLLECTING};
 const approved = {_id: "section-1", reviewId: "review-1", slug: "one", title: "One", status: AnnualReviewSectionStatus.APPROVED, updatedAt: 5};
@@ -70,9 +70,56 @@ describe("annual review saving and publishing", () => {
   it("does not start making files again while they are being made", async () => {
     sandbox.stub(annualReviewSection, "exists").resolves({_id: "section-1"} as any);
     sandbox.stub(annualReview, "findById").returns(found({...review, filesStartedAt: dateTimeNowAsValue()}));
-    const update = sandbox.stub(annualReview, "findByIdAndUpdate");
+    const update = sandbox.stub(annualReview, "findOneAndUpdate");
     expect((await outcome(createPdf, {params: {id: "review-1"}})).status).toBe(200);
     expect(update.callCount).toBe(0);
+  });
+
+  it("adds a section after the last one in its part, even when one has been deleted", async () => {
+    sandbox.stub(annualReview, "exists").resolves({_id: "review-1"} as any);
+    sandbox.stub(annualReviewSection, "exists").resolves(null);
+    sandbox.stub(config, "queryKeyProjected").resolves(null);
+    const last = sandbox.stub(annualReviewSection, "findOne").returns(found({...approved, order: 2}));
+    const create = sandbox.stub(annualReviewSection, "create").resolves(approved as any);
+    await outcome(createSection, {params: {id: "review-1"}, body: {title: "Three"}});
+    last.returns(found(null));
+    await outcome(createSection, {params: {id: "review-1"}, body: {title: "First"}});
+    expect(create.getCalls().map(call => (call.args[0] as any).order)).toEqual([3, 0]);
+  });
+
+  it("refuses a blank title", async () => {
+    sandbox.stub(annualReview, "findById").returns(found(review));
+    const update = sandbox.stub(annualReview, "findOneAndUpdate");
+    expect((await outcome(updateReview, {params: {id: "review-1"}, body: {title: "  ", updatedAt: 3}})).status).toBe(400);
+    expect(update.called).toBe(false);
+  });
+
+  it("knows when files were missed by a restart, and leaves real failures for someone to look at", () => {
+    const now = 100 * 60000;
+    const minutesAgo = (minutes: number) => now - minutes * 60000;
+    const overdue = (values: Partial<AnnualReview>) => filesOverdue({...review, id: "review-1", status: AnnualReviewStatus.PUBLISHED, filesCreatedAt: minutesAgo(50), ...values}, now);
+    expect(overdue({})).toBe(false);
+    expect(overdue({filesNeededAt: minutesAgo(1)})).toBe(false);
+    expect(overdue({filesNeededAt: minutesAgo(5)})).toBe(true);
+    expect(overdue({filesNeededAt: minutesAgo(5), filesStartedAt: minutesAgo(2)})).toBe(false);
+    expect(overdue({filesStartedAt: minutesAgo(20)})).toBe(true);
+    expect(overdue({filesNeededAt: minutesAgo(5), filesError: PDF_FAILURE_MESSAGES[PdfFailure.BUSY]})).toBe(true);
+    expect(overdue({filesNeededAt: minutesAgo(5), filesError: PDF_FAILURE_MESSAGES[PdfFailure.PHOTOS_MISSING]})).toBe(false);
+    expect(overdue({filesNeededAt: minutesAgo(5), status: AnnualReviewStatus.COLLECTING})).toBe(false);
+  });
+
+  it("tries again later when the PDF service is busy with another site", async () => {
+    const settings = {[Environment.BASE_URL]: "https://group.example.org.uk", [Environment.INTEGRATION_WORKER_URL]: "https://worker.example.org.uk", [Environment.INTEGRATION_WORKER_SHARED_SECRET]: "test-secret"};
+    (annualReviewSection.find as sinon.SinonStub).returns(found([]));
+    sandbox.stub(envConfig, "value").callsFake((key: Environment) => settings[key] || "");
+    sandbox.stub(config, "queryKeyProjected").resolves(null);
+    const request = sandbox.stub(global, "fetch");
+    request.onFirstCall().resolves({url: "https://group.example.org.uk/"} as any);
+    request.onSecondCall().resolves(new globalThis.Response(null, {status: 429}));
+    const recorded = sandbox.stub(annualReview, "updateOne").returns(found(null));
+    await createFiles({...review, id: "review-busy", status: AnnualReviewStatus.PUBLISHED, filesStartedAt: 5});
+    expect(recorded.firstCall.args[1]).toEqual({$set: {filesStartedAt: null, filesError: PDF_FAILURE_MESSAGES[PdfFailure.BUSY]}});
+    expect((recorded.secondCall.args[1] as any).$set.filesNeededAt).toBeGreaterThan(0);
   });
 
   it("prints from the address the site ends up at when its own address redirects", async () => {
@@ -109,6 +156,7 @@ describe("annual review saving and publishing", () => {
   });
 
   it("keeps a section sent or approved when a co-ordinator corrects it, but lets a contributor take theirs back to a draft", async () => {
+    sandbox.stub(annualReview, "updateOne").returns(found(null));
     const update = sandbox.stub(annualReviewSection, "findOneAndUpdate").returns(found(submitted));
     const statusAfter = async (status: AnnualReviewSectionStatus, administrator: boolean) => {
       await outcome(saveContribution, {body: {contribution: {title: "Two", body: "Typo fixed"}, submit: false, updatedAt: 6}}, {annualReview: {section: {...submitted, id: "section-2", status}, review, administrator}});

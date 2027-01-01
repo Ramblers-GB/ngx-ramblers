@@ -39,6 +39,22 @@ describe("correcting a section that has been sent in", () => {
     expect(contribute.savedMessage()).toBe("Your changes have been saved.");
   });
 
+  it("asks once before unsaved wording is lost, and asks again after more typing", () => {
+    const contribute = page(false);
+    expect(contribute.confirmNavigationAway()).toBe(false);
+    expect(contribute.errorMessage()).toContain("not saved");
+    contribute.change({body: "More"});
+    expect(contribute.confirmNavigationAway()).toBe(false);
+    expect(contribute.confirmNavigationAway()).toBe(true);
+  });
+
+  it("lets someone leave freely once their wording is saved", async () => {
+    const contribute = page(false);
+    service.saveContribution.mockResolvedValue({review: {}, section: {...section, body: "Typo", updatedAt: 6}, editable: true});
+    await contribute.save(false);
+    expect(contribute.confirmNavigationAway()).toBe(true);
+  });
+
   it("never offers a contributor the decision", () => {
     expect(page(false).decisionNeeded()).toBe(false);
   });
